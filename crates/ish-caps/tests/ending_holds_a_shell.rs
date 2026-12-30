@@ -7,6 +7,9 @@
 //! fails with `ISH_SUPERVISOR_TEST_NO_HOLD=1`.
 #![cfg(windows)]
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_caps::jobs::{procid, CallRequest, JobController, JobsConfig};
 use ish_caps::mcp::transports::NativeMcpClient;
 use std::path::{Path, PathBuf};

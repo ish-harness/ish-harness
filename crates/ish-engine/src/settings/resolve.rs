@@ -26,7 +26,7 @@ use crate::settings::file::{
 use crate::settings::{ContentHash, PROJECT_FILE};
 use ish_caps::command_rule::shown;
 use ish_caps::hook_command::is_plain_name;
-use ish_caps::own_program::{commands_write_in, own_program_on};
+use ish_caps::own_program::own_program_on;
 use ish_caps::workspace::{Folder, FolderSet};
 use ish_data_plane::events::NameValue;
 use ish_data_plane::events::{
@@ -452,9 +452,7 @@ fn writable_start(
 /// The program the plain name `command` stands for on `path`: the first in no folder that a session's commands write in.
 fn program_outside(command: &str, path: &str, folders: &FolderSet) -> Result<PathBuf, String> {
     // They are known already from when the session took them in; said again, so that it does not rest on that.
-    for folder in folders.iter() {
-        commands_write_in(folder.path());
-    }
+    folders.register();
     own_program_on(command, std::ffi::OsStr::new(path), std::iter::empty())
         .map_err(|why| why.of_a_server())
 }
@@ -498,7 +496,10 @@ fn system_path() -> String {
     if !cfg!(windows) {
         return "/usr/bin:/bin".to_string();
     }
-    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
+    let root = std::env::var("SystemRoot")
+        .ok()
+        .filter(|root| !root.is_empty());
+    let root = root.unwrap_or_else(|| r"C:\Windows".to_string());
     format!(r"{root}\System32;{root}")
 }
 

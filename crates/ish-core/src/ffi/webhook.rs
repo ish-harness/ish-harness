@@ -1,5 +1,7 @@
 //! The approval webhook of both HTTP servers: a POST, in the background, to a URL whose address is
-//! checked and pinned, as is every redirect. At most [`MAX_IN_FLIGHT`] are under way in the process.
+//! checked and pinned, as is every redirect. A limit of the process says how many are under way.
+//! A server looks the name up in the background too, within the webhook's timeout; only the
+//! operation `server.notify_webhook` answers once the address was checked.
 
 use super::{invalid_argument, shared_ffi_runtime, ssrf};
 use ish_data_plane::events::{kind, CoreEvent};
@@ -9,39 +11,52 @@ use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
+use tokio::time::Instant;
+use tracing::instrument::WithSubscriber as _;
 
 /// Default of the process-level in-flight limit (`server.configure_webhooks`).
 const DEFAULT_MAX_IN_FLIGHT: usize = 16;
 const MAX_REDIRECTS: usize = 5;
-static MAX_IN_FLIGHT: AtomicUsize = AtomicUsize::new(DEFAULT_MAX_IN_FLIGHT);
-/// The webhooks in flight now.
-static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
+/// How many webhooks may be in flight, and how many are.
+struct Limit {
+    max: AtomicUsize,
+    in_flight: AtomicUsize,
+}
 
-/// One webhook in flight; dropping it frees its slot.
-struct Permit;
+/// The process's one limit.
+static PROCESS: Limit = Limit {
+    max: AtomicUsize::new(DEFAULT_MAX_IN_FLIGHT),
+    in_flight: AtomicUsize::new(0),
+};
+
+/// One webhook in flight, from its name lookup on; dropping it frees its slot.
+struct Permit(&'static Limit);
 
 impl Permit {
     /// A slot under the current limit, or None when the limit is reached (the webhook is refused).
-    fn acquire() -> Option<Self> {
-        IN_FLIGHT
+    fn acquire(limit: &'static Limit) -> Option<Self> {
+        limit
+            .in_flight
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
-                (current < MAX_IN_FLIGHT.load(Ordering::SeqCst)).then_some(current + 1)
+                (current < limit.max.load(Ordering::SeqCst)).then_some(current + 1)
             })
             .ok()
-            .map(|_| Self)
+            .map(|_| Self(limit))
     }
 }
 
 impl Drop for Permit {
     fn drop(&mut self) {
-        IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+        self.0.in_flight.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
 pub(super) fn timeout_seconds(seconds: Option<f64>) -> Result<f64, String> {
     let seconds = seconds.unwrap_or(5.0);
     if !seconds.is_finite() {
-        return Err("server.notify_webhook timeout_seconds must be a finite number".into());
+        return Err(crate::ffi::invalid_argument(
+            "server.notify_webhook timeout_seconds must be a finite number",
+        ));
     }
     Ok(seconds.clamp(0.1, 30.0))
 }
@@ -53,6 +68,13 @@ pub(super) struct Webhook {
     timeout: Duration,
     max_redirects: usize,
     allow_private_hosts: bool,
+    limit: &'static Limit,
+}
+
+/// A webhook that may be sent: its slot under the limit, and its checked target.
+pub(super) struct Admitted {
+    permit: Permit,
+    target: ssrf::ValidatedHttpTarget,
 }
 
 /// `max_redirects` of a webhook: `None` is refused (over the most).
@@ -77,7 +99,26 @@ impl Webhook {
             timeout: Duration::from_secs_f64(timeout),
             max_redirects,
             allow_private_hosts,
+            limit: &PROCESS,
         })
+    }
+
+    /// Takes a slot, then looks the name up and checks its addresses (this blocks), so that no more
+    /// lookups than webhooks wait at once. `Ok(None)`: none is free. A URL that no name has to be
+    /// looked up for is judged first: it is refused whether or not a slot is free.
+    pub(super) fn admit(&self) -> Result<Option<Admitted>, String> {
+        let known = match ssrf::looks_a_name_up(&self.url) {
+            true => None,
+            false => Some(self.check()?),
+        };
+        let Some(permit) = Permit::acquire(self.limit) else {
+            return Ok(None);
+        };
+        let target = match known {
+            Some(target) => target,
+            None => self.check()?,
+        };
+        Ok(Some(Admitted { permit, target }))
     }
 
     /// Whether the URL is one webhooks may go to now (its name is looked up: this blocks).
@@ -85,10 +126,14 @@ impl Webhook {
         ssrf::validate_target(self.url.clone(), self.allow_private_hosts)
     }
 
-    fn client(&self, target: &ssrf::ValidatedHttpTarget) -> Result<reqwest::Client, String> {
+    fn client(
+        &self,
+        target: &ssrf::ValidatedHttpTarget,
+        timeout: Duration,
+    ) -> Result<reqwest::Client, String> {
         ssrf::pin_builder(
             ish_models::transport::client_builder()?
-                .timeout(self.timeout)
+                .timeout(timeout)
                 .redirect(reqwest::redirect::Policy::none()),
             target,
         )
@@ -101,37 +146,58 @@ impl Webhook {
         })
     }
 
-    /// Posts `payload` to the checked `target` in the background. `Ok(false)`: too many are under way,
-    /// and this one is not sent.
-    pub(super) fn post(
-        &self,
-        target: ssrf::ValidatedHttpTarget,
-        payload: Value,
-    ) -> Result<bool, String> {
-        let client = self.client(&target)?;
-        let Some(permit) = Permit::acquire() else {
-            return Ok(false);
-        };
+    /// Posts `payload` in the background.
+    pub(super) fn post(&self, admitted: Admitted, payload: Value) -> Result<(), String> {
+        let Admitted { permit, target } = admitted;
+        let client = self.client(&target, self.timeout)?;
         let hook = self.clone();
         shared_ffi_runtime().spawn(async move {
-            let _permit = permit;
-            hook.deliver(target, client, &payload).await;
+            if let Err(message) = hook.deliver(permit, target, client, &payload).await {
+                report(&message);
+            }
         });
-        Ok(true)
+        Ok(())
     }
 
+    /// Looks the name up, checks its addresses and posts `payload`, all in the background and
+    /// within the timeout: the caller waits for none of it. A webhook that is not sent is logged.
+    fn send(self, permit: Permit, payload: Value) {
+        let work = async move {
+            if let Err(message) = self.look_up_and_post(permit, &payload).await {
+                report(&message);
+            }
+        };
+        shared_ffi_runtime().spawn(work.with_current_subscriber());
+    }
+
+    async fn look_up_and_post(&self, permit: Permit, payload: &Value) -> Result<(), String> {
+        let deadline = Instant::now() + self.timeout;
+        let hook = self.clone();
+        let (permit, target) = look_up(permit, deadline, move || {
+            hook.check()
+                .map_err(|error| format!("target rejected: {error}"))
+        })
+        .await?;
+        // the one checked lookup: the client is pinned to its addresses
+        let client = self.client(&target, deadline.saturating_duration_since(Instant::now()))?;
+        self.deliver(permit, target, client, payload).await
+    }
+
+    /// Posts, following redirects; each one is looked up, checked and posted to within the
+    /// timeout. A request that fails is not reported.
     async fn deliver(
         &self,
+        mut permit: Permit,
         mut target: ssrf::ValidatedHttpTarget,
         mut client: reqwest::Client,
         payload: &Value,
-    ) {
+    ) -> Result<(), String> {
         for redirect_count in 0..=self.max_redirects {
             let Ok(response) = client.post(target.url.clone()).json(payload).send().await else {
-                return;
+                return Ok(());
             };
             if !response.status().is_redirection() || redirect_count == self.max_redirects {
-                return;
+                return Ok(());
             }
             let Some(location) = response
                 .headers()
@@ -139,24 +205,45 @@ impl Webhook {
                 .and_then(|value| value.to_str().ok())
                 .map(str::to_owned)
             else {
-                return;
+                return Ok(());
             };
             let source = target.url.clone();
             let status = response.status();
             let allow_private_hosts = self.allow_private_hosts;
-            let next = tokio::task::spawn_blocking(move || {
+            let deadline = Instant::now() + self.timeout;
+            (permit, target) = look_up(permit, deadline, move || {
                 ssrf::validate_redirect(&source, status, &location, allow_private_hosts)
+                    .map_err(|error| format!("redirect target rejected: {error}"))
             })
-            .await
-            .unwrap_or_else(|_| Err("redirect DNS validation worker failed".into()));
-            let Ok(next_target) = next else { return };
-            let Ok(next_client) = self.client(&next_target) else {
-                return;
-            };
-            target = next_target;
-            client = next_client;
+            .await?;
+            client = self.client(&target, deadline.saturating_duration_since(Instant::now()))?;
         }
+        Ok(())
     }
+}
+
+/// The message names the webhook's host or address: for the log, not for a client.
+fn report(message: &str) {
+    crate::warnings::ish_warn!("approval webhook not sent: {message}");
+}
+
+/// Runs `check`, which looks a name up, off the runtime's threads and gives it until `deadline`.
+/// The slot comes back with the answer: a lookup that was given up keeps it until it returns, so
+/// that no more lookups than webhooks wait at once.
+async fn look_up(
+    permit: Permit,
+    deadline: Instant,
+    check: impl FnOnce() -> Result<ssrf::ValidatedHttpTarget, String> + Send + 'static,
+) -> Result<(Permit, ssrf::ValidatedHttpTarget), String> {
+    let lookup = tokio::task::spawn_blocking(move || {
+        let checked = check();
+        (permit, checked)
+    });
+    let (permit, checked) = tokio::time::timeout_at(deadline, lookup)
+        .await
+        .map_err(|_| "the name lookup did not end in time".to_string())?
+        .map_err(|_| "DNS validation worker failed".to_string())?;
+    Ok((permit, checked?))
 }
 
 /// `server.configure_webhooks`: a process-level setting, how many webhooks may be in flight at once.
@@ -170,17 +257,24 @@ pub(super) fn configure(args: &Value) -> Result<Value, String> {
                 .ok_or_else(|| {
                     invalid_argument("max_in_flight must be an integer between 1 and 4096")
                 })?;
-            MAX_IN_FLIGHT.store(max as usize, Ordering::SeqCst);
+            PROCESS.max.store(max as usize, Ordering::SeqCst);
         }
     }
     Ok(json!({
-        "max_in_flight": MAX_IN_FLIGHT.load(Ordering::SeqCst),
-        "in_flight": IN_FLIGHT.load(Ordering::SeqCst),
+        "max_in_flight": PROCESS.max.load(Ordering::SeqCst),
+        "in_flight": PROCESS.in_flight.load(Ordering::SeqCst),
     }))
 }
 
-/// `server.notify_webhook`: the approval of a paused run.
-pub(super) fn notify(args: &Value) -> Result<Value, String> {
+/// The webhook of one `server.notify_webhook` call, what it posts and where an approval goes.
+struct Notice {
+    hook: Webhook,
+    payload: Value,
+    resume_url: Value,
+}
+
+/// Reads the arguments of `server.notify_webhook`; no name is looked up.
+fn notice(args: &Value) -> Result<Notice, String> {
     let refused = |error: &str| invalid_argument(format!("server.notify_webhook {error}"));
     let url = args
         .get("url")
@@ -201,9 +295,6 @@ pub(super) fn notify(args: &Value) -> Result<Value, String> {
         })?;
     let hook = Webhook::new(url, timeout, max_redirects, allow_private_hosts)
         .map_err(|error| refused(&error))?;
-    let target = hook
-        .check()
-        .map_err(|error| refused(&format!("target rejected: {error}")))?;
     let plan_args = json!({
         "snapshot_id": args.get("snapshot_id"), "reason": args.get("reason"),
         "action": args.get("action"),
@@ -211,22 +302,54 @@ pub(super) fn notify(args: &Value) -> Result<Value, String> {
     });
     let planned = crate::http_server::response_plan("approval_required", &plan_args)?;
     let body = &planned["data"];
-    let sent = hook
-        .post(
-            target,
-            json!({
-                "event": "approval_required",
-                "snapshot_id": body.get("snapshot_id"),
-                "reason": body.get("reason"),
-                "action": body.get("action"),
-                "resume_url": body.get("resume_url"),
-            }),
-        )
+    Ok(Notice {
+        hook,
+        payload: json!({
+            "event": "approval_required",
+            "snapshot_id": body.get("snapshot_id"),
+            "reason": body.get("reason"),
+            "action": body.get("action"),
+            "resume_url": body.get("resume_url"),
+        }),
+        resume_url: json!(body.get("resume_url")),
+    })
+}
+
+fn saturated() -> Value {
+    json!({"accepted": false, "reason": "saturated"})
+}
+
+/// `server.notify_webhook`: the approval of a paused run.
+pub(super) fn notify(args: &Value) -> Result<Value, String> {
+    let Notice {
+        hook,
+        payload,
+        resume_url,
+    } = notice(args)?;
+    let Some(admitted) = hook.admit().map_err(|error| {
+        invalid_argument(format!("server.notify_webhook target rejected: {error}"))
+    })?
+    else {
+        return Ok(saturated());
+    };
+    hook.post(admitted, payload)
         .map_err(|error| format!("server.notify_webhook {error}"))?;
-    if !sent {
-        return Ok(json!({"accepted": false, "reason": "saturated"}));
-    }
-    Ok(json!({"accepted": true, "resume_url": body.get("resume_url")}))
+    Ok(json!({"accepted": true, "resume_url": resume_url}))
+}
+
+/// [`notify`] for the server's own request: the name is looked up in the background, so the
+/// answer to the request does not wait for it, and a target that is refused is logged there.
+pub(super) fn notify_in_background(args: &Value) -> Result<Value, String> {
+    let Notice {
+        hook,
+        payload,
+        resume_url,
+    } = notice(args)?;
+    let Some(permit) = Permit::acquire(hook.limit) else {
+        return Ok(saturated());
+    };
+    hook.send(permit, payload);
+    Ok(json!({"accepted": true, "resume_url": resume_url}))
 }
 
 /// The webhook options of `serve_http`.
@@ -311,13 +434,13 @@ impl ServerNotice {
         Arc::new(move |event: &CoreEvent| {
             let base = base.get().map(String::as_str).unwrap_or_default();
             let payload = request_payload(event, base);
+            // Dropped when the limit is reached: taken here, so that slow lookups do not pile up.
+            let Some(permit) = Permit::acquire(hook.limit) else {
+                return;
+            };
             let hook = hook.clone();
             // The name is looked up again for each webhook, off the turn's task.
-            shared_ffi_runtime().spawn_blocking(move || {
-                if let Ok(target) = hook.check() {
-                    let _ = hook.post(target, payload);
-                }
-            });
+            hook.send(permit, payload);
         })
     }
 }
@@ -352,5 +475,136 @@ fn mask_text(value: &mut Value, masker: &SecretMasker) {
                 .for_each(|member| mask_text(member, masker));
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wrong_url_that_needs_no_lookup_is_refused_while_no_slot_is_free() {
+        static NONE: Limit = Limit {
+            max: AtomicUsize::new(0),
+            in_flight: AtomicUsize::new(0),
+        };
+        let admit = |url: &str, allow_private: bool| {
+            let mut hook = Webhook::new(url, 1.0, 0, allow_private).unwrap();
+            hook.limit = &NONE;
+            hook.admit().map(|admitted| admitted.is_some())
+        };
+        for url in [
+            "http://127.0.0.1:8080/hook",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://[::ffff:127.0.0.1]:8080/hook",
+        ] {
+            let error = admit(url, false).unwrap_err();
+            assert!(error.contains("non-public address"), "{url}: {error}");
+            assert_eq!(admit(url, true), Ok(false), "{url}");
+        }
+        for url in ["file:///tmp/hook", "ftp://example.test/hook"] {
+            assert!(admit(url, false).is_err(), "{url}");
+        }
+        // A name is not looked up without a slot: the answer is that none is free.
+        assert_eq!(
+            admit("http://unknown.webhook.invalid/hook", false),
+            Ok(false)
+        );
+    }
+
+    #[test]
+    fn no_name_is_looked_up_while_no_slot_is_free() {
+        static FULL: Limit = Limit {
+            max: AtomicUsize::new(1),
+            in_flight: AtomicUsize::new(0),
+        };
+        // A name that stands for a private address: the check refuses it, and the lookups are counted.
+        static LOOKUPS: AtomicUsize = AtomicUsize::new(0);
+        ssrf::test_names::name("private.webhook.invalid", |port| {
+            LOOKUPS.fetch_add(1, Ordering::SeqCst);
+            vec![std::net::SocketAddr::new([127, 0, 0, 1].into(), port)]
+        });
+        let mut hook =
+            Webhook::new("http://private.webhook.invalid:9/hook", 1.0, 0, false).unwrap();
+        hook.limit = &FULL;
+        let taken = Permit::acquire(&FULL).unwrap();
+        assert!(matches!(hook.admit(), Ok(None)));
+        assert_eq!(LOOKUPS.load(Ordering::SeqCst), 0);
+        drop(taken);
+        assert!(hook.admit().is_err());
+        assert_eq!(LOOKUPS.load(Ordering::SeqCst), 1);
+        assert_eq!(FULL.in_flight.load(Ordering::SeqCst), 0);
+    }
+
+    fn logged(log: &crate::ffi::log_capture::Warnings, part: &str) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !log.fields().iter().any(|field| field.contains(part)) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no {part:?} in {:?}",
+                log.fields()
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// A name that turns out to stand for a private address is logged, not posted to.
+    #[test]
+    fn a_target_refused_in_the_background_is_logged_and_not_posted_to() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        ssrf::test_names::name("inside.webhook.invalid", |port| {
+            vec![std::net::SocketAddr::new([127, 0, 0, 1].into(), port)]
+        });
+        let log = crate::ffi::log_capture::Warnings::default();
+        let answer = tracing::subscriber::with_default(log.clone(), || {
+            notify_in_background(&json!({
+                "url": format!("http://inside.webhook.invalid:{port}/hook"),
+                "snapshot_id": "s1",
+            }))
+        });
+        assert_eq!(answer.unwrap()["accepted"], true);
+        logged(
+            &log,
+            "approval webhook not sent: target rejected: URL host 'inside.webhook.invalid' \
+             resolves to a non-public address (127.0.0.1)",
+        );
+        assert!(
+            listener.accept().is_err(),
+            "the refused target was posted to"
+        );
+    }
+
+    /// A lookup that outlasts the webhook's timeout is given up and logged. Its slot stays taken
+    /// until the lookup returns, so that no more lookups than webhooks wait at once.
+    #[test]
+    fn a_lookup_past_the_timeout_is_given_up_and_keeps_its_slot_until_it_ends() {
+        static ONE: Limit = Limit {
+            max: AtomicUsize::new(1),
+            in_flight: AtomicUsize::new(0),
+        };
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let held = std::sync::Mutex::new(held);
+        ssrf::test_names::name("slow.webhook.invalid", move |port| {
+            let _ = held.lock().unwrap().recv_timeout(Duration::from_secs(20));
+            vec![std::net::SocketAddr::new([127, 0, 0, 1].into(), port)]
+        });
+        let mut hook = Webhook::new("http://slow.webhook.invalid:9/hook", 0.1, 0, true).unwrap();
+        hook.limit = &ONE;
+        let log = crate::ffi::log_capture::Warnings::default();
+        let permit = Permit::acquire(&ONE).unwrap();
+        tracing::subscriber::with_default(log.clone(), || hook.send(permit, json!({})));
+        logged(
+            &log,
+            "approval webhook not sent: the name lookup did not end in time",
+        );
+        assert_eq!(ONE.in_flight.load(Ordering::SeqCst), 1);
+        release.send(()).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while ONE.in_flight.load(Ordering::SeqCst) != 0 {
+            assert!(std::time::Instant::now() < deadline, "the slot was kept");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 }

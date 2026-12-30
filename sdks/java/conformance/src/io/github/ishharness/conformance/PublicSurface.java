@@ -17,6 +17,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 /** The `public_surface` cases: each `probe` calls one part of the public surface; cases.json says what each observes. */
 final class PublicSurface {
@@ -32,6 +33,11 @@ final class PublicSurface {
       case "cancelled_calls" -> cancelledCalls();
       case "model_settings" -> modelSettings();
       case "debug_text_pairs" -> debugTextPairs();
+      case "handler_errors" -> handlerErrors();
+      case "lone_surrogate" -> loneSurrogate();
+      case "failing_storage_close" -> failingStorageClose();
+      case "duplicate_function_names" -> duplicateFunctionNames();
+      case "storage_without_close" -> storageWithoutClose();
       case "configuration_calls_nothing" -> configurationCallsNothing();
       default -> throw new IllegalStateException("no probe " + probe);
     };
@@ -53,6 +59,71 @@ final class PublicSurface {
   private static JsonNode debugTextPairs() {
     String text = new AgentRequestLayerResponse().withRequest(List.of(Map.of("name", "conformance-name", "value", "conformance-value"))).toString();
     return Host.F.objectNode().put("placeholder", text.contains("<redacted>")).put("name", text.contains("conformance-name")).put("value", text.contains("conformance-value"));
+  }
+
+  private static final String NOT_UNICODE = "a\ud800b";
+
+  private static IshError failedRun(Agent agent) {
+    try {
+      agent.run("x");
+    } catch (IshError error) {
+      return error;
+    }
+    throw new IllegalStateException("the run did not fail");
+  }
+
+  private static IshError raising(RuntimeException error) {
+    return failedRun(new Agent().withModelHandler((request, chunks) -> {
+      throw error;
+    }));
+  }
+
+  private static JsonNode handlerErrors() {
+    class Unreadable extends IshError {
+      Unreadable() {
+        super("", Optional.of("job_not_found"), Map.of("job_id", Host.F.textNode("job-7")));
+      }
+
+      @Override
+      public String getMessage() {
+        throw new IllegalStateException("no text");
+      }
+    }
+    class NoMessage extends RuntimeException {}
+    IshError mistyped = raising(new IshError("host refused", Optional.of("interrupted"), Map.of("stop_reason", Host.F.numberNode(7), "extra", Host.F.textNode("x"))));
+    IshError unreadable = raising(new Unreadable());
+    IshError unnamed = raising(new NoMessage());
+    ArrayNode kept = texts(Stream.of("extra", "stop_reason").filter(mistyped.getRawDetails()::containsKey).toList());
+    ObjectNode out = Host.F.objectNode();
+    out.set("mistyped", Host.F.objectNode().put("code", mistyped.getCode()).set("details", kept));
+    out.set("unreadable", Host.F.objectNode().put("code", unreadable.getCode()).put("job_id", ((JobNotFoundError) unreadable).getDetails().getJobId())
+        .put("named", unreadable.getMessage().contains("Unreadable")));
+    out.set("no_message", Host.F.objectNode().put("named", unnamed.getMessage().contains("NoMessage")));
+    return out;
+  }
+
+  private static ObjectNode seen(IshError error) {
+    return Host.F.objectNode().put("code", error.getCode()).put("message", error.getMessage());
+  }
+
+  private static JsonNode loneSurrogate() {
+    IshError request;
+    try {
+      new Agent().withModelHandler((turn, chunks) -> new ModelResponse().withContent("ok")).run(NOT_UNICODE);
+      throw new IllegalStateException("the run did not fail");
+    } catch (IshError error) {
+      request = error;
+    }
+    Tool tool = new Tool("look", "Looks.", "a: string", (arguments, cancellation) -> NOT_UNICODE);
+    Agent callTheTool = new Agent().withTools(List.of(tool)).withModelHandler((turn, chunks) -> turn.getMessages().getLast().getRole().equals("tool")
+        ? new ModelResponse().withContent("done")
+        : new ModelResponse().withToolCalls(List.of(new ToolCall().withId("call_1").withName("look").withArguments(Host.F.objectNode().put("a", "1")))));
+    ObjectNode out = Host.F.objectNode();
+    out.set("request", seen(request));
+    out.set("model_answer", seen(failedRun(new Agent().withModelHandler((turn, chunks) -> new ModelResponse().withContent(NOT_UNICODE)))));
+    out.set("tool_result", seen(failedRun(callTheTool)));
+    out.put("handler_message", raising(new IllegalStateException(NOT_UNICODE)).getMessage().contains("a\ufffdb"));
+    return out;
   }
 
   private static JsonNode modelSettings() {
@@ -114,6 +185,67 @@ final class PublicSurface {
     out.set("private", codes("private.db"));
     out.set("linked", codes("fleet.db"));
     return out;
+  }
+
+  private static JsonNode refusal(Runnable call) {
+    try {
+      call.run();
+    } catch (IshError error) {
+      return Host.F.arrayNode().add(error.getCode()).add(error.getMessage());
+    }
+    return Host.F.nullNode();
+  }
+
+  private static JsonNode duplicateFunctionNames() {
+    var listing = Map.of("jsonrpc", "2.0", "id", 1, "method", "tools/list");
+    var run = new Tool("run", "Run.", "prompt: string", (ObjectNode args, Cancellation c) -> "done");
+    var worker = new Subagent("worker", "Works.", (args, c) -> "done");
+    var server = new McpServer(new McpServerOptions());
+    var answer = Host.F.objectNode();
+    answer.set("mcp_server", refusal(() -> server.handle(listing, List.of(run, run))));
+    JsonNode listed = new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(server.handle(listing, List.of(run)));
+    answer.put("registered_after", listed.path("result").path("tools").size());
+    answer.set("http_server", refusal(() -> new HttpServer(List.of(run, run), new HttpServerOptionsInit().withPort(0))));
+    answer.set("fleet", refusal(() -> new Fleet(List.of(worker, worker), new FleetOptions())));
+    var named = new Subagent("__ish_cancel", "Works.", (args, c) -> "done");
+    answer.set("reserved_subagent", refusal(() -> new Fleet(List.of(named), new FleetOptions())));
+    var message = new A2aMessageInput().withSender("client").withRecipient("run").withPayload(Map.of());
+    answer.set("a2a_router", refusal(() -> new A2aRouter(new A2aRouterOptions()).send(message, List.of(run, run))));
+    return answer;
+  }
+
+  private static JsonNode storageWithoutClose() {
+    Persistence store = new Persistence(new PersistenceOptions().withStorage(request -> Host.F.objectNode()));
+    store.close();
+    var answer = Host.F.objectNode();
+    try {
+      store.flush();
+    } catch (IshError error) {
+      answer.put("after_close", error.getCode());
+    }
+    store.close();
+    return answer.put("closed_again", true);
+  }
+
+  private static JsonNode failingStorageClose() {
+    int[] closes = {0};
+    Persistence store = new Persistence(new PersistenceOptions().withStorage(request -> Host.F.objectNode()).withStorageClose(() -> {
+      closes[0]++;
+      throw new IllegalStateException("disk close failed");
+    }));
+    var answer = Host.F.objectNode();
+    try {
+      store.close();
+    } catch (IshError error) {
+      answer.put("code", error.getCode()).put("message", error.getMessage());
+    }
+    try {
+      store.flush();
+    } catch (IshError error) {
+      answer.put("after_close", error.getCode());
+    }
+    store.close();
+    return answer.put("closed_again", true).put("close_calls", closes[0]);
   }
 
   private static JsonNode runClaim() {

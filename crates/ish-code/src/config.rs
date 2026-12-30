@@ -216,7 +216,7 @@ pub fn known_model_limits(model: &str) -> ModelLimits {
     }
 }
 
-/// Checks an effort string for the chosen provider API (A.1's rule, from ish-models). `default` and an empty value
+/// Checks an effort string for the chosen provider API (the rule of ish-models). `default` and an empty value
 /// send no effort field.
 pub fn validate_effort(api: ProviderApi, effort: &str) -> Result<Option<String>, String> {
     let effort = effort.trim();
@@ -240,6 +240,14 @@ fn parse_positive(name: &str, value: &str) -> Result<u64, String> {
 fn pick(flag: &Option<String>, env: &dyn Fn(&str) -> Option<String>, var: &str) -> Option<String> {
     flag.clone()
         .or_else(|| env(var).filter(|value| !value.is_empty()))
+}
+
+/// The folder of `--config-dir`, else of `ISH_CONFIG_DIR`.
+pub(crate) fn config_dir(raw: &RawFlags, env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    let named = || env("ISH_CONFIG_DIR").filter(|value| !value.is_empty());
+    raw.config_dir
+        .clone()
+        .or_else(|| named().map(PathBuf::from))
 }
 
 impl RunSettings {
@@ -321,7 +329,17 @@ impl RunSettings {
         // ish-setting: images
         let table = known_model_limits(&model);
         let caller_context_window = match pick(&raw.context_window, env, "ISH_CONTEXT_WINDOW") {
-            Some(text) => Some(parse_positive("--context-window", &text)? as usize),
+            Some(text) => {
+                let window = parse_positive("--context-window", &text)?;
+                let least = ish_models::reply_limit::MIN_CONTEXT_WINDOW;
+                if window < least {
+                    return Err(format!(
+                        "--context-window must be at least {least}, got '{text}': a smaller window leaves no room \
+                         for a reply"
+                    ));
+                }
+                Some(window as usize)
+            }
             None => None,
         };
         let (context_window, context_window_source) =
@@ -426,14 +444,7 @@ impl RunSettings {
             "ISH_LOG_DIR",
         )
         .map(PathBuf::from);
-        let config_dir = pick(
-            &raw.config_dir
-                .as_ref()
-                .map(|p| p.to_string_lossy().into_owned()),
-            env,
-            "ISH_CONFIG_DIR",
-        )
-        .map(PathBuf::from);
+        let config_dir = config_dir(raw, env);
         Ok(Self {
             model,
             provider_api,

@@ -3,7 +3,6 @@ package io.github.ishharness;
 import java.util.Optional;
 import java.util.Spliterator;
 import java.util.Spliterators;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -13,7 +12,6 @@ import java.util.function.Supplier;
  */
 final class StreamLoop<T> extends Spliterators.AbstractSpliterator<T> {
   private final Supplier<Optional<T>> pull;
-  private final AtomicBoolean ended = new AtomicBoolean();
 
   /** `pull` answers the next event, or nothing at the end (Rust answers the end again when it is asked again). */
   StreamLoop(Supplier<Optional<T>> pull) {
@@ -23,7 +21,8 @@ final class StreamLoop<T> extends Spliterators.AbstractSpliterator<T> {
 
   @Override
   public boolean tryAdvance(Consumer<? super T> action) {
-    pull.get().ifPresentOrElse(action, () -> ended.set(true));
-    return !ended.get();
+    Optional<T> value = pull.get();
+    value.ifPresent(action);
+    return value.isPresent();
   }
 }

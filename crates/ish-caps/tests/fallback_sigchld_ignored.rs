@@ -3,6 +3,9 @@
 //! the setting is the whole process's.
 #![cfg(unix)]
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_caps::jobs::{CallRequest, JobController, JobsConfig};
 use std::time::Duration;
 

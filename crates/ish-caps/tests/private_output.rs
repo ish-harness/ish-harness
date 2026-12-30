@@ -1,6 +1,9 @@
 //! Stored output, shell output files and background logs are owner-only (Unix), whatever the umask.
 #![cfg(unix)]
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_caps::{LocalSandbox, ProcessGroupLauncher, ToolSelection};
 use ish_data_plane::tool_backend::ToolBackend;
 use serde_json::json;

@@ -109,6 +109,20 @@ POM = """\
           <useFile>false</useFile>
           <argLine>--enable-native-access=ALL-UNNAMED -XX:ErrorFile=target/hs_err_pid%p.log</argLine>
           <!-- a bundled copy is extracted here, never to the user's own cache folder -->
+          <!-- a key or endpoint of whoever runs the tests reaches no model provider -->
+          <excludedEnvironmentVariables>
+            <excludedEnvironmentVariable>OPENAI_API_KEY</excludedEnvironmentVariable>
+            <excludedEnvironmentVariable>AZURE_AI_KEY</excludedEnvironmentVariable>
+            <excludedEnvironmentVariable>ANTHROPIC_API_KEY</excludedEnvironmentVariable>
+            <excludedEnvironmentVariable>GEMINI_API_KEY</excludedEnvironmentVariable>
+            <excludedEnvironmentVariable>GOOGLE_API_KEY</excludedEnvironmentVariable>
+            <excludedEnvironmentVariable>TYPESAFE_API_KEY</excludedEnvironmentVariable>
+            <excludedEnvironmentVariable>JEV_API_KEY</excludedEnvironmentVariable>
+            <excludedEnvironmentVariable>OPENAI_BASE_URL</excludedEnvironmentVariable>
+            <excludedEnvironmentVariable>AZURE_AI_ENDPOINT</excludedEnvironmentVariable>
+            <excludedEnvironmentVariable>ANTHROPIC_BASE_URL</excludedEnvironmentVariable>
+            <excludedEnvironmentVariable>GEMINI_BASE_URL</excludedEnvironmentVariable>
+          </excludedEnvironmentVariables>
           <environmentVariables>
             <ISH_CACHE_DIR>${project.build.directory}/ish-cache</ISH_CACHE_DIR>
             <!-- the variables the core finds the user's data folder with (macOS, Windows, Linux): a session without a store given goes
@@ -117,6 +131,7 @@ POM = """\
             <USERPROFILE>${test.home}</USERPROFILE>
             <APPDATA>${test.home}</APPDATA>
             <XDG_DATA_HOME>${test.home}</XDG_DATA_HOME>
+            <XDG_CACHE_HOME>${test.home}/cache</XDG_CACHE_HOME>
             <ISH_CONFIG_DIR>${test.home}</ISH_CONFIG_DIR>
           </environmentVariables>
         </configuration>

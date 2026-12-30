@@ -151,6 +151,11 @@ impl JobUsageScope {
         &self.id
     }
 
+    /// Whether [`Self::end`] was called.
+    pub fn has_ended(&self) -> bool {
+        matches!(*self.spend.lock(), JobSpend::Ended(_))
+    }
+
     /// What the job has used so far, and the part of it in the launching run's totals.
     pub fn usage(&self) -> JobUsage {
         match &*self.spend.lock() {

@@ -44,6 +44,8 @@ pub use crate::persistence::SqliteWalLogger;
 use crate::types::{AgentResult, ChatMessage, MessagePart, ModelUsage, ToolCall};
 
 pub mod errors;
+#[cfg(test)]
+mod event_schemas;
 pub use errors::{
     ApprovalRequiredDetails, BudgetExceededDetails, CoreRunnerError, GuardrailViolationDetails,
     HostHandleAccessError, ModelUsageError, RunnerCheckpointError, SecurityPolicyViolationDetails,
@@ -71,6 +73,7 @@ pub mod model_adapter;
 pub mod native_agent_tools;
 pub mod presets;
 pub mod replies;
+pub mod request_members;
 pub mod resumable;
 pub mod schedule;
 pub mod stuck;
@@ -152,24 +155,14 @@ pub fn prepare_prompt(
 
 impl CoreRunner {
     pub(crate) fn validate_run_configuration(&self) -> Result<(), CoreRunnerError> {
-        if let Some(error) = self.config.guardrail_config_error.as_deref() {
-            return Err(CoreRunnerError::GuardrailConfiguration(error.to_string()));
-        }
-        if let Some(error) = self.config.cost_validation_error() {
-            return Err(CoreRunnerError::CostConfiguration(error.clone()));
-        }
+        self.config.refused_members()?;
         if let Some(error) = self
             .config
             .cost_budget_provenance_error(self.model.as_ref())
         {
             return Err(CoreRunnerError::CostConfiguration(error));
         }
-        if let Some(error) = self.config.structured_output_config_error.as_deref() {
-            return Err(CoreRunnerError::StructuredOutputConfiguration(
-                error.to_string(),
-            ));
-        }
-        Ok(())
+        self.config.refused_output_schema()
     }
 
     pub fn new(
@@ -304,6 +297,33 @@ impl CoreRunner {
         parent_span_id: Option<String>,
         on_event: Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
     ) -> Result<AgentResult, String> {
+        self.run_child(
+            trace_id,
+            system_prompt,
+            user_prompt,
+            source_data,
+            cancellation,
+            parent_trace_id,
+            parent_span_id,
+            on_event,
+        )
+        .await
+        .map_err(|error| error.to_string())
+    }
+
+    /// [`Self::run_with_source_data_parented_events`] with the failure as its type.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn run_child(
+        &self,
+        trace_id: String,
+        system_prompt: Option<String>,
+        user_prompt: String,
+        source_data: HashMap<String, String>,
+        cancellation: Option<CancellationToken>,
+        parent_trace_id: Option<String>,
+        parent_span_id: Option<String>,
+        on_event: Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
+    ) -> Result<AgentResult, CoreRunnerError> {
         let mut config = self.config.clone();
         config.initial_source_data = source_data.clone();
         config.inherited_source_data = source_data;
@@ -318,7 +338,7 @@ impl CoreRunner {
         );
         let trace_id = parent_trace_id.unwrap_or(trace_id);
         child
-            .run_with_history_events_parented(
+            .run_with_history_events_typed_parented(
                 trace_id,
                 system_prompt,
                 prompt_parts(user_prompt),
@@ -326,6 +346,7 @@ impl CoreRunner {
                 None,
                 on_event,
                 cancellation,
+                None,
                 None,
                 parent_span_id,
             )
@@ -677,35 +698,6 @@ impl CoreRunner {
             checkpoint,
             parent_context,
             None,
-        )
-        .await
-        .map_err(|error| error.to_string())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn run_with_history_events_parented(
-        &self,
-        trace_id: String,
-        system_prompt: Option<String>,
-        user_prompt: Vec<MessagePart>,
-        existing_history: Option<Vec<ChatMessage>>,
-        session_id: Option<String>,
-        on_event: Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
-        cancellation: Option<CancellationToken>,
-        checkpoint: Option<RunnerCheckpointOptions>,
-        parent_span_id: Option<String>,
-    ) -> Result<AgentResult, String> {
-        self.run_with_history_events_typed_parented(
-            trace_id,
-            system_prompt,
-            user_prompt,
-            existing_history,
-            session_id,
-            on_event,
-            cancellation,
-            checkpoint,
-            None,
-            parent_span_id,
         )
         .await
         .map_err(|error| error.to_string())

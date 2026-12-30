@@ -15,6 +15,12 @@ member of each struct type one of three states (decision of the owner, contract-
   plain     Go non-pointer + omit tag, Rust non-Option + skip_serializing_if (Python, TypeScript, C#, Java render plain as optional)
 
 `nullable` is compared where the language writes it apart from optional: TypeScript (`| null`) and Python (`| None` on a required member).
+A request member renders `plain` only when Rust either reads its empty value exactly as absence, or refuses it while absence permits
+nothing the empty value would not; it renders `optional` when the empty value is valid with another meaning, or when absence permits
+more than the empty value would. The schema declares both of the other cases (`x-ish-empty-is-a-value`: the empty value is sent; for a
+refused empty value of a `plain` member, `x-ish-empty-is-refused`), and ish-core's plain_members_tests holds Rust to it. A list or map
+of the first kind stays `plain` in the description, because its empty value can be told from an unset one; Rust's is an `Option`.
+
 There is no allowlist and no baseline.
 
 Also checked, from the same `render` flags: the class members (`classes[X].members[]`, non-host, non-positional: a positional member is a
@@ -290,7 +296,7 @@ def scan_class_members() -> dict[str, dict]:
             ty, key, omit = fm.groups()
             res["go"][(m.group(1), key)] = "required" if not omit else ("optional" if ty.startswith("*") else "plain")
     for m in re.finditer(r"^type (\w+) struct \{(.*?)^\}", go, re.S | re.M):
-        for fm in re.finditer(r"^\s+(\w+)\s+(?:\[\])?\*(\w+)\s+`json:\"-\"`", m.group(2), re.M):
+        for fm in re.finditer(r"^\s+(\w+)\s+(?:\[\])?(?:\*|core\.)(\w+)\s+`json:\"-\"`", m.group(2), re.M):
             res["go"][(m.group(1), snake(fm.group(1)))] = "optional"
     # TypeScript: `private readonly m: { a?: T; b: U; };`
     ts = all_text("typescript")

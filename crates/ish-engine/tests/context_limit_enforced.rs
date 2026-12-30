@@ -1,13 +1,16 @@
 //! The context limit holds for a provider whose tokenizer is as unhelpful as it can be: what it
 //! reported so far (four bytes a token) says nothing about the text that comes next (one byte a
-//! token). The scripted provider counts every request itself, tools and framing included, and
+//! token: a run of `#`, CJK, emoji), and an image costs the most its model documents. The scripted provider counts every request itself, tools and framing included, and
 //! refuses one whose prompt and granted reply do not fit its window, as a real one does.
+
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
 
 use async_trait::async_trait;
 use ish_data_plane::barrier::ArtifactBarrierConfig;
 use ish_data_plane::types::{ChatMessage, MessagePart, ModelResponse, StopReason, ToolCall};
 use ish_engine::{CoreRunner, RunnerConfig, ToolBackend};
-use ish_models::limits::TABLE;
+use ish_models::limits::{lookup, TABLE};
 use ish_models::reply_limit::{plan_reply_limit, summary_reply_limit, LimitInputs, ReplyLimit};
 use ish_models::{
     CallKind, ModelBackend, ModelCallOptions, ModelError, ModelEvent, ModelReply, ResolvedLimits,
@@ -16,11 +19,21 @@ use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-/// Text of this character costs one token a byte; any other text one token per four bytes.
+/// Text of this character, and any text outside ASCII, costs one token a byte; any other text one
+/// token per four bytes.
 const DENSE: char = '#';
 
+/// A one-pixel PNG, in base64.
+const TINY_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+/// What an image costs where no maximum is documented.
+const UNDOCUMENTED_IMAGE_TOKENS: u64 = 3_000;
+
 fn text_tokens(text: &str) -> u64 {
-    let dense = text.bytes().filter(|b| *b == DENSE as u8).count() as u64;
+    let dense = text
+        .bytes()
+        .filter(|b| *b == DENSE as u8 || !b.is_ascii())
+        .count() as u64;
     dense + (text.len() as u64 - dense).div_ceil(4)
 }
 
@@ -41,19 +54,29 @@ struct Adversary {
     limits: ResolvedLimits,
     /// Whether it says how many tokens a request had.
     reports_usage: bool,
-    /// Bytes of each tool result, in the order the calls are made.
-    script: Vec<(usize, bool)>,
+    /// Bytes of each tool result and what it is made of, in the order the calls are made.
+    script: Vec<(usize, &'static str)>,
     log: Arc<Mutex<Log>>,
 }
 
 impl Adversary {
     fn count(&self, history: &[ChatMessage], tools: &[Value]) -> u64 {
         let framing = u64::from(self.limits.framing_tokens_per_message.unwrap_or(32));
+        let image = self
+            .limits
+            .max_tokens_per_image
+            .map_or(UNDOCUMENTED_IMAGE_TOKENS, u64::from);
         let messages: u64 = history
             .iter()
             .map(|message| {
                 let calls = message.tool_calls.iter().flatten();
+                let images = message
+                    .content
+                    .iter()
+                    .filter(|part| matches!(part, MessagePart::Image { .. }))
+                    .count() as u64;
                 framing
+                    + images * image
                     + text_tokens(&message.text())
                     + calls
                         .map(|call| text_tokens(&call.arguments.to_string()))
@@ -125,11 +148,11 @@ impl ModelBackend for Adversary {
         let mut tool_calls = Vec::new();
         let content = if summary {
             Some(DENSE.to_string().repeat((granted / 2) as usize))
-        } else if let Some((bytes, dense)) = self.script.get(log.turns) {
+        } else if let Some((bytes, fill)) = self.script.get(log.turns) {
             tool_calls.push(ToolCall {
                 id: format!("c{}", log.turns),
                 name: "fetch".into(),
-                arguments: json!({"bytes": bytes, "dense": dense, "n": log.turns}),
+                arguments: json!({"bytes": bytes, "fill": fill, "n": log.turns}),
             });
             log.turns += 1;
             None
@@ -166,17 +189,13 @@ impl ToolBackend for Fetch {
     }
     fn schema_json(&self) -> Option<Value> {
         Some(json!({"type": "object", "properties": {
-            "bytes": {"type": "integer"}, "dense": {"type": "boolean"}, "n": {"type": "integer"}
+            "bytes": {"type": "integer"}, "fill": {"type": "string"}, "n": {"type": "integer"}
         }}))
     }
     async fn call(&self, arguments: Value) -> Result<String, String> {
-        let fill = if arguments["dense"] == true {
-            DENSE
-        } else {
-            'a'
-        };
+        let fill = arguments["fill"].as_str().unwrap_or("a");
         let bytes = arguments["bytes"].as_u64().unwrap_or(0) as usize;
-        Ok(fill.to_string().repeat(bytes))
+        Ok(fill.repeat(bytes / fill.len().max(1)))
     }
 }
 
@@ -190,69 +209,136 @@ async fn run(
     config: RunnerConfig,
     histories: &[bool],
 ) {
-    let known = limits
-        .context_window
-        .or(config.context_window_tokens.map(|w| w as u64));
     let part = window as usize / 8;
-    let script: Vec<(usize, bool)> = (0..24)
+    let script: Vec<(usize, &'static str)> = (0..24)
         .map(|n| match n {
-            9 | 17 => (window as usize / 3, true),
-            n => (part, n % 3 == 0),
+            9 | 17 => (window as usize / 3, "#"),
+            n if n % 3 == 0 => (part, "#"),
+            _ => (part, "a"),
         })
         .collect();
-    let turns = script.len();
-    let log = Arc::new(Mutex::new(Log::default()));
     for &with_history in histories {
-        *log.lock() = Log::default();
-        let model = Adversary {
-            window,
-            limits: limits.clone(),
-            reports_usage: true,
-            script: script.clone(),
-            log: log.clone(),
-        };
         let history = with_history.then(|| {
             vec![
                 ChatMessage::user("a".repeat(part)),
                 ChatMessage::with_parts("assistant", vec![MessagePart::text("#".repeat(part))]),
             ]
         });
-        let runner = CoreRunner::with_config(
-            Arc::new(model),
-            vec![Arc::new(Fetch)],
-            turns + 2,
-            ArtifactBarrierConfig::default(),
+        run_script(
+            name,
+            window,
+            limits.clone(),
             config.clone(),
-        );
-        let mut compactions = 0;
-        let result = {
-            let mut on_event = |event: ish_data_plane::types::StreamEvent| {
-                compactions += usize::from(event.event_type == "compaction");
-            };
-            runner
-                .run_with_history_streaming(
-                    format!("trace-{with_history}"),
-                    Some("system".into()),
-                    "the task".into(),
-                    history,
-                    &mut on_event,
-                )
-                .await
-                .unwrap_or_else(|error| panic!("{name}: {error}"))
+            script.clone(),
+            history,
+        )
+        .await;
+    }
+}
+
+/// A run over `script` after `history`: it compacts, and no request is over the window or counted
+/// lower than the provider counts it.
+async fn run_script(
+    name: &str,
+    window: u64,
+    limits: ResolvedLimits,
+    config: RunnerConfig,
+    script: Vec<(usize, &'static str)>,
+    history: Option<Vec<ChatMessage>>,
+) {
+    let known = limits
+        .context_window
+        .or(config.context_window_tokens.map(|w| w as u64));
+    let turns = script.len();
+    let log = Arc::new(Mutex::new(Log::default()));
+    let trace = format!("trace-{}", history.is_some());
+    let model = Adversary {
+        window,
+        limits,
+        reports_usage: true,
+        script,
+        log: log.clone(),
+    };
+    let runner = CoreRunner::with_config(
+        Arc::new(model),
+        vec![Arc::new(Fetch)],
+        turns + 2,
+        ArtifactBarrierConfig::default(),
+        config,
+    );
+    let mut compactions = 0;
+    let result = {
+        let mut on_event = |event: ish_data_plane::types::StreamEvent| {
+            compactions += usize::from(event.event_type == "compaction");
         };
-        assert_eq!(result.content, "done", "{name}");
-        assert_eq!(result.stop_reason, StopReason::EndTurn, "{name}");
-        assert!(compactions >= 1, "{name}: the run outgrows its window");
-        let log = log.lock();
-        assert_eq!(log.turns, turns, "{name}");
-        if known.is_some() {
-            assert_eq!(log.refused, 0, "{name}: no request is over the window");
-            assert_eq!(log.undercounted, 0, "{name}: every count is an upper bound");
-        }
-        assert!(
-            log.requests.iter().any(|(_, summary)| *summary),
-            "{name}: summaries are held to the limit too"
-        );
+        runner
+            .run_with_history_streaming(
+                trace,
+                Some("system".into()),
+                "the task".into(),
+                history,
+                &mut on_event,
+            )
+            .await
+            .unwrap_or_else(|error| panic!("{name}: {error}"))
+    };
+    assert_eq!(result.content, "done", "{name}");
+    assert_eq!(result.stop_reason, StopReason::EndTurn, "{name}");
+    assert!(compactions >= 1, "{name}: the run outgrows its window");
+    let log = log.lock();
+    assert_eq!(log.turns, turns, "{name}");
+    if known.is_some() {
+        assert_eq!(log.refused, 0, "{name}: no request is over the window");
+        assert_eq!(log.undercounted, 0, "{name}: every count is an upper bound");
+    }
+    assert!(
+        log.requests.iter().any(|(_, summary)| *summary),
+        "{name}: summaries are held to the limit too"
+    );
+}
+
+/// Images, CJK text and emoji, in the caller's history and in the tool results: each is counted no
+/// lower than the provider counts it, at a documented cost per image and at an undocumented one.
+#[tokio::test]
+async fn images_cjk_and_emoji_are_counted_no_lower_than_the_provider_counts() {
+    const WINDOW: u64 = 131_072;
+    let part = WINDOW as usize / 8;
+    let script: Vec<(usize, &'static str)> = (0..24)
+        .map(|n| (part, ["\u{6f22}", "\u{1f600}", "a"][n % 3]))
+        .collect();
+    let history = vec![
+        ChatMessage::with_parts(
+            "user",
+            std::iter::once(MessagePart::text("\u{6f22}".repeat(part / 6)))
+                .chain((0..8).map(|_| MessagePart::image("image/png", TINY_PNG)))
+                .collect(),
+        ),
+        ChatMessage::with_parts(
+            "assistant",
+            vec![MessagePart::text("\u{1f600}".repeat(part / 8))],
+        ),
+    ];
+    for model in ["claude-opus-4-7", "claude-haiku-4-5", "gpt-5"] {
+        let entry = lookup(model).expect("a model of the table");
+        let limits = ResolvedLimits {
+            context_window: Some(WINDOW),
+            reply_limit: Some(8_192),
+            requires_reply_limit: entry.provider == "anthropic",
+            framing_tokens_per_message: entry.framing_tokens_per_message,
+            max_tokens_per_image: entry.images.and_then(|images| images.max_tokens_per_image),
+            image_limits: entry.images,
+            images: true,
+            ..ResolvedLimits::default()
+        };
+        run_script(
+            model,
+            WINDOW,
+            limits,
+            RunnerConfig::default(),
+            script.clone(),
+            Some(history.clone()),
+        )
+        .await;
     }
 }
 
@@ -274,7 +360,7 @@ async fn run_of_text(
         window: window as u64,
         limits: ResolvedLimits::default(),
         reports_usage,
-        script: vec![(bytes, false); turns],
+        script: vec![(bytes, "a"); turns],
         log: log.clone(),
     };
     let config = RunnerConfig {
@@ -320,6 +406,65 @@ async fn a_run_whose_provider_reports_no_usage_stays_in_the_window_and_says_so_o
     assert!(summaries.count() >= 1);
     let missing = warnings.iter().filter(|code| *code == "usage_missing");
     assert_eq!(missing.count(), 1, "{warnings:?}");
+}
+
+/// A system prompt with its instructions and a task of 30 KB together, a quarter of a 32k window:
+/// every request holds them whole, the first one is granted the full reply limit, and the run
+/// compacts what comes after them and ends.
+#[tokio::test]
+async fn a_run_with_a_mandatory_part_of_30_kb_compacts_and_ends() {
+    const PART: usize = 10 * 1024;
+    const MANDATORY: u64 = 3 * PART as u64 / 4; // in tokens, four bytes each
+    let log = Arc::new(Mutex::new(Log::default()));
+    let model = Adversary {
+        window: 32_768,
+        limits: ResolvedLimits::default(),
+        reports_usage: true,
+        script: vec![(4_000, "a"); 30],
+        log: log.clone(),
+    };
+    let config = RunnerConfig {
+        context_window_tokens: Some(32_768),
+        context_max_output_tokens: Some(8_192),
+        ..RunnerConfig::default()
+    };
+    let runner = CoreRunner::with_config(
+        Arc::new(model),
+        vec![Arc::new(Fetch)],
+        32,
+        ArtifactBarrierConfig::default(),
+        config,
+    );
+    let system = format!("{}\n{}", "s".repeat(PART), "i".repeat(PART));
+    let mut compactions = 0;
+    let result = {
+        let mut on_event = |event: ish_data_plane::types::StreamEvent| {
+            compactions += usize::from(event.event_type == "compaction");
+        };
+        runner
+            .run_with_history_streaming(
+                "mandatory".into(),
+                Some(system),
+                "t".repeat(PART),
+                None,
+                &mut on_event,
+            )
+            .await
+            .unwrap()
+    };
+    assert_eq!(result.content, "done");
+    assert_eq!(result.stop_reason, StopReason::EndTurn);
+    assert!(
+        compactions >= 1,
+        "30 results outgrow what the window has left"
+    );
+    let log = log.lock();
+    assert_eq!((log.turns, log.refused, log.undercounted), (30, 0, 0));
+    let (first, _) = log.prompts[0];
+    assert_eq!(log.requests[0].0 - first, 8_192, "the reply limit granted");
+    for (prompt, _) in &log.prompts {
+        assert!(*prompt >= MANDATORY, "{prompt}: the mandatory part is cut");
+    }
 }
 
 /// Text the provider has not counted yet is taken at a token a byte. Ordinary text has four bytes a

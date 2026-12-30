@@ -1,5 +1,8 @@
 //! Behaviour of the generated Rust SDK against the in-process core.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_harness::errors::Error;
 use ish_harness::types::{
     AgentRunRequest, ChatMessage, ContextSetRequest, EvalAssertRequest, HostModelRequest,
@@ -130,6 +133,7 @@ fn an_agent_run_serves_host_tools_and_a_host_model() {
 fn a_failing_host_tool_reports_its_own_message() {
     let seen = Arc::new(Mutex::new(Vec::<String>::new()));
     let sink = seen.clone();
+    let results = seen.clone();
     let fail = Tool::new(
         "echo",
         "Echo.",
@@ -137,7 +141,7 @@ fn a_failing_host_tool_reports_its_own_message() {
         |_: Map<String, Json>, _: Cancellation| -> Result<Json, Error> {
             Err(Error::new(
                 "the tool failed",
-                Some("tool_failed"),
+                None,
                 serde_json::Map::new(),
                 None,
             ))
@@ -159,14 +163,20 @@ fn a_failing_host_tool_reports_its_own_message() {
                 sink.lock().unwrap().push(text);
             }
             if seen.lock().unwrap().is_empty() {
-                let call: ToolCall =
-                    serde_json::from_value(json!({"id": "c", "name": "echo", "arguments": {}}))
-                        .unwrap();
+                let call: ToolCall = serde_json::from_value(
+                    json!({"id": "c", "name": "echo", "arguments": {"text": "hi"}}),
+                )
+                .unwrap();
                 return Ok(ModelResponse::new().tool_calls([call]));
             }
             Ok(ModelResponse::new().content("done"))
         });
     agent.run("go").unwrap();
+    let results = results.lock().unwrap();
+    assert!(
+        results.iter().any(|text| text.contains("the tool failed")),
+        "the model was not told the tool's message: {results:?}"
+    );
 }
 
 #[test]
@@ -195,14 +205,11 @@ fn an_error_is_its_class_with_typed_details() {
 }
 
 #[test]
-fn a_code_outside_the_catalogue_is_the_catalogues_malformed_envelope() {
+fn a_code_outside_the_catalogue_is_kept_with_its_message() {
     let error = Error::new("other", Some("no_such_code"), serde_json::Map::new(), None);
-    assert_eq!(error.code(), Some("envelope_malformed"));
-    assert_eq!(
-        error.message(),
-        "the native answer is not a valid ISH envelope"
-    );
-    assert!(!matches!(error, Error::Ish(_)));
+    assert_eq!(error.code(), Some("no_such_code"));
+    assert_eq!(error.message(), "other");
+    assert!(matches!(error, Error::Ish(_)));
 }
 
 #[test]
@@ -294,26 +301,40 @@ fn a_member_the_class_carries_reaches_the_call_when_the_request_does_not_set_it(
 
 #[test]
 fn an_extra_key_is_sent_as_given_and_reaches_rusts_request() {
-    use ish_harness::types::ScratchpadSetRequest;
-    let scratch = Scratchpad::new(ScratchpadOptions::new()).unwrap();
-    // `extra` is sent as a member of the request: Rust writes its keys beside the known ones and refuses a collision
-    let mut request = ScratchpadSetRequest::new();
-    request.extra.insert("key".into(), json!("collides"));
-    let error = scratch
-        .set_with("k", json!(1), request)
+    use ish_harness::types::PlanStepUpdate;
+    let plan = Plan::new().unwrap();
+    // `extra` is sent as a member of the value: Rust writes its keys beside the known ones and refuses a collision
+    let step = |key: &str| {
+        let mut step = PlanStepUpdate::new().id("s1").title("t");
+        step.extra.insert(key.into(), json!("x"));
+        step
+    };
+    plan.update_steps([step("caller_member")]).unwrap();
+    let error = plan
+        .update_steps([step("title")])
         .expect_err("a key of extra that is a known member is refused");
     assert_eq!(error.code(), Some("invalid_argument"));
 }
 
 #[test]
-fn members_no_type_member_knows_become_the_requests_extra_and_are_sent_nested() {
-    use ish_harness::types::ContextToolActionRequest;
-    let request: ContextToolActionRequest =
-        serde_json::from_value(json!({"tool": "get", "key": "k", "value": 1})).unwrap();
-    assert_eq!(request.extra.get("key"), Some(&json!("k")));
-    let sent = serde_json::to_value(&request).unwrap();
-    assert_eq!(sent["extra"], json!({"key": "k", "value": 1}));
-    assert!(sent.get("key").is_none());
+fn members_no_type_member_knows_are_written_back_where_they_were_and_are_not_extra() {
+    use ish_harness::types::PlanStepUpdate;
+    let step: PlanStepUpdate =
+        serde_json::from_value(json!({"id": "s1", "key": "k", "extra": {"value": 1}})).unwrap();
+    assert_eq!(step.extra.get("key"), None);
+    assert_eq!(step.extra.get("value"), Some(&json!(1)));
+    let sent = serde_json::to_value(&step).unwrap();
+    assert_eq!(sent["key"], json!("k"));
+    assert_eq!(sent["extra"], json!({"value": 1}));
+}
+
+#[test]
+fn a_null_extra_read_from_json_is_no_extra() {
+    use ish_harness::types::PlanStepUpdate;
+    let step: PlanStepUpdate =
+        serde_json::from_value(json!({"id": "s1", "title": "t", "extra": null})).unwrap();
+    assert!(step.extra.is_empty());
+    Plan::new().unwrap().update_steps([step]).unwrap();
 }
 
 #[test]
@@ -341,5 +362,5 @@ fn the_ish_error_takes_the_message_code_details_and_cause_like_the_error() {
     let error = ish_harness::errors::IshError::new("plain", None, serde_json::Map::new(), None);
     assert_eq!(error.message(), "plain");
     assert_eq!(error.code(), None);
-    assert!(error.raw_details().is_empty());
+    assert!(error.raw_details().unwrap().is_empty());
 }

@@ -6,6 +6,9 @@
 //! `SKIP mcp_http_transport:` and passes, except in CI (`CI` set), where it fails. The cases use
 //! no POSIX shell and run on Windows too.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 #[path = "support/python.rs"]
 mod support;
 
@@ -149,6 +152,7 @@ class Handler(BaseHTTPRequestHandler):
         if mode in STRICT and method == "notifications/initialized":
             if session != issued[0]:
                 if mode == "slow_initialized":
+                    log({"initializing": session})
                     time.sleep(1.5)
                 if mode == "initialized_fails" and not initialized_refused:
                     initialized_refused = True
@@ -874,7 +878,20 @@ async fn a_new_session_is_used_only_after_notifications_initialized_was_accepted
         let client = client.clone();
         tokio::spawn(async move { client.list_tools().await })
     };
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    // Call only while the new session's notification is being answered.
+    let begun = std::time::Instant::now();
+    while !fake
+        .log()
+        .iter()
+        .any(|entry| entry["initializing"] == "sess-2")
+    {
+        assert!(
+            begun.elapsed() < Duration::from_secs(30),
+            "{:?}",
+            fake.log()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     assert_eq!(call(&client, "fresh").await.unwrap(), "ok");
     assert_eq!(listing.await.unwrap().unwrap().len(), 1);
     client.close().await;

@@ -118,6 +118,93 @@ class StreamOutcomeTest {
     }
   }
 
+  /** A subscriber that records what it is told, asking for `demands` in turn. */
+  private static final class Recording implements Flow.Subscriber<StreamEvent> {
+    final List<StreamEvent> events = new ArrayList<>();
+    final CompletableFuture<Throwable> ended = new CompletableFuture<>();
+    private final long[] demands;
+    private final Runnable onEvent;
+    Flow.Subscription subscription;
+
+    Recording(Runnable onEvent, long... demands) {
+      this.onEvent = onEvent;
+      this.demands = demands;
+    }
+
+    @Override
+    public void onSubscribe(Flow.Subscription subscription) {
+      this.subscription = subscription;
+      for (long n : demands) {
+        subscription.request(n);
+      }
+    }
+
+    @Override
+    public void onNext(StreamEvent item) {
+      events.add(item);
+      onEvent.run();
+    }
+
+    @Override
+    public void onError(Throwable error) {
+      ended.complete(error);
+    }
+
+    @Override
+    public void onComplete() {
+      ended.complete(null);
+    }
+  }
+
+  private static Agent answeringAgent() {
+    return new Agent().withModelHandler((request, sink) -> new ModelResponse().withContent("done"));
+  }
+
+  private static Throwable told(AgentStream stream, long... demands) throws Exception {
+    Recording recording = new Recording(() -> {}, demands);
+    stream.aiter().subscribe(recording);
+    return recording.ended.get(30, TimeUnit.SECONDS);
+  }
+
+  @Test
+  void demandBeyondTheLargestCountStaysTheLargestCount() throws Exception {
+    try (AgentStream stream = answeringAgent().stream("x")) {
+      assertEquals(null, told(stream, Long.MAX_VALUE, Long.MAX_VALUE));
+    }
+  }
+
+  @Test
+  void demandThatIsNotPositiveIsRefusedByRust() throws Exception {
+    for (long[] demands : new long[][] {{0}, {-5}, {1, -5}}) {
+      try (AgentStream stream = answeringAgent().stream("x")) {
+        Throwable error = told(stream, demands);
+        assertTrue(error instanceof IshError, String.valueOf(error));
+        assertEquals("invalid_argument", ((IshError) error).getCode());
+      }
+    }
+  }
+
+  @Test
+  void closingTheStreamInsideOnNextStillEndsTheSubscriber() throws Exception {
+    try (AgentStream stream = answeringAgent().stream("x")) {
+      Recording recording = new Recording(stream::close, Long.MAX_VALUE);
+      stream.aiter().subscribe(recording);
+      assertEquals(null, recording.ended.get(30, TimeUnit.SECONDS));
+      assertEquals(1, recording.events.size());
+    }
+  }
+
+  @Test
+  void aClosedStreamAnswersItsPullsAndSubscribersWithoutThrowing() throws Exception {
+    AgentStream stream = answeringAgent().stream("x");
+    stream.close();
+    CompletableFuture<?> pulled = stream.nextAsync();
+    pulled.handle((event, error) -> null).get(30, TimeUnit.SECONDS);
+    Recording recording = new Recording(() -> {}, 1);
+    stream.aiter().subscribe(recording);
+    recording.ended.handle((end, error) -> null).get(30, TimeUnit.SECONDS);
+  }
+
   @Test
   void aCancelledStreamedRunEndsTheLoopAndItsResultIsCancelled() {
     Cancellation cancellation = new Cancellation();

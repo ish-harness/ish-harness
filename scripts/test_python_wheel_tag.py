@@ -12,7 +12,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import check_sdist_wheel  # noqa: E402
 
-TEMPLATE = HERE.parent / "sdks/generator/emit/python/hatch_build.py.txt"
+HOOK = HERE.parent / "sdks/python/hatch_build.py"  # generated: run sdks/generator/generate.py first
 
 
 def build_data(root: pathlib.Path) -> dict:
@@ -24,7 +24,7 @@ def build_data(root: pathlib.Path) -> dict:
     modules = {"hatchling.builders.hooks.plugin.interface": interface, "packaging.tags": tags}
     with mock.patch.dict(sys.modules, modules), mock.patch.dict("os.environ", {"ISH_WHEEL_PLATFORM": ""}):
         namespace: dict = {}
-        exec(compile(TEMPLATE.read_text(encoding="utf-8"), str(TEMPLATE), "exec"), namespace)
+        exec(compile(HOOK.read_text(encoding="utf-8"), str(HOOK), "exec"), namespace)
         hook = namespace["NativeLibraryHook"]()
         hook.root = str(root)
         data: dict = {}

@@ -282,6 +282,8 @@ var simpleKinds = map[string]func(*IshClient, map[string]any) (map[string]any, e
 	"function_answers_later":      simpleFunctionAnswersLater,
 	"agent_borrows_context":       simpleAgentBorrowsContext,
 	"agent_skill_paths":           simpleAgentSkillPaths,
+	"tool_skill_catalog":          simpleToolSkillCatalog,
+	"eval_suite_store":            simpleEvalSuiteStore,
 	"facade_required_positional":  simpleFacadeRequiredPositional,
 	"facade_bare_result":          simpleFacadeBareResult,
 	"mailbox_path":                simpleMailboxPath,
@@ -624,6 +626,70 @@ func simpleAgentSkillPaths(_ *IshClient, testCase map[string]any) (map[string]an
 	}, nil
 }
 
+func simpleToolSkillCatalog(_ *IshClient, testCase map[string]any) (map[string]any, error) {
+	var tools []ish.Tool
+	for _, name := range []string{"shut", "open"} {
+		catalog, err := ish.NewSkills()
+		if err != nil {
+			return nil, err
+		}
+		defer catalog.Close()
+		if err := catalog.Register("deploy", "---\nname: deploy\ndescription: d\n---\nbody"); err != nil {
+			return nil, err
+		}
+		if name == "open" {
+			if _, err := catalog.Activate("deploy"); err != nil {
+				return nil, err
+			}
+		}
+		tools = append(tools, ish.Tool{Name: name, Description: name, Parameters: "city: string", RequiresSkill: new("deploy"), Skills: catalog,
+			Function: func(map[string]any, *ish.Cancellation) (any, error) { return "x", nil }})
+	}
+	model := &simpleScripted{}
+	agent := ish.Agent{Tools: tools, ModelHandler: model.handle}
+	if _, err := agent.Run(simplePrompt(testCase)); err != nil {
+		return nil, err
+	}
+	offered := map[string]bool{}
+	for _, name := range model.tools[0] {
+		offered[name] = true
+	}
+	return map[string]any{"shut_offered": offered["shut"], "open_offered": offered["open"]}, nil
+}
+
+func simpleEvalSuiteStore(_ *IshClient, _ map[string]any) (map[string]any, error) {
+	store, err := ish.NewPersistence(ish.PersistenceOptions{Mode: new(types.WalModeMemory)})
+	if err != nil {
+		return nil, err
+	}
+	defer store.Close()
+	cases := []types.EvalArtifactCase{{ID: "only", Observed: new(any(map[string]any{"content": "one"})),
+		Expected: new(any(map[string]any{"expected_output_contains": "one"}))}}
+	suite, err := ish.Evaluation.BuildSuiteWith(cases, types.EvalSuiteRequest{Persistence: store, RunID: new("suite-1")})
+	if err != nil {
+		return nil, err
+	}
+	stored, err := ish.Evaluation.LoadRunWith("suite-1", types.EvalRunGetRequest{Persistence: store})
+	if err != nil {
+		return nil, err
+	}
+	ids := func(results []types.CaseResult) []any {
+		out := []any{}
+		for _, result := range results {
+			out = append(out, result.ID)
+		}
+		return out
+	}
+	var built, loaded []types.CaseResult
+	if suite.Cases != nil {
+		built = *suite.Cases
+	}
+	if stored != nil {
+		loaded = stored.Cases
+	}
+	return map[string]any{"suite_case_ids": ids(built), "stored_case_ids": ids(loaded)}, nil
+}
+
 func simpleSandboxOf(testCase map[string]any) (*ish.Sandbox, error) {
 	return ish.NewSandbox(ish.SandboxOptions{RootDir: new(simpleStorage(testCase))})
 }
@@ -825,6 +891,21 @@ func simpleStoreWarnings(_ *IshClient, testCase map[string]any) (map[string]any,
 		return found, err
 	}
 	results := map[string]any{}
+	linked, err := ish.NewPersistence(ish.PersistenceOptions{Path: filepath.Join(folder, "persistence.db")})
+	if err != nil {
+		return nil, err
+	}
+	defer linked.Close()
+	changed, err := linked.Warnings()
+	if err != nil {
+		return nil, err
+	}
+	if len(changed) > 0 { // what is read is the caller's own: the next read is whole
+		changed[0].Code = ""
+	}
+	if results["persistence_read_again"], err = codes(linked.Warnings()); err != nil {
+		return nil, err
+	}
 	for key, name := range map[string]string{"persistence_private": "private.db", "persistence": "persistence.db"} {
 		store, err := ish.NewPersistence(ish.PersistenceOptions{Path: filepath.Join(folder, name)})
 		if err != nil {
@@ -844,7 +925,7 @@ func simpleStoreWarnings(_ *IshClient, testCase map[string]any) (map[string]any,
 		return nil, err
 	}
 	server, err := ish.NewControlPlaneServer(ish.ControlPlaneServerOptions{
-		Port: 0, Workspace: folder, DatabasePath: new("control.sqlite3"), AdminApiKey: "conformance-admin-key-0123456789abcdef",
+		Port: 0, Workspace: new(folder), DatabasePath: new("control.sqlite3"), AdminApiKey: new("conformance-admin-key-0123456789abcdef"),
 	})
 	if err != nil {
 		return nil, err
@@ -950,7 +1031,7 @@ func simpleSideEffectIdempotency(client *IshClient, _ map[string]any) (map[strin
 	if err != nil {
 		return nil, err
 	}
-	handle, err := persistence.PersistenceHandle()
+	handle, err := core.HandleOf(persistence)
 	if err != nil {
 		return nil, err
 	}
@@ -1191,11 +1272,11 @@ func simpleOptionalFunctionOption(_ *IshClient, testCase map[string]any) (map[st
 	if err != nil {
 		return nil, err
 	}
-	uncancelled, err := agent.RunWith(simplePrompt(testCase), types.AgentRunRequest{Cancellation: ish.NewCancellation()})
+	uncancelled, err := agent.RunWith(simplePrompt(testCase), types.AgentRunRequest{Cancellation: must(ish.NewCancellation())})
 	if err != nil {
 		return nil, err
 	}
-	cancelled := ish.NewCancellation()
+	cancelled := must(ish.NewCancellation())
 	cancelled.Cancel()
 	cancelledRun, cancelledErr := agent.RunWith(simplePrompt(testCase), types.AgentRunRequest{Cancellation: cancelled})
 	if cancelledErr != nil {
@@ -1342,9 +1423,9 @@ func simpleFirstUseError(_ *IshClient, testCase map[string]any) (map[string]any,
 
 // simpleCatalogued reports whether code is in the SDK's error catalogue (it maps to a typed error, not the base error).
 func simpleCatalogued(code string) bool {
-	// An uncatalogued code becomes the catalogue's envelope_malformed error, so a catalogued code is one the error keeps.
-	coded, ok := iserrors.NewError("", &code, nil, nil).(interface{ Code() *string })
-	return ok && coded.Code() != nil && *coded.Code() == code
+	// A catalogued code has its own error type; any other code is the base error.
+	_, plain := iserrors.NewError("", &code, nil, nil).(*iserrors.Error)
+	return !plain
 }
 
 // simpleFilledMembers is "a filled member is never shown": every case of filled_members.json (the only input; nothing per type here). The

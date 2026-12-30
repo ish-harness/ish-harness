@@ -45,7 +45,8 @@ def test_the_description_yields_every_kind_of_feature() -> None:
     assert "error:invalidargument" in features and "error:ish" in features  # one error class per type, and the base
     assert "fromname" in features["modelconfig"]["once"]  # a string shorthand has its constructor from the string
     # contract section 23: `extra` only where api.json says "send"; a type that only keeps unknown members must not declare it
-    assert "extra" in features["a2aendpointregisterrequest"]["fields"]
+    assert "extra" in features["planstepupdate"]["fields"]
+    assert "extra" not in features["a2aendpointregisterrequest"]["fields"]  # a request is closed
     assert "extra" not in features["a2aclearresponse"]["fields"]
     assert "modelchunks" in features and "agentstream" in features  # the runtime's own types
 

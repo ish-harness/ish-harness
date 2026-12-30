@@ -1,4 +1,5 @@
 use super::handles::{ApprovalSessionState, UniversalHandleRegistry};
+use super::persistence::{text, time_or_now};
 use ish_data_plane::approvals::RunSpent;
 use parking_lot::Mutex as ParkingMutex;
 use serde_json::{json, Value};
@@ -26,6 +27,29 @@ fn snapshot_payload(args: &Value) -> Result<String, String> {
         ));
     }
     Ok(text)
+}
+
+fn flag(args: &Value, field: &str) -> Result<Option<bool>, String> {
+    super::c_api::typed_option(args, field, "a boolean", Value::as_bool)
+}
+
+/// The revision the caller expects, if it names one: never dropped for being of the wrong type.
+fn revision(args: &Value) -> Result<Option<i64>, String> {
+    super::c_api::typed_option(args, "expected_revision", "an integer", Value::as_i64)
+}
+
+/// `result`, whose failure is the caller's mistake when the store does not hold the snapshot it was asked for.
+fn of_a_held_snapshot<T>(
+    logger: &crate::storage::SqliteWalLogger,
+    snapshot_id: &str,
+    result: Result<T, String>,
+) -> Result<T, String> {
+    result.map_err(
+        |error| match logger.get_snapshot_with_revision(snapshot_id) {
+            Ok(None) => crate::ffi::invalid_argument(error),
+            _ => error,
+        },
+    )
 }
 
 pub(super) fn dispatch(
@@ -65,26 +89,26 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             let snapshot_id = args
                 .get("snapshot_id")
                 .and_then(Value::as_str)
-                .ok_or("snapshot_id is required")?;
-            let verify_environment = args
-                .get("verify_environment")
-                .and_then(Value::as_bool)
-                .unwrap_or(true);
-            let on_drift = args
-                .get("on_drift")
-                .and_then(Value::as_str)
-                .unwrap_or("warn");
-            let base_dir = args.get("base_dir").and_then(Value::as_str).unwrap_or(".");
-            let inspection = crate::engine::approval_resume::ApprovalResumeSession::inspect(
+                .ok_or_else(|| crate::ffi::invalid_argument("snapshot_id is required"))?;
+            let verify_environment = flag(args, "verify_environment")?.unwrap_or(true);
+            let on_drift = text(args, "on_drift")?.unwrap_or("warn");
+            crate::engine::approval_resume::ApprovalResumeSession::check_on_drift(on_drift)
+                .map_err(crate::ffi::invalid_argument)?;
+            let base_dir = text(args, "base_dir")?.unwrap_or(".");
+            let inspection = of_a_held_snapshot(
                 &logger,
                 snapshot_id,
-                verify_environment,
-                on_drift,
-                base_dir,
+                crate::engine::approval_resume::ApprovalResumeSession::inspect(
+                    &logger,
+                    snapshot_id,
+                    verify_environment,
+                    on_drift,
+                    base_dir,
+                ),
             )?;
             Ok(json!({
                 "snapshot": inspection.snapshot,
@@ -99,24 +123,30 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?
                 .clone();
             let snapshot_id = args
                 .get("snapshot_id")
                 .and_then(Value::as_str)
-                .ok_or("snapshot_id is required")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("snapshot_id is required"))?;
             if snapshot_id.trim().is_empty() {
-                return Err("snapshot_id must not be empty".into());
+                return Err(crate::ffi::invalid_argument(
+                    "snapshot_id must not be empty",
+                ));
             }
-            let expected_revision = args.get("expected_revision").and_then(Value::as_i64);
+            let expected_revision = revision(args)?;
             let approved = super::approved(args)?;
-            let feedback = args.get("feedback").and_then(Value::as_str);
-            let session = crate::engine::approval_resume::ApprovalResumeSession::begin(
-                logger,
+            let feedback = text(args, "feedback")?;
+            let session = of_a_held_snapshot(
+                &logger,
                 snapshot_id,
-                expected_revision,
-                approved,
-                feedback,
+                crate::engine::approval_resume::ApprovalResumeSession::begin(
+                    logger.clone(),
+                    snapshot_id,
+                    expected_revision,
+                    approved,
+                    feedback,
+                ),
             )?;
             Ok(json!({
                 "snapshot": session.snapshot,
@@ -130,33 +160,37 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             let snapshot_id = args
                 .get("snapshot_id")
                 .and_then(Value::as_str)
-                .ok_or("snapshot_id is required")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("snapshot_id is required"))?;
             let expected_revision = args
                 .get("expected_revision")
                 .and_then(Value::as_i64)
-                .ok_or("expected_revision is required")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("expected_revision is required"))?;
             let claim_token = args
                 .get("claim_token")
                 .and_then(Value::as_str)
-                .ok_or("claim_token is required")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("claim_token is required"))?;
             let approved = super::approved(args)?;
             let history = serde_json::from_value::<Vec<crate::types::ChatMessage>>(
-                args.get("history").cloned().ok_or("history is required")?,
+                args.get("history")
+                    .cloned()
+                    .ok_or_else(|| crate::ffi::invalid_argument("history is required"))?,
             )
-            .map_err(|error| format!("Invalid resumed history: {error}"))?;
+            .map_err(|error| {
+                crate::ffi::invalid_argument(format!("Invalid resumed history: {error}"))
+            })?;
             let saved =
-                crate::engine::approval_resume::ApprovalResumeSession::save_claimed_progress_snapshot(
+                of_a_held_snapshot(&logger, snapshot_id, crate::engine::approval_resume::ApprovalResumeSession::save_claimed_progress_snapshot(
                     &logger,
                     snapshot_id,
                     expected_revision,
                     claim_token,
                     approved,
                     &history,
-                )?;
+                ))?;
             let (revision, snapshot) = saved
                 .map(|(revision, snapshot)| (Some(revision), Some(snapshot)))
                 .unwrap_or((None, None));
@@ -167,19 +201,18 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             let snapshot_id = args
                 .get("snapshot_id")
                 .and_then(Value::as_str)
-                .ok_or("snapshot_id is required")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("snapshot_id is required"))?;
             let claim_token = args
                 .get("claim_token")
                 .and_then(Value::as_str)
-                .ok_or("claim_token is required")?;
-            let status = args
-                .get("status")
-                .and_then(Value::as_str)
-                .unwrap_or("completed");
+                .ok_or_else(|| crate::ffi::invalid_argument("claim_token is required"))?;
+            let status = text(args, "status")?.unwrap_or("completed");
+            crate::engine::approval_resume::ApprovalResumeSession::check_claim_status(status)
+                .map_err(crate::ffi::invalid_argument)?;
             let finished = crate::engine::approval_resume::ApprovalResumeSession::finish_claim(
                 &logger,
                 snapshot_id,
@@ -196,21 +229,27 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?
                 .clone();
             let snapshot_id = args
                 .get("snapshot_id")
                 .and_then(Value::as_str)
-                .ok_or("snapshot_id is required")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("snapshot_id is required"))?;
             if snapshot_id.trim().is_empty() {
-                return Err("snapshot_id must not be empty".into());
+                return Err(crate::ffi::invalid_argument(
+                    "snapshot_id must not be empty",
+                ));
             }
-            let session = crate::engine::approval_resume::ApprovalResumeSession::begin(
-                logger.clone(),
+            let session = of_a_held_snapshot(
+                &logger,
                 snapshot_id,
-                args.get("expected_revision").and_then(Value::as_i64),
-                super::approved(args)?,
-                args.get("feedback").and_then(Value::as_str),
+                crate::engine::approval_resume::ApprovalResumeSession::begin(
+                    logger.clone(),
+                    snapshot_id,
+                    revision(args)?,
+                    super::approved(args)?,
+                    text(args, "feedback")?,
+                ),
             )?;
             let id = super::next_handle("approval_session");
             let state = approval_session_state(&session, false);
@@ -238,9 +277,13 @@ pub(super) fn dispatch(
                 return Err("Approval resume claim is already finished".into());
             }
             let history = serde_json::from_value::<Vec<crate::types::ChatMessage>>(
-                args.get("history").cloned().ok_or("history is required")?,
+                args.get("history")
+                    .cloned()
+                    .ok_or_else(|| crate::ffi::invalid_argument("history is required"))?,
             )
-            .map_err(|error| format!("Invalid resumed history: {error}"))?;
+            .map_err(|error| {
+                crate::ffi::invalid_argument(format!("Invalid resumed history: {error}"))
+            })?;
             let snapshot_id = state.session.plan.snapshot_id.clone();
             let saved =
                 crate::engine::approval_resume::ApprovalResumeSession::save_claimed_progress_snapshot(
@@ -266,10 +309,9 @@ pub(super) fn dispatch(
             if state.finished {
                 return Err("Approval resume claim is already finished".into());
             }
-            let status = args
-                .get("status")
-                .and_then(Value::as_str)
-                .unwrap_or("completed");
+            let status = text(args, "status")?.unwrap_or("completed");
+            crate::engine::approval_resume::ApprovalResumeSession::check_claim_status(status)
+                .map_err(crate::ffi::invalid_argument)?;
             let finished = crate::engine::approval_resume::ApprovalResumeSession::finish_claim(
                 &state.logger,
                 &state.session.plan.snapshot_id,
@@ -282,16 +324,19 @@ pub(super) fn dispatch(
         "approval.resume.session.inspect" => {
             let state = approval_session(args, reg)?;
             let state = state.lock();
-            let inspection = crate::engine::approval_resume::ApprovalResumeSession::inspect(
+            let on_drift = text(args, "on_drift")?.unwrap_or("warn");
+            crate::engine::approval_resume::ApprovalResumeSession::check_on_drift(on_drift)
+                .map_err(crate::ffi::invalid_argument)?;
+            let inspection = of_a_held_snapshot(
                 &state.logger,
                 &state.session.plan.snapshot_id,
-                args.get("verify_environment")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(true),
-                args.get("on_drift")
-                    .and_then(Value::as_str)
-                    .unwrap_or("warn"),
-                args.get("base_dir").and_then(Value::as_str).unwrap_or("."),
+                crate::engine::approval_resume::ApprovalResumeSession::inspect(
+                    &state.logger,
+                    &state.session.plan.snapshot_id,
+                    flag(args, "verify_environment")?.unwrap_or(true),
+                    on_drift,
+                    text(args, "base_dir")?.unwrap_or("."),
+                ),
             )?;
             Ok(json!({
                 "snapshot": inspection.snapshot,
@@ -315,25 +360,30 @@ pub(super) fn dispatch(
             result
         }
         "approval.resume.history" => {
-            let history = args.get("history").ok_or("history is required")?;
-            let warning = args.get("warning").and_then(Value::as_str);
+            let history = args
+                .get("history")
+                .ok_or_else(|| crate::ffi::invalid_argument("history is required"))?;
+            let warning = text(args, "warning")?;
             let mut action_results = args
                 .get("action_results")
                 .and_then(Value::as_array)
-                .ok_or("action_results must be an array")?;
+                .ok_or_else(|| crate::ffi::invalid_type("action_results must be an array"))?;
             let normalized;
-            if let Some(actions) = args.get("actions").and_then(Value::as_array) {
+            let actions = super::c_api::typed_option(args, "actions", "an array", Value::as_array)?;
+            if let Some(actions) = actions {
                 normalized = crate::engine::approval_resume::normalize_resume_action_results(
                     actions,
                     action_results,
-                )?;
+                )
+                .map_err(crate::ffi::invalid_argument)?;
                 action_results = &normalized;
             }
             let history = crate::engine::approval_resume::append_resume_action_results(
                 history,
                 warning,
                 action_results,
-            )?;
+            )
+            .map_err(crate::ffi::invalid_argument)?;
             Ok(json!({"history": history}))
         }
         "approval.resume.settle" => {
@@ -341,16 +391,16 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?
                 .clone();
             let snapshot_id = args
                 .get("snapshot_id")
                 .and_then(Value::as_str)
-                .ok_or("snapshot_id is required")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("snapshot_id is required"))?;
             let claim_token = args
                 .get("claim_token")
                 .and_then(Value::as_str)
-                .ok_or("claim_token is required")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("claim_token is required"))?;
             settle_claim(&logger, snapshot_id, claim_token, args).0
         }
         "approval.resume.persist_reapproval" => {
@@ -358,28 +408,33 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             let previous_snapshot_id = args
                 .get("previous_snapshot_id")
                 .and_then(Value::as_str)
-                .ok_or("previous_snapshot_id is required")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("previous_snapshot_id is required"))?;
             let claim_token = args
                 .get("claim_token")
                 .and_then(Value::as_str)
-                .ok_or("claim_token is required")?;
-            let requested_snapshot_id = args.get("snapshot_id").and_then(Value::as_str);
-            let trace_id = args
-                .get("trace_id")
-                .and_then(Value::as_str)
-                .unwrap_or("tr_default");
+                .ok_or_else(|| crate::ffi::invalid_argument("claim_token is required"))?;
+            let requested_snapshot_id = text(args, "snapshot_id")?;
+            let trace_id = text(args, "trace_id")?.unwrap_or("tr_default");
             let mut history = serde_json::from_value::<Vec<crate::types::ChatMessage>>(
-                args.get("history").cloned().ok_or("history is required")?,
+                args.get("history")
+                    .cloned()
+                    .ok_or_else(|| crate::ffi::invalid_argument("history is required"))?,
             )
-            .map_err(|error| format!("Invalid reapproval history: {error}"))?;
+            .map_err(|error| {
+                crate::ffi::invalid_argument(format!("Invalid reapproval history: {error}"))
+            })?;
             let action = serde_json::from_value::<crate::types::ToolCall>(
-                args.get("action").cloned().ok_or("action is required")?,
+                args.get("action")
+                    .cloned()
+                    .ok_or_else(|| crate::ffi::invalid_argument("action is required"))?,
             )
-            .map_err(|error| format!("Invalid reapproval action: {error}"))?;
+            .map_err(|error| {
+                crate::ffi::invalid_argument(format!("Invalid reapproval action: {error}"))
+            })?;
             let source_data = args
                 .get("source_data")
                 .cloned()
@@ -407,17 +462,11 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?
                 .clone();
-            let id = args
-                .get("snapshot_id")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+            let id = text(args, "snapshot_id")?.unwrap_or("");
             let payload = snapshot_payload(args)?;
-            let updated_at = args
-                .get("updated_at")
-                .and_then(Value::as_f64)
-                .unwrap_or_else(|| chrono::Utc::now().timestamp_millis() as f64 / 1000.0);
+            let updated_at = time_or_now(args, "updated_at")?;
             logger
                 .save_snapshot(id, &payload, updated_at)
                 .map_err(|e| e.to_string())?;
@@ -428,24 +477,21 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             let snapshot_id = args
                 .get("snapshot_id")
                 .and_then(Value::as_str)
-                .ok_or("snapshot_id is required")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("snapshot_id is required"))?;
             let expected_revision = args
                 .get("expected_revision")
                 .and_then(Value::as_i64)
-                .ok_or("expected_revision is required")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("expected_revision is required"))?;
             let claim_token = args
                 .get("claim_token")
                 .and_then(Value::as_str)
-                .ok_or("claim_token is required")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("claim_token is required"))?;
             let payload = snapshot_payload(args)?;
-            let updated_at = args
-                .get("updated_at")
-                .and_then(Value::as_f64)
-                .unwrap_or_else(|| chrono::Utc::now().timestamp_millis() as f64 / 1000.0);
+            let updated_at = time_or_now(args, "updated_at")?;
             let revision = logger
                 .save_snapshot_claimed(
                     snapshot_id,
@@ -462,11 +508,8 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
-            let id = args
-                .get("snapshot_id")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
+            let id = text(args, "snapshot_id")?.unwrap_or("");
             let snapshot = logger
                 .get_snapshot_with_revision(id)
                 .map_err(|e| e.to_string())?;
@@ -485,19 +528,19 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             let snapshot_id = args
                 .get("snapshot_id")
                 .and_then(Value::as_str)
-                .ok_or("snapshot_id is required")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("snapshot_id is required"))?;
             let claim_token = args
                 .get("claim_token")
                 .and_then(Value::as_str)
-                .ok_or("claim_token is required")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("claim_token is required"))?;
             let expected_revision = args
                 .get("expected_revision")
                 .and_then(Value::as_i64)
-                .ok_or("expected_revision is required")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("expected_revision is required"))?;
             let claimed = logger
                 .claim_approval_resume(
                     snapshot_id,
@@ -513,21 +556,23 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             let snapshot_id = args
                 .get("snapshot_id")
                 .and_then(Value::as_str)
-                .ok_or("snapshot_id is required")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("snapshot_id is required"))?;
             let claim_token = args
                 .get("claim_token")
                 .and_then(Value::as_str)
-                .ok_or("claim_token is required")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("claim_token is required"))?;
             let status = args
                 .get("status")
                 .and_then(Value::as_str)
-                .ok_or("status is required")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("status is required"))?;
             if !matches!(status, "completed" | "uncertain") {
-                return Err("status must be completed or uncertain".into());
+                return Err(crate::ffi::invalid_argument(
+                    "status must be completed or uncertain",
+                ));
             }
             let finished = logger
                 .finish_approval_resume(
@@ -544,11 +589,11 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             let snapshot_id = args
                 .get("snapshot_id")
                 .and_then(Value::as_str)
-                .ok_or("snapshot_id is required")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("snapshot_id is required"))?;
             let claim = logger
                 .get_approval_resume_claim(snapshot_id)
                 .map_err(|e| e.to_string())?;
@@ -565,7 +610,7 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             let snapshot_id = match args.get("snapshot_id") {
                 None | Some(Value::Null) => {
                     return Err(super::invalid_argument(format!(
@@ -659,29 +704,40 @@ fn settle_claim(
         "approval_required" => {
             let parsed = (|| {
                 let history = serde_json::from_value::<Vec<crate::types::ChatMessage>>(
-                    args.get("history").cloned().ok_or("history is required")?,
+                    args.get("history")
+                        .cloned()
+                        .ok_or_else(|| crate::ffi::invalid_argument("history is required"))?,
                 )
-                .map_err(|error| format!("Invalid reapproval history: {error}"))?;
+                .map_err(|error| {
+                    crate::ffi::invalid_argument(format!("Invalid reapproval history: {error}"))
+                })?;
                 let action = serde_json::from_value::<crate::types::ToolCall>(
-                    args.get("action").cloned().ok_or("action is required")?,
+                    args.get("action")
+                        .cloned()
+                        .ok_or_else(|| crate::ffi::invalid_argument("action is required"))?,
                 )
-                .map_err(|error| format!("Invalid reapproval action: {error}"))?;
-                Ok::<_, String>((history, action, spent_member(args)?))
+                .map_err(|error| {
+                    crate::ffi::invalid_argument(format!("Invalid reapproval action: {error}"))
+                })?;
+                Ok::<_, String>((
+                    history,
+                    action,
+                    spent_member(args)?,
+                    text(args, "previous_snapshot_id")?,
+                    text(args, "next_snapshot_id")?,
+                    text(args, "trace_id")?,
+                ))
             })();
-            let (mut history, action, spent) = match parsed {
+            let (mut history, action, spent, previous, next, trace_id) = match parsed {
                 Ok(parsed) => parsed,
                 Err(error) => return (Err(error), false),
             };
             let result = crate::engine::approval_resume::persist_reapproval(
                 logger,
-                args.get("previous_snapshot_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or(snapshot_id),
+                previous.unwrap_or(snapshot_id),
                 claim_token,
-                args.get("next_snapshot_id").and_then(Value::as_str),
-                args.get("trace_id")
-                    .and_then(Value::as_str)
-                    .unwrap_or("tr_default"),
+                next,
+                trace_id.unwrap_or("tr_default"),
                 &mut history,
                 action,
                 args.get("source_data")
@@ -704,7 +760,9 @@ fn settle_claim(
             }
         }
         other => (
-            Err(format!("unknown approval resume outcome '{other}'")),
+            Err(crate::ffi::invalid_argument(format!(
+                "unknown approval resume outcome '{other}'"
+            ))),
             false,
         ),
     }
@@ -726,7 +784,7 @@ fn approval_session(
     reg.approval_sessions
         .get(handle)
         .map(|state| state.clone())
-        .ok_or_else(|| "Invalid approval session handle".to_string())
+        .ok_or_else(|| crate::ffi::invalid_argument("Invalid approval session handle"))
 }
 
 fn approval_session_state(
@@ -764,7 +822,10 @@ mod tests {
         .unwrap()
         .unwrap_err();
 
-        assert_eq!(error, "snapshot_id must not be empty");
+        assert_eq!(
+            error,
+            crate::ffi::invalid_argument("snapshot_id must not be empty")
+        );
     }
 
     /// An answer that is left out, null or not a boolean is no approval: the resume is refused before it reads
@@ -908,7 +969,10 @@ mod tests {
         )
         .unwrap()
         .unwrap_err();
-        assert_eq!(missing, "Invalid approval session handle");
+        assert_eq!(
+            missing,
+            crate::ffi::invalid_argument("Invalid approval session handle")
+        );
         assert!(super::super::handles::close_registered_handle(&registry, &handle).unwrap());
         assert!(registry.approval_sessions.is_empty());
     }

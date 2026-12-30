@@ -80,6 +80,59 @@ async function debug_text_pairs() {
   return { placeholder: text.includes("<redacted>"), name: text.includes("conformance-name"), value: text.includes("conformance-value") };
 }
 
+const NOT_UNICODE = "a\ud800b";
+
+function failedRun(model_handler, members = {}) {
+  try {
+    new ish.Agent({ model_handler, ...members }).run("x");
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+}
+
+function handler_errors() {
+  const raising = (error) => failedRun(() => {
+    throw error;
+  });
+  class Unreadable extends ish.errors.JobNotFoundError {
+    constructor() {
+      super("", { job_id: "job-7" });
+      Object.defineProperty(this, "message", { get: () => { throw new Error("no text"); } });
+    }
+  }
+  class NoMessage extends Error {}
+  const mistyped = raising(new ish.errors.IshError("host refused", "interrupted", { stop_reason: 7, extra: "x" }));
+  const unreadable = raising(new Unreadable());
+  const unnamed = raising(new NoMessage());
+  return {
+    mistyped: { code: mistyped.code, details: ["extra", "stop_reason"].filter((name) => name in mistyped.rawDetails) },
+    unreadable: { code: unreadable.code, job_id: unreadable.details.job_id, named: unreadable.message.includes("Unreadable") },
+    no_message: { named: unnamed.message.includes("NoMessage") },
+  };
+}
+
+function lone_surrogate() {
+  const seen = (error) => ({ code: error.code, message: error.message });
+  const answer = () => ({ content: "ok" });
+  const callTheTool = ({ messages }) => (messages.at(-1).role === "tool" ? { content: "done" } : { tool_calls: [{ id: "call_1", name: "look", arguments: { a: "1" } }] });
+  let request;
+  try {
+    new ish.Agent({ model_handler: answer }).run(NOT_UNICODE);
+  } catch (error) {
+    request = error;
+  }
+  const tool = new ish.Tool("look", "Looks.", "a: string", () => NOT_UNICODE);
+  return {
+    request: seen(request),
+    model_answer: seen(failedRun(() => ({ content: NOT_UNICODE }))),
+    tool_result: seen(failedRun(callTheTool, { tools: [tool] })),
+    handler_message: failedRun(() => {
+      throw new Error(NOT_UNICODE);
+    }).message.includes("a\ufffdb"),
+  };
+}
+
 async function model_settings() {
   const system = (text) => [{ role: "system", content: [{ type: "text", text }] }];
   const name = "openai_chat:gpt-4.1";
@@ -135,6 +188,68 @@ function configuration_calls_nothing() {
   return { tools, models, called: beforeTheRun, called_by_a_run: called };
 }
 
-const PROBES = { refused_with_a_wait, fleet_store_warnings, run_claim, pulls, model_settings, debug_text_pairs, cancelled_calls, configuration_calls_nothing };
+function failing_storage_close() {
+  let closes = 0;
+  const store = new ish.Persistence({
+    storage: () => ({}),
+    storage_close: () => {
+      closes += 1;
+      throw new Error("disk close failed");
+    },
+  });
+  let answer = {};
+  try {
+    store.close();
+  } catch (error) {
+    answer = { code: error.code, message: error.message };
+  }
+  try {
+    store.flush();
+  } catch (error) {
+    answer.after_close = error.code;
+  }
+  store.close();
+  return { ...answer, closed_again: true, close_calls: closes };
+}
+
+function duplicate_function_names() {
+  const listing = { jsonrpc: "2.0", id: 1, method: "tools/list" };
+  const run = new ish.Tool("run", "Run.", "prompt: string", () => "done");
+  const worker = new ish.Subagent("worker", "Works.", () => "done");
+  const refusal = (call) => {
+    try {
+      call();
+    } catch (error) {
+      return [error.code, error.message];
+    }
+    return null;
+  };
+  const server = new ish.McpServer();
+  const mcp = refusal(() => server.handle(listing, [run, run]));
+  const registered = server.handle(listing, [run]).result.tools.length;
+  return {
+    http_server: refusal(() => new ish.HttpServer([run, run], { port: 0 })),
+    fleet: refusal(() => new ish.Fleet([worker, worker])),
+    reserved_subagent: refusal(() => new ish.Fleet([new ish.Subagent("__ish_cancel", "Works.", () => "done")])),
+    a2a_router: refusal(() => new ish.A2aRouter().send({ sender: "client", recipient: "run", payload: {} }, [run, run])),
+    mcp_server: mcp,
+    registered_after: registered,
+  };
+}
+
+function storage_without_close() {
+  const store = new ish.Persistence({ storage: () => ({}) });
+  store.close();
+  const answer = {};
+  try {
+    store.flush();
+  } catch (error) {
+    answer.after_close = error.code;
+  }
+  store.close();
+  return { ...answer, closed_again: true };
+}
+
+const PROBES = { duplicate_function_names, storage_without_close, refused_with_a_wait, fleet_store_warnings, run_claim, pulls, model_settings, debug_text_pairs, handler_errors, lone_surrogate, cancelled_calls, configuration_calls_nothing, failing_storage_close };
 
 export const public_surface = (test_case) => PROBES[test_case.probe](test_case);

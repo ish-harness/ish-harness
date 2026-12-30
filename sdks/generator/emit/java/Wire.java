@@ -4,12 +4,11 @@ import com.fasterxml.jackson.core.JacksonException;
 import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.StreamReadConstraints;
-import com.fasterxml.jackson.core.StreamWriteConstraints;
 import com.fasterxml.jackson.core.json.JsonWriteFeature;
-import com.fasterxml.jackson.core.util.JsonGeneratorDelegate;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.JsonSerializer;
 import com.fasterxml.jackson.databind.SerializerProvider;
+import com.fasterxml.jackson.databind.cfg.ContextAttributes;
 import com.fasterxml.jackson.databind.module.SimpleModule;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -17,7 +16,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.databind.util.TokenBuffer;
+import com.fasterxml.jackson.databind.util.RawValue;
 import io.github.ishharness.errors.IshError;
 import java.io.IOException;
 import java.util.Arrays;
@@ -38,22 +37,30 @@ public final class Wire {
   /** Jackson's default read limits (one string of 20,000,000 characters, 1,000 levels of nesting) are lifted: an answer the core sends is read whole, as every SDK reads it. */
   private static final JsonFactory FACTORY = JsonFactory.builder()
       .streamReadConstraints(StreamReadConstraints.builder().maxStringLength(Integer.MAX_VALUE).maxNumberLength(Integer.MAX_VALUE).maxNameLength(Integer.MAX_VALUE).maxNestingDepth(Integer.MAX_VALUE).maxDocumentLength(-1L).maxTokenCount(-1L).build())
-      .streamWriteConstraints(StreamWriteConstraints.builder().maxNestingDepth(%%MAX_DEPTH%%).build())
+      .enable(com.fasterxml.jackson.core.json.JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS)
       .build();
   private static final ObjectMapper MAPPER = new JsonMapper(FACTORY).configure(JsonWriteFeature.WRITE_NAN_AS_STRINGS.mappedFeature(), false).configure(JsonWriteFeature.ESCAPE_NON_ASCII.mappedFeature(), true)
-      .registerModule(refusedDates());
+      .registerModule(refusedDates())
+      .setDefaultAttributes(ContextAttributes.getEmpty().withSharedAttribute(Wire.class, true));
+
+  /** Set on the writer of debug text, which asks Rust nothing before `DebugText`. */
+  private static final Object DEBUG = new Object();
 
   /** A date in a request: only JSON values are sent (runtime.json json_codec), so writing one fails the call with encode_failed, as in every SDK;
    * a date goes as the text the caller chose. */
   private static SimpleModule refusedDates() {
     JsonSerializer<Object> refuse = new JsonSerializer<>() {
       @Override
-      public void serialize(Object value, JsonGenerator generator, SerializerProvider provider) {
-        throw HostErrors.raise("encode_failed", Map.of(), null);
+      public void serialize(Object value, JsonGenerator generator, SerializerProvider provider) throws IOException {
+        if (provider.getAttribute(DEBUG) != null) {
+          generator.writeRawValue("\"\\ud800\""); // a lone surrogate, which Rust refuses: debug text hides the value
+          return;
+        }
+        readEnvelope(Kernel.load().unionVariant("WireDate", "null"));
       }
     };
     SimpleModule module = new SimpleModule();
-    for (Class<?> date : List.of(java.util.Date.class, java.util.Calendar.class, java.time.temporal.TemporalAccessor.class)) {
+    for (Class<?> date : List.of(%%DATE_TYPES%%)) {
       module.addSerializer(date.asSubclass(Object.class), refuse);
     }
     return module;
@@ -67,18 +74,14 @@ public final class Wire {
 
   public static JsonNode parse(String text) {
     try {
-      JsonNode node = MAPPER.readTree(text);
-      if (node == null || node.isMissingNode()) {
-        throw HostErrors.raise("decode_failed", Map.of(), null);
-      }
-      return node;
+      return MAPPER.readTree(text);
     } catch (JacksonException error) {
       throw HostErrors.raise("decode_failed", Map.of(), error);
     }
   }
 
-  /** A secret member as debug text shows it: Rust's answer (`ish_ffi_union_variant("DebugText", ..)`). Debug text never throws: a value that
-   * cannot be sent (it refers to itself, holds a date) is hidden whole. */
+  /** A secret member as debug text shows it: Rust's answer (`ish_ffi_union_variant("DebugText", ..)`). Rust never fails it and hides a value it
+   * refuses and what the serializer itself cannot write (a value that refers to itself). */
   public static Object redacted(Object value) {
     return redacted("DebugValues", value);
   }
@@ -89,15 +92,13 @@ public final class Wire {
   }
 
   private static Object redacted(String union, Object value) {
-    if (value == null) {
-      return null;
-    }
+    String written;
     try {
-      JsonNode shown = readEnvelope(Kernel.load().unionVariant(union, text(tree(value)))).path("shown");
-      return MAPPER.treeToValue(shown, Object.class);
-    } catch (IOException | RuntimeException error) {
-      return PLACEHOLDER;
+      written = MAPPER.writer().withAttribute(DEBUG, true).writeValueAsString(fromPlain(value));
+    } catch (IOException | IllegalArgumentException error) {
+      written = "{\"unwritable\":true}";
     }
+    try { return MAPPER.convertValue(readEnvelope(Kernel.load().unionVariant(union, written)).path("shown"), Object.class); } catch (RuntimeException failed) { Errors.unheard(failed); return PLACEHOLDER; } // never the secret, never empty
   }
 
   public static String text(JsonNode node) {
@@ -105,10 +106,17 @@ public final class Wire {
       return null;
     }
     try {
-      return MAPPER.writeValueAsString(node);
+      // Rust folds the records and judges the depth a request may have
+      return readEnvelope(Kernel.load().unionVariant("WireRequest", MAPPER.writeValueAsString(node))).textValue();
     } catch (JacksonException error) {
       throw HostErrors.raise("encode_failed", Map.of(), error);
     }
+  }
+
+  /** A typed value as a serializer meets it: in a request (the SDK's own mapper) with its records, which Rust folds with the request's own,
+   * and in a caller's own serialization as Rust sends it. */
+  public static JsonNode shown(JsonNode value, SerializerProvider provider) {
+    return provider.getAttribute(Wire.class) != null ? value : folded(value);
   }
 
   /** The data of a native answer, normalized by Rust: {"ok": true, "data"} is the data, anything else the typed error it carries. */
@@ -119,17 +127,16 @@ public final class Wire {
   /** The data of a native answer, normalized through `library`. */
   public static JsonNode readEnvelope(Native library, String answer) {
     JsonNode envelope = parseEnvelope(library.normalize(answer));
-    if (envelope.get("ok").booleanValue()) {
-      return envelope.has("data") ? envelope.get("data") : NullNode.getInstance();
+    if (envelope.path("ok").booleanValue()) {
+      return java.util.Objects.requireNonNullElse(envelope.get("data"), NullNode.getInstance());
     }
-    throw Errors.fromEnvelope(envelope);
+    throw Errors.fromEnvelope(envelope, library);
   }
 
   /** The JSON of a normalized answer: its text that does not parse is the catalogue's envelope_malformed. */
-  private static JsonNode parseEnvelope(String answer) {
+  static JsonNode parseEnvelope(String answer) {
     try {
-      JsonNode envelope = MAPPER.readTree(answer);
-      return Optional.ofNullable(envelope).filter(node -> !node.isMissingNode()).orElseThrow(() -> HostErrors.raise("envelope_malformed", Map.of(), null));
+      return MAPPER.readTree(answer);
     } catch (JacksonException error) {
       throw HostErrors.raise("envelope_malformed", Map.of(), error);
     }
@@ -137,8 +144,8 @@ public final class Wire {
 
   /** The typed details of an error: Rust's answer to `ish_ffi_error_details`, absent when the code has none. */
   public static Optional<JsonNode> readErrorDetails(String code, Map<String, JsonNode> details) {
-    JsonNode answer = readEnvelope(Kernel.load().errorDetails(code, text(mapOf(Wire::same).apply(details))));
-    return field(answer, "details");
+    JsonNode given = mapOf(Wire::same).apply(details); // a loader failure is read before any library is loaded: its own members
+    return Kernel.loaded == null ? Optional.of(given) : field(readEnvelope(Kernel.load().errorDetails(code, text(given))), "details");
   }
 
   /** The text of a JSON value as a message shows it: a string without its quotes, anything else as JSON. */
@@ -156,7 +163,8 @@ public final class Wire {
 
   /** A plain text member (`empty_unset` in api.json): the empty string is not set, so it has no encoding and the member is not sent. */
   public static JsonNode plain(String value) {
-    return value.isEmpty() ? null : NODES.textNode(value);
+    JsonNode text = readEnvelope(Kernel.load().unionVariant("WirePlainText", text(NODES.textNode(value))));
+    return text.isNull() ? null : text;
   }
 
   public static JsonNode integer(Long value) {
@@ -212,7 +220,11 @@ public final class Wire {
   public static final class Beside {
     private final Set<String> nulls = new java.util.LinkedHashSet<>();
     private final Map<String, JsonNode> kept = new LinkedHashMap<>();
-    private final Map<String, JsonNode> extras = new LinkedHashMap<>();
+    private Map<String, JsonNode> extras = java.util.Collections.emptyMap();
+  }
+
+  public static boolean hostAccepted(String kind, int status) {
+    return readEnvelope(Kernel.load().unionVariant("HostStatus:" + kind, Integer.toString(status))).path("accepted").booleanValue();
   }
 
   /** The error table's way to build the class of a code: the class's own package-private constructor (message, code, details). */
@@ -223,13 +235,13 @@ public final class Wire {
         constructor.setAccessible(true);
         return constructor.newInstance(message, code, details);
       } catch (ReflectiveOperationException error) {
-        throw HostErrors.raise("envelope_malformed", Map.of(), error);
+        throw HostErrors.raise("decode_failed", Map.of(), error);
       }
     };
   }
 
   private static Beside beside(Object value) {
-    java.lang.reflect.Field field = Arrays.stream(value.getClass().getDeclaredFields()).filter(candidate -> candidate.getType() == Beside.class).findFirst().orElseThrow(() -> mismatch(null));
+    java.lang.reflect.Field field = Arrays.stream(value.getClass().getDeclaredFields()).filter(candidate -> candidate.getType() == Beside.class).findFirst().orElseThrow(() -> HostErrors.raise("decode_failed", Map.of(), null));
     field.setAccessible(true);
     try {
       return (Beside) field.get(value);
@@ -238,54 +250,36 @@ public final class Wire {
     }
   }
 
-  /** Records the members of `value` that `object` carried as explicit null. */
-  public static void recordNulls(Object value, JsonNode object, Set<String> known) {
-    Beside aside = beside(value);
-    synchronized (aside) {
-      object.fields().forEachRemaining(entry -> Optional.of(entry).filter(e -> e.getValue().isNull() && known.contains(e.getKey())).ifPresent(e -> aside.nulls.add(e.getKey())));
-    }
-  }
-
-  /** Writes back, as null, the members `value` was decoded with as explicit null and that the object does not carry (they are still unset). */
-  public static void writeNulls(Object value, ObjectNode object) {
-    Beside aside = beside(value);
-    synchronized (aside) {
-      aside.nulls.stream().filter(key -> !object.has(key)).forEach(object::putNull);
-    }
-  }
-
   /** Keeps a member the SDK fills (a handle) beside the value it was decoded into: it is not a member of the type, and it is sent back as it came. */
   public static void keep(Object value, String key, JsonNode member) {
     Optional.ofNullable(member).ifPresent(given -> {
       Beside aside = beside(value);
-      synchronized (aside) {
-        aside.kept.put(key, given);
-      }
+      synchronized (aside) { aside.kept.put(key, given); }
     });
   }
 
-  /** Keeps the members `object` carries that the type does not declare (Rust's unknown members) beside the value: the value round-trips, the type shows none. */
-  public static void keepExtra(Object value, JsonNode object, Set<String> known) {
+  /** Writes what `value` holds beside its members as the record Rust folds into `object` (`1e+9990` is beyond every float, so nothing a caller
+   * gives is taken for a record): the unknown members, the handles, the members read as null and the ones not sent while empty. */
+  public static void record(Object value, ObjectNode object, String... plain) {
     Beside aside = beside(value);
+    ArrayNode record = object.putArray(RECORD);
+    record.addRawValue(new RawValue("1e+9990"));
     synchronized (aside) {
-      aside.extras.putAll(extra(object, known)); // disjoint: struct-keys (the extras are exactly the keys the type does not declare)
+      for (Object part : new Object[] {aside.extras, aside.kept, aside.nulls, List.of(), plain}) {
+        record.add(MAPPER.<JsonNode>valueToTree(part));
+      }
     }
   }
 
-  /** Writes the kept unknown members back into the object the value is sent as. */
-  public static void writeExtra(Object value, ObjectNode object) {
-    Beside aside = beside(value);
-    synchronized (aside) {
-      aside.extras.forEach(object::set);
-    }
+  /** `value` as Rust sends it: its records folded. */
+  public static JsonNode folded(JsonNode value) {
+    return parse(text(value));
   }
 
-  /** Writes a kept member back into the object the value is sent as. */
-  public static void writeKept(Object value, ObjectNode object, String key) {
-    Beside aside = beside(value);
-    synchronized (aside) {
-      Optional.ofNullable(aside.kept.get(key)).ifPresent(given -> object.set(key, given));
-    }
+  /** Removes the members the SDK fills from the record of `object`: a caller's serialization never shows them. */
+  public static JsonNode unfilled(JsonNode object) {
+    ((ArrayNode) object.get(RECORD)).set(2, object());
+    return object;
   }
 
   /** What `getter` reads from the options, null when there are none. */
@@ -295,41 +289,14 @@ public final class Wire {
 
   /** The request object of the options (an empty one when there are none). */
   public static <T> ObjectNode bodyOf(T options, Function<T, JsonNode> encoder) {
-    if (options == null) {
-      return object();
-    }
-    return body(encoder.apply(options));
-  }
-
-  /** The options, or a new empty set of them when there are none. */
-  public static <T> T orNew(T options, java.util.function.Supplier<T> empty) {
-    if (options == null) {
-      return empty.get();
-    }
-    return options;
-  }
-
-  /** The names of a table of functions (none when there is no table). */
-  public static List<String> namesOf(Map<String, ?> table) {
-    if (table == null) {
-      return List.of();
-    }
-    return List.copyOf(table.keySet());
+    return body(from(options, encoder));
   }
 
   /** Sets a member under the object `parent` (made on first use) when the value is set. */
-  public static <T> void putIn(ObjectNode object, String parent, String key, T value, Function<T, JsonNode> encoder) {
-    Optional.ofNullable(value).map(encoder).ifPresent(node -> object.withObjectProperty(parent).set(key, node));
-  }
-
-  /** Sends the members the type does not declare as its `extra` member (Rust folds them into the request); none when there are none. */
-  public static void putExtra(ObjectNode object, Map<String, JsonNode> extra) {
-    Optional.ofNullable(extra).filter(given -> given.size() > 0).ifPresent(given -> put(object, "extra", given, mapOf(Wire::same)));
-  }
-
-  /** The handle id an object passes to Rust as a member's value (the object creates its handle first when it has none). */
-  public static JsonNode handle(HandleOwner owner) {
-    return NODES.textNode(owner.handleId());
+  public static <T> ObjectNode putIn(ObjectNode object, String parent, String key, T value, Function<T, JsonNode> encoder) {
+    JsonNode node = Optional.ofNullable(value).map(encoder).orElse(null);
+    JsonNode input = NODES.arrayNode().add(object).add(NODES.arrayNode().add(NODES.arrayNode().add(parent).add(key).add(node)));
+    return (ObjectNode) readEnvelope(Kernel.load().unionVariant("HostNestedMembers", text(input))).path("request");
   }
 
   /** The decoder of a handle member: the class over the id, borrowed (the object that owns the handle releases it). */
@@ -338,8 +305,8 @@ public final class Wire {
       try {
         java.lang.reflect.Method borrow = type.getDeclaredMethod("borrow", String.class);
         borrow.setAccessible(true);
-        return type.cast(borrow.invoke(null, asString(node)));
-      } catch (ReflectiveOperationException error) {
+        return type.cast(java.lang.invoke.MethodHandles.lookup().unreflect(borrow).invoke(asString(node))); // a handle: what borrow raises is not wrapped
+      } catch (RuntimeException | Error raised) { throw raised; } catch (Throwable error) {
         throw HostErrors.raise("decode_failed", Map.of(), error);
       }
     };
@@ -347,10 +314,7 @@ public final class Wire {
 
   /** The handle a creating call answered. */
   public static String handleOf(String answered) {
-    if (answered == null) {
-      throw HostErrors.raise("no_handle", Map.of(), null);
-    }
-    return answered;
+    return readEnvelope(Kernel.load().unionVariant("OpenedHandle", text(object().put("handle", answered)))).path("handle").asText();
   }
 
   public static Optional<JsonNode> field(JsonNode node, String key) {
@@ -362,108 +326,39 @@ public final class Wire {
     return field(node, key).map(decoder).orElse(null);
   }
 
-  private static IshError mismatch(JsonNode node) {
-    return HostErrors.raise("decode_failed", Map.of(), null);
+  /** The member under which Rust records what it judged of a record: `[1e+9990, variant, unknown members, null members]`. */
+  private static final String RECORD = "\u0000ish";
+
+  /** `reader` over a value Rust judged against its type `ref` in one call (`WireDecode`): its shape, its bytes, and for every record in it
+   * the variant of its union and the members that were read as null or are unknown. */
+  public static <T> Function<JsonNode, T> judged(String ref, Function<JsonNode, T> reader) {
+    return node -> {
+      ObjectNode input = object().put("tag", "records");
+      input.set("type", parse(ref));
+      input.set("value", node);
+      return reader.apply(readEnvelope(Kernel.load().unionVariant("WireDecode", text(input))).get("value"));
+    };
   }
 
-  public static String asString(JsonNode node) {
-    return Optional.ofNullable(node).filter(JsonNode::isTextual).map(JsonNode::textValue).orElseThrow(() -> mismatch(node));
+  public static String asString(JsonNode node) { return judged("{\"k\":\"string\"}", JsonNode::textValue).apply(node); }
+
+  /** An integer as a long; one that does not fit fails the decoding. */
+  public static Long exact(JsonNode node) {
+    try {
+      return node.bigIntegerValue().longValueExact();
+    } catch (ArithmeticException error) {
+      throw HostErrors.raise("decode_failed", Map.of(), error);
+    }
   }
 
-  public static Long asLong(JsonNode node) {
-    return Optional.ofNullable(node).filter(JsonNode::canConvertToLong).filter(JsonNode::isIntegralNumber).map(JsonNode::longValue).orElseThrow(() -> mismatch(node));
-  }
-
-  public static Double asDouble(JsonNode node) {
-    return Optional.ofNullable(node).filter(JsonNode::isNumber).map(JsonNode::doubleValue).orElseThrow(() -> mismatch(node));
-  }
-
-  public static Boolean asBool(JsonNode node) {
-    return Optional.ofNullable(node).filter(JsonNode::isBoolean).map(JsonNode::booleanValue).orElseThrow(() -> mismatch(node));
-  }
-
-  public static JsonNode asObject(JsonNode node) {
-    return Optional.ofNullable(node).filter(JsonNode::isObject).orElseThrow(() -> mismatch(node));
-  }
-
-  public static JsonNode asJson(JsonNode node) {
-    return node;
-  }
-
-  /** The asynchronous work a function answered with (a stage), null for a value of its own. */
+  /** A plain value (null, text, number, boolean, list, map, or a JSON tree) as JSON: written when the text that holds it is. */
+  /** The asynchronous work a host function answered with, or null for an answer that is already there. */
   public static CompletionStage<?> later(Object value) {
     return value instanceof CompletionStage<?> stage ? stage : null;
   }
 
-  /** A plain value (null, text, number, boolean, list, map, or a JSON tree) as JSON. */
   public static JsonNode fromPlain(Object value) {
-    try {
-      return value == null ? NullNode.getInstance() : tree(value);
-    } catch (IOException | IllegalArgumentException error) {
-      throw HostErrors.raise("encode_failed", Map.of(), error);
-    }
-  }
-
-  /** `valueToTree` with the write limit on nesting: the buffer it uses has none, so a value that refers to itself would overflow the stack. */
-  private static JsonNode tree(Object value) throws IOException {
-    try (TokenBuffer buffer = new TokenBuffer(MAPPER, false)) {
-      MAPPER.writeValue(new BoundedGenerator(buffer), value);
-      return MAPPER.readTree(buffer.asParser());
-    }
-  }
-
-  /** Writes into the buffer and refuses a container nested deeper than runtime.json json_codec.max_depth, whichever call of the generator a serializer opens it with. */
-  private static final class BoundedGenerator extends JsonGeneratorDelegate {
-    BoundedGenerator(TokenBuffer buffer) {
-      super(buffer, false);
-    }
-
-    @Override
-    public void writeStartArray() throws IOException {
-      super.writeStartArray();
-      checkDepth();
-    }
-
-    @SuppressWarnings("deprecation")
-    @Override
-    public void writeStartArray(int size) throws IOException {
-      super.writeStartArray(size);
-      checkDepth();
-    }
-
-    @Override
-    public void writeStartArray(Object value) throws IOException {
-      super.writeStartArray(value);
-      checkDepth();
-    }
-
-    @Override
-    public void writeStartArray(Object value, int size) throws IOException {
-      super.writeStartArray(value, size);
-      checkDepth();
-    }
-
-    @Override
-    public void writeStartObject() throws IOException {
-      super.writeStartObject();
-      checkDepth();
-    }
-
-    @Override
-    public void writeStartObject(Object value) throws IOException {
-      super.writeStartObject(value);
-      checkDepth();
-    }
-
-    @Override
-    public void writeStartObject(Object value, int size) throws IOException {
-      super.writeStartObject(value, size);
-      checkDepth();
-    }
-
-    private void checkDepth() throws IOException {
-      FACTORY.streamWriteConstraints().validateNestingDepth(getOutputContext().getNestingDepth());
-    }
+    return value instanceof JsonNode node ? node : value == null ? NullNode.getInstance() : NODES.pojoNode(value);
   }
 
   /** JSON as the plain value it holds: null, String, Long or Double, Boolean, List or Map. */
@@ -475,65 +370,49 @@ public final class Wire {
     }
   }
 
-  /** A JSON object (the arguments of a tool call). */
+  /** The arguments of a tool call as the JSON object a host function reads, by Rust's rule (`ToolArguments`). */
   public static ObjectNode asObjectNode(JsonNode node) {
-    return node == null || node.isNull() ? null : (ObjectNode) asObject(node);
+    return (ObjectNode) readEnvelope(Kernel.load().unionVariant("ToolArguments", String.valueOf(node)));
   }
 
   /** Binary data as the base64 text the wire carries (standard alphabet). */
   public static JsonNode bytes(byte[] value) {
-    return NODES.textNode(java.util.Base64.getEncoder().encodeToString(value));
+    return MAPPER.getNodeFactory().textNode(java.util.Base64.getEncoder().encodeToString(value));
   }
 
-  /** Binary data from its base64 text. Only the base64 text of the bytes is read (standard alphabet, its padding, nothing else): any other text
-   * is refused with decode_failed, as every SDK refuses it. */
-  public static byte[] asBytes(JsonNode node) {
-    String text = asString(node);
-    try {
-      byte[] bytes = java.util.Base64.getDecoder().decode(text);
-      if (!java.util.Base64.getEncoder().encodeToString(bytes).equals(text)) {
-        throw HostErrors.raise("decode_failed", Map.of(), null);
-      }
-      return bytes;
-    } catch (IllegalArgumentException error) {
-      throw HostErrors.raise("decode_failed", Map.of(), error);
-    }
+  /** Binary data from its base64 text, which Rust judged with the answer it came in. */
+  public static byte[] base64(JsonNode node) {
+    return java.util.Base64.getDecoder().decode(node.textValue());
   }
 
   public static <T> Function<JsonNode, List<T>> readList(Function<JsonNode, T> decoder) {
-    return node -> StreamSupport.stream(Optional.ofNullable(node).filter(JsonNode::isArray).orElseThrow(() -> mismatch(node)).spliterator(), false).map(decoder).toList();
+    return node -> StreamSupport.stream(node.spliterator(), false).map(decoder).toList();
   }
 
   public static <T> Function<JsonNode, Map<String, T>> readMap(Function<JsonNode, T> decoder) {
-    return node -> Optional.ofNullable(node).filter(JsonNode::isObject).orElseThrow(() -> mismatch(node)).properties().stream().collect(Collectors.toMap(Map.Entry::getKey, entry -> decoder.apply(entry.getValue()), (first, second) -> second, LinkedHashMap::new));
+    return node -> node.properties().stream().collect(Collectors.toMap(Map.Entry::getKey, entry -> decoder.apply(entry.getValue()), (first, second) -> second, LinkedHashMap::new));
   }
 
-  /** The members of an object that a struct does not declare, kept as given. */
-  public static Map<String, JsonNode> extra(JsonNode node, Set<String> known) {
-    return node.properties().stream().filter(entry -> !known.contains(entry.getKey())).collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (first, second) -> second, LinkedHashMap::new)); // disjoint: struct-keys
+  /** Keeps the members of `object` the type does not declare (Rust names them) beside the value: the value round-trips, the type shows none. */
+  public static void keepExtra(Object value, JsonNode object) {
+    Beside aside = beside(value);
+    Map<String, JsonNode> extras = new LinkedHashMap<>();
+    object.path(RECORD).path(2).forEach(key -> extras.put(key.textValue(), RECORD.equals(key.textValue()) ? object.get(RECORD).get(4) : object.get(key.textValue())));
+    synchronized (aside) { aside.extras = extras; }
   }
 
-  /** The `extra` of a type a caller builds, from JSON: the members the type does not declare plus the members of a wire member named `extra` (which must be an object). */
-  public static Map<String, JsonNode> extraOf(JsonNode node, Set<String> known) {
-    Map<String, JsonNode> all = new LinkedHashMap<>(extra(node, known));
-    all.remove("extra");
-    Optional.ofNullable(get(node, "extra", readMap(Wire::same))).ifPresent(all::putAll);
-    return all;
+  /** Records the members of `value` that `object` carried as explicit null. */
+  public static void recordNulls(Object value, JsonNode object) {
+    Beside aside = beside(value);
+    synchronized (aside) {
+      object.path(RECORD).path(3).forEach(key -> aside.nulls.add(key.textValue()));
+    }
   }
 
-  /** A union value from JSON: Rust names the variant (`ish_ffi_union_variant`), the table of the union decodes it; a name the table lacks is the catalogue's decode_failed. */
-  public static <T> T decodeRustVariant(String union, Map<String, Function<JsonNode, T>> decoders, JsonNode node) {
-    String variant = readEnvelope(Kernel.load().unionVariant(union, text(node))).path("variant").textValue();
-    return Optional.ofNullable(variant).map(decoders::get).orElseThrow(() -> HostErrors.raise("decode_failed", Map.of(), null)).apply(node);
+  /** A union value from JSON: the table of the union reads the variant Rust named for it; a name the table lacks is the catalogue's decode_failed. */
+  public static <T> T readVariant(Map<String, Function<JsonNode, T>> readers, JsonNode node) {
+    String variant = node.path(RECORD).path(1).textValue();
+    return Optional.ofNullable(variant).map(readers::get).orElseThrow(() -> HostErrors.raise("decode_failed", Map.of(), null)).apply(node);
   }
 
-  /** The milliseconds a wait for `timeout` seconds lasts, as Rust decides (`ish_ffi_union_variant("WaitTimeout", ..)`); an invalid timeout is its invalid_argument error. */
-  public static long waitMilliseconds(Double timeout) {
-    return readEnvelope(Kernel.load().unionVariant("WaitTimeout", text(real(timeout)))).path("milliseconds").longValue();
-  }
-
-  /** A union value as JSON through the encoder of its variant. */
-  public static <T> JsonNode encodeUnion(Map<Class<?>, Function<Object, JsonNode>> encoders, T value) {
-    return encoders.get(value.getClass()).apply(value);
-  }
 }

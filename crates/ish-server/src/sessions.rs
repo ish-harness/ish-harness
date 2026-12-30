@@ -24,7 +24,7 @@ use ish_data_plane::types::{ChatMessage, ModelResponse, ToolCall};
 use ish_engine::http_api::{ApiReply, ApiRequest};
 use ish_engine::session::commands::{NoWorkspace, SkillInfo, WorkspaceCommands};
 use ish_engine::session::features::{
-    planner_tool, workspace_children, workspace_skills, Features, MAX_ACTIVE_SKILLS,
+    load_folders_skills, planner_tool, workspace_children, Features, MAX_ACTIVE_SKILLS,
 };
 use ish_engine::session::{SessionContext, SessionFactory, TurnAgent, TurnBuild};
 use ish_engine::sse::{SseNext, SseStream, KEEPALIVE_COMMENT};
@@ -71,6 +71,64 @@ fn invalid(message: impl Into<String>) -> UiError {
 struct MockToolSpec {
     name: String,
     delay: Duration,
+}
+
+/// The refusal of a member `name` of the object `path` that is not one of `options`.
+fn unknown_option(name: &str, path: &str, options: &[&str]) -> UiError {
+    UiError::new(
+        UiErrorCode::InvalidArgument,
+        crate::request_body::unknown_option(name, options),
+    )
+    .with_details(json!({"name": name, "path": path}))
+}
+
+fn declared(map: &Map<String, Value>, path: &str, options: &[&str]) -> Result<(), UiError> {
+    match crate::request_body::undeclared(map, options) {
+        Some(name) => Err(unknown_option(name, path, options)),
+        None => Ok(()),
+    }
+}
+
+/// The objects of the list `agent.<list>` of a session about to be created, each with its path.
+fn entries<'a>(
+    agent: &'a Value,
+    list: &str,
+) -> impl Iterator<Item = (String, &'a Map<String, Value>)> {
+    let path = format!("agent.{list}");
+    let items = agent
+        .get(list)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
+    items
+        .enumerate()
+        .filter_map(move |(at, item)| Some((format!("{path}[{at}]"), item.as_object()?)))
+}
+
+/// What [`AgentOptions::parse`] does not read of a `mock` script: a member nothing declares and a value of
+/// another type, at any depth. Only a new session is refused for them: a stored one ran without reading them.
+fn check_script(agent: &Value) -> Result<(), UiError> {
+    let text = |map: &Map<String, Value>, path: &str, name: &str| match map.get(name) {
+        None | Some(Value::Null | Value::String(_)) => Ok(()),
+        Some(_) => Err(invalid(format!("{path}.{name} must be a string"))),
+    };
+    for (path, response) in entries(agent, "mock_responses") {
+        declared(response, &path, &["content", "tool_calls"])?;
+        let calls = response.get("tool_calls").and_then(Value::as_array);
+        for (at, call) in calls.into_iter().flatten().enumerate() {
+            let path = format!("{path}.tool_calls[{at}]");
+            let call = call
+                .as_object()
+                .ok_or_else(|| invalid(format!("{path} must be an object")))?;
+            declared(call, &path, &["id", "name", "arguments"])?;
+            text(call, &path, "id")?;
+            text(call, &path, "name")?;
+        }
+    }
+    for (path, tool) in entries(agent, "mock_tools") {
+        declared(tool, &path, &["name", "delay_ms"])?;
+    }
+    Ok(())
 }
 
 /// The `agent` members of a session, checked.
@@ -163,7 +221,7 @@ impl AgentOptions {
                 )));
             }
             if !AGENT_MEMBERS.contains(&name.as_str()) {
-                return Err(invalid(format!("unknown agent member '{name}'")));
+                return Err(unknown_option(name, "agent", AGENT_MEMBERS));
             }
         }
         let provider = optional_str(map, "provider")?.unwrap_or_else(|| "mock".to_string());
@@ -180,6 +238,9 @@ impl AgentOptions {
             Some(Value::Object(budget)) => Some(budget),
             Some(_) => return Err(invalid("agent.budget must be an object")),
         };
+        if let Some(budget) = budget {
+            declared(budget, "agent.budget", &["max_tokens", "max_cost_usd"])?;
+        }
         let max_total_tokens = match budget.and_then(|b| b.get("max_tokens")) {
             Some(value) if !value.is_null() => Some(value.as_u64().ok_or_else(|| {
                 invalid("agent.budget.max_tokens must be a non-negative integer")
@@ -222,7 +283,12 @@ impl AgentOptions {
             None | Some(Value::Null) => {}
             Some(Value::Array(items)) => {
                 for item in items {
-                    if !item.is_object() {
+                    let content = item.get("content");
+                    let calls = item.get("tool_calls");
+                    if !item.is_object()
+                        || content.is_some_and(|text| !text.is_null() && !text.is_string())
+                        || calls.is_some_and(|calls| !calls.is_null() && !calls.is_array())
+                    {
                         return Err(invalid(
                             "agent.mock_responses must be a list of {content, tool_calls} objects",
                         ));
@@ -393,6 +459,21 @@ impl ServerSessionFactory {
         }
     }
 
+    /// The skills of a session that works in `folder` and has `added` folders: of those, the ones
+    /// that are still folders of the workspace.
+    fn skills_of(
+        &self,
+        folder: PathBuf,
+        added: &[String],
+    ) -> (
+        ish_context::SkillCatalog,
+        Vec<ish_data_plane::types::Warning>,
+    ) {
+        let added = added.iter();
+        let added = added.filter_map(|added| resolve_cwd(&self.workspace, added).ok());
+        load_folders_skills(&std::iter::once(folder).chain(added).collect::<Vec<_>>())
+    }
+
     fn model_for(
         &self,
         build: &TurnBuild<'_>,
@@ -545,6 +626,11 @@ fn resolve_cwd(workspace: &Path, cwd: &str) -> Result<PathBuf, UiError> {
 const ANSWER_LIMIT: Duration = Duration::from_secs(24 * 60 * 60);
 
 impl SessionFactory for ServerSessionFactory {
+    fn check_new_agent(&self, agent: Option<&Value>) -> Result<(), UiError> {
+        AgentOptions::parse(agent)?;
+        agent.map_or(Ok(()), check_script)
+    }
+
     /// The server's own provider keys: a session's agent carries none.
     fn secrets(&self) -> Vec<String> {
         let keys = self.settings.provider_api_keys.values();
@@ -626,6 +712,11 @@ impl SessionFactory for ServerSessionFactory {
         self.forget_session(id);
     }
 
+    // "Empty uses the session's agent.model", as the option says.
+    fn takes_blank_model(&self) -> bool {
+        true
+    }
+
     fn config_options(&self, context: &SessionContext) -> Vec<ConfigOption> {
         let agent = AgentOptions::parse(context.agent.as_ref());
         let mut options = vec![
@@ -655,13 +746,13 @@ impl SessionFactory for ServerSessionFactory {
         Some((provider.to_string(), agent.model_name(model)))
     }
 
-    /// The skills of the session's folder.
+    /// The skills of the session's folders.
     fn workspace(&self, context: &SessionContext) -> Arc<dyn WorkspaceCommands> {
         let agent = AgentOptions::parse(context.agent.as_ref());
         let folder = self.folder_of(context.cwd.as_deref());
         match (agent, folder) {
             (Ok(agent), Ok(folder)) if agent.workspace_tools => {
-                Arc::new(FolderSkills(workspace_skills(&folder)))
+                Arc::new(FolderSkills(self.skills_of(folder, &context.folders).0))
             }
             _ => Arc::new(NoWorkspace),
         }
@@ -674,11 +765,22 @@ impl SessionFactory for ServerSessionFactory {
         let model = self.model_for(build, &options, &model_name)?;
         let mut tools = self.tools_for(build, &options)?;
         // Opening the log waits for the database, and a turn is built on an async worker.
-        let wal_logger = ish_engine::blocking::off_the_worker(|| {
-            ish_storage::wal::SqliteWalLogger::new(&self.db_path).ok()
+        let opened = ish_engine::blocking::off_the_worker(|| {
+            ish_storage::wal::SqliteWalLogger::new(&self.db_path)
         });
-        let config = RunnerConfig {
+        // The turn runs without its log rather than not at all, and says so.
+        let (wal_logger, startup_warnings) = match opened {
+            Ok(logger) => (Some(logger), Vec::new()),
+            Err(error) => {
+                let message =
+                    format!("this turn is not recorded: its run log could not be opened: {error}");
+                let warning = ish_data_plane::types::Warning::new("run_log_unavailable", message);
+                (None, vec![warning])
+            }
+        };
+        let mut config = RunnerConfig {
             wal_logger,
+            startup_warnings,
             agent_name: "studio-chat".into(),
             max_turns: options.max_turns,
             max_total_tokens: options.max_total_tokens,
@@ -704,7 +806,8 @@ impl SessionFactory for ServerSessionFactory {
             tools.push(planner_tool(PlanState::new()));
         }
         if features.skills == Some(true) {
-            let catalog = workspace_skills(&self.folder_of(build.cwd)?);
+            let (catalog, left_out) = self.skills_of(self.folder_of(build.cwd)?, build.folders);
+            config.startup_warnings.extend(left_out);
             let listed = catalog.get_catalog_prompt(LISTED_SKILLS);
             if !listed.is_empty() {
                 instructions = format!("{instructions}\n\n{listed}");
@@ -834,6 +937,7 @@ pub(crate) async fn handle(
         method: method.clone(),
         path: path.to_string(),
         request,
+        kept,
         stream_slot,
     };
     if !audited {
@@ -864,6 +968,8 @@ struct SessionCall {
     method: Method,
     path: String,
     request: ApiRequest,
+    /// [`kept_for_project`] of the request's body.
+    kept: Option<&'static str>,
     stream_slot: Option<tokio::sync::OwnedSemaphorePermit>,
 }
 
@@ -875,11 +981,11 @@ impl SessionCall {
             method,
             path,
             request,
+            kept,
             stream_slot,
         } = self;
         let (state, auth, method, path) = (&state, &auth, &method, path.as_str());
         let query = request.query.clone();
-        let kept = kept_for_project(&request.body);
         match state.sessions.handle(request).await {
             ApiReply::NotMine => None,
             ApiReply::Sse(stream) => Some(sse_response(stream, SSE_KEEPALIVE, stream_slot)),
@@ -941,8 +1047,16 @@ fn session_segments(path: &str) -> Vec<String> {
         .collect()
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Request bodies this thread has parsed for [`kept_for_project`].
+    pub(crate) static BODIES_READ: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// The option a request answers a permission request with, when it keeps a rule for the project.
 fn kept_for_project(body: &[u8]) -> Option<&'static str> {
+    #[cfg(test)]
+    BODIES_READ.with(|count| count.set(count.get() + 1));
     const KEEPS: &str = ish_data_plane::events::PermissionOption::ALLOW_PROJECT;
     let body: Value = serde_json::from_slice(body).ok()?;
     (body["option_id"] == KEEPS).then_some(KEEPS)

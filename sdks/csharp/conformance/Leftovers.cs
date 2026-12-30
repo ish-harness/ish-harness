@@ -661,18 +661,19 @@ internal static class Leftovers
         var told = 0;
         var running = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var woke = new ManualResetEventSlim();
-        Pending Hold(string name, JsonElement arguments, Cancellation cancel, ulong id)
+        // A function whose type allows any value answers with a task: the glue's handler reports it to Rust, which refuses it here.
+        var hold = ToolHandler.Answering((name, arguments, cancel) =>
         {
             cancel.OnCancel(() =>
             {
                 Interlocked.Increment(ref told);
                 woke.Set();
             });
-            return new Pending(false, () => running.Task);
-        }
+            return running.Task;
+        });
         var step = Js.Obj(("handle", Js.Clone(Js.At(Js.At(Host.CallEnvelope("persistence.create", Js.Obj(("mode", "memory"))), "data"), "handle"))),
             ("workflow_id", "refused"), ("step_name", "hold"), ("step_key", "k"), ("input", new JsonObject()));
-        var call = new Prepared("ish_ffi_workflow_callback_step_run_completion", Codec.Encode(step), new Dictionary<string, Route> { ["hold"] = Hold }, null, 0);
+        var call = new Prepared("ish_ffi_workflow_callback_step_run_completion", Codec.Encode(step), new Dictionary<string, Route> { ["hold"] = hold.AsRoute() }, null, 0);
         var answer = Host.Envelope(() => Js.FromEl(Core.RunEntryCall(call, null)));
         woke.Wait(10_000);
         running.SetResult("null");
@@ -702,6 +703,19 @@ internal static class Leftovers
             var output = Call(op, payload);
             return Js.Obj(("code", Js.At(output, "code")), ("message", Js.At(output, "error")));
         };
+        // The typed ModelConfig cannot name a member it does not have; the agent's modelConfig takes a plain object too.
+        var member = Js.Obj(("code", null), ("message", null));
+        try
+        {
+            new Agent(modelConfig: new Dictionary<string, object?>
+            {
+                ["provider"] = "openai_chat", ["name"] = "m", ["api_key"] = "test", ["base_url"] = "http://127.0.0.1:1", ["modle"] = 1,
+            }).Run("x");
+        }
+        catch (IshException error)
+        {
+            member = Js.Obj(("code", error.Code), ("message", error.Message));
+        }
         return Js.Obj(
             ("sandbox_or_path", refused(
                 "host.value.require",
@@ -712,6 +726,7 @@ internal static class Leftovers
             ("options", refused(
                 "host.options.validate",
                 Js.Obj(("kind", "host_subagent"), ("options", Js.Arr("bogus"))))),
+            ("model_config_member", member),
             ("valid_text", refused(
                 "host.value.require",
                 Js.Obj(("rule", "callable"), ("kind", "null"), ("name", "na\u00efve \U0001F600 \"q\" \\ \t end")))),
@@ -724,8 +739,8 @@ internal static class Leftovers
     {
         try
         {
-            // The request text is written by hand: a JSON tree cannot hold a lone surrogate, the escape in the text can.
-            Runtime.NativeCall("host.value.require", "{\"rule\":\"callable\",\"kind\":\"null\",\"name\":\"lone \\ud800 surrogate\"}");
+            Core.Call<Ish.Harness.Types.HostValueRequireResponse>("host.value.require",
+                new Ish.Harness.Types.HostValueRequireRequest { Rule = "callable", Kind = "null", Name = "lone \ud800 surrogate" });
             return Js.Obj(("code", null), ("message", null));
         }
         catch (IshException error)
@@ -737,7 +752,7 @@ internal static class Leftovers
     /// <summary>`required_member_missing`: a request whose descriptor lacks its required `name` is refused by Rust with Rust's own error.</summary>
     public static JsonNode? RequiredMemberMissing()
     {
-        var output = Call("tool.from_descriptors", Js.Obj(("descriptors", Js.Arr(Js.Obj(("description", "d"), ("parameters", Js.Obj()))))));
+        var output = Call("tool.from_descriptors", Js.Obj(("descriptors", Js.Arr(Js.Obj(("description", "d"), ("schema", Js.Obj()))))));
         return Js.Obj(("code", Js.At(output, "code")), ("message", Js.At(output, "error")));
     }
 

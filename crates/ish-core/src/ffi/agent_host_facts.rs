@@ -10,6 +10,7 @@
 //! and the precedence of redundant fields. The host keeps only the table from name to callable.
 
 use super::host_persistence::HOST_PERSISTENCE_HOOKS;
+use super::host_wire_shape::{refusal, unknown_option};
 use super::{agent_runner_rules, host_argument_checks, invalid_argument};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -30,9 +31,11 @@ const HOST_KEYS: &[&str] = &["layers", "ambient_delegation", "context", "handles
 /// The facts a member of a layer may carry besides its name.
 const MEMBER_KEYS: &[&str] = &[
     "member",
+    "given",
     "primitives",
-    "model_arguments",
+    "host_model",
     "persistence_hooks",
+    "async_void",
 ];
 
 /// What applying the host facts leaves for the host to act on.
@@ -50,8 +53,30 @@ pub(super) struct Applied {
     pub sent: Vec<String>,
     /// The layer that serves each host member, in Rust's order: `{member, layer}`.
     pub host_members: Vec<Value>,
-    /// Where the host keeps the callable of each primitive it sent: `{name, member, layer, index}`.
+    /// Where the host keeps the callable of each primitive it has a function for: `{name, member, layer, index}`.
     pub host_primitives: Vec<Value>,
+    /// Where the host keeps the callable of each host subagent.
+    pub host_subagents: Vec<Value>,
+}
+
+/// The completion callbacks announced by the members selected by Rust.
+pub(super) fn handler_mask(members: &[Value]) -> u32 {
+    use super::completion::*;
+    members
+        .iter()
+        .filter_map(|member| member["member"].as_str())
+        .fold(0, |mask, name| {
+            mask | match name {
+                "policy_handler" => HANDLER_POLICY_DECISION,
+                "on_lifecycle" => HANDLER_LIFECYCLE,
+                "model_handler" => HANDLER_MODEL,
+                "async_model_handler" => HANDLER_ASYNC_MODEL,
+                "draft_model_handler" => HANDLER_DRAFT_MODEL,
+                "on_event" => HANDLER_EVENT,
+                "on_tool_stage" => HANDLER_TOOL_STAGES,
+                _ => 0,
+            }
+        })
 }
 
 fn object<'a>(value: &'a Value, what: &str) -> Result<&'a Map<String, Value>, String> {
@@ -101,10 +126,7 @@ fn push(request: &mut Map<String, Value>, field: &str, item: Value) -> Result<()
 pub(super) fn apply(request: &mut Map<String, Value>, host: &Value) -> Result<Applied, String> {
     let host = object(host, "host")?;
     if let Some(unknown) = host.keys().find(|key| !HOST_KEYS.contains(&key.as_str())) {
-        return Err(invalid_argument(format!(
-            "agent.request.compose host has no member '{unknown}'; members are [{}]",
-            HOST_KEYS.join(", ")
-        )));
+        return Err(refusal(unknown_option(unknown, "host", Some(HOST_KEYS))));
     }
     let mut applied = Applied::default();
     let facts = resolve_layers(host, &mut applied)?;
@@ -119,7 +141,7 @@ pub(super) fn apply(request: &mut Map<String, Value>, host: &Value) -> Result<Ap
 /// Decides which layer serves each host member and gathers the facts of the members that win.
 ///
 /// `host.layers` is the layers of host members, lowest first (the agent's own, then the run's own). A layer lists
-/// the members it carries, each with its facts (`primitives`, `model_arguments`, `persistence_hooks`): a member that
+/// the members it carries, each with its facts (`primitives`, `host_model`, `persistence_hooks`): a member that
 /// a layer does not list leaves the lower layers' member, a member it lists replaces theirs as a whole, whatever it
 /// holds (an empty list included), exactly as `agent.request.layer` lays ordinary members. The host keeps the
 /// callables of every layer and serves the ones Rust names. The members are kept in the order of their first
@@ -145,8 +167,10 @@ fn resolve_layers(
             other => object(other, "layers entry")?,
         };
         if let Some(unknown) = layer.keys().find(|key| key.as_str() != "members") {
-            return Err(invalid_argument(format!(
-                "agent.request.compose layer has no member '{unknown}'; members are [members]"
+            return Err(refusal(unknown_option(
+                unknown,
+                "layers[]",
+                Some(&["members"]),
             )));
         }
         let members = match layer.get("members") {
@@ -163,9 +187,10 @@ fn resolve_layers(
                 .keys()
                 .find(|key| !MEMBER_KEYS.contains(&key.as_str()))
             {
-                return Err(invalid_argument(format!(
-                    "agent.request.compose host member has no fact '{unknown}'; facts are [{}]",
-                    MEMBER_KEYS.join(", ")
+                return Err(refusal(unknown_option(
+                    unknown,
+                    "layers[].members[]",
+                    Some(MEMBER_KEYS),
                 )));
             }
             let name = non_empty(member, "member").ok_or_else(|| {
@@ -177,6 +202,13 @@ fn resolve_layers(
                 return Err(invalid_argument(format!(
                     "agent.request.compose layer {index} lists the host member '{name}' twice"
                 )));
+            }
+            // a member the host has nothing for is not one of the layer
+            if member.get("given") == Some(&Value::Bool(false)) {
+                continue;
+            }
+            if flag(member, "async_void")? {
+                return Err(super::host_argument_checks::async_void(name));
             }
             listed.push((name, member));
             match winners.iter_mut().find(|(known, _)| *known == name) {
@@ -208,7 +240,24 @@ fn resolve_layers(
         applied
             .host_members
             .push(json!({"member": name, "layer": layer}));
-        for fact in ["primitives", "model_arguments", "persistence_hooks"] {
+        if flag(member, "host_model")? {
+            let field = match name {
+                "model_handler" | "async_model_handler" => "model_provider",
+                "draft_model_handler" => "draft_model_provider",
+                _ => {
+                    return Err(invalid_argument(format!(
+                        "agent.request.compose unknown model member '{name}'"
+                    )))
+                }
+            };
+            let slot = gathered
+                .entry("model_arguments")
+                .or_insert_with(|| json!([]));
+            if let Value::Array(arguments) = slot {
+                arguments.push(json!({"field": field, "host_provider": true}));
+            }
+        }
+        for fact in ["primitives", "persistence_hooks"] {
             match member.get(fact) {
                 None | Some(Value::Null) => {}
                 Some(Value::Array(items)) if fact == "primitives" => {
@@ -242,7 +291,10 @@ fn resolve_layers(
     Ok(facts)
 }
 
-fn apply_models(request: &mut Map<String, Value>, host: &Map<String, Value>) -> Result<(), String> {
+pub(super) fn apply_models(
+    request: &mut Map<String, Value>,
+    host: &Map<String, Value>,
+) -> Result<(), String> {
     let op = "agent.request.compose";
     let mut given = HashSet::new();
     for fact in host
@@ -350,18 +402,23 @@ fn apply_primitives(
                     descriptor,
                 )?;
                 applied.sent.push(name.to_string());
-                route_of(primitive, name, applied);
+                // Only a primitive with a function is served by the host.
                 if flag(primitive, "has_executor")? {
+                    route_of(primitive, name, &mut applied.host_primitives);
                     applied.executors.push(name.to_string());
                 }
                 if !names.insert(name.to_string()) {
-                    return Err(format!("Duplicate tool name: {name}"));
+                    return Err(crate::ffi::invalid_argument(format!(
+                        "Duplicate tool name: {name}"
+                    )));
                 }
             }
             "subagent_definition" => {
                 let name = non_empty(&descriptor, "name").unwrap_or(name).to_string();
                 if !name.is_empty() && !names.insert(name.clone()) {
-                    return Err(format!("Duplicate tool name: {name}"));
+                    return Err(crate::ffi::invalid_argument(format!(
+                        "Duplicate tool name: {name}"
+                    )));
                 }
                 push(request, "subagents", Value::Object(descriptor))?;
             }
@@ -378,11 +435,13 @@ fn apply_primitives(
                     .unwrap_or("subagent")
                     .to_string();
                 if !names.insert(name.clone()) {
-                    return Err(format!("Duplicate tool name: {name}"));
+                    return Err(crate::ffi::invalid_argument(format!(
+                        "Duplicate tool name: {name}"
+                    )));
                 }
                 descriptor.insert("name".into(), json!(name));
                 applied.sent.push(name.clone());
-                route_of(primitive, &name, applied);
+                route_of(primitive, &name, &mut applied.host_subagents);
                 for (field, default) in [
                     ("description", json!("")),
                     ("return_direct", json!(false)),
@@ -421,11 +480,11 @@ fn apply_primitives(
 }
 
 /// Remembers where the host keeps the callable of the primitive `name`, as the host reported it.
-fn route_of(primitive: &Map<String, Value>, name: &str, applied: &mut Applied) {
+fn route_of(primitive: &Map<String, Value>, name: &str, routes: &mut Vec<Value>) {
     if let Some(Value::Object(route)) = primitive.get("route") {
         let mut route = route.clone();
         route.insert("name".into(), json!(name));
-        applied.host_primitives.push(Value::Object(route));
+        routes.push(Value::Object(route));
     }
 }
 
@@ -513,12 +572,61 @@ fn apply_handles(
                 HANDLE_FIELDS.join(", ")
             )));
         }
+        if handle.is_null() {
+            continue;
+        }
+        // Dropped, a data policy or secret masker the host named would be missing from the run.
+        let Some(handle) = handle.as_str() else {
+            return Err(super::invalid_type(format!(
+                "agent.request.compose handles.{field} must be a string"
+            )));
+        };
         // A handle the request already names wins over the host's alias for it.
-        if let Some(handle) = handle.as_str() {
-            if absent(request, field) {
-                request.insert(field.clone(), json!(handle));
-            }
+        if absent(request, field) {
+            request.insert(field.clone(), json!(handle));
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod apply_handles_tests {
+    use super::{apply_handles, HANDLE_FIELDS};
+    use serde_json::{json, Map, Value};
+
+    /// A handle that is not text must not be left out of the composed request.
+    #[test]
+    fn a_handle_that_is_not_text_is_refused() {
+        let compose = |handles: Value| {
+            let host = json!({"handles": handles});
+            let mut request = Map::new();
+            apply_handles(&mut request, host.as_object().unwrap()).map(|()| request)
+        };
+        for field in HANDLE_FIELDS {
+            for wrong in [json!(12), json!(true), json!(["p"]), json!({"handle": "p"})] {
+                let refused = compose(json!({ *field: wrong })).expect_err(field);
+                assert!(refused.contains(&format!("handles.{field}")), "{refused}");
+                assert!(refused.contains("invalid_type"), "{refused}");
+            }
+            assert!(compose(json!({ *field: null })).unwrap().is_empty());
+            assert_eq!(compose(json!({ *field: "h" })).unwrap()[*field], "h");
+        }
+        assert!(compose(Value::Null).unwrap().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod handler_mask_tests {
+    use super::handler_mask;
+    use serde_json::json;
+
+    #[test]
+    fn selected_members_announce_their_callback_kinds() {
+        let members = json!([
+            {"member": "policy_handler"}, {"member": "async_model_handler"},
+            {"member": "on_event"}, {"member": "tools"}, {"member": "on_tool_stage"}
+        ]);
+        assert_eq!(handler_mask(members.as_array().unwrap()), 1 | 64 | 32 | 8);
+        assert_eq!(handler_mask(&[]), 0);
+    }
 }

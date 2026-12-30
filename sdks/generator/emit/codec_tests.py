@@ -5,11 +5,12 @@ One table of values (below) is rendered into a test file per SDK. Each test send
 what Rust stored (`Scratchpad`, `Context`), or asks Rust for its refusal, so what is compared is what crossed the boundary:
 
 * a required any-JSON member is always sent: the language's null is stored as JSON null (`null_sent` in api.json);
-* a plain string member given as the empty string is not set: it is never sent (`plain` in api.json, rules 13 and 21);
+* a plain string member given as the empty string is not set: it is never sent (`plain` in api.json, rules 13 and 21); a member whose
+  empty string Rust reads apart from none is not plain, and is sent;
 * bytes inside an any-JSON value are standard base64 text; a bytes member that is not standard base64 is `decode_failed`;
 * a date inside an any-JSON value is refused with `encode_failed` (only JSON values are sent; a date goes as the text the caller chose);
-* a whole float keeps its fraction part (150.0), in an any-JSON value and in a typed member, so Rust reads a float; a whole float where
-  Rust wants an integer is Rust's `invalid_argument`;
+* a whole float keeps its fraction part (150.0), in an any-JSON value and in a typed member, so Rust reads a float; where Rust wants an
+  integer it reads a whole float as that integer and refuses a fraction with `invalid_type`;
 * a non-finite float is refused by Rust itself (`invalid_argument`), through the plain call and through a call that serves handlers.
 
 A language that cannot hold a value has no test for it and says so here: Rust's any-JSON value is `serde_json::Value`, which holds neither
@@ -44,7 +45,7 @@ NOT_BASE64 = ["YW=I", "YW Jj", "YWI", "YWF=", "YW\nJj"]
 NOT_BASE64_JSON = [json.dumps(text)[1:-1] for text in NOT_BASE64]
 WHOLE_FLOAT = 150.0
 WHOLE_FLOAT_TEXT = "150.0"
-DEFAULT_AUTHOR = "system"  # what context.set stores for an entry whose author was not sent
+EMPTY_AUTHOR = ""  # an entry whose author is given as "" keeps it (one with none is stored as "system")
 # A typed value whose only set members are sender, recipient and payload, as every SDK sends it: no unset member at any depth, and the
 # any-JSON payload exactly as given (its null and its empty string are values).
 SET_MEMBERS = '{"message":{"sender":"a","recipient":"b","payload":{"x":null,"y":""}}}'
@@ -54,7 +55,6 @@ OWN_PROMPT = "OWNMARKER"  # the agent's own context prompt, which a run option l
 # A JSON-RPC request holding a NaN, for a call that serves handlers (mcp.server.handle).
 NAN_REQUEST_PY = '{"jsonrpc": "2.0", "id": float("nan"), "method": "tools/list"}'
 NAN_REQUEST_TS = '{ jsonrpc: "2.0", id: NaN, method: "tools/list" }'
-
 
 def python() -> str:
     return f'''# {BANNER}
@@ -77,21 +77,22 @@ def test_a_required_any_json_member_given_as_null_is_sent_as_json_null():
     scratchpad.close()
 
 
-def test_a_plain_string_member_given_as_the_empty_string_is_not_sent():
+def test_an_empty_string_rust_reads_apart_from_none_is_sent():
     context = Context()
     context.set("k", 1, author="")
-    assert context.get("k").author == {DEFAULT_AUTHOR!r}
+    assert context.get("k").author == {EMPTY_AUTHOR!r}
     context.close()
 
 
-def test_a_typed_value_sends_only_its_set_members_and_an_any_json_value_as_given():
-    literal = {{"message": {{"sender": "a", "recipient": "b", "action": None, "payload": {{"x": None, "y": ""}}, "message_id": "", "timestamp": None}}}}
-    for operation in ("a2a.message.send", "a2a.message.append"):  # a call that serves handlers, and a plain one
-        assert _kernel.encode(_kernel.request_of(operation, literal)) == {SET_MEMBERS!r}
-        assert _kernel.encode(_kernel.request_of(operation, {{"message": {{"sender": "a", "recipient": "b", "payload": None}}}})) == {NULL_MEMBER!r}
-    # the members of an agent and the options of its run are walked the same way before Rust layers them
-    request = _kernel.layered_request(Agent(), "x", {{"subagent_definitions": [{{"name": "s", "description": "", "instructions": None, "max_turns": None}}]}})
-    assert request["subagents"] == [{{"name": "s"}}]
+def test_a_typed_value_is_taken_by_its_set_members_and_an_any_json_value_as_given():
+    literal = {{"sender": "a", "recipient": "b", "action": None, "payload": {{"x": None, "y": ""}}, "message_id": "", "timestamp": None}}
+    router = A2aRouter()
+    router.register_endpoint("b")
+    tools = [Tool("b", "B", "text: string", lambda arguments, cancellation: arguments)]
+    router.send(literal, tools)  # an unset member is left out, so Rust writes the id itself
+    router.send({{"sender": "a", "recipient": "b", "payload": None}}, tools)  # a required any-JSON member given as null is sent
+    first, second = [m for m in router.history() if m.sender == "a"]
+    assert first.message_id and [first.payload, second.payload] == [{{"x": None, "y": ""}}, None]
 
 
 def test_a_plain_string_run_option_left_empty_keeps_the_agents_own_value():
@@ -153,16 +154,15 @@ def test_a_whole_float_keeps_its_fraction_part():
     context.set("k", {{"whole": {WHOLE_FLOAT!r}}})
     value = context.get("k").value["whole"]
     assert isinstance(value, float) and value == {WHOLE_FLOAT!r}
-    assert '"timestamp":{WHOLE_FLOAT_TEXT}' in _kernel.encode(_kernel.request_of("context.set", {{"timestamp": {WHOLE_FLOAT!r}}}))
     context.close()
 
 
-def test_a_whole_float_where_rust_wants_an_integer_is_rusts_refusal():
+def test_only_a_whole_float_is_an_integer_to_rust():
     agent = Agent(model_handler=lambda request, chunks: types.ModelResponse(content="done"))
     with pytest.raises(IshError) as caught:
-        agent.run("x", max_turns=2.0)
-    assert caught.value.code == "invalid_argument"
-    assert agent.run("x", max_turns=2).content == "done"
+        agent.run("x", max_turns=2.5)
+    assert caught.value.code == "invalid_type"
+    assert agent.run("x", max_turns=2.0).content == "done"
 
 
 def test_a_number_no_float_can_hold_is_refused_by_rust():
@@ -222,7 +222,6 @@ def test_a_non_finite_float_is_refused_by_rust():
     router.close()
 '''
 
-
 def typescript() -> str:
     return f'''// {BANNER}
 // The rules of the JSON codec (describe/runtime.json json_codec), as every SDK tests them.
@@ -230,7 +229,7 @@ import assert from "node:assert/strict";
 import {{ test }} from "node:test";
 import * as ish from "../dist/index.js";
 import {{ loadNative }} from "../dist/native.js";
-import {{ decode, decodeShape, encode, encodeShape }} from "../dist/runtime.js";
+import {{ decode, decodeShape, encode }} from "../dist/runtime.js";
 
 const coded = (code) => (error) => error instanceof ish.errors.IshError && error.code === code;
 const model = () => ({{ content: "done" }});
@@ -246,17 +245,23 @@ test("a required any-JSON member given as null is sent as JSON null", () => {{
   scratchpad.close();
 }});
 
-test("a plain string member given as the empty string is not sent", () => {{
+test("an empty string Rust reads apart from none is sent", () => {{
   const context = new ish.Context();
   context.set("k", 1, {{ author: "" }});
-  assert.equal(context.get("k").author, {json.dumps(DEFAULT_AUTHOR)});
+  assert.equal(context.get("k").author, {json.dumps(EMPTY_AUTHOR)});
   context.close();
 }});
 
-test("a typed value sends only its set members and an any-JSON value as given", () => {{
-  const literal = {{ message: {{ sender: "a", recipient: "b", action: null, payload: {{ x: null, y: "" }}, message_id: "", timestamp: undefined }} }};
-  assert.equal(encode(encodeShape(literal, ["s", "A2aMessageSendRequest"])), {SET_MEMBERS!r});
-  assert.equal(encode(encodeShape({{ message: {{ sender: "a", recipient: "b", payload: null }} }}, ["s", "A2aMessageSendRequest"])), {NULL_MEMBER!r});
+test("a typed value is taken by its set members and an any-JSON value as given", () => {{
+  const router = new ish.A2aRouter();
+  router.registerEndpoint("b");
+  const tools = [new ish.Tool("b", "B", "text: string", (args) => args)];
+  // an unset member is left out, so Rust writes the id itself
+  router.send({{ sender: "a", recipient: "b", action: null, payload: {{ x: null, y: "" }}, message_id: "", timestamp: undefined }}, tools);
+  router.send({{ sender: "a", recipient: "b", payload: null }}, tools); // a required any-JSON member given as null is sent
+  const [first, second] = router.history().filter((m) => m.sender === "a");
+  assert.ok(first.message_id);
+  assert.deepEqual([first.payload, second.payload ?? null], [{{ x: null, y: "" }}, null]);
 }});
 
 /** The names Rust is asked to classify (`ish_ffi_union_variant`) while `work` runs. */
@@ -282,13 +287,9 @@ test("Rust is asked once about the numbers of a decoded text", () => {{
   assert.deepEqual(askedDuring(() => assert.deepEqual(decode('{{"a":"1","b":[true,null]}}'), {{ a: "1", b: [true, null] }})), []);
 }});
 
-test("Rust is asked once about the typed floats of an encoded value", () => {{
+test("Rust is asked nothing about the shape of a request: the entry it is sent to walks it", () => {{
   const request = {{ prompt: "x", timeout: 30, max_cost_usd: 1.5, max_turns: 3, context_projections: [{{ key: "k", value: 2 }}] }};
-  let text;
-  assert.deepEqual(askedDuring(() => (text = encode(encodeShape(request, ["s", "AgentRunRequest"])))), ["JsonNumbers"]);
-  assert.equal(text, '{{"prompt":"x","timeout":30.0,"max_cost_usd":1.5,"max_turns":3,"context_projections":[{{"key":"k","value":2}}]}}');
-  // no typed float: nothing to ask
-  assert.deepEqual(askedDuring(() => encode(encodeShape({{ prompt: "x", max_turns: 3 }}, ["s", "AgentRunRequest"]))), []);
+  assert.deepEqual(askedDuring(() => encode(request)), []);
 }});
 
 test("a plain string run option left empty keeps the agent's own value", () => {{
@@ -337,7 +338,7 @@ test("a value nested too deep is refused: by Rust past its own limit, by the cod
   assert.doesNotThrow(() => encode(Array.from({{ length: {2 * MAX_DEPTH} }}, () => ({{ a: [1] }}))));
   const cyclic = {{}};
   cyclic.not = cyclic; // a typed value that holds itself
-  assert.throws(() => encodeShape(cyclic, ["s", "ConditionNot"]), coded("encode_failed"));
+  assert.throws(() => encode(cyclic), coded("encode_failed"));
 }});
 
 test("a date in an any-JSON value is refused", () => {{
@@ -346,13 +347,9 @@ test("a date in an any-JSON value is refused", () => {{
   context.close();
 }});
 
-test("a whole float in a typed member keeps its fraction part", () => {{
-  assert.match(encode(encodeShape({{ timestamp: {WHOLE_FLOAT_TEXT} }}, ["s", "ContextSetRequest"])), /"timestamp":{WHOLE_FLOAT_TEXT.replace(".", "[.]")}[,}}]/);
-}});
-
 test("a fraction where Rust wants an integer is Rust's refusal", () => {{
   const agent = new ish.Agent({{ model_handler: model }});
-  assert.throws(() => agent.run("x", {{ max_turns: 2.5 }}), coded("invalid_argument"));
+  assert.throws(() => agent.run("x", {{ max_turns: 2.5 }}), coded("invalid_type"));
   assert.equal(agent.run("x", {{ max_turns: 2 }}).content, "done");
 }});
 
@@ -434,13 +431,13 @@ func TestARequiredAnyJSONMemberGivenAsNullIsSentAsJSONNull(t *testing.T) {{
 	}}
 }}
 
-func TestAPlainStringMemberGivenAsTheEmptyStringIsNotSent(t *testing.T) {{
+func TestAnEmptyStringRustReadsApartFromNoneIsSent(t *testing.T) {{
 	context := codecContext(t)
-	if _, err := context.SetWith("k", 1, types.ContextSetRequest{{Author: ""}}); err != nil {{
+	if _, err := context.SetWith("k", 1, types.ContextSetRequest{{Author: new("")}}); err != nil {{
 		t.Fatal(err)
 	}}
 	entry, err := context.Get("k")
-	if err != nil || entry == nil || entry.Author != {json.dumps(DEFAULT_AUTHOR)} {{
+	if err != nil || entry == nil || entry.Author != {json.dumps(EMPTY_AUTHOR)} {{
 		t.Fatalf("get = %#v, %v", entry, err)
 	}}
 }}
@@ -601,7 +598,7 @@ func TestAMemberNameThatIsNotUnicodeIsRefusedByRust(t *testing.T) {{
 }}
 
 func TestAKeptMemberThatCannotBeWrittenFailsTheEncoding(t *testing.T) {{
-	if out, err := core.MarshalKept(struct{{}}{{}}, map[string]any{{"at": time.Unix(0, 0)}}); err == nil {{
+	if out, err := core.MarshalBeside(struct{{}}{{}}, map[string]any{{"at": time.Unix(0, 0)}}); err == nil {{
 		t.Fatalf("encoded %s", out)
 	}}
 }}
@@ -638,7 +635,7 @@ func TestAFailureWithNumbersIsReadByTheLibraryBeingAdopted(t *testing.T) {{
 		fmt.Printf("READ=%s\\n", codeOf(t, read))
 		return
 	}}
-	command := exec.Command(os.Args[0], "-test.run=^TestAFailureWithNumbersIsReadByTheLibraryBeingAdopted$", "-test.v")
+	command := exec.Command(os.Args[0], "-test.run=^TestAFailureWithNumbersIsReadByTheLibraryBeingAdopted$", "-test.v", "-test.timeout=1m") // a child that waits forever fails with its goroutines
 	command.Env = append(os.Environ(), "ISH_CODEC_ADOPT_CHILD=1")
 	output, err := command.CombinedOutput()
 	if err != nil || !strings.Contains(string(output), "READ=library_abi_mismatch\\n") {{
@@ -1003,7 +1000,7 @@ func TestAValueThatRefersToItselfIsEncodeFailed(t *testing.T) {{
 	var pointed any
 	pointed = &pointed
 	open := map[string]any{{}}
-	open["request"] = types.AbiSchemaRequest{{Extra: open}}
+	open["request"] = types.PlanStepUpdate{{Extra: open}}
 	context := codecContext(t)
 	for what, value := range map[string]any{{"a struct": loop, "a map": self, "a map twice": twice, "a list": list, "a pointer": pointed, "through a type of the SDK": open}} {{
 		if _, err := context.Set("k", value); err == nil || codeOf(t, err) != "encode_failed" {{
@@ -1015,7 +1012,6 @@ func TestAValueThatRefersToItselfIsEncodeFailed(t *testing.T) {{
 }}
 '''
 
-
 def go_members() -> str:
     """The test of the unexported member list of a caller's struct type, inside the codec's package."""
     return f'''// {BANNER}
@@ -1025,6 +1021,7 @@ package wire
 import (
 	"reflect"
 	"testing"
+	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
 )
 
 // listed is a struct type of no package, as a caller's is none of the SDK's.
@@ -1034,6 +1031,8 @@ type listed = struct {{
 }}
 
 func TestTheValuesOfAListOrMapShareTheMembersOfTheirType(t *testing.T) {{
+	if err := native.Load(func(lib *native.Lib) error {{ answer, ok := lib.AbiCheck(native.AbiMajor, native.AbiMinor); _, err := OpenData(lib, answer, ok); return err }}); err != nil {{ t.Fatal(err) }}
+	Library = func() (*native.Lib, error) {{ return native.Loaded(), nil }}
 	item := listed{{1, nil}}
 	for text, value := range map[string]any{{
 		`[{{"Second":null,"first":1}},{{"Second":null,"first":1}}]`:                              []listed{{item, item}},
@@ -1041,22 +1040,18 @@ func TestTheValuesOfAListOrMapShareTheMembersOfTheirType(t *testing.T) {{
 		`{{"a":{{"Second":null,"first":1}},"b":{{"Second":null,"first":1}}}}`:                      map[string]listed{{"a": item, "b": item}},
 		`[{{"Second":[{{"Second":null,"first":1}}],"first":2}},{{"Second":null,"first":1}}]`: []listed{{{{2, []listed{{item}}}}, item}},
 	}} {{
-		reads := 0
 		var refusal error
-		walk := walker{{refusal: &refusal, members: func(t reflect.Type) []callerMember {{
-			reads++
-			return membersOf(t)
-		}}}}
-		if written, err := EncodePlain(walk.mark(reflect.ValueOf(value))); err != nil || refusal != nil || string(written) != text {{
+		walk := walker{{refusal: &refusal, memo: &memo{{}}}}
+		if written, err := EncodePlain(walk.judged(reflect.ValueOf(value))); err != nil || refusal != nil || string(written) != text {{
 			t.Fatalf("walked %s, %v, %v, want %s", written, err, refusal, text)
 		}}
-		if want := map[bool]int{{true: 2, false: 1}}[reflect.TypeOf(value).Kind() == reflect.Array]; reads != want {{
-			t.Fatalf("%s: the members of the type were read %d times, want %d", text, reads, want)
+		// Rust is asked about a type's members once, and its answer is held for every later value of the type
+		if _, held := walk.memo.fields[reflect.TypeFor[listed]()]; !held {{
+			t.Fatalf("%s: the members of the type are not held", text)
 		}}
 	}}
 }}
 '''
-
 
 def csharp() -> str:
     return f'''// {BANNER}
@@ -1084,11 +1079,11 @@ public static class GeneratedCodecTests
     }}
 
     [Test]
-    public static void APlainStringMemberGivenAsTheEmptyStringIsNotSent()
+    public static void AnEmptyStringRustReadsApartFromNoneIsSent()
     {{
         using var context = new Context();
         context.Set("k", 1, author: "");
-        Check.Equal({json.dumps(DEFAULT_AUTHOR)}, context.Get("k")!.Author, "the author stored");
+        Check.Equal({json.dumps(EMPTY_AUTHOR)}, context.Get("k")!.Author, "the author stored");
     }}
 
     [Test]
@@ -1292,7 +1287,6 @@ public static class GeneratedCodecTests
 }}
 '''
 
-
 def java() -> str:
     return f'''// {BANNER}
 package io.github.ishharness;
@@ -1336,10 +1330,10 @@ class GeneratedCodecTest {{
   }}
 
   @Test
-  void aPlainStringMemberGivenAsTheEmptyStringIsNotSent() {{
+  void anEmptyStringRustReadsApartFromNoneIsSent() {{
     try (Context context = new Context(new ContextOptions())) {{
       context.set("k", 1, new ContextSetRequest().withAuthor(""));
-      assertEquals({json.dumps(DEFAULT_AUTHOR)}, context.get("k").getAuthor());
+      assertEquals({json.dumps(EMPTY_AUTHOR)}, context.get("k").getAuthor());
     }}
   }}
 
@@ -1600,7 +1594,6 @@ class GeneratedCodecTest {{
 }}
 '''
 
-
 def rust() -> str:
     return f'''// {BANNER}
 //! The rules of the JSON codec (describe/runtime.json json_codec), as every SDK tests them. An any-JSON value is a `serde_json::Value`
@@ -1623,10 +1616,10 @@ fn a_required_any_json_member_given_as_null_is_sent_as_json_null() {{
 }}
 
 #[test]
-fn a_plain_string_member_given_as_the_empty_string_is_not_sent() {{
+fn an_empty_string_rust_reads_apart_from_none_is_sent() {{
     let context = Context::new(ContextOptions::new()).unwrap();
     context.set_with("k", 1, ContextSetRequest::new().author("")).unwrap();
-    assert_eq!(context.get("k").unwrap().unwrap().author, {json.dumps(DEFAULT_AUTHOR)});
+    assert_eq!(context.get("k").unwrap().unwrap().author, {json.dumps(EMPTY_AUTHOR)});
 }}
 
 #[test]

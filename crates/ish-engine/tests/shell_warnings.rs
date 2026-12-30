@@ -1,6 +1,9 @@
 //! Warnings raised by a `bash` call reach the run: as `warning` events and in the result.
 #![cfg(unix)]
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 #[path = "../../ish-models/tests/common/mod.rs"]
 mod common;
 

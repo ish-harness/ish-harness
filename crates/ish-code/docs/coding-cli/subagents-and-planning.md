@@ -16,7 +16,7 @@ and tracks multi-step progress in a structured plan.
 
 In `ish code`, subagents and planning are off by default. `--subagents` adds a `task` tool that hands a sub-task to a
 read-only child agent (`explorer` or `verifier`, each with `read`, `grep` and `glob`), and `--planner` adds the
-`update_plan` tool; `--no-subagents` and `--no-planner` turn them off again. Use `/plan` in the interactive session to see the plan:
+`update_plan` tool; leave a flag out to keep it off. Use `/plan` in the interactive session to see the plan:
 
 ```bash
 ish code --workspace . --subagents --planner

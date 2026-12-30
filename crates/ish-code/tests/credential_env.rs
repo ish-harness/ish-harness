@@ -1,5 +1,8 @@
 //! The model key never reaches the shell, whatever the variable holding it is called.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_code::agent::create_coding_agent;
 use ish_code::cli::{agent_options, parse_options_from};
 use ish_code::config::RunSettings;

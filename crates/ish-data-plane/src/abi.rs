@@ -105,9 +105,7 @@ const SUPPORTED_KEYWORDS: &[&str] = &[
 /// Validate a JSON value against the schema subset used in the embedded ABI catalog.
 /// Returns all discovered validation errors, in deterministic traversal order.
 pub fn validate_json(instance: &Value, schema: &Value) -> Vec<String> {
-    let mut errors = Vec::new();
-    validate_at(instance, schema, &Ctx::basic(schema), "$", &mut errors);
-    errors
+    validate_at(instance, schema, &Ctx::basic(schema))
 }
 
 /// Like [`validate_json`] for schemas published in the ABI catalog, which may also use
@@ -124,14 +122,17 @@ pub fn validate_json(instance: &Value, schema: &Value) -> Vec<String> {
 /// byte type; it needs `type: string` and `contentEncoding: base64`, and an instance must decode) and the `x-ish-handle: <kind>`
 /// annotation (the string member holds a handle of that kind; SDK generators type it as the object), `x-ish-host: true` (a member the
 /// host keeps and never sends) and `x-ish-per-run: true` (a member of one run, not of the agent definition) and `x-ish-empty-is-a-value: true` (an
-/// empty list is a value that differs from an absent member, so every SDK keeps the two apart) and `x-ish-secret: true` (the member
-/// holds or may hold a credential: the debug text of every SDK shows its names and never its values); validation ignores the
-/// last five. Host-supplied schemas (MCP tools,
+/// empty list is a value that differs from an absent member, so every SDK keeps the two apart) and `x-ish-empty-is-refused: <what leaving it
+/// out does>` (Rust refuses the empty value and leaving the member out permits nothing it would not, so SDKs may leave it out) and `x-ish-secret: true` (the member
+/// holds or may hold a credential: the debug text of every SDK shows its names and never its values) and `x-ish-sent-by-sdk: true` (a
+/// fact of the call the SDK writes into the request, `close_function`: no SDK type has the member) and `x-ish-judged-by-reader: true`
+/// (the walk of a request leaves the
+/// required string to its reader: Rust hands it back and takes it as given, or the reader refuses it in its own words) and `x-ish-free-form:
+/// <why>` (the names of this object are not fixed, so the check of names in answers stops there); validation ignores the
+/// last nine. Host-supplied schemas (MCP tools,
 /// evaluations) keep using [`validate_json`], where those keywords stay unsupported and fail closed.
 pub fn validate_catalog_json(instance: &Value, schema: &Value) -> Vec<String> {
-    let mut errors = Vec::new();
-    validate_at(instance, schema, &Ctx::catalog(schema), "$", &mut errors);
-    errors
+    validate_at(instance, schema, &Ctx::catalog(schema))
 }
 
 /// Schema-validity check for the extended catalog dialect (see [`validate_catalog_json`]).
@@ -145,6 +146,28 @@ pub fn validate_catalog_schema(schema: &Value) -> Vec<String> {
 struct Ctx<'a> {
     root: &'a Value,
     extended: bool,
+}
+
+/// The most `$ref` followed one inside another, so that a definition that names itself in the same place
+/// ends. It takes every value the request parser does: that is at most 127 levels deep, and a chain of `not`
+/// conditions, which follows the most, takes two definitions a level (the condition, then its `not` form).
+/// It is also the most followed in all for each value of the instance: a definition that branches into
+/// itself twice would double the work at every step.
+const MAX_REFERENCE_DEPTH: usize = 256;
+
+/// How many values `instance` holds, itself included.
+fn values_in(instance: &Value) -> usize {
+    let mut left = vec![instance];
+    let mut count = 0;
+    while let Some(value) = left.pop() {
+        count += 1;
+        match value {
+            Value::Array(items) => left.extend(items),
+            Value::Object(members) => left.extend(members.values()),
+            _ => {}
+        }
+    }
+    count
 }
 
 impl<'a> Ctx<'a> {
@@ -183,7 +206,11 @@ const EXTENDED_KEYWORDS: &[&str] = &[
     "x-ish-host",
     "x-ish-per-run",
     "x-ish-empty-is-a-value",
+    "x-ish-empty-is-refused",
     "x-ish-secret",
+    "x-ish-sent-by-sdk",
+    "x-ish-judged-by-reader",
+    "x-ish-free-form",
 ];
 
 /// Validate schema structure and supported keywords without checking an
@@ -361,6 +388,7 @@ fn validate_schema_at(schema: &Value, ctx: &Ctx, path: &str, errors: &mut Vec<St
         "x-ish-per-run",
         "x-ish-empty-is-a-value",
         "x-ish-secret",
+        "x-ish-sent-by-sdk",
     ] {
         if object
             .get(flag)
@@ -368,6 +396,15 @@ fn validate_schema_at(schema: &Value, ctx: &Ctx, path: &str, errors: &mut Vec<St
         {
             errors.push(format!("{path}: '{flag}' must be true"));
         }
+    }
+
+    if object
+        .get("x-ish-empty-is-refused")
+        .is_some_and(|why| !why.as_str().is_some_and(|why| !why.is_empty()))
+    {
+        errors.push(format!(
+            "{path}: 'x-ish-empty-is-refused' must say what leaving the member out does"
+        ));
     }
 
     for keyword in ["$schema", "title", "description"] {
@@ -477,66 +514,240 @@ fn validate_schema_at(schema: &Value, ctx: &Ctx, path: &str, errors: &mut Vec<St
     }
 }
 
-fn validate_at(instance: &Value, schema: &Value, ctx: &Ctx, path: &str, errors: &mut Vec<String>) {
-    match schema {
-        Value::Bool(true) => return,
-        Value::Bool(false) => {
-            errors.push(format!("{path}: value is not allowed"));
-            return;
-        }
-        Value::Object(_) => {}
-        _ => {
-            errors.push(format!("{path}: invalid schema node"));
-            return;
-        }
-    }
+/// What is left to do of one [`validate_at`].
+enum Step<'a> {
+    /// Hold `instance` against `schema`, `depth` definitions in.
+    Check {
+        instance: &'a Value,
+        schema: &'a Value,
+        path: String,
+        depth: usize,
+    },
+    /// Try the schema of `not`.
+    Not {
+        instance: &'a Value,
+        excluded: &'a Value,
+        path: String,
+        depth: usize,
+    },
+    /// Say what is wrong, after what stands before it on the list.
+    Say(String),
+    /// Say what came of it.
+    Negated { path: String },
+    /// Try the branches of `oneOf` or `anyOf` from `next` on; `matching` of those before matched.
+    Branches {
+        instance: &'a Value,
+        branches: &'a [Value],
+        keyword: &'static str,
+        next: usize,
+        matching: usize,
+        path: String,
+        depth: usize,
+    },
+    /// The keywords of a node about the value itself, then its members and items.
+    Own {
+        instance: &'a Value,
+        schema: &'a Value,
+        path: String,
+        depth: usize,
+    },
+    /// The bounds, which are said after what the members and items are.
+    Bounds {
+        instance: &'a Value,
+        schema: &'a Value,
+        path: String,
+    },
+}
 
-    if let Some(object) = schema.as_object() {
-        if let Some(keyword) = object.keys().find(|keyword| {
-            !SUPPORTED_KEYWORDS.contains(&keyword.as_str())
-                && !(ctx.extended && EXTENDED_KEYWORDS.contains(&keyword.as_str()))
-        }) {
-            errors.push(format!("{path}: unsupported schema keyword '{keyword}'"));
-            return;
-        }
-    }
-
-    if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
-        match ctx.resolve(reference) {
-            Some(target) => validate_at(instance, target, ctx, path, errors),
-            None => errors.push(format!("{path}: unresolved reference '{reference}'")),
-        }
-    }
-    if let Some(excluded) = schema.get("not") {
-        let mut excluded_errors = Vec::new();
-        validate_at(instance, excluded, ctx, path, &mut excluded_errors);
-        if excluded_errors.is_empty() {
-            errors.push(format!("{path}: value matches the schema of 'not'"));
-        }
-    }
-    for (keyword, exactly_one) in [("oneOf", true), ("anyOf", false)] {
-        if let Some(branches) = schema.get(keyword).and_then(Value::as_array) {
-            let matching = branches
-                .iter()
-                .filter(|branch| {
-                    let mut branch_errors = Vec::new();
-                    validate_at(instance, branch, ctx, path, &mut branch_errors);
-                    branch_errors.is_empty()
-                })
-                .count();
-            if matching == 0 || (exactly_one && matching > 1) {
-                errors.push(format!(
-                    "{path}: value matches {matching} {keyword} branches, expected {}",
-                    if exactly_one {
-                        "exactly one"
-                    } else {
-                        "at least one"
+/// What `instance` does not satisfy of `schema`. What is left to do is a list on the heap, so no depth of
+/// definitions or of the value takes stack: a host may call on a thread with very little of it.
+fn validate_at<'a>(instance: &'a Value, schema: &'a Value, ctx: &Ctx<'a>) -> Vec<String> {
+    let mut left = match ctx.extended {
+        true => values_in(instance).saturating_mul(MAX_REFERENCE_DEPTH),
+        false => 0,
+    };
+    let mut errors = Vec::new();
+    // The errors set aside while a branch of `not`, `oneOf` or `anyOf` is tried into `errors`.
+    let mut outer: Vec<Vec<String>> = Vec::new();
+    let mut work = vec![Step::Check {
+        instance,
+        schema,
+        path: "$".to_string(),
+        depth: 0,
+    }];
+    while let Some(step) = work.pop() {
+        match step {
+            Step::Check {
+                instance,
+                schema,
+                path,
+                depth,
+            } => {
+                let object = match schema {
+                    Value::Bool(true) => continue,
+                    Value::Bool(false) => {
+                        errors.push(format!("{path}: value is not allowed"));
+                        continue;
                     }
-                ));
+                    Value::Object(object) => object,
+                    _ => {
+                        errors.push(format!("{path}: invalid schema node"));
+                        continue;
+                    }
+                };
+                if let Some(keyword) = object.keys().find(|keyword| {
+                    !SUPPORTED_KEYWORDS.contains(&keyword.as_str())
+                        && !(ctx.extended && EXTENDED_KEYWORDS.contains(&keyword.as_str()))
+                }) {
+                    errors.push(format!("{path}: unsupported schema keyword '{keyword}'"));
+                    continue;
+                }
+                // The list is worked from its end: what is said first is put on it last.
+                work.push(Step::Own {
+                    instance,
+                    schema,
+                    path: path.clone(),
+                    depth,
+                });
+                for keyword in ["anyOf", "oneOf"] {
+                    if let Some(branches) = schema.get(keyword).and_then(Value::as_array) {
+                        work.push(Step::Branches {
+                            instance,
+                            branches,
+                            keyword,
+                            next: 0,
+                            matching: 0,
+                            path: path.clone(),
+                            depth,
+                        });
+                    }
+                }
+                if let Some(excluded) = schema.get("not") {
+                    work.push(Step::Not {
+                        instance,
+                        excluded,
+                        path: path.clone(),
+                        depth,
+                    });
+                }
+                if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
+                    // A refusal is said alone: in a branch of `not` or `anyOf` it would be dropped.
+                    match ctx.resolve(reference) {
+                        Some(_) if depth >= MAX_REFERENCE_DEPTH => {
+                            return vec![format!(
+                                "{path}: '$ref' goes more than {MAX_REFERENCE_DEPTH} definitions deep at '{reference}'"
+                            )];
+                        }
+                        Some(_) if left == 0 => {
+                            return vec![format!(
+                                "{path}: more than {MAX_REFERENCE_DEPTH} definitions for each value are followed at '{reference}'"
+                            )];
+                        }
+                        Some(target) => {
+                            left -= 1;
+                            work.push(Step::Check {
+                                instance,
+                                schema: target,
+                                path,
+                                depth: depth + 1,
+                            });
+                        }
+                        None => errors.push(format!("{path}: unresolved reference '{reference}'")),
+                    }
+                }
             }
+            Step::Not {
+                instance,
+                excluded,
+                path,
+                depth,
+            } => {
+                outer.push(std::mem::take(&mut errors));
+                work.push(Step::Negated { path: path.clone() });
+                work.push(Step::Check {
+                    instance,
+                    schema: excluded,
+                    path,
+                    depth,
+                });
+            }
+            Step::Say(error) => errors.push(error),
+            Step::Negated { path } => {
+                let excluded = std::mem::replace(&mut errors, outer.pop().unwrap_or_default());
+                if excluded.is_empty() {
+                    errors.push(format!("{path}: value matches the schema of 'not'"));
+                }
+            }
+            Step::Branches {
+                instance,
+                branches,
+                keyword,
+                next,
+                mut matching,
+                path,
+                depth,
+            } => {
+                if next > 0 {
+                    let branch = std::mem::replace(&mut errors, outer.pop().unwrap_or_default());
+                    matching += usize::from(branch.is_empty());
+                }
+                if let Some(branch) = branches.get(next) {
+                    outer.push(std::mem::take(&mut errors));
+                    work.push(Step::Branches {
+                        instance,
+                        branches,
+                        keyword,
+                        next: next + 1,
+                        matching,
+                        path: path.clone(),
+                        depth,
+                    });
+                    work.push(Step::Check {
+                        instance,
+                        schema: branch,
+                        path,
+                        depth,
+                    });
+                } else if matching == 0 || (keyword == "oneOf" && matching > 1) {
+                    errors.push(format!(
+                        "{path}: value matches {matching} {keyword} branches, expected {}",
+                        if keyword == "oneOf" {
+                            "exactly one"
+                        } else {
+                            "at least one"
+                        }
+                    ));
+                }
+            }
+            Step::Own {
+                instance,
+                schema,
+                path,
+                depth,
+            } => {
+                if !check_own(instance, schema, &path, &mut errors) {
+                    continue;
+                }
+                work.push(Step::Bounds {
+                    instance,
+                    schema,
+                    path: path.clone(),
+                });
+                let inside = members_and_items(instance, schema, path, depth);
+                work.extend(inside.into_iter().rev());
+            }
+            Step::Bounds {
+                instance,
+                schema,
+                path,
+            } => check_bounds(ctx, instance, schema, &path, &mut errors),
         }
     }
+    errors
+}
 
+/// The type, the allowed values and the required members. `false`: the type is wrong, and nothing more is said.
+fn check_own(instance: &Value, schema: &Value, path: &str, errors: &mut Vec<String>) -> bool {
     if let Some(expected) = schema.get("type") {
         let matches = match expected {
             Value::String(name) => matches_type(instance, name),
@@ -553,7 +764,7 @@ fn validate_at(instance: &Value, schema: &Value, ctx: &Ctx, path: &str, errors: 
                 type_name(expected),
                 value_type_name(instance)
             ));
-            return;
+            return false;
         }
     }
 
@@ -579,57 +790,60 @@ fn validate_at(instance: &Value, schema: &Value, ctx: &Ctx, path: &str, errors: 
             }
         }
     }
+    true
+}
 
-    if let Some(properties) = schema.get("properties").and_then(Value::as_object) {
-        if let Some(object) = instance.as_object() {
-            for (key, property_schema) in properties {
-                if let Some(value) = object.get(key) {
-                    validate_at(
-                        value,
-                        property_schema,
-                        ctx,
-                        &format!("{path}.{key}"),
-                        errors,
-                    );
-                }
+/// The steps for the members and items of `instance` that a schema holds for, in the order they are reported:
+/// the declared members, then the other ones, then the items.
+fn members_and_items<'a>(
+    instance: &'a Value,
+    schema: &'a Value,
+    path: String,
+    depth: usize,
+) -> Vec<Step<'a>> {
+    let check = |instance, schema, path| Step::Check {
+        instance,
+        schema,
+        path,
+        depth,
+    };
+    let mut inside = Vec::new();
+    let properties = schema.get("properties").and_then(Value::as_object);
+    if let Some(object) = instance.as_object() {
+        for (key, property_schema) in properties.into_iter().flatten() {
+            if let Some(value) = object.get(key) {
+                inside.push(check(value, property_schema, format!("{path}.{key}")));
             }
         }
-    }
-
-    if let Some(additional) = schema.get("additionalProperties") {
-        if let Some(object) = instance.as_object() {
-            let properties = schema.get("properties").and_then(Value::as_object);
+        if let Some(additional) = schema.get("additionalProperties") {
             for (key, value) in object {
                 if properties.is_some_and(|properties| properties.contains_key(key)) {
                     continue;
                 }
                 match additional {
                     Value::Bool(false) => {
-                        errors.push(format!("{path}.{key}: additional property is not allowed"));
+                        inside.push(Step::Say(format!(
+                            "{path}.{key}: additional property is not allowed"
+                        )));
                     }
                     Value::Bool(true) => {}
                     extra_schema => {
-                        validate_at(value, extra_schema, ctx, &format!("{path}.{key}"), errors)
+                        inside.push(check(value, extra_schema, format!("{path}.{key}")))
                     }
                 }
             }
         }
     }
-
-    if let Some(items_schema) = schema.get("items") {
-        if let Some(items) = instance.as_array() {
-            for (index, value) in items.iter().enumerate() {
-                validate_at(
-                    value,
-                    items_schema,
-                    ctx,
-                    &format!("{path}[{index}]"),
-                    errors,
-                );
-            }
+    if let (Some(items_schema), Some(items)) = (schema.get("items"), instance.as_array()) {
+        for (index, value) in items.iter().enumerate() {
+            inside.push(check(value, items_schema, format!("{path}[{index}]")));
         }
     }
+    inside
+}
 
+/// The limits on an array, a string and a number.
+fn check_bounds(ctx: &Ctx, instance: &Value, schema: &Value, path: &str, errors: &mut Vec<String>) {
     if let (Some(minimum), Some(items)) = (
         schema.get("minItems").and_then(Value::as_u64),
         instance.as_array(),
@@ -788,6 +1002,92 @@ mod catalog_tests {
     fn catalog() -> Value {
         serde_json::from_str(include_str!("../schemas/operation-schemas.json"))
             .expect("checked-in operation schema catalog is valid JSON")
+    }
+
+    #[test]
+    fn the_faults_of_one_object_are_said_declared_members_first() {
+        let schema = serde_json::json!({
+            "type":"object",
+            "required":["z"],
+            "properties":{"c":{"type":"string"}},
+            "additionalProperties":false
+        });
+        let errors = super::validate_json(&serde_json::json!({"a":1,"c":1,"d":1}), &schema);
+        assert_eq!(
+            errors.join("; "),
+            "$.z: required property is missing; $.c: expected 'string', got integer; \
+             $.a: additional property is not allowed; $.d: additional property is not allowed"
+        );
+        let typed = serde_json::json!({
+            "type":"object",
+            "properties":{"c":{"type":"string"}},
+            "additionalProperties":{"type":"boolean"}
+        });
+        let errors = super::validate_json(&serde_json::json!({"a":1,"c":1,"d":1}), &typed);
+        assert_eq!(
+            errors.join("; "),
+            "$.c: expected 'string', got integer; $.a: expected 'boolean', got integer; \
+             $.d: expected 'boolean', got integer"
+        );
+    }
+
+    #[test]
+    fn a_definition_that_names_itself_is_an_error_and_a_tree_is_not() {
+        let loops = serde_json::json!({"$defs":{"a":{"$ref":"#/$defs/a"}},"$ref":"#/$defs/a"});
+        let errors = super::validate_catalog_json(&serde_json::json!(1), &loops);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(
+            errors[0].contains("more than 256 definitions"),
+            "{errors:?}"
+        );
+        // Twice into itself: bounded in all, and no `not` around it lets the value through.
+        let twice = serde_json::json!({
+            "$defs":{"a":{"anyOf":[{"$ref":"#/$defs/a"},{"$ref":"#/$defs/a"}]}},
+            "$ref":"#/$defs/a"
+        });
+        let negated = serde_json::json!({"$defs":twice["$defs"],"not":{"$ref":"#/$defs/a"}});
+        for schema in [twice, negated] {
+            let errors = super::validate_catalog_json(&serde_json::json!(1), &schema);
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            assert!(errors[0].contains("definitions"), "{errors:?}");
+        }
+        let tree = serde_json::json!({
+            "$defs":{"node":{"type":"object","properties":{"next":{"$ref":"#/$defs/node"}}}},
+            "$ref":"#/$defs/node"
+        });
+        let mut value = serde_json::json!({});
+        for _ in 0..100 {
+            value = serde_json::json!({"next": value});
+        }
+        assert!(super::validate_catalog_json(&value, &tree).is_empty());
+        // Branching without going deep is bounded in all.
+        let mut defs = serde_json::Map::new();
+        for step in 0..30 {
+            let next = serde_json::json!({"$ref": format!("#/$defs/d{}", step + 1)});
+            defs.insert(
+                format!("d{step}"),
+                serde_json::json!({"anyOf":[next, next]}),
+            );
+        }
+        defs.insert("d30".into(), serde_json::json!({}));
+        let wide = serde_json::json!({"$defs":defs,"$ref":"#/$defs/d0"});
+        let errors = super::validate_catalog_json(&serde_json::json!(1), &wide);
+        assert!(errors[0].contains("for each value"), "{errors:?}");
+        // The deepest condition the request parser takes, checked on a thread of the usual size.
+        let condition = serde_json::json!({"$defs":{
+            "condition":{"oneOf":[{"$ref":"#/$defs/not"},{"$ref":"#/$defs/leaf"}]},
+            "not":{"type":"object","required":["not"],"properties":{"not":{"$ref":"#/$defs/condition"}},"additionalProperties":false},
+            "leaf":{"type":"object","additionalProperties":false}
+        },"$ref":"#/$defs/condition"});
+        let mut value = serde_json::json!({});
+        for _ in 0..126 {
+            value = serde_json::json!({ "not": value });
+        }
+        assert!(serde_json::from_str::<serde_json::Value>(&value.to_string()).is_ok());
+        assert_eq!(
+            super::validate_catalog_json(&value, &condition),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

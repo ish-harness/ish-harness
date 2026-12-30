@@ -1,6 +1,9 @@
 //! The file tools stay inside the workspace through links, also dangling ones, and read only what
 //! a page needs from regular files.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_caps::file_tools::{
     read_page, set_replace_hook, ReplaceStep, IMAGE_READ_MAX_BYTES, READ_MAX_BYTES,
 };
@@ -781,6 +784,23 @@ mod caches_and_output_folders {
         std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
         assert!(embedded::cache_file_in(&link, true).is_err());
         assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn empty_home_or_cache_variables_count_as_unset() {
+        let temp = tempdir();
+        let unset = embedded::cache_root_with(None, &|_| None, temp.path());
+        let empty = embedded::cache_root_with(None, &|_| Some("".into()), temp.path());
+        assert_eq!(empty, unset);
+        // An empty one does not stand in the way of the next.
+        let home = |name: &str| {
+            Some(if name == "HOME" {
+                "/h".into()
+            } else {
+                "".into()
+            })
+        };
+        assert!(embedded::cache_root_with(None, &home, temp.path()).starts_with("/h"));
     }
 
     #[test]
@@ -2180,7 +2200,10 @@ mod windows_acls {
             .args(["/setowner", "*S-1-5-18"])
             .status()
             .is_ok_and(|status| status.success());
-        assert!(handed, "could not hand the file to SYSTEM");
+        assert!(
+            handed,
+            "this test needs an elevated (administrator) user: only one can give a file to another owner"
+        );
         let before = owner();
         assert!(before.contains("SYSTEM"), "{before}");
         let sb = sandbox(work.path());
@@ -2610,4 +2633,187 @@ fn a_target_swapped_before_an_in_place_write_begins_is_a_conflict() {
         std::fs::read_to_string(work.path().join("too-early-old.txt")).unwrap(),
         "one a\n"
     );
+}
+
+/// The permission check and the file tools resolve a spelling the same way: what a rule denies is not
+/// opened, listed or found under any spelling of it.
+#[cfg(unix)]
+mod judged_as_opened {
+    use super::*;
+    use ish_data_plane::permissions::{split_glob, PermissionRule, PermissionsManager};
+    use std::os::unix::fs::symlink;
+
+    fn workspace() -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        for folder in ["a/secret", "a/b", "public"] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        std::fs::write(root.join("a/secret/key"), "NEEDLE").unwrap();
+        std::fs::write(root.join("public/key"), "NEEDLE").unwrap();
+        for (link, target) in [
+            ("link", "a/b"),
+            ("alias", "a/secret"),
+            ("pub", "public"),
+            ("up", "."),
+            ("file", "a/secret/key"),
+            // A link whose own text holds `link/..`.
+            ("back", "link/.."),
+        ] {
+            symlink(target, root.join(link)).unwrap();
+        }
+        // A folder that holds only links: to a denied file and folder, and out of the workspace.
+        std::fs::create_dir(root.join("links")).unwrap();
+        for (link, target) in [
+            ("links/file", "../a/secret/key"),
+            ("links/folder", "../a/secret"),
+            ("links/outside", "/etc/hosts"),
+        ] {
+            symlink(target, root.join(link)).unwrap();
+        }
+        (dir, root)
+    }
+
+    fn rules(root: &Path) -> PermissionsManager {
+        let rule = PermissionRule {
+            paths: vec!["a/secret/**".into()],
+            operations: vec!["read".into()],
+            mode: "deny".into(),
+        };
+        PermissionsManager::new(vec![rule], "allow")
+            .with_root_dir(Some(root.to_string_lossy().into_owned()))
+    }
+
+    fn spellings(root: &Path) -> Vec<String> {
+        let prefixes = [
+            "",
+            "./",
+            "a/",
+            "link/",
+            "link/../",
+            "alias/",
+            "alias/../",
+            "pub/../",
+            "up/",
+            "back/",
+            "a/b/../",
+            "link/../../",
+        ];
+        let targets = [
+            "secret/key",
+            "a/secret/key",
+            "public/key",
+            "key",
+            "../secret/key",
+            "file",
+            "alias/key",
+            "link/../secret/key",
+        ];
+        let mut all = Vec::new();
+        for first in prefixes {
+            for second in prefixes {
+                for target in targets {
+                    let relative = format!("{first}{second}{target}");
+                    all.push(format!("{}/{relative}", root.display()));
+                    all.push(relative);
+                }
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn every_spelling_the_read_tool_opens_is_judged_as_that_file() {
+        let (_dir, root) = workspace();
+        let (sandbox, rules) = (LocalSandbox::new(root.to_str().unwrap()), rules(&root));
+        let mut secrets = 0;
+        for spelling in spellings(&root) {
+            // The tool's own resolving; one it refuses opens nothing.
+            let Ok(opened) = sandbox.tool_path(&spelling) else {
+                continue;
+            };
+            if opened.is_file() && opened.starts_with(root.join("a/secret")) {
+                secrets += 1;
+                assert!(!rules.explain("read", &spelling).allowed, "{spelling}");
+            }
+        }
+        assert!(secrets > 100, "{secrets}");
+        assert!(rules.explain("read", "public/key").allowed);
+        assert!(rules.explain("read", "pub/key").allowed);
+    }
+
+    #[test]
+    fn every_folder_a_search_opens_is_judged_as_that_folder() {
+        let (_dir, root) = workspace();
+        let (sandbox, rules) = (LocalSandbox::new(root.to_str().unwrap()), rules(&root));
+        let absolute = root.to_string_lossy().into_owned();
+        let bases = [
+            ".", "a", "links", "link", "link/..", "alias", "back", "up/a", &absolute,
+        ];
+        let patterns = [
+            "*",
+            "**/*",
+            "secret/*",
+            "/secret/*",
+            "//a//secret/*",
+            "./a/secret/*",
+            "/a/secret/key",
+            "a/*/key",
+            "link/*",
+            "alias/*",
+            "back/secret/*",
+            "link/../secret/*",
+            "pub/*",
+        ];
+        // Whether a line of a search's answer is about the denied file.
+        let secret = |line: &str| {
+            let name = line.split(':').next().unwrap_or(line);
+            root.join(name)
+                .canonicalize()
+                .is_ok_and(|real| real.starts_with(root.join("a/secret/key")))
+        };
+        let mut found = 0;
+        for base in bases {
+            for pattern in patterns {
+                let Ok(listed) = sandbox.glob(pattern, base) else {
+                    continue;
+                };
+                // A link's name may be listed: listing it reads nothing.
+                if listed
+                    .lines()
+                    .any(|line| !root.join(line).is_symlink() && secret(line))
+                {
+                    found += 1;
+                    let judged = split_glob(pattern).judged(base);
+                    let decision = rules.explain_tool("glob", &judged);
+                    assert!(!decision.allowed, "glob {pattern} in {base}: {judged}");
+                }
+            }
+            if let Ok(matches) = sandbox.grep("NEEDLE", base, true) {
+                if matches.lines().any(secret) {
+                    found += 1;
+                    assert!(!rules.explain_tool("grep", base).allowed, "grep {base}");
+                }
+            }
+            if let Ok(listing) = sandbox.ls(base) {
+                if listing.lines().any(|name| {
+                    let line = format!("{base}/{name}");
+                    !root.join(&line).is_symlink() && secret(&line)
+                }) {
+                    found += 1;
+                    assert!(!rules.explain_tool("ls", base).allowed, "ls {base}");
+                }
+            }
+        }
+        assert!(found > 20, "{found}");
+        // The check allows a search of the links' folder, so the search must not read what they lead to.
+        assert!(rules.explain_tool("grep", "links").allowed);
+        for pattern_or_path in ["links", "links/"] {
+            let matches = sandbox.grep("NEEDLE", pattern_or_path, true).unwrap();
+            assert!(!matches.contains("links/"), "{matches}");
+        }
+        assert!(!sandbox.grep(".", ".", true).unwrap().contains("links/"));
+        // A link the caller names is judged as the file it leads to.
+        assert!(!rules.explain("read", "links/file").allowed);
+    }
 }

@@ -16,10 +16,11 @@
 
 use ish_data_plane::redact::{Redactor, StreamRedactor};
 use parking_lot::{Condvar, Mutex};
+use regex::Regex;
 use std::future::Future;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 /// How long the end of a call waits for the last piece to be read and shown.
@@ -35,6 +36,10 @@ const MAX_READ: u64 = 64 * 1024;
 const AFTER_SKIP: u64 = 16 * 1024;
 /// How much before that place is read (and not shown) to recognise a secret that spans it.
 const MIN_OVERLAP: u64 = 4 * 1024;
+/// How far back the start of the word is looked for that the place after a skip lies in.
+const MAX_WORD: u64 = 1024 * 1024;
+/// How much of the text on either side of that start is looked at.
+const WORD_SAMPLE: u64 = 256;
 
 /// How often and how much is shown.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -189,6 +194,30 @@ impl Control {
 struct Resume {
     /// Nothing before this offset of the file is shown.
     from: u64,
+    /// The place may lie in a secret whose start was left out: only a new line is shown.
+    line_only: bool,
+    /// The offset from which the redactor was given the output again.
+    fed_from: u64,
+}
+
+/// The quotes of the output, read on from where the last look ended.
+#[derive(Default)]
+struct Quotes {
+    upto: u64,
+    /// The backslashes right before `upto`: a quote behind an odd number of them closes nothing.
+    backslashes: usize,
+    /// Where the last `"` and the last `'` before `upto` are.
+    last: [Option<u64>; 2],
+}
+
+/// Whether `text` ends with what names a secret before the quote that opens its value.
+fn names_a_value(text: &str) -> bool {
+    static NAME: OnceLock<Regex> = OnceLock::new();
+    NAME.get_or_init(|| {
+        Regex::new(r#"(?i)(?:api[_-]?key|secret|password|token)['"]?\s*[:=]\s*\z"#)
+            .expect("a constant pattern")
+    })
+    .is_match(text)
 }
 
 struct Reader {
@@ -204,6 +233,7 @@ struct Reader {
     /// a line end.
     undecoded: Vec<u8>,
     resume: Option<Resume>,
+    quotes: Quotes,
     /// Masked text that waits for its update.
     ready: String,
     /// Left out since the last update.
@@ -226,6 +256,7 @@ impl Reader {
             read: 0,
             undecoded: Vec::new(),
             resume: None,
+            quotes: Quotes::default(),
             ready: String::new(),
             skipped: 0,
             accounted: 0,
@@ -308,24 +339,141 @@ impl Reader {
         self.skipped += std::mem::take(&mut self.ready).len() as u64;
         self.undecoded.clear();
         self.read = start;
-        self.resume = Some(Resume { from: target });
+        self.resume = Some(Resume {
+            from: target,
+            line_only: false,
+            fed_from: start,
+        });
+    }
+
+    /// Whether `place` lies in the quoted value of a named secret (`token="..."`) that opened before `fed_from`, so
+    /// the redactor did not see it open. Such a value may be longer than anything that is read again.
+    fn in_an_open_value(&mut self, place: u64, fed_from: u64) -> bool {
+        let Some(mut file) = self.look_for_quotes(place) else {
+            return true; // what cannot be read may hold a secret
+        };
+        // A value goes on to the quote of its kind: each kind is looked at by itself.
+        let opened = self.quotes.last.into_iter().flatten();
+        opened.filter(|at| *at < fed_from).any(|at| {
+            let from = at.saturating_sub(WORD_SAMPLE);
+            let mut before = Vec::new();
+            file.seek(SeekFrom::Start(from))
+                .and_then(|_| (&mut file).take(at - from).read_to_end(&mut before))
+                .map_or(true, |_| names_a_value(&String::from_utf8_lossy(&before)))
+        })
+    }
+
+    /// Note the quotes up to `place`. None when the output cannot be read.
+    fn look_for_quotes(&mut self, place: u64) -> Option<std::fs::File> {
+        if place < self.quotes.upto {
+            self.quotes = Quotes::default();
+        }
+        let mut file = std::fs::File::open(&self.path).ok()?;
+        file.seek(SeekFrom::Start(self.quotes.upto)).ok()?;
+        let mut chunk = Vec::new();
+        while self.quotes.upto < place {
+            chunk.clear();
+            let size = MAX_READ.min(place - self.quotes.upto);
+            (&mut file).take(size).read_to_end(&mut chunk).ok()?;
+            if chunk.is_empty() {
+                return None;
+            }
+            for (at, byte) in (self.quotes.upto..).zip(&chunk) {
+                if matches!(byte, b'"' | b'\'') && self.quotes.backslashes.is_multiple_of(2) {
+                    self.quotes.last[usize::from(*byte == b'\'')] = Some(at);
+                }
+                self.quotes.backslashes = match byte {
+                    b'\\' => self.quotes.backslashes + 1,
+                    _ => 0,
+                };
+            }
+            self.quotes.upto += chunk.len() as u64;
+        }
+        Some(file)
+    }
+
+    /// Whether the word that `place` lies in is a secret or may be one, seen from where the word starts: a
+    /// token is known by what stands before it, which a skip leaves out.
+    fn in_a_secret(&self, place: u64) -> bool {
+        self.word_at(place).is_none_or(|(sample, word)| {
+            let mut redactor = StreamRedactor::new(&self.live.redactor);
+            let mut masked = redactor.push(&sample);
+            masked.push_str(&redactor.finish());
+            !masked.ends_with(&sample[word..])
+        })
+    }
+
+    /// The text around the start of the word that `place` lies in, and where in it the word starts. None when
+    /// that start is not found.
+    fn word_at(&self, place: u64) -> Option<(String, usize)> {
+        let mut file = std::fs::File::open(&self.path).ok()?;
+        let mut bytes_of = |from: u64, to: u64| -> Option<Vec<u8>> {
+            let mut bytes = Vec::new();
+            file.seek(SeekFrom::Start(from)).ok()?;
+            (&mut file).take(to - from).read_to_end(&mut bytes).ok()?;
+            Some(bytes)
+        };
+        let mut end = place;
+        let start = loop {
+            let from = end.saturating_sub(MAX_READ);
+            let chunk = bytes_of(from, end)?;
+            if let Some(at) = chunk.iter().rposition(u8::is_ascii_whitespace) {
+                break from + at as u64 + 1;
+            }
+            if from == 0 {
+                break 0;
+            }
+            if place - from >= MAX_WORD {
+                return None;
+            }
+            end = from;
+        };
+        let before = bytes_of(start.saturating_sub(WORD_SAMPLE), start)?;
+        let before = String::from_utf8_lossy(&before);
+        let word = bytes_of(start, start + WORD_SAMPLE)?;
+        let at = before.len();
+        Some((before.into_owned() + &String::from_utf8_lossy(&word), at))
     }
 
     fn take_bytes(&mut self, bytes: &[u8]) {
         let mut rest = bytes;
-        // After a skip, line by line: the first line that starts behind the place, with nothing
-        // held back from the lines before it, is the first one shown.
-        while let Some(resume) = self.resume {
-            let Some(end) = rest.iter().position(|b| *b == b'\n').map(|at| at + 1) else {
-                break;
+        // After a skip, the output goes on at the first line that starts behind the place. Where none does, it
+        // goes on at the place itself: a command may never end its line. Not so inside what may be a secret.
+        while let Some(mut resume) = self.resume {
+            let line = rest.iter().position(|b| *b == b'\n').map(|at| at + 1);
+            let before = resume.from.saturating_sub(self.read);
+            let take = match line {
+                Some(end) => end,
+                None if rest.len() as u64 >= before && !resume.line_only => {
+                    if self.in_a_secret(resume.from)
+                        || self.in_an_open_value(resume.from, resume.fed_from)
+                    {
+                        resume.line_only = true;
+                        self.resume = Some(resume);
+                        break;
+                    }
+                    before as usize
+                }
+                None => break,
             };
-            let (line, next) = rest.split_at(end);
-            self.read += end as u64;
-            let text = self.decode(line);
+            // A line that ends inside a value of a secret is no place to go on at either.
+            let place = self.read + take as u64;
+            let inside = line.is_some()
+                && place >= resume.from
+                && self.in_an_open_value(place, resume.fed_from);
+            let (unshown, next) = rest.split_at(take);
+            self.read += take as u64;
+            let text = self.decode(unshown);
             let _ = self.redactor.push(&text);
             rest = next;
-            if self.read >= resume.from && self.redactor.held() == 0 {
-                self.skipped += self.read - self.accounted;
+            let held = self.redactor.held();
+            if inside {
+                resume.line_only = true;
+                self.resume = Some(resume);
+            } else if line.is_none() || (self.read >= resume.from && held == 0) {
+                // What the redactor still holds is shown later, masked as one with what follows.
+                let waiting = (held + self.undecoded.len()) as u64;
+                self.skipped += self.read.saturating_sub(self.accounted + waiting);
                 self.resume = None;
             }
         }
@@ -538,6 +686,45 @@ mod tests {
     }
 
     #[test]
+    fn output_without_a_line_end_goes_on_after_a_skip_and_its_tail_is_shown() {
+        let mut bench = Bench::new(LiveLimits::default());
+        bench.print(b"start\n");
+        assert_eq!(text(bench.tick()), "start\n");
+        bench.print(&b"a".repeat(100_000));
+        let first = bench.tick().unwrap();
+        assert!(first.skipped > 0 && !first.text.is_empty(), "{first:?}");
+        assert!(first.text.bytes().all(|b| b == b'a'));
+        let mut shown = first.text.len() as u64 + first.skipped;
+        while let Some(update) = bench.tick() {
+            shown += update.text.len() as u64 + update.skipped;
+        }
+        // a last letter that may begin a name or a token (`api_key`, `ghp_`) waits for what follows
+        assert_eq!(shown, 99_999);
+        bench.print(b"\rworking");
+        assert_eq!(text(bench.tick()), "a\rworkin");
+        bench.print(b"\rdone");
+        assert_eq!(text(bench.end()), "g\rdone");
+    }
+
+    #[test]
+    fn a_secret_at_the_place_a_skip_goes_on_in_a_line_is_masked() {
+        for shift in 0..SECRET.len() {
+            let mut bench = Bench::new(LiveLimits {
+                update_bytes: 64 * 1024,
+                ..LiveLimits::default()
+            });
+            // `length - AFTER_SKIP` is `shift` bytes into the secret, and no line ends.
+            let rest = ".".repeat(AFTER_SKIP as usize + shift - SECRET.len());
+            bench.print(format!("{}{SECRET}{rest}", "b".repeat(200_000)).as_bytes());
+            let mut out = text(bench.tick());
+            out += &text(bench.end());
+            assert!(out.ends_with(&rest), "{shift}");
+            let left = out.replace("[redacted]", "");
+            assert!(left.bytes().all(|b| b == b'.'), "{shift}: {out:.60}");
+        }
+    }
+
+    #[test]
     fn a_command_that_prints_faster_shows_its_newest_output_and_counts_the_rest() {
         let mut bench = Bench::new(LiveLimits::default());
         bench.print(b"start\n");
@@ -593,6 +780,70 @@ mod tests {
         bench.print("y".repeat(200_000).as_bytes());
         assert_eq!(bench.tick(), None);
         assert_eq!(bench.end(), None);
+        // also when the reader never saw what the token begins with
+        let mut bench = Bench::new(LiveLimits::default());
+        bench.print(b"start\n");
+        assert_eq!(text(bench.tick()), "start\n");
+        bench.print(format!("Bearer {}", "y".repeat(200_000)).as_bytes());
+        assert_eq!(bench.tick(), None);
+        assert_eq!(bench.end(), None);
+    }
+
+    /// Every update of the output printed in `pieces`, read after each of them.
+    fn shown_of(pieces: &[&str]) -> String {
+        let mut bench = Bench::new(LiveLimits {
+            update_bytes: 64 * 1024,
+            ..LiveLimits::default()
+        });
+        let mut shown = String::new();
+        for piece in pieces {
+            bench.print(piece.as_bytes());
+            shown += &text(bench.tick());
+        }
+        shown + &text(bench.end())
+    }
+
+    #[test]
+    fn a_long_value_of_a_named_secret_is_not_shown_in_part() {
+        let run = "Q".repeat(100_000);
+        let words = "QQ QQ ".repeat(2_000);
+        let lines = "QQ QQ\n".repeat(20_000);
+        for output in [
+            format!(r#"{{"token":"{run}"}}"#),
+            format!(r#"password="{words}""#),
+            format!("secret = '{run}'"),
+            // An escaped quote and a quote of the other kind close nothing.
+            format!(r#"api_key: "abcdefgh\"{run}""#),
+            format!(r#"password="don't {run}""#),
+            format!(r#"secret = 'say "{run}'"#),
+            // A value that goes on over many lines.
+            format!(r#"password: "{lines}""#),
+        ] {
+            assert!(!shown_of(&[&output]).contains('Q'), "{}", &output[..20]);
+            // Printed in several pieces, each read on its own.
+            let pieces: Vec<&str> = output
+                .as_bytes()
+                .chunks(30_000)
+                .map(|piece| std::str::from_utf8(piece).unwrap())
+                .collect();
+            assert!(!shown_of(&pieces).contains('Q'), "{}", &output[..20]);
+        }
+        // Once the value is closed, the lines after it appear.
+        let start = format!("{{\"token\":\"{run}");
+        let mut bench = Bench::new(LiveLimits::default());
+        bench.print(start.as_bytes());
+        assert_eq!(bench.tick(), None);
+        bench.print(format!("{run}\"}}\ndone\n").as_bytes());
+        assert_eq!(text(bench.tick()), "done\n");
+    }
+
+    #[test]
+    fn long_output_that_names_no_secret_appears_as_it_is_printed() {
+        let mut bench = Bench::new(LiveLimits::default());
+        bench.print(format!(r#"{{"data":"{}"#, "Q".repeat(100_000)).as_bytes());
+        assert!(text(bench.tick()).ends_with("QQQQ"));
+        bench.print("R".repeat(100_000).as_bytes());
+        assert!(text(bench.tick()).ends_with("RRRR"));
     }
 
     #[test]

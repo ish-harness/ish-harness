@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -317,7 +318,7 @@ func TestCancelledDrainChild(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		t.Fatal("the job never started")
 	}
-	cancellation := ish.NewCancellation()
+	cancellation := must(ish.NewCancellation())
 	drain := fleet.DrainWithAsync(types.AsyncFleetDrainRequest{TimeoutSeconds: new(60.0), Cancellation: cancellation})
 	for deadline := time.Now().Add(20 * time.Second); !drainStarted(); time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
@@ -351,6 +352,29 @@ func TestLeavingTheEventsLoopEarlyClosesTheStream(t *testing.T) {
 	}
 	if _, err := stream.Next(); codeOf(t, err) != "stream_closed" {
 		t.Fatalf("a pull after the loop was left early: %v", err)
+	}
+}
+
+// A loop over a closed stream is refused as every other use of it is, and a loop over an ended one has nothing left.
+func TestALoopOverAClosedStreamIsRefused(t *testing.T) {
+	stream, err := (ish.Agent{ModelHandler: streamingModel("a")}).Stream("x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range stream.Events() {
+	}
+	for event, err := range stream.Events() {
+		t.Fatalf("a loop over an ended stream yielded %v, %v", event, err)
+	}
+	if err := stream.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var failures []error
+	for _, err := range stream.Events() {
+		failures = append(failures, err)
+	}
+	if len(failures) != 1 || codeOf(t, failures[0]) != "stream_closed" {
+		t.Fatalf("a loop over a closed stream yielded %v", failures)
 	}
 }
 
@@ -389,6 +413,56 @@ func TestPullFaultChild(t *testing.T) {
 	}
 	if _, err := stream.Result(); codeOf(t, err) != "stream_closed" {
 		t.Fatalf("the result after the loop failed: %v", err)
+	}
+}
+
+// A loop's pull names its handle, so Rust itself closes the stream of a failed one: no Close of the SDK is made here.
+func TestAFailedLoopPullIsClosedByRust(t *testing.T) {
+	command := exec.Command(os.Args[0], "-test.run=^TestLoopPullFaultChild$", "-test.v")
+	hooked := os.Getenv("ISH_TEST_HOOK_LIBRARY")
+	if hooked == "" {
+		t.Fatal("ISH_TEST_HOOK_LIBRARY is not set")
+	}
+	command.Env = append(os.Environ(), "ISH_TEST_LOOP_PULL_FAULT_CHILD=1", "ISH_NATIVE_LIBRARY="+hooked, "ISH_ABI_FAULT_INJECT=agent.stream.advance")
+	output, err := command.CombinedOutput()
+	if err != nil || !strings.Contains(string(output), "--- PASS: TestLoopPullFaultChild") {
+		t.Fatalf("the child: %v\n%s", err, output)
+	}
+}
+
+// TestLoopPullFaultChild is the child's part of TestAFailedLoopPullIsClosedByRust.
+func TestLoopPullFaultChild(t *testing.T) {
+	if os.Getenv("ISH_TEST_LOOP_PULL_FAULT_CHILD") == "" {
+		t.Skip("run by TestAFailedLoopPullIsClosedByRust")
+	}
+	stream, err := (ish.Agent{ModelHandler: streamingModel("a")}).Stream("x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pulls := *(**core.Pulls)(reflect.ValueOf(stream).Elem().FieldByName("pulls").Addr().UnsafePointer())
+	// the close Rust makes succeeds here, so the failure carries no cause
+	if event, err := core.NextEvent[types.StreamEvent](pulls, pulls.Loop(), nil, false); event != nil || err == nil || errors.Unwrap(err) != nil {
+		t.Fatalf("a failed pull: %v, %v", event, err)
+	}
+	if _, err := stream.Result(); codeOf(t, err) != "stream_closed" {
+		t.Fatalf("the result after a failed loop pull: %v", err)
+	}
+}
+
+// A loop's pull whose close fails too carries the close's failure as its cause, as in every SDK.
+func TestAFailedLoopPullCarriesTheClosesFailure(t *testing.T) {
+	stream, err := (ish.Agent{ModelHandler: streamingModel("a")}).Stream("x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pulls := *(**core.Pulls)(reflect.ValueOf(stream).Elem().FieldByName("pulls").Addr().UnsafePointer())
+	// an operation Rust does not have, and a cell nobody holds: the pull fails, and so does the close of it
+	*(*string)(reflect.ValueOf(pulls).Elem().FieldByName("operation").Addr().UnsafePointer()) = "no.such.operation"
+	turn, nobody := pulls.Loop(), uint64(1)<<52
+	*(**uint64)(reflect.ValueOf(&turn).Elem().FieldByName("cell").Addr().UnsafePointer()) = &nobody
+	_, err = core.NextEvent[types.StreamEvent](pulls, turn, nil, false)
+	if cause := errors.Unwrap(err); cause == nil || !strings.Contains(cause.Error(), "unknown handle cell") || codeOf(t, err) != "invalid_argument" {
+		t.Fatalf("the failure of the pull: %v, cause %v", err, cause)
 	}
 }
 
@@ -433,7 +507,7 @@ func TestAStreamedChunkWithANulByteIsRefused(t *testing.T) {
 	}
 }
 
-// A connector's close function that panics does not end the process.
+// A connector's close function that panics does not end the process: close reports it.
 func TestAPanickingConnectorCloseFunctionDoesNotEndTheProcess(t *testing.T) {
 	load(t)
 	closing := make(chan struct{}, 1)
@@ -447,15 +521,15 @@ func TestAPanickingConnectorCloseFunctionDoesNotEndTheProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := persistence.Close(); err == nil || !strings.Contains(err.Error(), "close failed") {
+		t.Fatalf("close answered %v", err)
+	}
+	if len(closing) != 1 {
+		t.Fatal("the close function was never called")
+	}
 	if err := persistence.Close(); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case <-closing:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the close function was never called")
-	}
-	time.Sleep(200 * time.Millisecond)
 }
 
 // fleetOpen is whether Rust still serves the fleet handle (asked by id).
@@ -478,7 +552,7 @@ func launchOnTemporaryFleet(t *testing.T, started chan<- struct{}, release <-cha
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := fleet.FleetHandle()
+	id, err := core.HandleOf(fleet)
 	if err != nil {
 		t.Fatal(err)
 	}

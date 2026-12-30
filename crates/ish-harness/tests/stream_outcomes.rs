@@ -239,3 +239,206 @@ async fn a_blocking_pull_takes_the_event_a_dropped_one_waited_for() {
     let blocking = tokio::task::spawn_blocking(move || stream.next().unwrap().unwrap().data);
     assert_eq!(blocking.await.unwrap(), "b");
 }
+
+/// A blocking pull inside the runtime that an asynchronous pull is waiting on could never get its turn: it is refused.
+#[test]
+fn a_blocking_pull_behind_an_asynchronous_one_is_refused_and_does_not_deadlock() {
+    let (done, ended) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let agent = Agent::new().model_handler(
+            |_request: types::HostModelRequest,
+             _chunks: ModelChunks|
+             -> Result<ModelResponse, Error> {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                Ok(ModelResponse::new().content("done"))
+            },
+        );
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let stream = agent.stream("x").unwrap();
+            let (_first, blocking) = tokio::join!(stream.next_async(), async { stream.next() });
+            done.send(
+                blocking
+                    .map(|_| ())
+                    .map_err(|e| e.code().map(str::to_owned)),
+            )
+            .unwrap();
+        });
+    });
+    let answered = ended
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("the blocking pull deadlocked");
+    assert_eq!(answered, Err(Some("invalid_argument".to_owned())));
+}
+
+// ---- what each outcome of a stream does, as far as a caller sees it ------------------------------------------------
+
+fn done_model() -> Agent {
+    Agent::new().model_handler(
+        |_request: types::HostModelRequest, _chunks: ModelChunks| -> Result<ModelResponse, Error> {
+            Ok(ModelResponse::new().content("done"))
+        },
+    )
+}
+
+fn refused_as_closed(stream: &AgentStream) {
+    let error = stream.result().expect_err("the result of a closed stream");
+    assert_eq!(error.code(), Some("stream_closed"), "{error}");
+}
+
+#[test]
+fn the_end_of_a_stream_keeps_the_causes_for_its_result() {
+    let stream = failing_model().stream("x").unwrap();
+    assert_eq!(stream.clone().count(), 0);
+    let error = stream.result().expect_err("the result of a failed run");
+    let cause = std::error::Error::source(&error).expect("the handler's error");
+    assert!(cause.to_string().contains("the model is down"), "{cause}");
+    stream.close().unwrap();
+}
+
+#[test]
+fn a_delivered_result_leaves_a_stream_that_still_closes() {
+    let stream = done_model().stream("x").unwrap();
+    for item in stream.clone() {
+        item.unwrap();
+    }
+    assert!(stream.result().is_ok());
+    assert!(stream.next().unwrap().is_none());
+    stream.close().unwrap();
+    stream.close().unwrap();
+}
+
+#[test]
+fn a_loop_whose_pull_fails_raises_it_once_and_ends() {
+    let stream = done_model().stream("x").unwrap();
+    stream.close().unwrap();
+    let failures: Vec<Error> = stream.clone().take(5).filter_map(Result::err).collect();
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert_eq!(failures[0].code(), Some("stream_closed"));
+    refused_as_closed(&stream);
+}
+
+#[test]
+fn a_loop_left_early_over_a_clone_leaves_the_stream_open() {
+    let kept = done_model().stream("x").unwrap();
+    // one item of a clone, and the clone is dropped: the caller's stream is still open, and closing it is the caller's
+    let _first = kept.clone().next();
+    assert!(kept.next().is_ok());
+    kept.close().unwrap();
+    refused_as_closed(&kept);
+}
+
+#[test]
+fn a_closed_stream_refuses_its_result_and_closes_again_in_silence() {
+    let stream = done_model().stream("x").unwrap();
+    stream.close().unwrap();
+    refused_as_closed(&stream);
+    stream.close().unwrap();
+}
+
+/// `close` waits for no callback of the run: it returns while a tool still waits, and the tool's late answer does no harm.
+#[test]
+fn close_returns_while_a_tool_callback_still_waits() {
+    // only the close is measured; the other waits have the time the other SDKs give them
+    let (limit, patient) = (
+        std::time::Duration::from_secs(10),
+        std::time::Duration::from_secs(30),
+    );
+    let (started, began) = std::sync::mpsc::channel::<()>();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let (started, released) = (
+        std::sync::Mutex::new(started),
+        std::sync::Mutex::new(released),
+    );
+    let tool = Tool::new(
+        "echo",
+        "Waits.",
+        "text: string",
+        move |_: Map<String, Json>, _: Cancellation| -> Result<Json, Error> {
+            let _ = started.lock().unwrap().send(());
+            let _ = released
+                .lock()
+                .unwrap()
+                .recv_timeout(std::time::Duration::from_secs(60));
+            Ok(json!("late"))
+        },
+    );
+    let turns = std::sync::atomic::AtomicUsize::new(0);
+    let agent = Agent::new().tools([&tool]).model_handler(move |_, _| {
+        if turns.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            let call: types::ToolCall = serde_json::from_value(
+                json!({"id": "call_1", "name": "echo", "arguments": {"text": "hi"}}),
+            )
+            .unwrap();
+            return Ok(ModelResponse::new().tool_calls([call]));
+        }
+        Ok(ModelResponse::new().content("done"))
+    });
+    let stream = agent.stream("x").unwrap();
+    let (ended, end) = std::sync::mpsc::channel::<()>();
+    let pulled = stream.clone();
+    std::thread::spawn(move || {
+        pulled.count();
+        let _ = ended.send(());
+    });
+    began
+        .recv_timeout(patient)
+        .expect("the tool was not called");
+    let (closed, close) = std::sync::mpsc::channel();
+    let closing = stream.clone();
+    std::thread::spawn(move || {
+        let _ = closed.send(closing.close());
+    });
+    let returned = close.recv_timeout(limit);
+    let _ = release.send(());
+    returned
+        .expect("close waits for the tool callback")
+        .unwrap();
+    end.recv_timeout(patient).expect("the loop did not end");
+    refused_as_closed(&stream);
+}
+
+/// A tool handler that closes the stream its loop reads: the loop ends, and the result is refused as of a closed stream.
+#[test]
+fn a_tool_handler_closes_the_stream_its_loop_reads() {
+    let (over, ended) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let held = std::sync::Arc::new(std::sync::OnceLock::<AgentStream>::new());
+        let reached = held.clone();
+        let tool = Tool::new(
+            "echo",
+            "Closes the stream.",
+            "text: string",
+            move |_: Map<String, Json>, _: Cancellation| -> Result<Json, Error> {
+                reached.wait().close().unwrap();
+                Ok(json!("closed"))
+            },
+        );
+        let turns = std::sync::atomic::AtomicUsize::new(0);
+        let agent = Agent::new().tools([&tool]).model_handler(move |_, _| {
+            if turns.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                let call: types::ToolCall = serde_json::from_value(
+                    json!({"id": "call_1", "name": "echo", "arguments": {"text": "hi"}}),
+                )
+                .unwrap();
+                return Ok(ModelResponse::new().tool_calls([call]));
+            }
+            Ok(ModelResponse::new().content("done"))
+        });
+        let stream = agent.stream("x").unwrap();
+        assert!(held.set(stream.clone()).is_ok());
+        for item in stream.clone() {
+            if let Err(error) = item {
+                assert_eq!(error.code(), Some("stream_closed"), "{error}");
+            }
+        }
+        refused_as_closed(&stream);
+        over.send(()).unwrap();
+    });
+    ended
+        .recv_timeout(std::time::Duration::from_secs(60))
+        .expect("the loop over a stream its handler closed did not end as it should");
+}

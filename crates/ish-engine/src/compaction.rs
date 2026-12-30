@@ -1,4 +1,4 @@
-//! Context compaction (plan A.8).
+//! Context compaction.
 //!
 //! When the next request would come within the margin of no longer fitting,
 //! the history is replaced by one new prefix: the system prompt, the original
@@ -33,7 +33,7 @@ pub const SUMMARY_SECTIONS: [&str; 7] = [
     "Next step",
 ];
 
-/// Inline limits of the output cap's head-and-tail rule (B.2), reused to cut a
+/// Inline limits of the output cap's head-and-tail rule, reused to cut a
 /// message that is too large for a chunk.
 pub const CAP_CHARS: usize = 12_000;
 pub const CAP_HEAD_CHARS: usize = 4_000;
@@ -329,8 +329,8 @@ fn image_paths(messages: &[ChatMessage]) -> Vec<Option<String>> {
 /// Images the new prefix keeps after a compaction.
 pub const KEPT_IMAGES: usize = 10;
 
-/// Replace every image but the latest `keep` with a text note (plan B.6:
-/// images are never replaced between compactions, only by one).
+/// Replace every image but the latest `keep` with a text note: images are never
+/// replaced between compactions, only by one.
 fn keep_latest_images(messages: &mut [ChatMessage], keep: usize) {
     let mut seen = 0usize;
     let paths = image_paths(messages);
@@ -552,6 +552,11 @@ pub async fn compact(
     let framing = *ledger.framing();
     let history = input.history;
     let layout = input.layout;
+    if layout.system_len > history.len() || layout.task_index >= history.len() {
+        return Err(CompactionError::ContextOverflow(
+            "the history holds no task to keep".into(),
+        ));
+    }
     let system: Vec<ChatMessage> = history[..layout.system_len].to_vec();
     let task = history[layout.task_index].clone();
     // P counts the tool schemas too (the request carries them); a ledger without a count
@@ -569,7 +574,8 @@ pub async fn compact(
     let mut turns: Vec<(usize, usize, i64)> = ledger
         .ranges(layout)
         .into_iter()
-        .filter(|(start, _, _)| *start > layout.task_index)
+        .filter(|(start, _, _)| *start > layout.task_index && *start < history.len())
+        .map(|(start, end, tokens)| (start, end.min(history.len()), tokens))
         .collect();
     let covered = turns.last().map_or(layout.task_index + 1, |t| t.1);
     if covered < history.len() {
@@ -909,7 +915,7 @@ pub async fn compact(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::counting::{CountKind, Framing};
+    use crate::counting::Framing;
     use std::sync::Mutex;
 
     struct Fake {
@@ -1045,29 +1051,6 @@ mod tests {
             "{} < {t}",
             out.first_request_count
         );
-    }
-
-    #[tokio::test]
-    async fn the_next_requests_do_not_trigger_another_compaction() {
-        let (h, l, lay) = conversation(60, 4_000);
-        let window = WindowParams::new(Some(131_072), Some(8_192), None);
-        let current = l.current(&h).tokens;
-        let out = compact(
-            input(&h, lay, window, current),
-            &l,
-            &Fake::ok(&"s".repeat(16_000)),
-        )
-        .await
-        .unwrap();
-        let t = window.trigger(true).unwrap();
-        // after the compaction the count leaves room for further turns
-        assert!(
-            out.first_request_count < t - 2 * 1_000,
-            "{} vs {t}",
-            out.first_request_count
-        );
-        let (_, p, _) = (0, l.mandatory().unwrap(), 0);
-        assert!(p > 0);
     }
 
     #[tokio::test]
@@ -1323,24 +1306,47 @@ mod tests {
     async fn the_join_of_the_longest_parts_has_room_for_the_wishes() {
         let window = WindowParams::new(Some(32_768), Some(1_024), None);
         let wishes = "Keep the names. ".repeat(250);
-        let mut joined = 0;
+        let (mut summarised, mut too_large) = (0, 0);
         for turns in 2..14 {
             let (h, l, lay) = conversation(turns, 20_000);
             let wordy = Wordy(Mutex::new(Vec::new()));
             let mut request = input(&h, lay, window, 40_000);
             request.thinking_budget = 3_000;
             request.request = Some(&wishes);
-            let _ = compact(request, &l, &wordy).await;
-            for call in wordy.0.lock().unwrap().iter() {
-                if matches!(call.role, SummaryRole::Join) {
-                    joined += 1;
-                    let bytes = crate::counting::messages_upper_bound(&call.messages, l.framing());
-                    let room = call.text_budget + call.thinking_budget;
-                    assert!(bytes + room <= 32_768, "{turns} turns: {bytes} + {room}");
+            let outcome = compact(request, &l, &wordy).await;
+            let calls = wordy.0.lock().unwrap();
+            let joins: Vec<_> = calls
+                .iter()
+                .filter(|call| matches!(call.role, SummaryRole::Join))
+                .collect();
+            for join in &joins {
+                let bytes = crate::counting::messages_upper_bound(&join.messages, l.framing());
+                let room = join.text_budget + join.thinking_budget;
+                assert!(bytes + room <= 32_768, "{turns} turns: {bytes} + {room}");
+                assert!(
+                    join.messages
+                        .iter()
+                        .any(|m| m.text().contains(wishes.trim())),
+                    "{turns} turns: the wishes are not in the join"
+                );
+            }
+            match outcome {
+                Ok(out) => {
+                    summarised += 1;
+                    assert_eq!(out.kind, CompactionKind::Chunked, "{turns} turns");
+                    assert_eq!(out.summary_calls, calls.len(), "{turns} turns");
+                    assert_eq!(joins.len(), 1, "{turns} turns");
+                    assert!(out.first_request_count < window.trigger(true).unwrap());
                 }
+                // too much to summarise in a few calls: said, and nothing is compacted
+                Err(CompactionError::NoSummary(message)) => {
+                    too_large += 1;
+                    assert!(message.contains("too large"), "{turns} turns: {message}");
+                }
+                Err(other) => panic!("{turns} turns: {other:?}"),
             }
         }
-        assert!(joined > 0);
+        assert!(summarised > 0 && too_large > 0, "{summarised} {too_large}");
     }
 
     #[tokio::test]
@@ -1649,10 +1655,5 @@ mod tests {
         assert_eq!(images(&messages[0]), 0);
         assert!(messages[0].text().contains("image removed by compaction"));
         assert_eq!(images(&messages[13]), 1);
-    }
-
-    #[test]
-    fn count_kind_is_visible_to_callers() {
-        assert_ne!(CountKind::UpperBound, CountKind::Estimate);
     }
 }

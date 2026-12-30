@@ -41,7 +41,7 @@
 
 use super::open_mark::OpenMark;
 use super::store::{
-    sql_integer, ForkedFrom, SessionState, SessionStore, StoreError, StoredHistory,
+    sql_integer, ForkedFrom, SessionOwner, SessionState, SessionStore, StoreError, StoredHistory,
 };
 use crate::context_archive::CONTEXT_ARCHIVE_KEY_PREFIX;
 use crate::types::ChatMessage;
@@ -436,6 +436,7 @@ impl SessionStore {
             point,
             &CancellationToken::new(),
             Redactor::default(),
+            &tests::forker(),
         )
     }
 
@@ -448,6 +449,7 @@ impl SessionStore {
         point: ForkPoint<'_>,
         stop: &CancellationToken,
         hides: Redactor,
+        owner: &SessionOwner,
     ) -> Result<Copied, StoreError> {
         // A failure from here on removes the folders again.
         let roots = super::open_mark::output_roots(self);
@@ -517,6 +519,17 @@ impl SessionStore {
         if self.exists(new_id)? || self.last_sequence(new_id)? != 0 {
             return Err(taken(new_id));
         }
+        // A store in memory has no marks: the owner row is what says that the copy is being
+        // made, so that nobody takes its pieces for what a delete left. (Declared before
+        // `unfinished`, so given back after it.)
+        if self.claim(new_id, owner, |_| true)?.is_some() {
+            return Err(taken(new_id));
+        }
+        let _claim = ForkClaim {
+            store: self,
+            id: new_id,
+            owner,
+        };
         let mut unfinished = Unfinished {
             store: self,
             id: new_id,
@@ -590,6 +603,8 @@ impl SessionStore {
             parent_tool_call_id: None,
             child_sequence: None,
         };
+        #[cfg(test)]
+        crate::event_schemas::session(&forked);
         put_event(&tx, &forked, &serde_json::to_string(&forked.payload)?)?;
         self.index_fork(
             &tx,
@@ -654,6 +669,10 @@ impl SessionStore {
                         written += 1;
                     }
                     tx.commit()?;
+                }
+                #[cfg(test)]
+                if let Some(hook) = self.on_fork_piece.lock().as_ref() {
+                    hook();
                 }
                 pause(self, new_id, started, stop)?;
             }
@@ -875,6 +894,19 @@ fn taken(id: &str) -> StoreError {
 
 /// The rows of a copy whose session is not stored yet: removed again when this is dropped before
 /// `keep` is set. What cannot be removed now is found later as the leftovers of a delete.
+/// The owner row of a copy while it is made.
+struct ForkClaim<'a> {
+    store: &'a SessionStore,
+    id: &'a str,
+    owner: &'a SessionOwner,
+}
+
+impl Drop for ForkClaim<'_> {
+    fn drop(&mut self) {
+        let _ = self.store.release(self.id, self.owner);
+    }
+}
+
 struct Unfinished<'a> {
     store: &'a SessionStore,
     id: &'a str,

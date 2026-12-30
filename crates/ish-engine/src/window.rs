@@ -1,4 +1,4 @@
-//! Context-window arithmetic (plan A.4 and A.8).
+//! Context-window arithmetic.
 //!
 //! Everything here is pure: signed integer math on token counts, so a caller
 //! never subtracts into an unsigned underflow. The loop feeds it the window `W`
@@ -9,7 +9,7 @@
 /// Smallest window that has a compaction trigger. Below it there is no trigger,
 /// only overflow recovery and A.4's `min(L, W/4)` on every request.
 pub const MIN_TRIGGER_WINDOW: i64 = 16_384;
-/// Room the provider must keep after the request's input (A.4).
+/// Room the provider must keep after the request's input.
 pub const REPLY_SLACK: i64 = 4_096;
 /// Lower bound of the margin `M`'s second term (`5,120 - R`).
 pub const MARGIN_FLOOR: i64 = 5_120;

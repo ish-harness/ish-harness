@@ -133,7 +133,7 @@ fn wanted(
         }
     }
     // ish's own files in those folders, which no command reaches either
-    let in_folders = super::in_force::folders_of(factory, store, state);
+    let in_folders = super::in_force::folders_of(factory, store, state, false);
     let own_files = in_folders
         .iter()
         .flat_map(FolderSet::excluded)
@@ -217,11 +217,10 @@ pub(super) fn of_stored(
     wanted(factory, store, context, state, of_settings, settled).state()
 }
 
-/// The last `sandbox_state` in the log of session `id`.
-fn last_announced(store: &SessionStore, id: &str) -> Option<SandboxState> {
-    let sequence = store.last_sequence_of(id, kind::SANDBOX_STATE).ok()??;
-    let events = store.events_after(id, sequence.checked_sub(1)?, 1).ok()?;
-    serde_json::from_value(events.into_iter().next()?.payload).ok()
+/// The last `sandbox_state` the log of session `id` shows.
+fn last_announced(store: &SessionStore, id: &str, state: &SessionState) -> Option<SandboxState> {
+    let shown = super::checkpoints::last_shown(store, id, &state.undone, kind::SANDBOX_STATE);
+    serde_json::from_value(shown?).ok()
 }
 
 impl Sandbox {
@@ -240,7 +239,7 @@ impl Sandbox {
         Sandbox {
             commands: Arc::new(commands),
             settled: Mutex::new(settled),
-            announced: Mutex::new(last_announced(store, id)),
+            announced: Mutex::new(last_announced(store, id, state)),
             turn_places: Mutex::default(),
             bash: Mutex::default(),
         }

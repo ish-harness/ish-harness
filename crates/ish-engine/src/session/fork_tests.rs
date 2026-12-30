@@ -16,6 +16,15 @@ use std::sync::Arc;
 
 const HOST: &str = "test";
 
+/// Who the copies of the tests that call the store are made for.
+pub(super) fn forker() -> SessionOwner {
+    SessionOwner {
+        host: "forker".into(),
+        pid: 1,
+        start_token: None,
+    }
+}
+
 /// A store with a session `s` whose log the test writes.
 struct Log {
     store: SessionStore,
@@ -769,9 +778,14 @@ fn a_copy_nobody_waits_for_stops_between_two_pieces() {
         gone.cancel();
         Ok(())
     })));
-    let answer = log
-        .store
-        .fork_until("s", "copy", ForkPoint::Whole, &stop, Redactor::default());
+    let answer = log.store.fork_until(
+        "s",
+        "copy",
+        ForkPoint::Whole,
+        &stop,
+        Redactor::default(),
+        &forker(),
+    );
     BETWEEN.set(None);
     assert!(answer.is_err(), "{answer:?}");
     assert_eq!((pieces.get(), rows(&path, "copy")), (1, 0));
@@ -786,9 +800,14 @@ fn a_copy_given_up_after_its_last_piece_is_not_stored() {
     let stop = tokio_util::sync::CancellationToken::new();
     let gone = stop.clone();
     ALL_COPIED.set(Some(Box::new(move || gone.cancel())));
-    let answer = log
-        .store
-        .fork_until("s", "copy", ForkPoint::Whole, &stop, Redactor::default());
+    let answer = log.store.fork_until(
+        "s",
+        "copy",
+        ForkPoint::Whole,
+        &stop,
+        Redactor::default(),
+        &forker(),
+    );
     ALL_COPIED.set(None);
     assert!(answer.is_err(), "{answer:?}");
     assert_eq!(rows(&path, "copy"), 0);
@@ -854,17 +873,25 @@ async fn a_dropped_fork_leaves_no_copy() {
     // The source is read before the first piece is written, which takes as long as the machine is slow: only a
     // copy that hangs is given up.
     let hangs = Instant::now() + Duration::from_secs(120);
+    // the copy stops after its first piece until the operation is dropped
+    let (held, mut is_held) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let (go_on, gate) = std::sync::mpsc::channel::<()>();
+    *host.store().on_fork_piece.lock() = Some(Box::new(move || {
+        let _ = held.send(());
+        let _ = gate.recv();
+    }));
     {
         let fork = host.fork("s", None);
         tokio::pin!(fork);
-        while count(events) == 0 {
-            assert!(Instant::now() < hangs, "the copy writes nothing");
-            tokio::select! {
-                answer = &mut fork => panic!("the copy was made before it was seen: {answer:?}"),
-                () = tokio::time::sleep(Duration::from_millis(1)) => {}
+        tokio::select! {
+            answer = &mut fork => panic!("the copy was not held: {answer:?}"),
+            piece = tokio::time::timeout_at(hangs.into(), is_held.recv()) => {
+                piece.expect("the copy writes nothing");
             }
         }
+        assert!(count(events) > 0);
     }
+    drop(go_on);
     while count(events) > 0 {
         assert!(Instant::now() < hangs, "the rows of the dropped copy stay");
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -1481,6 +1508,7 @@ fn a_copy_is_stored_only_with_its_files_masked() {
         ForkPoint::Whole,
         &Default::default(),
         hides,
+        &forker(),
     );
     assert_eq!(copied.unwrap(), Copied::Made);
     assert_eq!(*seen.lock(), "*".repeat(secret.len()));
@@ -1928,4 +1956,43 @@ fn a_copy_has_the_archives_of_what_it_can_take_back() {
     let copy = log.store.load_state("copy").unwrap().unwrap();
     assert!(copy.context_archives.contains_key(&key));
     assert_eq!(copy.history_epoch, 1);
+}
+
+/// A store in memory has no open marks: while a copy is made its owner row keeps the finisher of
+/// unfinished deletes, of this host or of another, away from its events and files.
+#[tokio::test]
+async fn a_copy_in_a_store_in_memory_is_not_taken_for_what_a_delete_left() {
+    let mut log = Log::new(&SessionState::default());
+    log.prompt("needle");
+    log.end("end_turn", "answer");
+    let store = Arc::new(log.store);
+    let host = |store: &Arc<SessionStore>| {
+        Arc::new(SessionHost::new(SessionHostConfig {
+            store: store.clone(),
+            factory: TestFactory::new(ScriptModel::new(Vec::new()), Vec::new()),
+            jobs: Arc::new(super::super::NoJobs),
+        }))
+    };
+    let (own, other) = (host(&store), host(&store));
+    let looked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (finisher, seen) = (own.clone(), looked.clone());
+    BETWEEN.set(Some(Box::new(move |_, _| {
+        for host in [&finisher, &other] {
+            assert!(host.inner.unfinished(None).unwrap().is_empty());
+        }
+        seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    })));
+    let copied = store.fork_until(
+        "s",
+        "copy",
+        ForkPoint::Whole,
+        &CancellationToken::new(),
+        Redactor::default(),
+        &own.inner.owner,
+    );
+    BETWEEN.set(None);
+    assert_eq!(copied.unwrap(), Copied::Made);
+    assert!(looked.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    assert_eq!(store.holder("copy").unwrap(), None);
 }

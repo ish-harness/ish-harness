@@ -55,6 +55,8 @@ pub mod kind {
     pub const FILES_CHANGED: &str = "files_changed";
     pub const SESSION_INFO_CHANGED: &str = "session_info_changed";
     pub const SESSION_FORKED: &str = "session_forked";
+    /// A subagent's run ended.
+    pub const SUBAGENT: &str = "subagent";
 
     /// Kinds that can come at any moment, also between two chunks of a reply.
     pub const ASIDE: &[&str] = &[
@@ -113,6 +115,7 @@ pub mod kind {
         FILES_CHANGED,
         SESSION_INFO_CHANGED,
         SESSION_FORKED,
+        SUBAGENT,
     ];
 }
 
@@ -729,65 +732,132 @@ pub fn mcp_url_secrets(url: &str) -> Vec<String> {
 
 /// The arguments of a server's command as they are saved and shown, each credential in them as
 /// [`MCP_NOT_SAVED`], and those credentials. One is the value of a flag or of a `name=value` or
-/// `name: value` that is named as one, a part of a URL, or what looks like a key.
+/// `name: value` that is named as one, a part of a URL, or what looks like a key. The value behind
+/// any other name is read as an argument of its own: `--header=Authorization: Bearer <token>`.
 pub fn mcp_args_cut(args: &[String]) -> (Vec<String>, Vec<String>) {
-    use crate::http_wire::{holds_a_credential, looks_like_a_credential};
-    let names = |name: &str| {
-        let name = name.trim_start_matches('-');
-        name.eq_ignore_ascii_case("key") || holds_a_credential(name)
-    };
     let mut shown = Vec::with_capacity(args.len());
     let mut secrets: Vec<String> = Vec::new();
     let mut flagged = false;
     for arg in args {
         let was_flagged = std::mem::replace(
             &mut flagged,
-            arg.starts_with('-') && !arg.contains('=') && names(arg),
+            arg.starts_with('-') && !arg.contains('=') && names_a_credential(arg),
         );
-        let named = arg
-            .split_once('=')
-            .filter(|(name, _)| !name.contains("://") && names(name))
-            .map(|(name, value)| (format!("{name}="), value))
-            .or_else(|| {
-                let (name, value) = arg.split_once(':')?;
-                (!value.starts_with("//") && names(name))
-                    .then(|| (format!("{name}: "), value.trim_start()))
-            });
-        let (kept, value) = match named {
-            Some((kept, value)) => (kept, value),
-            None if was_flagged && !arg.starts_with('-') => (String::new(), arg.as_str()),
-            None => {
-                let whole = !arg.contains(['/', '\\', '=']) && looks_like_a_credential(arg);
-                if whole {
-                    (String::new(), arg.as_str())
-                } else if let (Some(at), Some(cut)) = (arg.find("://"), mcp_url_cut(arg)) {
-                    // also behind a flag: `--url=https://…`
-                    let from = arg[..at].rfind('=').map_or(0, |at| at + 1);
-                    secrets.extend(mcp_url_secrets(&arg[from..]));
-                    shown.push(format!(
-                        "{}{}",
-                        &arg[..from],
-                        mcp_url_cut(&arg[from..]).unwrap_or(cut)
-                    ));
-                    continue;
-                } else {
-                    shown.push(arg.clone());
-                    continue;
-                }
-            }
+        let part = if was_flagged && !arg.starts_with('-') && named_credential(arg).is_none() {
+            cut_value(String::new(), arg, &mut secrets)
+        } else {
+            cut_argument(arg, MCP_ARG_DEPTH, &mut secrets)
         };
-        if value.is_empty() || value == MCP_NOT_SAVED {
-            shown.push(arg.clone());
-            continue;
-        }
-        secrets.push(value.to_string());
-        // `Bearer <token>`: the token by itself too.
-        if let Some((_, last)) = value.rsplit_once(' ') {
-            secrets.push(last.to_string());
-        }
-        shown.push(format!("{kept}{MCP_NOT_SAVED}"));
+        shown.push(part);
     }
     (shown, secrets)
+}
+
+/// How many names in front of a value are read: `--env=NAME=value` has two.
+const MCP_ARG_DEPTH: usize = 4;
+
+fn names_a_credential(name: &str) -> bool {
+    let name = name.trim_start_matches('-');
+    name.eq_ignore_ascii_case("key") || crate::http_wire::holds_a_credential(name)
+}
+
+/// `name=` or `name: ` and the value, of an argument whose name says it holds a credential.
+fn named_credential(arg: &str) -> Option<(String, &str)> {
+    arg.split_once('=')
+        .filter(|(name, _)| !name.contains("://") && names_a_credential(name))
+        .map(|(name, value)| (format!("{name}="), value))
+        .or_else(|| {
+            let (name, value) = arg.split_once(':')?;
+            (!value.starts_with("//") && names_a_credential(name))
+                .then(|| (format!("{name}: "), value.trim_start()))
+        })
+}
+
+/// `kept` and [`MCP_NOT_SAVED`] in place of `value`, which is added to `secrets`.
+fn cut_value(kept: String, value: &str, secrets: &mut Vec<String>) -> String {
+    if value.is_empty() || value == MCP_NOT_SAVED {
+        return format!("{kept}{value}");
+    }
+    secrets.push(value.to_string());
+    // `Bearer <token>`: the token by itself too.
+    if let Some((_, last)) = value.rsplit_once(' ') {
+        secrets.push(last.to_string());
+    }
+    format!("{kept}{MCP_NOT_SAVED}")
+}
+
+/// Whether `value`, with no name that says so, is a key by its look. In a path only a known form of key counts.
+fn is_a_key(value: &str) -> bool {
+    let value = value.trim_end_matches('=');
+    if value.contains(['/', '\\']) {
+        crate::masking::secret_forms(value).next().is_some()
+    } else {
+        crate::http_wire::looks_like_a_credential(value)
+    }
+}
+
+/// `name` and `value` of `name=value`, or of `name: value` as in a header, whatever the name says, and
+/// the separator. Of the two forms, the one whose name ends first.
+fn name_and_value(arg: &str) -> Option<(&str, char, &str)> {
+    let header = |name: &str| {
+        let name = name.trim_start_matches('-');
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
+    };
+    let equals = arg
+        .split_once('=')
+        .filter(|(name, value)| !name.contains("://") && !value.is_empty())
+        .map(|(name, value)| (name, '=', value));
+    let colon = arg
+        .split_once(':')
+        .filter(|(name, value)| header(name) && !value.starts_with("//"))
+        .map(|(name, value)| (name, ':', value));
+    [equals, colon]
+        .into_iter()
+        .flatten()
+        .min_by_key(|(name, _, _)| name.len())
+}
+
+/// One argument, or the value behind a name in one, as it is saved and shown.
+fn cut_argument(arg: &str, depth: usize, secrets: &mut Vec<String>) -> String {
+    if let Some((kept, value)) = named_credential(arg) {
+        return cut_value(kept, value, secrets);
+    }
+    if let (Some(at), Some(cut)) = (arg.find("://"), mcp_url_cut(arg)) {
+        // also behind a flag: `--url=https://…`
+        let from = arg[..at].rfind('=').map_or(0, |at| at + 1);
+        secrets.extend(mcp_url_secrets(&arg[from..]));
+        return format!(
+            "{}{}",
+            &arg[..from],
+            mcp_url_cut(&arg[from..]).unwrap_or(cut)
+        );
+    }
+    // The name says nothing: the value is read as an argument of its own, then judged by its look.
+    if let (Some((name, separator, rest)), true) = (name_and_value(arg), depth > 0) {
+        let value = rest.trim_start();
+        let kept = format!("{name}{separator}{}", &rest[..rest.len() - value.len()]);
+        let known = secrets.len();
+        let read = cut_argument(value, depth - 1, secrets);
+        if secrets.len() > known {
+            return format!("{kept}{read}");
+        }
+        // `name: Bearer <token>`: the token says what the value is.
+        let token = separator == ':'
+            && value
+                .rsplit_once(' ')
+                .is_some_and(|(_, last)| is_a_key(last));
+        if token || (!value.contains("://") && is_a_key(value)) {
+            return cut_value(kept, value, secrets);
+        }
+    }
+    // An argument that is a key as a whole; `=` may only pad it.
+    if !arg.trim_end_matches('=').contains(['/', '\\', '=']) && is_a_key(arg) {
+        return cut_value(String::new(), arg, secrets);
+    }
+    arg.to_string()
 }
 
 impl std::fmt::Debug for McpServerSpec {
@@ -949,12 +1019,17 @@ impl ConfigOption {
         if ok {
             Ok(())
         } else {
-            Err(UiError::new(
-                UiErrorCode::InvalidOptionValue,
-                format!("invalid value for option '{}'", self.key),
-            )
-            .with_details(json!({"key": self.key, "allowed_values": self.allowed_values})))
+            Err(self.refused())
         }
+    }
+
+    /// The error of a value this option does not take.
+    pub fn refused(&self) -> UiError {
+        UiError::new(
+            UiErrorCode::InvalidOptionValue,
+            format!("invalid value for option '{}'", self.key),
+        )
+        .with_details(json!({"key": self.key, "allowed_values": self.allowed_values}))
     }
 }
 
@@ -1103,6 +1178,111 @@ impl HistoryView {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_credential_behind_a_name_in_an_argument_is_cut_and_masked() {
+        // Made up: none has the whole form of a real key.
+        const TOKEN: &str = "made-up-token";
+        const KEY: &str = "EXAMPLEONLY0000000000";
+        const GITHUB: &str = "ghp_EXAMPLEONLY0000000000";
+        const AWS: &str = "AKIAIOSFODNN7EXAMPLE";
+        let cut = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+            mcp_args_cut(&args)
+        };
+        for (arg, shown, secret) in [
+            (
+                format!("--header=Authorization: Bearer {TOKEN}"),
+                "--header=Authorization: ish-not-saved",
+                TOKEN,
+            ),
+            (
+                format!("--header=Authorization=Bearer {TOKEN}"),
+                "--header=Authorization=ish-not-saved",
+                TOKEN,
+            ),
+            (
+                format!("-H=Authorization: Bearer {TOKEN}"),
+                "-H=Authorization: ish-not-saved",
+                TOKEN,
+            ),
+            (
+                format!("--header=X-Custom-Auth: {KEY}"),
+                "--header=X-Custom-Auth: ish-not-saved",
+                KEY,
+            ),
+            (
+                format!("X-Custom-Auth: Bearer {KEY}"),
+                "X-Custom-Auth: ish-not-saved",
+                KEY,
+            ),
+            (
+                format!("--env=API_TOKEN={TOKEN}"),
+                "--env=API_TOKEN=ish-not-saved",
+                TOKEN,
+            ),
+            (
+                format!("--env=GH_PAT={GITHUB}"),
+                "--env=GH_PAT=ish-not-saved",
+                GITHUB,
+            ),
+            (format!("GH_PAT={GITHUB}"), "GH_PAT=ish-not-saved", GITHUB),
+            (
+                format!("--github-pat={GITHUB}"),
+                "--github-pat=ish-not-saved",
+                GITHUB,
+            ),
+            (
+                format!("--access-key={AWS}"),
+                "--access-key=ish-not-saved",
+                AWS,
+            ),
+            (format!("{KEY}=="), "ish-not-saved", KEY),
+            (
+                format!("--url=https://host.example/mcp?token={TOKEN}"),
+                "--url=https://host.example/mcp?ish-not-saved",
+                TOKEN,
+            ),
+            (
+                format!("--header=Referer: https://host.example/?token={TOKEN}"),
+                "--header=Referer: https://host.example/?ish-not-saved",
+                TOKEN,
+            ),
+        ] {
+            let (saved, secrets) = cut(&[&arg]);
+            assert_eq!(saved, [shown], "{arg}");
+            assert!(
+                secrets.iter().any(|one| one.starts_with(secret)),
+                "{arg}: {secrets:?}"
+            );
+            // What was saved is read again as it is.
+            assert_eq!(cut(&[shown]).0, [shown]);
+        }
+        let (saved, secrets) = cut(&["--header", &format!("X-Custom-Auth: {KEY}")]);
+        assert_eq!(saved, ["--header", "X-Custom-Auth: ish-not-saved"]);
+        assert_eq!(secrets, [KEY]);
+        let (saved, secrets) = cut(&["--header", &format!("Authorization: Bearer {TOKEN}")]);
+        assert_eq!(saved, ["--header", "Authorization: ish-not-saved"]);
+        assert!(secrets.iter().any(|one| one == TOKEN), "{secrets:?}");
+
+        let harmless = [
+            "--port=8080",
+            "--header=Accept: application/json",
+            "-H=Content-Type: text/plain",
+            "--env=LOG_LEVEL=debug",
+            "--dir=/home/someone/checkpoint-0123456789abcdef01",
+            "--url=https://host.example/mcp",
+            "--token-file=/run/secrets/token",
+            "--name=my server",
+            "localhost:8080",
+            "node:20-alpine",
+            "ghcr.io/owner/image@sha256:0123456789abcdef0123456789abcdef",
+            r"C:\work\data",
+        ];
+        let (saved, secrets) = cut(&harmless);
+        assert_eq!(saved, harmless);
+        assert!(secrets.is_empty(), "{secrets:?}");
+    }
+
     #[test]
     fn a_value_of_a_url_is_a_secret_by_its_name_or_its_look() {
         for plain in [

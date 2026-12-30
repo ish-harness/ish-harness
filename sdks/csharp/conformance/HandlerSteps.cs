@@ -11,7 +11,7 @@ namespace Ish.Harness.Conformance;
 
 internal static class HandlerSteps
 {
-    private static readonly string[] Steps = ["handler_overlap", "handler_cancel_poll", "async_handler_refusal", "host_task_cancel", "token_release", "lazy_close", "storage_directory", "close_warnings", "failing_model_stream", "typed_history"];
+    private static readonly string[] Steps = ["handler_overlap", "handler_cancel_poll", "async_handler_refusal", "host_task_cancel", "token_release", "lazy_close", "storage_directory", "close_warnings", "failing_model_stream", "typed_history", "after_the_end"];
 
     /// <summary>The answer of a handler step, or null when `step` is not one.</summary>
     public static JsonNode? Run(JsonNode? step)
@@ -26,6 +26,7 @@ internal static class HandlerSteps
                 "async_handler_refusal" => AsyncHandlerRefusal(spec),
                 "host_task_cancel" => HostTaskCancel(),
                 "lazy_close" => LazyClose(),
+                "after_the_end" => AfterTheEnd(),
                 "storage_directory" => StorageDirectory(),
                 "close_warnings" => CloseWarnings(),
                 "failing_model_stream" => FailingModelStream(),
@@ -276,6 +277,23 @@ internal static class HandlerSteps
         }, null);
 
     /// <summary>A class closed before its first use is closed (its handle is never made), whatever calls it next.</summary>
+    /// <summary>What an object kept past its call, or past its close, answers.</summary>
+    private static JsonNode AfterTheEnd()
+    {
+        Cancellation? kept = null;
+        var outer = new Cancellation();
+        using (var persistence = new Persistence(mode: WalMode.Memory))
+        {
+            new SideEffect(persistence).Execute("intent", "step", "keep", "stable_idempotency", (_, cancellation) => { kept = cancellation; return true; }, cancellation: outer);
+        }
+        var before = kept!.IsCancelled();
+        outer.Cancel();
+        var sandbox = new Sandbox(rootDir: Environment.GetEnvironmentVariable("ISH_CONFORMANCE_STORAGE_DIR"));
+        sandbox.Dispose();
+        var code = CodeOf(() => _ = sandbox.RootDir);
+        return Js.Obj(("cancelled_before", before), ("cancelled_after", kept.IsCancelled()), ("accessor_code", code));
+    }
+
     private static JsonNode LazyClose()
     {
         var metrics = new Metrics();

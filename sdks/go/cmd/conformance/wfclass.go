@@ -30,7 +30,7 @@ func keptWorkflow(handle string) *ish.Workflow {
 	}
 	workflow := &ish.Workflow{}
 	field := reflect.ValueOf(workflow).Elem().FieldByName("cell")
-	*(**core.HandleCell)(unsafe.Pointer(field.UnsafeAddr())) = core.NewHandleCell(handle, true, "Workflow")
+	*(**core.HandleCell)(unsafe.Pointer(field.UnsafeAddr())) = core.NewSubjectCell(handle, true, new("Workflow"), "handle", nil)
 	keptWorkflows[handle] = workflow
 	return workflow
 }
@@ -69,7 +69,7 @@ func wfNode(graph *ish.Graph, node any, handlers wfHandlers) error {
 		return err
 	}
 	// The fallback handler serves every node: the node is added without a function of its own.
-	handle, err := graph.GraphHandle()
+	handle, err := core.HandleOf(graph)
 	if err != nil {
 		return err
 	}

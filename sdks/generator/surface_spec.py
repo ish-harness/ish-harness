@@ -24,7 +24,6 @@ SCHEMA_JSON = ROOT / "sdks/generator/surface/schema.json"
 OPS_JSON = ROOT / "sdks/c/abi/operations.json"
 ERROR_CODES_JSON = ROOT / "crates/ish-core/schemas/error-codes.json"
 SNAKE = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")
-SDKS = ("python", "typescript", "go", "csharp", "java")
 
 
 class SurfaceSpecError(ValueError):
@@ -113,86 +112,12 @@ def go_constructor_function(canonical_function: str, type_canonicals: set[str]) 
     return pascal
 
 
-# Handler records: one per host-callback signature a call can take.  Python/TypeScript spell a handler with a
-# callable, C# and Java with a delegate/interface.  Go has no overloads and no union types, so every handler parameter
-# is a Go interface implemented by two named func types, the net/http HandlerFunc pattern: `<Name>Func` (blocking) and
-# `Async<Name>Func` (returns a Future).  go_handler_names is the one naming rule:
-#   interface  <Name>Handler  with the one method  Handle<Name>
-#   blocking   <Name>Func
-#   async      Async<Name>Func
-# The interface method always returns the handler's *Future (a blocking func returns an already resolved one), so a
-# call settles every handler form the same way.  A parameter whose type is such an interface accepts both forms.
-# params is the Go parameter list, result the Go result of the handler (None: an error only).
-HANDLER_RECORDS: tuple[dict[str, Any], ...] = (
-    {"name": "tool", "params": "ctx context.Context, arguments map[string]any", "result": "any",
-     "doc": "serves a tool or host-subagent callback. A string result is returned to the model as is; any other value is JSON-encoded. A returned error is reported to the model as a tool failure."},
-    {"name": "host_subagent", "params": "ctx context.Context, task string, context *string", "result": "any",
-     "doc": "serves one host subagent call: the task and its optional context. A string result is returned to the model as is; any other value is JSON-encoded. A returned error is reported to the model as a tool failure."},
-    {"name": "host", "params": "ctx context.Context, args map[string]any", "result": "any",
-     "doc": "serves one named host handler of an operation that dispatches to the host (see crates/ish-core/schemas/host-callbacks.json). args is the JSON object Rust passes; any JSON value may be returned. A returned error is the handler's failure: Rust decides how it is reported."},
-    {"name": "step", "params": "ctx context.Context, name string, input any", "result": "any",
-     "doc": "runs one workflow step: its name and input, its result."},
-    {"name": "executor", "params": "ctx context.Context, input any", "result": "any",
-     "doc": "executes one durable host step or side effect (RunHostStep, WorkflowCallbackStepRunHandler, TransactionalSideEffect.Execute's execute and statusLookup)."},
-    {"name": "policy_decision", "params": "request map[string]any", "result": "any",
-     "doc": "evaluates, and may sanitize, a data-plane payload. The result is JSON-encoded: a bool allows or denies, an object {\"allowed\", \"reason\", \"sanitized_payload\"} also sanitizes."},
-    {"name": "host_model", "params": "ctx context.Context, request HostModelRequest", "result": "ModelResponse",
-     "doc": "serves one model request of a run: Rust's complete request (messages, tools, output schema, options) in, the model's response out."},
-    {"name": "event", "params": "event StreamEvent", "result": None,
-     "doc": "handles one streamed agent event."},
-    {"name": "frame", "params": "frame string", "result": None,
-     "doc": "handles one streamed SSE frame."},
-)
+# The host contract is published with the Rust schemas.
+SDK_SURFACE_JSON = ROOT / "crates/ish-core/schemas/sdk-surface.json"
 
 
-def go_handler_names(canonical: str) -> dict[str, str]:
-    """The Go names of one handler record (the single rule documented above)."""
-    n = to_pascal(canonical)
-    return {"interface": f"{n}Handler", "method": f"Handle{n}", "blocking": f"{n}Func", "async": f"Async{n}Func"}
-
-
-# --------------------------------------------------------------------------------------
-# Canonical defaults for the agent_request contract and client completion entry points
-# --------------------------------------------------------------------------------------
-
-
-DEFAULT_HOST_FIELDS: tuple[str, ...] = (
-    "model_provider",
-    "draft_model_provider",
-    "host_persistence",
-    "lifecycle",
-    "policy_engine",
-)
-
-DEFAULT_REGISTRATIONS: tuple[tuple[str, str, str], ...] = (
-    ("tool", "tools", "tools"),
-    ("workflow", "workflows", "workflows"),
-    ("subagent", "subagents", "subagents"),
-)
-
-DEFAULT_AGENT_CALL_FORMS: tuple[dict[str, Any], ...] = (
-    {"name": "run", "mode": "run", "policy": False,
-     "doc": "Runs the agent through Rust's agent.request.compose and agent.run."},
-    {"name": "stream", "mode": "stream_pull", "policy": False,
-     "doc": "Returns a lazy pull stream of agent events from Rust's agent.stream.*."},
-    {"name": "stream_to", "mode": "stream_callback", "policy": False, "callback_param": "on_event",
-     "doc": "Delivers each streamed event to on_event in order and returns the run result."},
-    {"name": "stream_sse", "mode": "sse_pull", "policy": False,
-     "doc": "Returns a lazy pull stream of Server-Sent Events frames (Rust's server.stream_record)."},
-    {"name": "stream_sse_to", "mode": "sse_callback", "policy": False, "callback_param": "on_frame",
-     "doc": "Delivers each Server-Sent Events frame to on_frame in order and returns the run result."},
-    {"name": "run_with_policy", "mode": "run", "policy": True,
-     "doc": "Runs the agent with a host policy callback answering Rust's policy decisions."},
-    {"name": "stream_with_policy", "mode": "stream_callback", "policy": True, "callback_param": "on_event",
-     "doc": "Streams events to on_event with a host policy callback answering Rust's policy decisions."},
-)
-
-CLIENT_COMPLETION_ENTRIES: tuple[tuple[str, str, str], ...] = (
-    ("transactional_side_effect_run", "ish_ffi_transactional_side_effect_run_completion", "one transactional side effect"),
-    ("workflow_callback_step_run", "ish_ffi_workflow_callback_step_run_completion", "one durable callback step"),
-    ("workflow_graph_run", "ish_ffi_workflow_graph_run_completion", "one durable workflow graph"),
-    ("workflow_sequence_run", "ish_ffi_workflow_sequence_run_completion", "one durable workflow sequence"),
-)
+def sdk_surface() -> dict[str, Any]:
+    return json.loads(SDK_SURFACE_JSON.read_text(encoding="utf-8"))
 
 
 def _validate_schema(value: Any, schema: dict[str, Any], path: str = "$") -> None:
@@ -319,7 +244,6 @@ class ErrorTypeRecord:
     stem: str
     codes: tuple[str, ...]
     details: dict[str, Any]
-    python_builtin: str | None
     description: str
 
     def native_name(self, sdk: str) -> str:
@@ -378,12 +302,13 @@ class SurfaceSpec:
         objects = tuple(SurfaceObject(item["name"], tuple(item["features"])) for item in doc["objects"])
 
         raw_contract = doc["agent_request_contract"]
-        host_fields = tuple(raw_contract.get("host_fields") or DEFAULT_HOST_FIELDS)
+        policy = sdk_surface()
+        host_fields = tuple(policy["host_fields"])
         regs = tuple(
             AgentRegistration(r["singular"], r["plural"], r["field"])
-            for r in raw_contract.get("registrations", [])
-        ) or tuple(AgentRegistration(*row) for row in DEFAULT_REGISTRATIONS)
-        raw_forms = raw_contract.get("call_forms") or DEFAULT_AGENT_CALL_FORMS
+            for r in policy["registrations"]
+        )
+        raw_forms = policy["call_forms"]
         call_forms = tuple(
             AgentCallForm(
                 name=f["name"],
@@ -403,7 +328,7 @@ class SurfaceSpec:
         )
 
         error_records = cls._build_error_records(error_codes_doc)
-        entries = tuple(ClientEntryPoint(*row) for row in CLIENT_COMPLETION_ENTRIES)
+        entries = tuple(ClientEntryPoint(*row) for row in policy["completion_entries"])
         return cls(
             schema_version=doc["schema_version"],
             objects=objects,
@@ -425,15 +350,9 @@ class SurfaceSpec:
                 {
                     "codes": [],
                     "details": {},
-                    "python_builtin": entry.get("python_builtin"),
                     "descriptions": [],
                 },
             )
-            if info["python_builtin"] != entry.get("python_builtin"):
-                _fail(
-                    f"$.error_catalog.{entry['type']}",
-                    "codes of the same error type name different python_builtin values",
-                )
             info["codes"].append(code)
             if entry.get("description"):
                 info["descriptions"].append(entry["description"])
@@ -445,7 +364,6 @@ class SurfaceSpec:
                 stem=stem,
                 codes=tuple(info["codes"]),
                 details=info["details"],
-                python_builtin=info["python_builtin"],
                 description=" ".join(info["descriptions"]),
             )
             for stem, info in grouped.items()
@@ -520,17 +438,6 @@ class SurfaceSpec:
     @property
     def objects_by_name(self) -> dict[str, SurfaceObject]:
         return {obj.name: obj for obj in self.objects}
-
-    def error_types_dict(self) -> dict[str, dict[str, Any]]:
-        """Compatibility dict keyed by error type stem, derived solely from SurfaceSpec.error_records."""
-        return {
-            rec.stem: {
-                "codes": list(rec.codes),
-                "details": rec.details,
-                "python_builtin": rec.python_builtin,
-            }
-            for rec in self.error_records
-        }
 
     def parity_features(self) -> dict[str, dict[str, Any]]:
         """Render the canonical feature contract in the normalized form checked against all five SDK API locks."""

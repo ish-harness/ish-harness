@@ -1,4 +1,5 @@
 // The `public_surface` cases: each `probe` calls one part of the public surface; cases.json says what each observes.
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ish.Harness;
 using Ish.Harness.Errors;
@@ -20,6 +21,11 @@ internal static class PublicSurface
             "cancelled_calls" => CancelledCalls(),
             "model_settings" => ModelSettings(),
             "debug_text_pairs" => DebugTextPairs(),
+            "handler_errors" => HandlerErrors(),
+            "lone_surrogate" => LoneSurrogate(),
+            "failing_storage_close" => FailingStorageClose(),
+            "duplicate_function_names" => DuplicateFunctionNames(),
+            "storage_without_close" => StorageWithoutClose(),
             "configuration_calls_nothing" => ConfigurationCallsNothing(),
             _ => throw new InvalidOperationException($"no probe {probe}"),
         };
@@ -50,6 +56,75 @@ internal static class PublicSurface
     {
         var text = new AgentRequestLayerResponse { Request = new object[] { new Dictionary<string, object> { ["name"] = "conformance-name", ["value"] = "conformance-value" } } }.ToString()!;
         return Js.Obj(("placeholder", text.Contains("<redacted>")), ("name", text.Contains("conformance-name")), ("value", text.Contains("conformance-value")));
+    }
+
+    private const string NotUnicode = "a\ud800b";
+
+    private sealed class Unreadable() : IshException("", "job_not_found", new Dictionary<string, System.Text.Json.JsonElement> { ["job_id"] = System.Text.Json.JsonSerializer.SerializeToElement("job-7") }, null)
+    {
+        public override string Message => throw new InvalidOperationException("no text");
+    }
+
+    private sealed class NoMessage : Exception
+    {
+        public override string Message => "";
+    }
+
+    private static IshException FailedRun(Agent agent)
+    {
+        try
+        {
+            agent.Run("x");
+        }
+        catch (IshException error)
+        {
+            return error;
+        }
+        throw new InvalidOperationException("the run did not fail");
+    }
+
+    private static JsonNode HandlerErrors()
+    {
+        static IshException Raising(Exception error) => FailedRun(new Agent { ModelHandler = (_, _) => throw error });
+        var mistyped = Raising(new IshException("host refused", "interrupted", new Dictionary<string, System.Text.Json.JsonElement>
+        {
+            ["stop_reason"] = System.Text.Json.JsonSerializer.SerializeToElement(7),
+            ["extra"] = System.Text.Json.JsonSerializer.SerializeToElement("x"),
+        }, null));
+        var unreadable = Raising(new Unreadable());
+        var unnamed = Raising(new NoMessage());
+        var kept = new[] { "extra", "stop_reason" }.Where(mistyped.RawDetails.ContainsKey).ToArray<object?>();
+        return Js.Obj(
+            ("mistyped", Js.Obj(("code", mistyped.Code), ("details", Js.Arr(kept)))),
+            ("unreadable", Js.Obj(("code", unreadable.Code), ("job_id", ((JobNotFoundError)unreadable).Details?.JobId), ("named", unreadable.Message.Contains("Unreadable")))),
+            ("no_message", Js.Obj(("named", unnamed.Message.Contains("NoMessage")))));
+    }
+
+    private static JsonNode LoneSurrogate()
+    {
+        static JsonNode Seen(IshException error) => Js.Obj(("code", error.Code), ("message", error.Message));
+        IshException? request = null;
+        try
+        {
+            new Agent { ModelHandler = (_, _) => new ModelResponse { Content = "ok" } }.Run(NotUnicode);
+        }
+        catch (IshException error)
+        {
+            request = error;
+        }
+        var callTheTool = new Agent
+        {
+            ModelHandler = (turn, _) => turn.Messages[^1].Role == "tool" ? new ModelResponse { Content = "done" } : new ModelResponse
+            {
+                ToolCalls = [new ToolCall { Id = "call_1", Name = "look", Arguments = new JsonObject { ["a"] = "1" } }],
+            },
+            Tools = [new Tool("look", "Looks.", "a: string", (_, _) => NotUnicode)],
+        };
+        return Js.Obj(
+            ("request", Seen(request!)),
+            ("model_answer", Seen(FailedRun(new Agent { ModelHandler = (_, _) => new ModelResponse { Content = NotUnicode } }))),
+            ("tool_result", Seen(FailedRun(callTheTool))),
+            ("handler_message", FailedRun(new Agent { ModelHandler = (_, _) => throw new InvalidOperationException(NotUnicode) }).Message.Contains("a\ufffdb")));
     }
 
     private static JsonNode ModelSettings()
@@ -117,6 +192,83 @@ internal static class PublicSurface
             return new JsonArray((fleet.Warnings() ?? []).Select(warning => (JsonNode?)JsonValue.Create(warning.Code)).ToArray());
         }
         return Js.Obj(("private", Codes("private.db")), ("linked", Codes("fleet.db")));
+    }
+
+    private static JsonNode DuplicateFunctionNames()
+    {
+        var listing = new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 1, ["method"] = "tools/list" };
+        var run = new Tool("run", "Run.", "prompt: string", (JsonObject args, Cancellation c) => (object)"done");
+        var worker = new Subagent("worker", "Works.", (args, _) => "done");
+        static JsonNode? Refusal(Action call)
+        {
+            try
+            {
+                call();
+            }
+            catch (IshException error)
+            {
+                return new JsonArray(error.Code, error.Message);
+            }
+            return null;
+        }
+        using var server = new McpServer();
+        var mcp = Refusal(() => server.Handle(listing.DeepClone(), [run, run]));
+        var listed = JsonSerializer.SerializeToNode(server.Handle(listing.DeepClone(), [run]))!;
+        using var router = new A2aRouter();
+        var message = Host.Typed<A2aMessageInput>(Js.Obj(("sender", "client"), ("recipient", "run"), ("payload", Js.Obj())));
+        return Js.Obj(
+            ("reserved_subagent", Refusal(() => new Fleet([new Subagent("__ish_cancel", "Works.", (args, _) => "done")]).Dispose())),
+            ("a2a_router", Refusal(() => router.Send(message, [run, run]))),
+            ("http_server", Refusal(() => new HttpServer([run, run], port: 0).Dispose())),
+            ("fleet", Refusal(() => new Fleet([worker, worker]).Dispose())),
+            ("mcp_server", mcp),
+            ("registered_after", listed["result"]!["tools"]!.AsArray().Count));
+    }
+
+    private static JsonNode StorageWithoutClose()
+    {
+        var store = new Persistence(storage: _ => new JsonObject());
+        store.Close();
+        string? afterClose = null;
+        try
+        {
+            store.Flush();
+        }
+        catch (IshException error)
+        {
+            afterClose = error.Code;
+        }
+        store.Close();
+        return Js.Obj(("after_close", afterClose), ("closed_again", true));
+    }
+
+    private static JsonNode FailingStorageClose()
+    {
+        var closes = 0;
+        var store = new Persistence(storage: _ => new JsonObject(), storageClose: () =>
+        {
+            closes++;
+            throw new IOException("disk close failed");
+        });
+        string? code = null, message = null, afterClose = null;
+        try
+        {
+            store.Close();
+        }
+        catch (IshException error)
+        {
+            (code, message) = (error.Code, error.Message);
+        }
+        try
+        {
+            store.Flush();
+        }
+        catch (IshException error)
+        {
+            afterClose = error.Code;
+        }
+        store.Close();
+        return Js.Obj(("code", code), ("message", message), ("after_close", afterClose), ("closed_again", true), ("close_calls", closes));
     }
 
     private static JsonNode RunClaim()

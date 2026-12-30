@@ -40,7 +40,10 @@ fn fed(mut cmd: Command, input: &str) -> Output {
         .unwrap()
         .write_all(input.as_bytes())
         .unwrap();
-    child.wait_with_output().unwrap()
+    let (ended, output) = std::sync::mpsc::channel();
+    std::thread::spawn(move || ended.send(child.wait_with_output()));
+    let output = output.recv_timeout(Duration::from_secs(60));
+    output.expect("the command ends").unwrap()
 }
 
 fn text(output: &Output) -> String {
@@ -682,7 +685,8 @@ fn a_logout_lets_the_running_turn_end_and_stops_the_next() {
         Reply::Tool {
             name: "bash".into(),
             args: json!({"command":
-                "echo > started; while [ ! -e go-on ]; do sleep 0.05; done; echo went-on"}),
+                // (the loop gives up by itself, so that a failed test leaves nothing running)
+                "echo > started; n=0; while [ ! -e go-on ] && [ $n -lt 1200 ]; do sleep 0.05; n=$((n+1)); done; echo went-on"}),
         },
         Reply::Text("finished".into()),
     ]);

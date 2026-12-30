@@ -4,7 +4,8 @@
 
 use super::commands::{SkillInfo, WorkspaceCommands};
 use super::ConfigOption;
-use crate::presets::{workspace_subagents, WORKSPACE_SKILL_FOLDERS};
+use crate::presets::{skill_warnings, workspace_subagents, WORKSPACE_SKILL_FOLDERS};
+use crate::types::Warning;
 use crate::{ModelBackend, PlanState, RunnerConfig, ToolBackend};
 use ish_context::SkillCatalog;
 use serde_json::{json, Value};
@@ -87,16 +88,53 @@ impl WorkspaceCommands for WithoutSkills {
     }
 }
 
-/// The skills of a workspace folder.
+/// The skills of a workspace folder. A link in it is followed within the folder only.
 pub fn workspace_skills(workspace: &Path) -> SkillCatalog {
+    load_workspace_skills(workspace).0
+}
+
+/// [`workspace_skills`], with a warning for each skill that is left out.
+pub fn load_workspace_skills(workspace: &Path) -> (SkillCatalog, Vec<Warning>) {
     let catalog = SkillCatalog::new();
+    let mut diagnostics = Vec::new();
     for relative in WORKSPACE_SKILL_FOLDERS {
         let path = workspace.join(relative);
-        if path.exists() {
-            let _ = catalog.add_search_path(&path.to_string_lossy());
+        if path.is_dir() {
+            let (_, left_out) = catalog
+                .add_search_path_within(&path.to_string_lossy(), &workspace.to_string_lossy());
+            diagnostics.extend(left_out);
         }
     }
-    catalog
+    (catalog, skill_warnings(&diagnostics))
+}
+
+/// The skills of every folder of a workspace, `cwd` first, each folder once. A skill is text like
+/// any file the agent reads, so a folder's are used whether or not it is trusted. Of two of one
+/// name the earlier folder's is kept: `cwd`'s, then that of the folder added first.
+pub fn folders_skills(folders: &[std::path::PathBuf]) -> SkillCatalog {
+    load_folders_skills(folders).0
+}
+
+/// [`folders_skills`], with a warning for each skill that is left out.
+pub fn load_folders_skills(folders: &[std::path::PathBuf]) -> (SkillCatalog, Vec<Warning>) {
+    let catalog = SkillCatalog::new();
+    let mut warnings = Vec::new();
+    for folder in distinct_folders(folders) {
+        let (found, left_out) = load_workspace_skills(&folder);
+        catalog.add_missing(&found);
+        warnings.extend(left_out);
+    }
+    (catalog, warnings)
+}
+
+/// `folders`, without any that is an earlier one under another name.
+pub fn distinct_folders(folders: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
+    let mut seen = std::collections::HashSet::new();
+    let folders = folders.iter().filter(|folder| {
+        let folder = folder.canonicalize();
+        folder.map_or(true, |folder| seen.insert(folder))
+    });
+    folders.cloned().collect()
 }
 
 /// The tool `task` with the children that read the workspace: each gets those of `child_tools`, all read-only.
@@ -206,5 +244,39 @@ mod tests {
                 skills: Some(true),
             }
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_workspace_offers_no_skill_a_link_takes_from_outside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = dir.path().join("workspace");
+        let skill = |folder: std::path::PathBuf, name: &str| {
+            std::fs::create_dir_all(&folder).unwrap();
+            let text = format!("---\nname: {name}\n---\ntext");
+            std::fs::write(folder.join("SKILL.md"), text).unwrap();
+        };
+        skill(workspace.join("library/near"), "near");
+        skill(dir.path().join("elsewhere/far"), "far");
+        let skills = workspace.join(".ish/skills");
+        std::fs::create_dir_all(&skills).unwrap();
+        std::os::unix::fs::symlink("../../library/near", skills.join("near")).unwrap();
+        std::os::unix::fs::symlink("../../../elsewhere/far", skills.join("far")).unwrap();
+        std::os::unix::fs::symlink("../elsewhere", workspace.join("skills")).unwrap();
+        let names: Vec<String> = workspace_skills(&workspace)
+            .list()
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(names, ["near"]);
+        // What is left out is said, with its path and why.
+        let warnings = load_folders_skills(std::slice::from_ref(&workspace)).1;
+        let said: Vec<_> = warnings.iter().map(|w| w.message.as_str()).collect();
+        assert_eq!(warnings.len(), 2, "{said:?}");
+        for (path, warning) in [".ish/skills/far", "skills/far"].iter().zip(&warnings) {
+            assert_eq!(warning.code, crate::presets::SKILL_NOT_LOADED);
+            assert!(warning.message.contains(path), "{}", warning.message);
+            assert!(warning.message.contains("leads out of"), "{said:?}");
+        }
     }
 }

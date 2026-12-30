@@ -2,6 +2,9 @@
 //! on Windows, Ctrl-Break) the way it stops on Ctrl-C: it closes its live sessions before it
 //! exits.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};

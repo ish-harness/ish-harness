@@ -1,6 +1,9 @@
 //! The output of real `bash` calls while they run.
 #![cfg(unix)]
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 #[allow(dead_code)]
 #[path = "support/output_folder.rs"]
 mod output_folder;

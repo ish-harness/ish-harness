@@ -34,6 +34,9 @@ pub fn step(step: &Value) -> Option<Result<Value, InvokeError>> {
     if step.get("host_task_cancel").is_some() {
         return Some(host_task_cancel());
     }
+    if step.get("after_the_end").is_some() {
+        return Some(after_the_end());
+    }
     if step.get("lazy_close").is_some() {
         return Some(lazy_close());
     }
@@ -306,6 +309,46 @@ fn open_stream(failing: bool) -> Result<ish_harness::AgentStream, Error> {
         ..Default::default()
     };
     host::open_stream(json!({"user_prompt": "go"}), handlers, None)
+}
+
+/// `after_the_end`: what an object kept past its call, or past its close, answers.
+fn after_the_end() -> Result<Value, InvokeError> {
+    use ish_harness::types::{
+        SideEffectCapabilityTier, TransactionalSideEffectRunRequest, WalMode,
+    };
+    let persistence =
+        ish_harness::Persistence::new(ish_harness::PersistenceOptions::new().mode(WalMode::MEMORY))
+            .map_err(failed)?;
+    let outer = Cancellation::new();
+    let kept = Arc::new(std::sync::Mutex::new(None));
+    let keep = kept.clone();
+    ish_harness::SideEffect::new(&persistence)
+        .execute_with(
+            "intent",
+            "step",
+            "keep",
+            SideEffectCapabilityTier::STABLE_IDEMPOTENCY,
+            move |_, cancellation| {
+                *keep.lock().expect("kept") = Some(cancellation);
+                Ok::<bool, Error>(true)
+            },
+            TransactionalSideEffectRunRequest::new().cancellation(outer.clone()),
+        )
+        .map_err(failed)?;
+    let kept = kept
+        .lock()
+        .expect("kept")
+        .clone()
+        .expect("the function ran");
+    let before = kept.is_cancelled();
+    outer.cancel();
+    let directory = std::env::var("ISH_CONFORMANCE_STORAGE_DIR").unwrap_or_default();
+    let sandbox = ish_harness::Sandbox::new(ish_harness::SandboxOptions::new().root_dir(directory))
+        .map_err(failed)?;
+    sandbox.close().map_err(failed)?;
+    Ok(
+        json!({"cancelled_before": before, "cancelled_after": kept.is_cancelled(), "accessor_code": code_of(&sandbox.root_dir())}),
+    )
 }
 
 /// `lazy_close`: a class closed before its first use is closed (closing twice is fine), and whatever calls it next fails with `handle_closed`.

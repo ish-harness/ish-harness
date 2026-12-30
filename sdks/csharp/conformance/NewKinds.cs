@@ -160,7 +160,12 @@ internal static class NewKinds
         using var mailbox = new Mailbox(path: Path.Combine(StorageDir(), "mailbox.db"));
         using var controlPlane = new ControlPlaneServer(
             port: 0, workspace: StorageDir(), databasePath: "control.sqlite3", adminApiKey: "conformance-admin-key-0123456789abcdef");
+        foreach (var read in persistence.Warnings() ?? [])
+        {
+            read.Code = ""; // what is read is the caller's own: the next read is whole
+        }
         return Js.Obj(
+            ("persistence_read_again", Codes(persistence.Warnings())),
             ("persistence_private", Codes(priv.Warnings())), ("persistence", Codes(persistence.Warnings())),
             ("mailbox", Codes(mailbox.Warnings())), ("control_plane", Codes(controlPlane.Warnings())));
     }

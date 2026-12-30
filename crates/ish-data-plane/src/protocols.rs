@@ -7,7 +7,7 @@ use uuid::Uuid;
 mod artifact_io;
 pub use artifact_io::{
     context_check_storage_path, context_check_storage_path_optional, context_create_storage_dir,
-    context_read_file, context_write_file, offload_large_output,
+    context_read_file, context_write_file, offload_large_output, OUTSIDE_STORAGE,
 };
 
 mod async_jobs;
@@ -15,9 +15,10 @@ pub use async_jobs::{AsyncJobStore, AsyncJobStoreError};
 
 mod evaluation;
 pub use evaluation::{
-    aggregate_eval_results, evaluate_case_assertions, evaluate_case_execution_failure,
-    evaluate_case_result, evaluate_case_suite, evaluate_expected_tool_calls,
-    normalize_integral_numbers, validate_eval_cases, ExpectedToolCall,
+    aggregate_eval_results, apply_safety_assertions, check_assertion, evaluate_case_assertions,
+    evaluate_case_execution_failure, evaluate_case_result, evaluate_case_suite,
+    evaluate_expected_tool_calls, evaluate_safety_assertions, normalize_integral_numbers,
+    validate_eval_cases, ExpectedToolCall,
 };
 
 /// Generate an opaque identifier in the shared format used by all language bindings.
@@ -245,6 +246,17 @@ impl Default for A2AMessageLog {
     }
 }
 
+/// The words that refuse a member `name` that is not one of `options`, as every refusal of an option nothing
+/// declares says it.
+pub fn unknown_option(name: &str, options: &[&str]) -> String {
+    let mut options = options.to_vec();
+    options.sort_unstable();
+    format!(
+        "unknown option '{name}'; options are [{}]",
+        options.join(", ")
+    )
+}
+
 /// The A2A message a host hands back to the router, as the history will hold it. A message names its sender, recipient,
 /// action and `message_id` as strings and its `timestamp` as a number (a message from `a2a.message.create` has all of
 /// them); a message without one is refused, so the history always decodes the same in every SDK. A missing `payload` and
@@ -268,19 +280,17 @@ pub fn validate_a2a_message(message: &Value) -> Result<Value, String> {
         None | Some(Value::Null) | Some(Value::String(_)) => {}
         Some(_) => return Err("A2A message correlation_id must be a string or null".into()),
     }
-    if let Some(extra) = object.keys().find(|key| {
-        !matches!(
-            key.as_str(),
-            "sender"
-                | "recipient"
-                | "action"
-                | "payload"
-                | "message_id"
-                | "correlation_id"
-                | "timestamp"
-        )
-    }) {
-        return Err(format!("A2A message has an unknown member {extra}"));
+    const MEMBERS: [&str; 7] = [
+        "sender",
+        "recipient",
+        "action",
+        "payload",
+        "message_id",
+        "correlation_id",
+        "timestamp",
+    ];
+    if let Some(extra) = object.keys().find(|key| !MEMBERS.contains(&key.as_str())) {
+        return Err(unknown_option(extra, &MEMBERS));
     }
     let mut stored = object.clone();
     for member in ["payload", "correlation_id"] {
@@ -581,8 +591,7 @@ pub fn plan_http_route(
                 json!({"action":"run", "prompt": body.get("prompt").and_then(Value::as_str).unwrap_or("")}),
             )
         }
-        // HEAD runs no agent: its answer could not carry the stream
-        (_, "/stream") if method != "HEAD" => {
+        ("GET" | "POST", "/stream") => {
             let prompt = if method == "POST" {
                 parse_http_json_body(body_bytes)?
                     .get("prompt")
@@ -598,6 +607,8 @@ pub fn plan_http_route(
                 "ndjson":accept.to_ascii_lowercase().contains("ndjson") || format.eq_ignore_ascii_case("ndjson")
             }))
         }
+        // no other method runs the agent
+        (_, "/stream") => Ok(json!({"action":"method_not_allowed", "allow":"GET, POST"})),
         ("GET", "/events") => {
             let topic = first_query_value(&query, "topic")
                 .filter(|value| !value.is_empty())
@@ -620,9 +631,7 @@ pub fn plan_http_route(
                     let known = |name: &&String| ["approved", "feedback"].contains(&name.as_str());
                     if let Some(name) = body.as_object().and_then(|b| b.keys().find(|k| !known(k)))
                     {
-                        return Err(format!(
-                            "unknown member '{name}': the body of an approval answer has approved and feedback"
-                        ));
+                        return Err(unknown_option(name, &["approved", "feedback"]));
                     }
                     Ok(json!({
                         "action":"approval_resume", "snapshot_id":snapshot_id,
@@ -640,13 +649,16 @@ pub fn plan_http_route(
 /// The error of an approval answer without `approved`.
 pub const APPROVAL_ANSWER_REQUIRED: &str = "approved is required: true or false";
 
+/// The error of an `approved` that is not a boolean.
+pub const APPROVAL_ANSWER_NOT_BOOLEAN: &str = "approved must be a boolean";
+
 /// The `approved` member of a request that answers an approval. The same request carries the rejection, so an answer
 /// that is left out or null is no approval: it is an error, like a value that is not a boolean (`"false"`, `0`, an object).
 pub fn approval_answer(request: &Value) -> Result<bool, String> {
     match request.get("approved") {
         None | Some(Value::Null) => Err(APPROVAL_ANSWER_REQUIRED.into()),
         Some(Value::Bool(approved)) => Ok(*approved),
-        Some(_) => Err("approved must be a boolean".into()),
+        Some(_) => Err(APPROVAL_ANSWER_NOT_BOOLEAN.into()),
     }
 }
 
@@ -726,6 +738,17 @@ mod http_route_tests {
     use serde_json::json;
 
     #[test]
+    fn a_method_the_stream_route_does_not_take_runs_nothing() {
+        for method in ["PUT", "DELETE", "PATCH", "OPTIONS", "HEAD", "PROPFIND"] {
+            assert_eq!(
+                plan_http_route(method, "/stream?prompt=p", b"", "").unwrap(),
+                json!({"action":"method_not_allowed","allow":"GET, POST"}),
+                "{method}"
+            );
+        }
+    }
+
+    #[test]
     fn plans_builtin_http_routes() {
         assert_eq!(
             plan_http_route("GET", "/health", b"", "").unwrap(),
@@ -786,6 +809,18 @@ mod http_route_tests {
         );
     }
 
+    #[test]
+    fn a_message_with_a_member_it_does_not_declare_names_the_ones_it_does() {
+        let message = json!({
+            "sender": "a", "recipient": "b", "action": "query", "message_id": "m", "timestamp": 1, "sendr": "a"
+        });
+        assert_eq!(
+            crate::protocols::validate_a2a_message(&message).unwrap_err(),
+            "unknown option 'sendr'; options are [action, correlation_id, message_id, payload, recipient, sender, \
+             timestamp]"
+        );
+    }
+
     /// Only `true` approves: no answer, a misspelt one and a value that is not a boolean are bad requests.
     #[test]
     fn only_a_boolean_answers_an_approval() {
@@ -814,7 +849,7 @@ mod http_route_tests {
             ] {
                 let error = plan_http_route("POST", path, body.as_bytes(), "").unwrap_err();
                 assert!(
-                    error.starts_with("unknown member '"),
+                    error.starts_with("unknown option '"),
                     "{path} {body}: {error}"
                 );
             }
@@ -833,7 +868,7 @@ mod http_route_tests {
         assert!(plan_http_route("POST", "/stream", b"{}", "").is_ok());
         assert_eq!(
             plan_http_route("HEAD", "/stream?prompt=p", b"", "").unwrap(),
-            json!({"action":"not_found","path":"/stream"})
+            json!({"action":"method_not_allowed","allow":"GET, POST"})
         );
         assert!(plan_http_route("GET", "/health", b"not-json", "").is_ok());
     }

@@ -741,6 +741,15 @@ public final class Leftovers {
     ObjectNode options = obj().put("kind", "host_subagent");
     options.putArray("options").add("bogus");
     out.set("options", refused("host.options.validate", options));
+    // The typed ModelConfig cannot name a member it does not have; withModelConfig takes a plain object too.
+    ObjectNode member = obj().putNull("code").putNull("message");
+    try {
+      new Agent().withModelConfig(Map.of("provider", "openai_chat", "name", "m", "api_key", "test",
+          "base_url", "http://127.0.0.1:1", "modle", 1)).run("x");
+    } catch (IshError error) {
+      member.put("code", error.getCode()).put("message", error.getMessage());
+    }
+    out.set("model_config_member", member);
     out.set("valid_text", refused("host.value.require", obj().put("rule", "callable").put("kind", "null").put("name", "na\u00efve \uD83D\uDE00 \"q\" \\ \t end")));
     out.set("invalid_text", invalidText());
     return out;

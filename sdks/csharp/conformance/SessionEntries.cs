@@ -14,9 +14,27 @@ internal sealed class SessionEntries
     private SessionEventStream? _events;
     private AgentStream? _turn;
 
-    private SessionEntries(Agent agent)
+    /// <summary>An agent with functions of its own calls the handle's controls in their async forms.</summary>
+    private readonly bool _asynchronous;
+
+    private SessionEntries(Agent agent, bool asynchronous)
     {
         _agent = agent;
+        _asynchronous = asynchronous;
+    }
+
+    /// <summary>The MCP servers a call names, as the SDK's type; null when it names no list.</summary>
+    private static List<McpServerSpec>? Servers(JsonNode call) =>
+        call["mcp_servers"] is { } given ? Host.Typed<List<McpServerSpec>>(given.DeepClone()) : null;
+
+    /// <summary>The result of one form of a control: the async one for an agent with functions of its own.</summary>
+    private T Either<T>(Func<T> now, Func<Task<T>> later) => _asynchronous ? later().GetAwaiter().GetResult() : now();
+
+    private object? Either(Action now, Func<Task> later)
+    {
+        if (_asynchronous) later().GetAwaiter().GetResult();
+        else now();
+        return null;
     }
 
     public static void Run(JsonNode testCase)
@@ -45,12 +63,13 @@ internal sealed class SessionEntries
             persistence: new Persistence(path: Path.Combine(Text("storage_path"), "sessions.db")), sandbox: new Sandbox(rootDir: Text("workspace")),
             plan: new Plan(), contextWindowTokens: (long)testCase["context_window_tokens"]!,
             maxToolResultChars: testCase["max_tool_result_chars"]?.GetValue<long>(), secretMasker: masker, skills: skills,
+            subagentDefinitions: testCase["subagent_definitions"] is JsonArray children ? children.Select(child => Host.Typed<SubagentDefinition>(child!)).ToList() : null,
             tools: functions.Tools(testCase["tools"]));
         if (testCase["model"] is not null) agent.ModelHandler = functions.Model;
         switch (Text("entry"))
         {
             case "acp":
-                agent.ServeAcp(settingsFiles: (bool)testCase["settings_files"]!);
+                agent.ServeAcp(settingsFiles: (bool)testCase["settings_files"]!, authEnvNames: testCase["auth_env_names"]?.AsArray().Select(name => (string)name!).ToList());
                 return;
             case "http":
                 var server = agent.ServeHttp(allowSessionCwd: true, allowStdioMcpServers: true, authToken: "conformance");
@@ -59,7 +78,7 @@ internal sealed class SessionEntries
                 server.Close();
                 return;
         }
-        var entries = new SessionEntries(agent);
+        var entries = new SessionEntries(agent, testCase["tools"] is not null);
         while (Console.In.ReadLine() is { } line)
         {
             try
@@ -80,28 +99,68 @@ internal sealed class SessionEntries
         switch (Text("do"))
         {
             case "start": return Opened(_agent.StartSession(cwd: Text("cwd"), interactive: call["interactive"]?.GetValue<bool>(), settingsFiles: call["settings_files"]?.GetValue<bool>(), commands: call["commands"]?.GetValue<bool>(),
-                additionalFolders: call["additional_folders"]?.AsArray().Select(folder => (string)folder!).ToList()));
-            case "load": return Opened(_agent.LoadSession(Text("session_id")), (long?)call["after_sequence"] ?? 0);
+                additionalFolders: call["additional_folders"]?.AsArray().Select(folder => (string)folder!).ToList(), mcpServers: Servers(call)));
+            case "enqueue_parts": return _session!.Enqueue(Host.Typed<List<PromptPart>>(call["parts"]!.DeepClone()), messageId: Text("message_id"));
+            case "resend_queued":
+            {
+                var read = _session!.Queue().Messages[0].Parts;
+                var edited = Host.Typed<List<PromptPart>>(Host.ToJson(read));
+                edited[0].Text = Text("text");
+                var updated = _session!.UpdateQueued(Text("message_id"), parts: edited);
+                return new JsonObject { ["queued"] = Host.ToJson(read), ["updated"] = Host.ToJson(updated.Parts) };
+            }
+            case "resend_restored":
+            {
+                var last = _session!.Checkpoints().Checkpoints[0].CheckpointId;
+                var prompt = _session!.RestoreCheckpoint(last, new RestoreScope("conversation")).Conversation!.Prompt;
+                var turn = _session!.PromptParts(prompt);
+                JsonNode? started = null;
+                while (turn.Next() is { } item)
+                    if (item.EventType == "turn_start") started = Host.ToJson(Host.Typed<TurnStart>(Host.ToJson(item.Data)).Prompt);
+                return new JsonObject { ["restored"] = Host.ToJson(prompt), ["started"] = started };
+            }
+            case "update_parts": return _session!.UpdateQueued(Text("message_id"), parts: Host.Typed<List<PromptPart>>(call["parts"]!.DeepClone()));
+            case "prompt_parts": _session!.PromptParts(Host.Typed<List<PromptPart>>(call["parts"]!.DeepClone())); return null;
+            case "typed_prompts":
+            {
+                var loaded = _agent.LoadSession(Text("session_id"));
+                var events = loaded.Events(afterSequence: 0);
+                JsonNode? Read(JsonNode? data) => Host.ToJson(Host.Typed<TurnStart>(data).Prompt);
+                var ev = events.Next()!;
+                while (ev.Kind != "turn_start") ev = events.Next()!;
+                var answer = new JsonObject { ["stored"] = Read(Host.ToJson(ev.Payload)), ["later"] = Read(call["later"]?.DeepClone()) };
+                loaded.Close();
+                return answer;
+            }
+            case "load": return Opened(_agent.LoadSession(Text("session_id"), mcpServers: Servers(call)), (long?)call["after_sequence"] ?? 0);
             case "event": return _events!.Next();
             case "prompt": _turn = _session!.Prompt(Text("text")); return null;
             case "turn_event": return _turn!.Next();
-            case "cancel": _session!.Cancel(); return null;
-            case "answer_permission": _session!.AnswerPermission(Text("request_id"), new PermissionOptionId(Text("option_id"))); return null;
-            case "set_mode": return _session!.SetMode(new SessionMode(Text("mode")));
-            case "set_config": return _session!.SetConfig(Text("key"), Text("value"));
+            case "cancel": return Either(() => _session!.Cancel(), () => _session!.CancelAsync());
+            case "answer_permission":
+            {
+                var option = new PermissionOptionId(Text("option_id"));
+                return Either(() => _session!.AnswerPermission(Text("request_id"), option), () => _session!.AnswerPermissionAsync(Text("request_id"), option));
+            }
+            case "set_mode": return Either(() => _session!.SetMode(new SessionMode(Text("mode"))), () => _session!.SetModeAsync(new SessionMode(Text("mode"))));
+            case "set_config": return Either(() => _session!.SetConfig(Text("key"), Text("value")), () => _session!.SetConfigAsync(Text("key"), Text("value")));
+            case "config": return Either(() => _session!.Config(), () => _session!.ConfigAsync());
+            case "jobs": return Either(() => _session!.Jobs(), () => _session!.JobsAsync());
+            case "end_job": return Either(() => _session!.EndJob(Text("job_id")), () => _session!.EndJobAsync(Text("job_id")));
+            case "rules": return Either(() => _session!.Rules(), () => _session!.RulesAsync());
+            case "delete_rule": return Either(() => _session!.DeleteRule(Text("rule_id")), () => _session!.DeleteRuleAsync(Text("rule_id")));
             case "answer_question":
-                return _session!.AnswerQuestion(Text("request_id"), selected: call["selected"]!.AsArray().Select(item => (string)item!).ToList());
+                return _session!.AnswerQuestion(Text("request_id"), selected: call["selected"]?.AsArray().Select(item => (string)item!).ToList(), text: (string?)call["text"]);
             case "answer_plan":
-                return _session!.AnswerPlan(Text("request_id"), new PlanDecision(Text("decision")), mode: new ApprovedPlanMode(Text("mode")));
+                return _session!.AnswerPlan(Text("request_id"), new PlanDecision(Text("decision")),
+                    mode: call["mode"] is null ? null : new ApprovedPlanMode(Text("mode")), text: (string?)call["text"]);
             case "restore_checkpoint": return _session!.RestoreCheckpoint(Text("checkpoint_id"), new RestoreScope(Text("restore")));
             case "clear_checkpoint_files": return _session!.ClearCheckpointFiles();
             case "enqueue":
-                return _session!.Enqueue(new ContentPart[] { new TextPart { Type = "text", Text = Text("text") } },
+                return _session!.Enqueue(new[] { new PromptPart { Type = "text", Text = Text("text") } },
                     delivery: new MessageDelivery(Text("delivery")), messageId: Text("message_id"));
             case "add_folder": return _session!.RegisterFolder(Text("path"));
             case "set_trust": return _session!.SetTrust(Text("path"), new TrustDecision(Text("decision")), Text("content_hash"));
-            case "jobs": return _session!.Jobs();
-            case "end_job": return _session!.EndJob(Text("job_id"));
             case "fork":
                 var source = _session!;
                 var copy = Opened(source.Fork(checkpointId: (string?)call["checkpoint_id"]));

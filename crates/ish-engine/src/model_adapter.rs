@@ -52,10 +52,10 @@ pub fn malformed_as_call(call: &MalformedToolCall) -> ToolCall {
 /// What a failed model call means for the loop.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FailureKind {
-    /// The request does not fit the window: compact and retry (A.8).
+    /// The request does not fit the window: compact and retry.
     ContextOverflow,
     /// The room for a reply is below the minimum: the request was not sent;
-    /// compact first (A.4).
+    /// compact first.
     RoomTooSmall,
     /// The reply limit was rejected twice: the run ends with `length_error`.
     LengthError,
@@ -132,8 +132,12 @@ pub fn resolve_limits(
             message_verified: true,
             image_verified: resolved.max_tokens_per_image.is_some(),
         };
+    } else if let Some(per_image) = resolved.max_tokens_per_image {
+        // A documented image cost above the estimate holds without a framing figure.
+        limits.framing.per_image = limits.framing.per_image.max(i64::from(per_image));
     }
     limits.requires_reply_limit |= resolved.requires_reply_limit;
+    limits.summary_thinking_budget = resolved.summary_thinking_budget as usize;
     (window, reply_limit, limits)
 }
 

@@ -65,6 +65,7 @@ public static class Program
     public static int Main()
     {
         Console.OutputEncoding = new UTF8Encoding(false);
+        Send.SelfCheck();
         JsonNode? output;
         try
         {

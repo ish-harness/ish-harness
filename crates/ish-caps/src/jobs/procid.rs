@@ -27,7 +27,11 @@ pub fn info(pid: u32) -> Option<ProcInfo> {
         ppid: rest[1].parse().ok()?,
         pgid: rest[2].parse().ok()?,
         start: rest[19].parse().ok()?,
-        zombie: matches!(rest[0], "Z" | "X"),
+        // A process whose main thread alone has exited shows as `Z` and runs.
+        zombie: match rest[0] {
+            "Z" => super::live_thread::state(pid as i32).is_none(),
+            state => state == "X",
+        },
     })
 }
 
@@ -292,6 +296,13 @@ pub fn signal_if_same(pid: u32, start: u64, sig: i32) -> Sent {
     if let Some(sent) = signal_through_pidfd(pid, start, sig) {
         return sent;
     }
+    signal_by_number(pid, start, sig)
+}
+
+/// [`signal_if_same`] without a pidfd: a look at the process of that number, then `kill`.
+#[cfg(unix)]
+fn signal_by_number(pid: u32, start: u64, sig: i32) -> Sent {
+    let pid = after_open(pid);
     match info(pid) {
         Some(p) if p.start == start && !p.zombie => {
             if unsafe { libc::kill(pid as libc::c_int, sig) } == 0 {
@@ -303,6 +314,25 @@ pub fn signal_if_same(pid: u32, start: u64, sig: i32) -> Sent {
         _ => Sent::Gone,
     }
 }
+
+/// The number to go by once a process is opened: the same one, but for a test that hands the ID
+/// over between the two identity steps.
+#[cfg(all(unix, not(test)))]
+fn after_open(pid: u32) -> u32 {
+    pid
+}
+
+#[cfg(all(unix, test))]
+fn after_open(pid: u32) -> u32 {
+    let handover = HANDOVERS.lock().unwrap().remove(&pid);
+    handover.map_or(pid, |handover| handover())
+}
+
+/// By the ID a test signals: what ends that process and says which one has its ID from then on.
+#[cfg(all(unix, test))]
+static HANDOVERS: std::sync::Mutex<
+    std::collections::BTreeMap<u32, Box<dyn FnOnce() -> u32 + Send>>,
+> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 /// `None` when there are no pidfds here or the kernel refuses signals through them.
 #[cfg(target_os = "linux")]
@@ -316,6 +346,7 @@ fn signal_through_pidfd(pid: u32, start: u64, sig: i32) -> Option<Sent> {
         }
         OwnedFd::from_raw_fd(fd as i32)
     };
+    let pid = after_open(pid);
     let send = |sig: i32| -> Result<(), i32> {
         let sent = unsafe {
             libc::syscall(
@@ -507,6 +538,39 @@ mod tests {
         assert!(super::exists(std::process::id()));
         assert!(!super::exists(i32::MAX as u32));
         assert!(!super::may_be_alive(i32::MAX as u32, 1));
+    }
+
+    /// After a restart a job is ended through what was recorded of its processes. Its process ID changes
+    /// hands between the two identity steps: nothing is signalled, with a pidfd and without one.
+    #[cfg(unix)]
+    #[test]
+    fn a_process_id_that_changes_hands_before_the_check_is_not_signalled() {
+        use std::process::Command;
+        let sleeper = || Command::new("sleep").arg("406").spawn().unwrap();
+        for way in [super::signal_if_same, super::signal_by_number] {
+            let mut job = sleeper();
+            let (pid, start) = (job.id(), super::start_time(job.id()).unwrap());
+            // Start times count in ticks: the other one has to start in a later one.
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let mut other = sleeper();
+            let now_has_it = other.id();
+            super::HANDOVERS.lock().unwrap().insert(
+                pid,
+                Box::new(move || {
+                    job.kill().unwrap();
+                    job.wait().unwrap();
+                    now_has_it
+                }),
+            );
+            let sent = way(pid, start, libc::SIGKILL);
+            // A signal that was sent ends the sleeper at once.
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let survived = other.try_wait().unwrap().is_none();
+            let _ = other.kill();
+            let _ = other.wait();
+            assert_eq!(sent, super::Sent::Gone);
+            assert!(survived, "the unrelated process was signalled");
+        }
     }
 
     /// The fields of a `kinfo_proc` are read from where macOS puts them.

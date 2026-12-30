@@ -65,7 +65,7 @@ internal sealed class Owned : IDisposable
 
     /// <summary>The operation of this object: its handle joins the request.</summary>
     public JsonNode? Op(string operation, JsonNode? request = null, Cancellation? cancel = null) =>
-        Bridge.Call(operation, Bridge.WithHandle(request, HandleId()), cancel);
+        Host.Call(operation, Bridge.WithHandle(request, HandleId()), cancel);
 
     /// <summary>An operation served through handlers: `table` serves the names it lists.</summary>
     public JsonNode? Handlers(string operation, JsonNode? request, IReadOnlyDictionary<string, ToolHandler>? table, ToolHandler? fallback = null, Cancellation? cancel = null) =>
@@ -97,7 +97,7 @@ internal static class Bridge
     /// <summary>An object created by `operation`: its handle (a member `handle` of the answer) is owned by the result.</summary>
     public static Owned Create(string operation, JsonNode? request, string label = "object", string field = "handle")
     {
-        var answer = Call(operation, request ?? new JsonObject());
+        var answer = Host.Call(operation, request ?? new JsonObject());
         return new Owned(Js.Str(Js.At(answer, field)) ?? throw new IshException($"{operation} answered no {field}", null, new Dictionary<string, JsonElement>(), null), label);
     }
 
@@ -135,20 +135,8 @@ internal static class Bridge
     public static Owned OpenConnector(JsonNode? request, StorageHandler storage, StorageCloseHandler? storageClose)
     {
         var routes = new Dictionary<string, Route> { ["__ish_storage"] = storage.AsRoute() };
+        routes["__ish_storage_close"] = (storageClose ?? StorageCloseHandler.Blocking(_ => { })).AsRoute();
         var session = new Session(routes, null, "__ish_storage_closed");
-        if (storageClose is not null)
-        {
-            session.OnClosed(() => Task.Run(() =>
-            {
-                try
-                {
-                    storageClose.Work(new Cancellation()).GetAwaiter().GetResult();
-                }
-                catch
-                {
-                }
-            }));
-        }
         var data = Runtime.OpenRetained("ish_ffi_persistence_open_connector_completion", Codec.Encode(request ?? new JsonObject()), session);
         return new Owned(Js.Str(Js.At(Js.FromEl(data), "handle")) ?? "", "PersistenceStore");
     }
@@ -157,12 +145,14 @@ internal static class Bridge
     public static AgentHosts AgentHosts(AgentHandlers handlers)
     {
         var hosts = new AgentHosts();
-        if (handlers.Stream is not null) hosts.AddFunction("on_event", "__ish_event", 32u, handlers.Stream.AsRoute(), null);
-        if (handlers.Lifecycle is not null) hosts.AddFunction("on_lifecycle", "__ish_lifecycle", 2u, handlers.Lifecycle.AsRoute(), null);
-        if (handlers.Model is not null) hosts.AddFunction("model_handler", "__ish_model", 4u, handlers.Model.AsRoute(), "model_provider");
-        if (handlers.PolicyDecision is not null) hosts.AddFunction("policy_handler", "__ish_policy_decision", 1u, handlers.PolicyDecision.AsRoute(), null);
+        if (handlers.Stream is not null) Carry(hosts, "on_event", "__ish_event", handlers.Stream.AsRoute(), false);
+        if (handlers.Lifecycle is not null) Carry(hosts, "on_lifecycle", "__ish_lifecycle", handlers.Lifecycle.AsRoute(), false);
+        if (handlers.Model is not null) Carry(hosts, "model_handler", "__ish_model", handlers.Model.AsRoute(), true);
+        if (handlers.PolicyDecision is not null) Carry(hosts, "policy_handler", "__ish_policy_decision", handlers.PolicyDecision.AsRoute(), false);
         return hosts;
     }
+
+    private static void Carry(AgentHosts hosts, string member, string callback, Route route, bool model) => hosts.AddFunction(member, callback, route, route, model);
 
     /// <summary>The tools, workflows and subagents of `handlers` that carry something, as the run's own layer of host members.</summary>
     public static AgentHosts RunHosts(AgentHandlers handlers)

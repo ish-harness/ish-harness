@@ -186,3 +186,19 @@ def test_defaults_are_the_published_baseline_and_a_local_candidate():
 def test_an_unknown_build_spec_is_refused(tmp_path):
     with pytest.raises(SystemExit):
         lp.prepare("baseline", "bogus", tmp_path, sys.executable)
+
+
+@pytest.mark.parametrize(
+    ("rest", "windows", "expected"),
+    [
+        ("sdks/python/src", False, ("sdks/python/src", "")),
+        ("src:target/libish_core.so", False, ("src", "target/libish_core.so")),
+        ("a:/lib/libish_core.so", False, ("a", "/lib/libish_core.so")),
+        (r"C:\ish\src", True, (r"C:\ish\src", "")),
+        (r"C:\ish\src:D:\lib\ish_core.dll", True, (r"C:\ish\src", r"D:\lib\ish_core.dll")),
+        ("c:/ish/src:ish_core.dll", True, ("c:/ish/src", "ish_core.dll")),
+        (r"src:D:\lib\ish_core.dll", True, ("src", r"D:\lib\ish_core.dll")),
+    ],
+)
+def test_a_path_spec_keeps_a_drive_letter_with_its_path(rest, windows, expected):
+    assert lp.split_path_spec(rest, windows) == expected

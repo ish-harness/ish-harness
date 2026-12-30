@@ -60,7 +60,7 @@ Every SDK (Python, TypeScript, Go, C#, Java and Rust) is generated from the same
 - Cancellation is a `Cancellation` you create and `cancel()`; it is a member of the per-run request (`new AgentRunRequest().withCancellation(cancellation)`).
 - Tools, subagents, graph nodes and side effects are plain functions. Models, skills and MCP servers are strings on `Agent`; `Context`, `Memory`, `Sandbox`, `Plan`, `EventBus` and `Persistence` are objects passed as members.
 - A stream (`AgentStream`) is `Iterable` (synchronous iteration) and has `aiter()` (asynchronous iteration, a `Flow.Publisher`), `next`, `request`, `result` and `close`; each has an async form. Open it in a try-with-resources statement: Java does not tell the stream that a `for` loop was left early, and without it the stream stays open until it is garbage-collected.
-- Errors are one hierarchy generated from Rust's error catalogue: `IshException` with `code`, `details` and Rust's message verbatim, and a subclass per error type (`ApprovalRequiredError`, ...); when a host function caused the failure, `getCause()` is the exception it threw.
+- Errors are one hierarchy generated from Rust's error catalogue: `IshError` with `getCode()`, `getRawDetails()` and Rust's message verbatim, and a subclass per error type (`ApprovalRequiredError`, ..., with typed `getDetails()` where the code documents them); when a host function caused the failure, `getCause()` is the exception it threw.
 - Each object owns a Rust handle and `close()` releases it; closing twice does nothing.
 
 ## Streaming, errors and cancellation
@@ -82,11 +82,16 @@ var deleteFiles = new Tool("delete_files", "Delete files.", "path: string", (arg
 try {
     new Agent().withModel("openai:gpt-4o").withTools(List.of(deleteFiles)).run("Delete the files in /tmp/demo.");
 } catch (ApprovalRequiredError error) {
-    System.out.println("needs approval: " + error.getDetails().getReason());
+    var details = error.getDetails();
+    System.out.println("needs approval: " + (details == null ? error.getMessage() : details.getReason()));
 } finally {
     cancellation.cancel();
 }
 ```
+
+## Sessions
+
+`Agent.startSession()` keeps a conversation with permissions, modes, background jobs, undo and an event log. `Agent.serveAcp()` serves sessions to editors and `Agent.serveHttp()` to HTTP clients. See [Sessions while a turn runs](https://github.com/ish-harness/ish-harness/blob/main/docs/session-turns.md).
 
 ## State, policy and servers
 
@@ -141,7 +146,7 @@ The first step that yields a path decides, in this order, identically in every I
 1. The `ISH_NATIVE_LIBRARY` environment variable, trimmed of ASCII white space at both ends (space, tab, line feed, vertical tab, form feed, carriage return, and nothing else); blank is none. It must name an existing regular file by an absolute path; a relative one is `library_not_found`, so nothing is ever loaded from the current folder. The SDKs have no client or options object, so this is the only way to name a library.
 2. The copy bundled with the package, when it exists: `native/<os>-<arch>/<file>` under the jar's resources (`/native/<os>-<arch>/<file>`, extracted before loading: see Extraction).
 
-The library is always loaded by the absolute path of the file found, never by a bare file name that the system loader would search for (on Windows and macOS that search includes the current folder, where a planted library could wait). On a platform with no bundled copy, set `ISH_NATIVE_LIBRARY`.
+The library is always loaded by the absolute path of the file found, never by a bare file name that the system loader would search for (on Windows and macOS that search includes the current folder, where a planted library could wait). On a platform with no bundled copy, set `ISH_NATIVE_LIBRARY`. A library in a folder whose name is not ASCII is found only when the JVM runs with a UTF-8 locale (for example `LC_ALL=C.UTF-8`); otherwise it fails with `library_not_found` although the file is there.
 
 A path in step 1 that is not an existing regular file fails with `library_not_found` (detail `path`), and so does a lookup where neither step finds a file (detail `path`: the platform file name, `libish_core.so`, `libish_core.dylib` or `ish_core.dll`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.
 

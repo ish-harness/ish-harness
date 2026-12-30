@@ -63,7 +63,7 @@ fn host_named(args: &Value) -> Result<std::sync::Arc<sessions::HostEntry>, Strin
         .get("agent")
         .ok_or_else(|| invalid_argument("agent is required (the agent definition)"))?;
     let functions = agent_host::named(args)?;
-    host_of(agent, functions.as_deref())
+    host_of(agent, functions.as_deref(), false)
 }
 
 fn on_host(op: &str, args: &Value) -> Result<Value, String> {

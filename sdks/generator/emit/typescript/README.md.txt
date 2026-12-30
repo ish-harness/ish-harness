@@ -47,11 +47,11 @@ console.log((await agent.runAsync("What is 15% off the lamp?")).content);
 - Tools, subagents, graph nodes and side effects are plain functions. Models, skills and MCP servers are strings on `Agent`; `Context`, `Memory`, `Sandbox`, `Plan`, `EventBus` and `Persistence` are objects passed as members.
 - An object owns its handle: `close()` is idempotent, and using a closed object fails with Rust's catalogue error.
 - An agent stream iterates synchronously (`for...of`) or asynchronously (`for await`), answers `result()` and ends with `close()`.
-- Errors are one hierarchy in `errors`: `IshError` (with `code` and `details`) and one class per catalogue type (`ApprovalRequiredError`, ...), carrying Rust's message verbatim.
+- Errors are one hierarchy in `errors`: `IshError` (with `code` and `rawDetails`) and one class per catalogue type (`ApprovalRequiredError`, ..., with typed `details` where the code documents them), carrying Rust's message verbatim.
 
 ## Streaming, errors and cancellation
 
-A stream starts with the first pull. A `Cancellation` is a named option of `run`, `stream` and the other long calls; Rust ends a cancelled call with `stream_cancelled`. `Cancellation.wait` returns a `Promise`, because Node has one thread.
+A stream starts with the first pull. A `Cancellation` is a named option of `run`, `stream` and the other long calls; A cancelled agent run returns a result whose `stop_reason` is `cancelled`; other cancelled calls raise `stream_cancelled`. `Cancellation.wait` returns a `Promise`, because Node has one thread.
 
 ```typescript
 import { Agent, Cancellation, Tool, errors } from "ish-harness";
@@ -66,17 +66,21 @@ const deleteFiles = new Tool("delete_files", "Delete files.", "path: string", ()
 try {
   new Agent({ model: "openai:gpt-4o", tools: [deleteFiles] }).run("Delete the files in /tmp/demo.");
 } catch (error) {
-  if (error instanceof errors.ApprovalRequiredError) console.log("needs approval:", error.details.reason);
+  if (error instanceof errors.ApprovalRequiredError) console.log("needs approval:", error.details?.reason);
 } finally {
   cancellation.cancel();
 }
 ```
 
-`nextAsync` called while an earlier pull is still pending waits for that same event, so a pull raced against a timer (`Promise.race`) loses none when you pull again. An event that arrives in between is the answer of the promise you gave up on: keep that promise when other work runs before the next pull. A blocking `next` does not wait for the pending pull and competes with it for the event: go on with `nextAsync`.
+`nextAsync` called while an earlier pull is still pending waits for that same event, so a pull raced against a timer (`Promise.race`) loses none when you pull again. An event that arrives in between is the answer of the promise you gave up on: keep that promise when other work runs before the next pull. A blocking `next` made while such a pull is pending throws `InvalidArgumentError` (`invalid_argument`), because that pull can only end once the thread is free: go on with `nextAsync`.
 
 ## Worker threads
 
 The SDK works in `node:worker_threads`. A worker may finish, call `process.exit()` or be terminated while its calls run: what they still ask of its functions fails, and the process goes on.
+
+## Sessions
+
+`agent.startSession()` keeps a conversation with permissions, modes, background jobs, undo and an event log. `agent.serveAcp()` serves sessions to editors and `agent.serveHttp()` to HTTP clients. See [Sessions while a turn runs](https://github.com/ish-harness/ish-harness/blob/main/docs/session-turns.md).
 
 ## State, policy and servers
 

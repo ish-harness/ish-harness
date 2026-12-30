@@ -101,19 +101,23 @@ pub(crate) fn remove_aside(folder: &Path) -> io::Result<bool> {
     if !fs::symlink_metadata(&aside).is_ok_and(|found| found.is_dir()) {
         return Ok(false);
     }
-    remove_within(&aside, REMOVAL_WAITS, remove_all).map(|()| true)
+    let removed = remove_within(&aside, REMOVAL_WAITS, remove_all);
+    crate::output_mask::forget_removed();
+    removed.map(|()| true)
 }
 
 /// Remove `folder`, a real folder, and all that is in it. Links in it are not followed.
 pub(crate) fn remove(folder: &Path) -> io::Result<()> {
     remove_aside(folder)?;
     let aside = aside(folder);
-    match fs::rename(folder, &aside) {
+    let removed = match fs::rename(folder, &aside) {
         Ok(()) => remove_within(&aside, REMOVAL_WAITS, remove_all),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         // Windows moves no folder in which a file is open
         Err(_) => remove_within(folder, REMOVAL_WAITS, remove_all),
-    }
+    };
+    crate::output_mask::forget_removed();
+    removed
 }
 
 /// Remove `folder` with all that is in it, once. A link in its place, whoever put it there and when, is

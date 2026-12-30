@@ -64,7 +64,7 @@ type Failure struct {
 
 func (f *Failure) Error() string { return f.Code }
 
-func hostError(code string, cause error, details map[string]any) *Failure {
+func HostError(code string, cause error, details map[string]any) *Failure {
 	return &Failure{Code: code, Details: details, Cause: cause}
 }
 
@@ -88,7 +88,7 @@ func systemKey() string {
 // readPath reads one lookup input: the trimmed path, and whether one was given (blank is none); a NUL byte is the catalogue's nul_byte.
 func readPath(text string) (string, bool, *Failure) {
 	if strings.ContainsRune(text, 0) {
-		return "", false, hostError("nul_byte", nil, nil)
+		return "", false, HostError("nul_byte", nil, nil)
 	}
 	path := strings.Trim(text, trimmed)
 	return path, path != "", nil
@@ -98,7 +98,7 @@ func readPath(text string) (string, bool, *Failure) {
 // folder).
 func mustBeFile(path string) (string, *Failure) {
 	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() || !filepath.IsAbs(path) {
-		return "", hostError("library_not_found", nil, map[string]any{"path": path})
+		return "", HostError("library_not_found", nil, map[string]any{"path": path})
 	}
 	return path, nil
 }
@@ -242,7 +242,7 @@ func privateFolder(folder string, read func(string) (os.FileInfo, error), check 
 	made := os.MkdirAll(folder, 0o700)
 	info, err := read(folder)
 	if err = errors.Join(made, err); err != nil || !info.IsDir() || !check(folder, info) {
-		return hostError("library_load_failed", err, map[string]any{"path": folder})
+		return HostError("library_load_failed", err, map[string]any{"path": folder})
 	}
 	return nil
 }
@@ -264,7 +264,7 @@ func placed(directory, library string, data []byte) error {
 		return err
 	}
 	if !verified(library, data) {
-		return hostError("library_load_failed", nil, map[string]any{"path": library})
+		return HostError("library_load_failed", nil, map[string]any{"path": library})
 	}
 	return nil
 }
@@ -299,12 +299,12 @@ func Private(path string) bool {
 func publish(directory, library string, data []byte) error {
 	part, err := os.CreateTemp(directory, "part-*.tmp")
 	if err != nil {
-		return hostError("library_load_failed", err, map[string]any{"path": directory})
+		return HostError("library_load_failed", err, map[string]any{"path": directory})
 	}
 	defer os.Remove(part.Name())
 	if err := part.Chmod(0o400); err != nil {
 		part.Close()
-		return hostError("library_load_failed", err, map[string]any{"path": directory})
+		return HostError("library_load_failed", err, map[string]any{"path": directory})
 	}
 	return place(part, part.Name(), library, data)
 }
@@ -313,7 +313,7 @@ func publish(directory, library string, data []byte) error {
 func place(part io.WriteCloser, name, library string, data []byte) error {
 	_, err := part.Write(data)
 	if err = errors.Join(err, part.Close()); err != nil {
-		return hostError("library_load_failed", err, map[string]any{"path": library})
+		return HostError("library_load_failed", err, map[string]any{"path": library})
 	}
 	if os.Rename(name, library) != nil && !verified(library, data) {
 		os.Remove(library)
@@ -353,7 +353,7 @@ func extractFailure(err error, relative string) *Failure {
 	case errors.As(err, &failure):
 		return failure
 	}
-	return hostError("library_load_failed", err, map[string]any{"path": "/" + relative})
+	return HostError("library_load_failed", err, map[string]any{"path": "/" + relative})
 }
 
 // Locate is the library to load, always by its absolute path (never a bare name the system loader would search for): configured (the value
@@ -375,7 +375,7 @@ func secondStep() (string, *Failure) {
 	if failure != nil || found {
 		return path, failure
 	}
-	return "", hostError("library_not_found", nil, map[string]any{"path": files[systemKey()]})
+	return "", HostError("library_not_found", nil, map[string]any{"path": files[systemKey()]})
 }
 
 func adopt(lib *Lib, check func(*Lib) error) error {
@@ -436,11 +436,11 @@ func open(path string) (*Lib, *Failure) {
 		return &Lib{p: p}, nil
 	case symbol != nil:
 		missing := map[string]any{"symbol": C.GoString(symbol)}
-		return nil, hostError("library_symbol_missing", nil, missing)
+		return nil, HostError("library_symbol_missing", nil, missing)
 	case reason != nil:
-		return nil, hostError("library_load_failed", nativeText(C.GoString(reason)), map[string]any{"path": path})
+		return nil, HostError("library_load_failed", nativeText(C.GoString(reason)), map[string]any{"path": path})
 	}
-	return nil, hostError("library_load_failed", nil, map[string]any{"path": path})
+	return nil, HostError("library_load_failed", nil, map[string]any{"path": path})
 }
 
 // OpenAndRelease opens the library at path, binds every entry point and releases it again: the system loader's part of Load, without the

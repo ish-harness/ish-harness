@@ -1,4 +1,4 @@
-//! The agent's file and shell tools on `LocalSandbox` (B.1–B.4): `bash`, paged `read`, multi-edit
+//! The agent's file and shell tools on `LocalSandbox`: `bash`, paged `read`, multi-edit
 //! `edit`, `write`, and the path policy they share. The 0.2.0 `read_file`, `write_file`,
 //! `edit_file` and `execute` methods keep their behaviour and are not touched here.
 
@@ -6,7 +6,7 @@ use crate::os_sandbox::{LocalSandbox, ProcessLimits};
 use crate::output_cap::{cap_view_with_reader, inline_view};
 use crate::shell::{
     fallback_git_identity, find_shell, shell_environment, ShellCallRequest,
-    DEFAULT_BASH_TIMEOUT_SECONDS,
+    DEFAULT_BASH_TIMEOUT_SECONDS, MAX_BASH_TIMEOUT_SECONDS,
 };
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
@@ -151,6 +151,17 @@ fn refuse_device_names(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Refuses `C:name` (Windows only): it would open in the process's current folder of that drive, which is
+/// not what a permission rule was asked about.
+pub(crate) fn refuse_drive_relative(path: &str) -> Result<(), String> {
+    if cfg!(windows) && ish_data_plane::paths::drive_relative(path) {
+        return Err(format!(
+            "'{path}' is relative to the current folder of its drive; give a full or a relative path."
+        ));
+    }
+    Ok(())
+}
+
 /// Whether a component of `path` is a Windows device name.
 pub(crate) fn names_device(path: &str) -> bool {
     path.split(['/', '\\'])
@@ -194,12 +205,13 @@ impl ToolOutputRecord {
 
 impl LocalSandbox {
     /// The absolute path a file tool call names. A path outside the workspace (absolute, through
-    /// a symlink, or with `..`) is refused unless the sandbox is `isolated` (B.0); one in ish's own folders always is.
+    /// a symlink, or with `..`) is refused unless the sandbox is `isolated`; one in ish's own folders always is.
     pub fn tool_path(&self, path: &str) -> Result<PathBuf, String> {
         if path.trim().is_empty() {
             return Err("path must not be empty".into());
         }
         refuse_device_names(path)?;
+        refuse_drive_relative(path)?;
         if self.isolated {
             let resolved = self.resolve_unchecked(path);
             self.refuse_own_folder(&resolved, path)?;
@@ -840,7 +852,11 @@ impl LocalSandbox {
         let _turn = crate::change_lock::hold(&resolved, || self.interrupt.check())?;
         let file = self
             .open_regular(&resolved, Access::ReadWrite)
-            .map_err(|failure| failure.message(path, "read"))?;
+            .map_err(|failure| {
+                // What opens for reading could not be opened because it cannot be written.
+                let readable = self.open_regular(&resolved, Access::Read).is_ok();
+                failure.message(path, if readable { "write" } else { "read" })
+            })?;
         let metadata = file
             .metadata()
             .map_err(|e| format!("could not read '{path}': {e}"))?;
@@ -890,7 +906,7 @@ impl LocalSandbox {
         Ok((resolved, current))
     }
 
-    /// The paths a tool call touches, for per-path ordering (A.6): the engine runs calls on one
+    /// The paths a tool call touches, for per-path ordering: the engine runs calls on one
     /// path one after another. `None` for tools that touch no single file.
     pub fn touched_path(&self, tool: &str, arguments: &serde_json::Value) -> Option<PathBuf> {
         if !matches!(tool, "read" | "edit" | "write" | "delete") {
@@ -931,6 +947,7 @@ impl LocalSandbox {
         if !timeout_seconds.is_finite() || timeout_seconds <= 0.0 {
             return Err("timeout must be a positive number of seconds".into());
         }
+        let timeout_seconds = timeout_seconds.min(MAX_BASH_TIMEOUT_SECONDS);
         let cwd_path = match cwd.filter(|c| !c.trim().is_empty()) {
             Some(dir) => {
                 let resolved = self.tool_path(dir)?;
@@ -1023,11 +1040,20 @@ impl LocalSandbox {
             view
         })
         .await
-        .ok()
-        .and_then(Result::ok);
-        let (mut result, chars, raw_bytes) =
-            view.map_or((String::new(), 0, 0), |v| (v.text, v.chars, v.bytes));
+        .map_err(std::io::Error::other)
+        .and_then(|view| view);
         let mut notes = Vec::new();
+        // The command ran: its result says so, and that what it printed is not in it.
+        let (mut result, chars, raw_bytes) = match view {
+            Ok(view) => (view.text, view.chars, view.bytes),
+            Err(error) => {
+                notes.push(format!(
+                    "[the command ran, but its output could not be read: {error} ({})]",
+                    output_path.display()
+                ));
+                (String::new(), 0, 0)
+            }
+        };
         if outcome.timed_out {
             notes.push(format!(
                 "[timed out after {} s; stopped the call's process group — the output above is what it printed so far]",
@@ -1091,7 +1117,7 @@ impl LocalSandbox {
         if !seconds.is_finite() || seconds <= 0.0 {
             return Err("timeout must be a positive number of seconds".into());
         }
-        Ok(seconds)
+        Ok(seconds.min(MAX_BASH_TIMEOUT_SECONDS))
     }
 
     /// The `bash` result of a command another host (an ACP client's terminal) ran for this
@@ -1457,7 +1483,7 @@ mod read_cost_tests {
             page(1, 3).unwrap_err(),
             "byte_offset 3 is past the end of line 1 of 'f' (2 bytes)."
         );
-        for (offset, byte_offset) in [(1, 50), (2, 9)] {
+        for (offset, byte_offset) in [(1, 50), (2, 9), (1, usize::MAX), (2, usize::MAX)] {
             assert_eq!(
                 page(offset, byte_offset).unwrap_err(),
                 format!("byte_offset {byte_offset} is past the end of 'f' (6 bytes).")
@@ -2038,7 +2064,15 @@ impl TempFile {
         // The mark set at creation is cleared first: a file renamed while still marked would be
         // deleted, under the target's name, when the handle closes.
         #[cfg(windows)]
-        let renamed = windows_replace::rename(&self.file, dir, name);
+        let renamed = ish_data_plane::paths::while_refused(
+            true,
+            ish_data_plane::paths::REPLACE_WAIT,
+            || {
+                dir.metadata(name)
+                    .is_ok_and(|found| found.is_dir() || found.permissions().readonly())
+            },
+            || windows_replace::rename(&self.file, dir, name),
+        );
         #[cfg(not(windows))]
         let renamed = {
             drop(self.file);
@@ -3000,7 +3034,7 @@ pub fn read_page<R: Read + Seek>(
                 if exact { "" } else { "at most " }
             )
         };
-        if line_start + byte_offset as u64 > length {
+        if byte_offset as u64 > length - line_start.min(length) {
             return Err(format!(
                 "byte_offset {byte_offset} is past the end of '{shown_path}' ({length} bytes)."
             ));
@@ -3033,19 +3067,21 @@ pub fn read_page<R: Read + Seek>(
             }
         }
         from = line_start + byte_offset as u64;
-        // Move past the rest of a character the offset falls inside.
-        loop {
-            let buf = reader.fill_buf().map_err(fail)?;
-            let (inside, rest) = (
-                buf.iter().take_while(|b| (**b & 0xC0) == 0x80).count(),
-                buf.len(),
-            );
-            reader.consume(inside);
-            from += inside as u64;
-            if inside < rest || rest == 0 {
-                break;
-            }
+        // Move past the rest of a UTF-8 character the offset falls inside. Bytes that are no character are
+        // all shown: a page never ends inside one, so the pages hold every byte of the line.
+        let behind = byte_offset.min(3);
+        reader
+            .seek(SeekFrom::Start(from - behind as u64))
+            .map_err(fail)?;
+        let mut around = Vec::new();
+        (&mut reader)
+            .take(behind as u64 + 3)
+            .read_to_end(&mut around)
+            .map_err(fail)?;
+        if let Some((_, end)) = straddling_character(&around, behind) {
+            from += (end - behind) as u64;
         }
+        reader.seek(SeekFrom::Start(from)).map_err(fail)?;
     }
 
     let mut out = String::new();
@@ -3063,7 +3099,8 @@ pub fn read_page<R: Read + Seek>(
             continue_at = Some((index + 1, 0));
             break;
         }
-        // The line's content up to its newline, at most one byte more than the budget.
+        // The line's content up to its newline, at most four bytes more than the budget: enough to tell
+        // that it is longer, and to see the whole of a character that starts before the cap.
         content.clear();
         let mut has_newline = false;
         loop {
@@ -3071,7 +3108,7 @@ pub fn read_page<R: Read + Seek>(
             if buf.is_empty() {
                 break;
             }
-            let window = &buf[..buf.len().min(budget + 1 - content.len())];
+            let window = &buf[..buf.len().min(budget + 4 - content.len())];
             if let Some(i) = window.iter().position(|b| *b == b'\n') {
                 content.extend_from_slice(&window[..i]);
                 reader.consume(i + 1);
@@ -3081,7 +3118,7 @@ pub fn read_page<R: Read + Seek>(
             let taken = window.len();
             content.extend_from_slice(window);
             reader.consume(taken);
-            if content.len() > budget {
+            if content.len() >= budget + 4 {
                 break;
             }
         }
@@ -3104,17 +3141,13 @@ pub fn read_page<R: Read + Seek>(
             continue_at = Some((index + 1, 0));
             break;
         }
-        // A single line longer than the cap: return a piece, cut at a character boundary (the
-        // byte after the piece is not a continuation byte). Bytes that are all continuation
-        // bytes (invalid UTF-8) are cut at the cap, so paging always moves on.
+        // A single line longer than the cap: return a piece, cut before a UTF-8 character that the cap
+        // falls inside. Bytes that are no character are cut at the cap, so paging always moves on.
         let full = budget.min(content.len());
-        let mut cut = full;
-        while cut > 0 && cut < content.len() && (content[cut] & 0xC0) == 0x80 {
-            cut -= 1;
-        }
-        if cut == 0 {
-            cut = full;
-        }
+        let cut = straddling_character(&content, full)
+            .map(|(start, _)| start)
+            .filter(|start| *start > 0)
+            .unwrap_or(full);
         out.push_str(&format!(
             "{}: {}\n",
             index + 1,
@@ -3133,6 +3166,21 @@ pub fn read_page<R: Read + Seek>(
         }
     }
     Ok(out)
+}
+
+/// The bytes of `bytes` that are one UTF-8 character starting before `at` and ending after it.
+fn straddling_character(bytes: &[u8], at: usize) -> Option<(usize, usize)> {
+    (at.saturating_sub(3)..at).find_map(|start| {
+        let end = start
+            + match bytes.get(start)? {
+                0xC2..=0xDF => 2,
+                0xE0..=0xEF => 3,
+                0xF0..=0xF4 => 4,
+                _ => return None,
+            };
+        let whole = end > at && std::str::from_utf8(bytes.get(start..end)?).is_ok();
+        whole.then_some((start, end))
+    })
 }
 
 /// The number of lines of a non-empty file: its newlines, plus one when the last byte is not one.
@@ -3254,6 +3302,20 @@ mod tests {
             }
             _ => panic!("it was opened"),
         }
+    }
+
+    /// A timeout past the longest is the longest: the command runs, and nothing is given a time no clock holds.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_bash_timeout_has_an_upper_bound() {
+        let dir = tempfile::tempdir().unwrap();
+        let sb = sandbox(&dir);
+        assert_eq!(
+            sb.bash_timeout(Some(1e300)).unwrap(),
+            MAX_BASH_TIMEOUT_SECONDS
+        );
+        let told = sb.tool_bash("echo hi", Some(1e300), None).await.unwrap();
+        assert_eq!(told, "hi\n");
     }
 
     fn sandbox(dir: &tempfile::TempDir) -> TestSandbox {

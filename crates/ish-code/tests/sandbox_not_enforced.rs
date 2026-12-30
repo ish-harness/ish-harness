@@ -1,5 +1,8 @@
 //! `ish code` on a machine that can confine nothing. A process of its own: what the machine can do is found out once.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 mod common_sandbox;
 use common_sandbox::*;
 use ish_caps::confine;

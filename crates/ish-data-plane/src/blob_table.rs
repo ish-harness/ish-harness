@@ -1,9 +1,10 @@
+use crate::private_fs::create_private_dir_all;
 use dashmap::DashMap;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -28,14 +29,64 @@ fn home_directory(
     home: Option<std::ffi::OsString>,
     user_profile: Option<std::ffi::OsString>,
 ) -> PathBuf {
-    home.or(user_profile)
-        .filter(|path| !path.is_empty())
+    home.filter(|path| !path.is_empty())
+        .or(user_profile.filter(|path| !path.is_empty()))
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// `home`'s own blob folder, readable by the user only, also when an earlier release made it.
+fn default_folder(home: PathBuf) -> PathBuf {
+    let folder = home.join(".ish").join("blobs");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // Not through a link: what it leads to is not this folder.
+        if std::fs::symlink_metadata(&folder).is_ok_and(|there| there.is_dir()) {
+            let _ = std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700));
+        }
+    }
+    folder
+}
+
+/// Put `data` in `file`, readable by the user only, as a whole or not at all.
+fn write_private(file: &Path, data: &[u8]) -> io::Result<()> {
+    // A name of its own, which is not the name of a blob.
+    let temporary = file.with_extension(format!("{}.tmp", uuid::Uuid::new_v4().simple()));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let written = options.open(&temporary).and_then(|mut open| {
+        open.write_all(data)?;
+        open.sync_all()?;
+        drop(open);
+        crate::paths::replace_file(&temporary, file)
+    });
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written
+}
+
 fn is_full_digest(stem: &str) -> bool {
     stem.len() == 64 && stem.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// The digest of a handle of a form ish makes (`$BLOB:` or `$DATA:`, then the 16 or 64 lowercase hex digits of a
+/// SHA-256), else `None`. Only such a text becomes part of a path.
+fn handle_digest(ref_key: &str) -> Option<&str> {
+    let digest = ref_key
+        .strip_prefix("$BLOB:")
+        .or_else(|| ref_key.strip_prefix("$DATA:"))?;
+    (matches!(digest.len(), 16 | 64)
+        && digest
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
+    .then_some(digest)
 }
 
 #[derive(Default)]
@@ -119,11 +170,12 @@ impl BlobTable {
     ) -> Self {
         let path = match dir {
             Some(d) => d.as_ref().to_path_buf(),
-            None => home_directory(std::env::var_os("HOME"), std::env::var_os("USERPROFILE"))
-                .join(".ish")
-                .join("blobs"),
+            None => default_folder(home_directory(
+                std::env::var_os("HOME"),
+                std::env::var_os("USERPROFILE"),
+            )),
         };
-        let _ = std::fs::create_dir_all(&path);
+        let _ = create_private_dir_all(&path);
         let table = Self {
             storage_dir: path,
             cache: Arc::new(Mutex::new(BlobCache::default())),
@@ -134,6 +186,16 @@ impl BlobTable {
         };
         table.index_disk_files();
         table
+    }
+
+    /// The folder of the store in `dir` (`None`: the user's own). Nothing is created.
+    pub fn folder_of(dir: Option<&Path>) -> PathBuf {
+        match dir {
+            Some(dir) => dir.to_path_buf(),
+            None => home_directory(std::env::var_os("HOME"), std::env::var_os("USERPROFILE"))
+                .join(".ish")
+                .join("blobs"),
+        }
     }
 
     fn index_disk_files(&self) {
@@ -184,9 +246,9 @@ impl BlobTable {
         let short_ref = format!("$BLOB:{}", &full_hash[..16]);
 
         // Write to disk first; if persistence fails, propagate error!
-        std::fs::create_dir_all(&self.storage_dir)?;
+        create_private_dir_all(&self.storage_dir)?;
         let disk_file = self.storage_dir.join(format!("{}.bin", full_hash));
-        std::fs::write(&disk_file, data)?;
+        write_private(&disk_file, data)?;
 
         // Only populate memory/indexes after successful write
         if data.len() <= self.cache_capacity_bytes {
@@ -233,10 +295,7 @@ impl BlobTable {
     }
 
     pub fn resolve_key(&self, ref_key: &str) -> Option<String> {
-        if ref_key.starts_with("$BLOB:") || ref_key.starts_with("$DATA:") {
-            let clean = ref_key
-                .trim_start_matches("$BLOB:")
-                .trim_start_matches("$DATA:");
+        if let Some(clean) = handle_digest(ref_key) {
             let blob_ref = format!("$BLOB:{clean}");
             if clean.len() == 64 {
                 // If it's a full 64-char hash, it's canonical
@@ -244,7 +303,7 @@ impl BlobTable {
                 if disk_file.is_file() || self.cache.lock().entries.contains_key(&blob_ref) {
                     return Some(blob_ref);
                 }
-            } else if clean.len() == 16 {
+            } else {
                 // Disallow ambiguous short prefix
                 if self.ambiguous_prefixes.contains_key(&blob_ref) {
                     return None;
@@ -487,12 +546,51 @@ mod blob_path_tests {
     }
 
     #[test]
+    fn a_handle_of_another_form_reaches_no_file() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join("blobs");
+        let table = BlobTable::new(Some(&folder));
+        // Files beside the store whose names make a handle of a short or a full digest's length.
+        for length in [16, 64] {
+            let name = "a".repeat(length - "../".len());
+            let outside = home.path().join(format!("{name}.bin"));
+            std::fs::write(&outside, b"not a blob").unwrap();
+            for prefix in ["$BLOB:", "$DATA:"] {
+                let handle = format!("{prefix}../{name}");
+                assert_eq!(table.resolve_key(&handle), None, "{handle}");
+                assert_eq!(table.get(&handle), None, "{handle}");
+                assert!(table.metadata(&handle).is_none(), "{handle}");
+                assert!(!table.contains(&handle), "{handle}");
+                assert!(!table.delete(&handle), "{handle}");
+            }
+            assert!(outside.is_file(), "{length}");
+        }
+        // Also inside the store, only the form ish makes names a blob.
+        let stored = table.store(b"kept").unwrap();
+        let digest = stored.trim_start_matches("$BLOB:");
+        std::fs::write(folder.join("Not-a-digest-123.bin"), b"other").unwrap();
+        for handle in [
+            "$BLOB:Not-a-digest-123".to_string(),
+            format!("$BLOB:$BLOB:{digest}"),
+            format!("$DATA:$BLOB:{digest}"),
+            format!("$BLOB:{}", digest.to_uppercase()),
+        ] {
+            assert_eq!(table.resolve_key(&handle), None, "{handle}");
+        }
+        assert_eq!(table.get(&format!("$DATA:{digest}")).unwrap(), b"kept");
+    }
+
+    #[test]
     fn windows_home_fallback_and_digest_stem_validation_are_strict() {
         assert_eq!(
             home_directory(None, Some(std::ffi::OsString::from("C:\\Users\\ish"))),
             PathBuf::from("C:\\Users\\ish")
         );
         assert_eq!(home_directory(None, None), PathBuf::from("."));
+        assert_eq!(
+            home_directory(Some("".into()), Some("/h".into())),
+            PathBuf::from("/h")
+        );
         assert!(is_full_digest(&"a".repeat(64)));
         assert!(!is_full_digest(&"g".repeat(64)));
         assert!(!is_full_digest(&"a".repeat(63)));
@@ -570,5 +668,48 @@ mod blob_cache_tests {
 
         assert_eq!(table.cached_bytes(), 1);
         assert!(table.get(&handle).is_none());
+    }
+}
+
+#[cfg(all(test, unix))]
+mod private_tests {
+    use super::{default_folder, BlobTable};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    use std::path::Path;
+
+    fn mode(path: &Path) -> u32 {
+        std::fs::metadata(path).unwrap().mode() & 0o777
+    }
+
+    #[test]
+    fn blobs_are_private_and_replaced_as_a_whole() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join("blobs");
+        let table = BlobTable::new(Some(&folder));
+        let handle = table.store(b"a secret result").unwrap();
+        let full = table.resolve_key(&handle).unwrap();
+        let file = folder.join(format!("{}.bin", full.trim_start_matches("$BLOB:")));
+        assert_eq!((mode(&folder), mode(&file)), (0o700, 0o600));
+
+        // What an earlier release wrote readable by all is replaced by a private file, not written into.
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let before = std::fs::metadata(&file).unwrap().ino();
+        let held = std::fs::File::open(&file).unwrap();
+        table.store(b"a secret result").unwrap();
+        assert_eq!(mode(&file), 0o600);
+        assert_ne!(std::fs::metadata(&file).unwrap().ino(), before);
+        drop(held);
+        assert_eq!(std::fs::read(&file).unwrap(), b"a secret result");
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn the_blob_folder_of_the_home_folder_is_made_private() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join(".ish").join("blobs");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(default_folder(home.path().to_path_buf()), folder);
+        assert_eq!(mode(&folder), 0o700);
     }
 }

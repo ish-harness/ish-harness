@@ -63,8 +63,16 @@ RUST_SCHEMA_KEYWORDS = {
     "x-ish-host",
     "x-ish-per-run",
     "x-ish-empty-is-a-value",
+    # Annotation: Rust refuses the empty value and leaving the member out permits nothing more, so it stays plain.
+    "x-ish-empty-is-refused",
     # Annotation: the member holds a credential, so no SDK's debug text shows its value.
     "x-ish-secret",
+    # Annotation: a fact of the call the SDK writes into the request, a member of no SDK type.
+    "x-ish-sent-by-sdk",
+    # Annotation: the walk of a request leaves this required string to its reader.
+    "x-ish-judged-by-reader",
+    # Annotation: why the names of this object are not fixed.
+    "x-ish-free-form",
 }
 
 

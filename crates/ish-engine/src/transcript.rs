@@ -99,6 +99,9 @@ pub fn stored_model_history(mut stored: Vec<ChatMessage>) -> Vec<ChatMessage> {
         let task = crate::compaction::last_user_message(&stored).map(|i| stored.swap_remove(i));
         stored = task.into_iter().chain(from_summary).collect();
     }
+    // Here, before anyone keeps a copy to tell the run's new messages apart from: both sides of that
+    // comparison hold a call the same way. The store's own rows are not rewritten.
+    crate::history_shape::object_arguments(&mut stored);
     // A process that ended while it was storing a run's rows leaves the last calls without results.
     crate::history_shape::answer_open_calls(&mut stored);
     stored

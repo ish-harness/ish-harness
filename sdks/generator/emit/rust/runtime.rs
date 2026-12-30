@@ -5,11 +5,11 @@
 use crate::errors::{decode_failed, encode_failed, host_error, Error};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub(crate) type Json = serde_json::Value;
 
@@ -36,44 +36,27 @@ impl std::fmt::Debug for Cancellation {
 }
 
 struct CancellationInner {
-    /// The id of the Rust token this cancellation owns, released when the last clone is dropped.
     token: u64,
-    /// The tokens a handler's cancellation also reads: the token of the call it serves.
-    parents: Vec<u64>,
-    state: Mutex<CancellationState>,
-    cv: Condvar,
-}
-
-struct CancellationState {
-    cancelled: bool,
-    next_id: u64,
-    callbacks: BTreeMap<u64, Box<dyn FnOnce() + Send>>,
+    listeners: ish_core::ffi::HostListeners<Box<dyn FnOnce() + Send>>,
 }
 
 /// The lock of a mutex; a panic elsewhere never poisons it for the cancellation.
 pub(crate) fn held<T>(lock: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    relocked(lock.lock())
-}
-
-fn relocked<G>(result: Result<G, std::sync::PoisonError<G>>) -> G {
-    match result {
+    match lock.lock() {
         Ok(state) => state,
         Err(poisoned) => poisoned.into_inner(),
     }
 }
 
+impl CancellationInner {
+    fn new(token: u64) -> Self {
+        Self { token, listeners: ish_core::ffi::HostListeners::new(token) }
+    }
+}
+
 impl Default for CancellationInner {
     fn default() -> Self {
-        Self {
-            token: ish_core::ffi::ish_ffi_cancellation_token_create(),
-            parents: Vec::new(),
-            state: Mutex::new(CancellationState {
-                cancelled: false,
-                next_id: 0,
-                callbacks: BTreeMap::new(),
-            }),
-            cv: Condvar::new(),
-        }
+        Self::new(ish_core::ffi::ish_ffi_cancellation_token_create())
     }
 }
 
@@ -91,15 +74,13 @@ impl Cancellation {
 
     /// The cancellation a handler of a call under the token `call` receives: its own token (cancelled by the notice of its
     /// request) and the call's, both read from Rust.
-    pub(crate) fn of_request(call: u64) -> Self {
-        Self {
-            inner: Arc::new(CancellationInner {
-                token: ish_core::ffi::ish_ffi_cancellation_token_create(),
-                parents: vec![call],
-                state: Mutex::new(CancellationState { cancelled: false, next_id: 0, callbacks: BTreeMap::new() }),
-                cv: Condvar::new(),
-            }),
-        }
+    pub(crate) fn of_request(call: u64) -> Result<Self, Error> {
+        #[derive(Deserialize)]
+        struct Child { id: u64 }
+        let child: Child = decode(union_answer("ChildToken", &call.to_string())?)?;
+        Ok(Self {
+            inner: Arc::new(CancellationInner::new(child.id)),
+        })
     }
 
     /// The id of the Rust token this cancellation owns: a call given the cancellation runs under it.
@@ -109,26 +90,12 @@ impl Cancellation {
 
     /// Cancels this token, waking any waiters and invoking registered `on_cancel` callbacks once.
     pub fn cancel(&self) {
-        // The Rust token is cancelled first: a waiter the notification wakes reads its state from Rust and must find it cancelled.
-        ish_core::ffi::ish_ffi_cancellation_token_cancel_id(self.inner.token);
-        let callbacks = {
-            let mut state = held(&self.inner.state);
-            if state.cancelled {
-                return;
-            }
-            state.cancelled = true;
-            self.inner.cv.notify_all();
-            std::mem::take(&mut state.callbacks)
-        };
-        for (_, cb) in callbacks {
-            cb();
-        }
+        for callback in self.inner.listeners.cancel() { callback(); }
     }
 
     /// Whether the Rust token of this cancellation (or, for a handler's, of its call) is cancelled: the state is read from Rust.
     pub fn is_cancelled(&self) -> bool {
-        let cancelled = |id: u64| ish_core::ffi::ish_ffi_cancellation_token_is_cancelled_id(id) != 0;
-        cancelled(self.inner.token) || self.inner.parents.iter().any(|id| cancelled(*id))
+        ish_core::ffi::ish_ffi_cancellation_token_is_cancelled_id(self.inner.token) != 0
     }
 
     /// Blocks until cancelled or `timeout` seconds elapse (no timeout: the longest wait); returns whether it was cancelled. Rust decides how long
@@ -136,44 +103,24 @@ impl Cancellation {
     /// beyond the longest delay a host timer accepts waits that long.
     pub fn wait(&self, timeout: Option<f64>) -> Result<bool, Error> {
         let limit = std::time::Duration::from_millis(wait_milliseconds(timeout)?);
-        if self.is_cancelled() {
-            return Ok(true); // read once: the call may end meanwhile
-        }
-        let state = held(&self.inner.state);
-        drop(relocked(self.inner.cv.wait_timeout_while(state, limit, |state| !state.cancelled)));
-        Ok(self.is_cancelled())
+        Ok(self.inner.listeners.wait(limit))
     }
 
     /// Registers a callback to run when cancelled (or immediately if already cancelled) and returns an unsubscribe handle.
     pub fn on_cancel(&self, cb: impl FnOnce() + Send + 'static) -> Box<dyn FnOnce() + Send> {
-        let id = {
-            let mut state = held(&self.inner.state);
-            if state.cancelled || self.is_cancelled() {
-                drop(state);
-                cb();
-                None
-            } else {
-                let id = state.next_id;
-                state.next_id += 1;
-                state.callbacks.insert(id, Box::new(cb));
-                Some(id)
-            }
+        let id = match self.inner.listeners.subscribe(Box::new(cb)) {
+            Ok(id) => Some(id),
+            Err(callback) => { callback(); None }
         };
         let inner = Arc::clone(&self.inner);
-        Box::new(move || {
-            if let Some(id) = id {
-                let mut state = held(&inner.state);
-                state.callbacks.remove(&id);
-            }
-        })
+        Box::new(move || { if let Some(id) = id { inner.listeners.remove(id); } })
     }
 }
 
 /// A non-finite number is sent as the bare token JSON cannot hold (NaN, Infinity): Rust decides it is not a number. Until the text
 /// is written it is a number literal no float is written as (beyond every float), which Rust writes as the token (`encode`).
 fn marked<S: serde::Serializer>(value: f64, serializer: S) -> Result<S::Ok, S::Error> {
-    let marks = [(value.is_nan(), "1e+9001"), (value == f64::INFINITY, "1e+9002"), (value == f64::NEG_INFINITY, "1e+9003")];
-    match marks.iter().find(|(hit, _)| *hit).and_then(|(_, literal)| literal.parse::<serde_json::Number>().ok()) {
+    match ish_core::ffi::c_api::float_marker(value).and_then(|literal| literal.parse::<serde_json::Number>().ok()) {
         Some(number) => serde::Serialize::serialize(&number, serializer),
         None => serializer.serialize_f64(value),
     }
@@ -250,28 +197,20 @@ impl<T: Serialize> std::fmt::Debug for RedactedPairs<'_, T> {
 fn show<T: Serialize>(f: &mut std::fmt::Formatter<'_>, union: &str, value: &T) -> std::fmt::Result {
     match redacted(union, value) {
         Ok(shown) => std::fmt::Debug::fmt(&shown, f),
-        Err(_) => f.write_str("%%REDACTED%%"),
+        Err(error) => { tell(&error); f.write_str(ish_core::ffi::debug_placeholder()) }
     }
+}
+
+/// Rust's answer for the JSON `text` under `union` (`ish_ffi_union_variant`): the data of its envelope, or Rust's own error.
+pub(crate) fn union_answer(union: &str, text: &str) -> Result<Json, Error> {
+    let (union, text) = (cstring(union)?, cstring(text)?);
+    decode_envelope(unsafe { take(ish_core::ffi::c_api::ish_ffi_union_variant(union.as_ptr(), text.as_ptr())) })
 }
 
 /// What debug text shows of a secret member: Rust's answer (`ish_ffi_union_variant(union, ..)`).
 fn redacted<T: Serialize>(union: &str, value: &T) -> Result<Json, Error> {
-    let (union, text) = (cstring(union)?, cstring(&encode(value)?)?);
-    let data = decode_envelope(unsafe { take(ish_core::ffi::c_api::ish_ffi_union_variant(union.as_ptr(), text.as_ptr())) })?;
+    let data = union_answer(union, &encode(value)?)?;
     Ok(data.get("shown").cloned().unwrap_or(Json::Null))
-}
-
-/// A plain member left out of the JSON when it is empty or zero: the checks `skip_serializing_if` names.
-pub(crate) fn is_false(value: &bool) -> bool {
-    !*value
-}
-
-pub(crate) fn is_zero(value: &i64) -> bool {
-    *value == 0
-}
-
-pub(crate) fn is_zero_f64(value: &f64) -> bool {
-    *value == 0.0
 }
 
 /// Binary members: base64 (standard alphabet, padded) on the wire, bytes in the SDK (rule 27).
@@ -279,14 +218,13 @@ pub(crate) fn is_zero_f64(value: &f64) -> bool {
 pub(crate) mod serde_bytes {
     use serde::{Deserialize, Deserializer, Serializer};
 
-    use base64::{engine::general_purpose::STANDARD, Engine};
 
     pub(crate) fn encode(data: &[u8]) -> String {
-        STANDARD.encode(data)
+        ish_core::ffi::c_api::encode_base64(data)
     }
 
     pub(crate) fn parse(text: &str) -> Result<Vec<u8>, base64::DecodeError> {
-        STANDARD.decode(text)
+        ish_core::ffi::c_api::decode_base64(text)
     }
 
     pub(crate) fn serialize<S: Serializer>(value: &Vec<u8>, serializer: S) -> Result<S::Ok, S::Error> {
@@ -294,10 +232,8 @@ pub(crate) mod serde_bytes {
     }
 
     pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
-        match Option::<String>::deserialize(deserializer)? {
-            None => Ok(Vec::new()),
-            Some(text) => parse(&text).map_err(serde::de::Error::custom),
-        }
+        let text = String::deserialize(deserializer)?;
+        parse(&text).map_err(serde::de::Error::custom)
     }
 }
 
@@ -319,14 +255,9 @@ pub(crate) mod serde_opt_vec_f64 {
 
 pub(crate) fn encode<T: Serialize + ?Sized>(value: &T) -> Result<String, Error> {
     let mut written = Vec::new();
-    write_bounded(value, &mut written)?;
+    ish_core::ffi::c_api::write_wire(value, &mut written).map_err(encode_failed)?;
     let text = String::from_utf8(written).map_err(encode_failed)?;
-    if !text.contains("e+900") {
-        return Ok(text);
-    }
-    let (union, raw) = (cstring("BareTokens")?, cstring(&text)?);
-    let data = decode_envelope(unsafe { take(ish_core::ffi::c_api::ish_ffi_union_variant(union.as_ptr(), raw.as_ptr())) })?;
-    Ok(data.get("text").and_then(Json::as_str).map_or(text, str::to_string))
+    Ok(ish_core::ffi::c_api::finish_wire_text(&text))
 }
 
 /// Puts an option value the host holds into a request layer when it holds one.
@@ -337,9 +268,16 @@ pub(crate) fn offer<T: Serialize>(layer: &mut serde_json::Map<String, Json>, key
     Ok(())
 }
 
+/// Place a request group under its wire parent as Rust decides.
+pub(crate) fn nest_group(body: &mut serde_json::Map<String, Json>, parent: &str, group: serde_json::Map<String, Json>) -> Result<(), Error> {
+    let mut answer = union_answer("HostNestedGroup", &encode(&serde_json::json!([body, parent, group]))?)?;
+    *body = decode(answer["request"].take())?;
+    Ok(())
+}
+
 /// Puts a plain value the host holds into a request layer unless it is its type's default ("not set").
 pub(crate) fn offer_plain<T: Serialize + Default>(layer: &mut serde_json::Map<String, Json>, key: &str, value: &T) -> Result<(), Error> {
-    if !is_default(value) {
+    if !ish_core::ffi::c_api::wire_is_default(value) {
         layer.insert(key.to_string(), encode_value(value)?);
     }
     Ok(())
@@ -378,7 +316,7 @@ pub(crate) fn row<T: Serialize>(key: &'static str, value: &Option<T>) -> Row {
 
 /// The row of a plain member: given unless it is its type's default.
 pub(crate) fn row_plain<T: Serialize + Default>(key: &'static str, value: &T) -> Row {
-    (!is_default(value))
+    (!ish_core::ffi::c_api::wire_is_default(value))
         .then(|| encode_value(value).map(|json| (key, json)))
         .transpose()
 }
@@ -444,25 +382,31 @@ pub(crate) fn keep_node(
     }
 }
 
-/// Registers one tool on a server (`op`; Rust keeps the catalog) and serves it under the handler name Rust answers: the object keeps the handler of
-/// the registration Rust says was added, and a later call serves that kept handler.
-pub(crate) fn register_tool(
+/// Install the host functions selected by the server's registration plan.
+pub(crate) fn register_tools(
     nodes: &std::sync::Mutex<std::collections::BTreeMap<String, crate::handlers::ToolHandler>>,
-    registration: &Json,
-    op: &str,
-    handler: Option<crate::handlers::ToolHandler>,
+    handle: &str,
+    kind: &str,
+    tools: Vec<(Json, Option<crate::handlers::ToolHandler>)>,
     served: (&mut Vec<String>, &mut std::collections::HashMap<String, Route>),
 ) -> Result<(), Error> {
-    let answer = native_call(op, &encode(registration)?)?;
-    let malformed = || host_error("envelope_malformed", None, None);
-    let name = answer.get("handler").and_then(Json::as_str).ok_or_else(malformed)?.to_string();
-    let added = answer.get("added").and_then(Json::as_bool).ok_or_else(malformed)?;
-    served.0.push(name.clone());
-    if let (Some(handler), true) = (handler, added) {
-        keep_node(nodes, name.clone(), handler);
+    let entries: Vec<_> = tools.iter().map(|(descriptor, handler)| serde_json::json!({"descriptor": descriptor, "has_handler": handler.is_some()})).collect();
+    let answer = union_answer("HostMcpRegister", &encode(&serde_json::json!({"handle":handle,"kind":kind,"entries":entries}))?)?;
+    #[derive(serde::Deserialize)]
+    struct Binding { handler: String, index: usize }
+    #[derive(serde::Deserialize)]
+    struct Plan { handlers: Vec<String>, installations: Vec<Binding> }
+    let plan: Plan = decode(answer)?;
+    for binding in plan.installations {
+        tools[binding.index].1.clone().into_iter()
+            .for_each(|handler| keep_node(nodes, binding.handler.clone(), handler));
     }
-    if let Some(kept) = stored(nodes).remove(&name) {
-        served.1.insert(name, kept.route());
+    let kept = stored(nodes);
+    for name in plan.handlers {
+        if let Some(handler) = kept.get(&name) {
+            served.1.insert(name.clone(), handler.clone().route());
+        }
+        served.0.push(name);
     }
     Ok(())
 }
@@ -489,15 +433,14 @@ pub(crate) fn call_cancellable(operation: &str, payload: Json, cancel: Option<&C
 }
 
 /// Runs an operation through `ish_ffi_call_with_completion_handlers` with the named handlers.
-pub(crate) fn run_handlers(operation: &str, mut payload: Json, register: &str, names: Vec<String>, routes: HashMap<String, Route>, cancel: Option<&Cancellation>, allow_async: bool) -> Result<Json, Error> {
-    payload[register] = serde_json::json!(names);
+pub(crate) fn run_handlers(operation: &str, payload: Json, register: &str, names: Vec<String>, routes: HashMap<String, Route>, cancel: Option<&Cancellation>, allow_async: bool) -> Result<Json, Error> {
+    let payload = ish_core::ffi::registered_request(payload, serde_json::json!({"field": register, "names": names})).map_err(decode_failed)?;
     run_entry_call("ish_ffi_call_with_completion_handlers", serde_json::json!({"operation": operation, "payload": payload}), None, routes, cancel, allow_async, 0)
 }
 
 /// Runs one completion entry point with the handlers given (a route per callback name, an optional fallback).
 pub(crate) fn run_entry_call(entry: &str, payload: Json, fallback: Option<Route>, routes: HashMap<String, Route>, cancel: Option<&Cancellation>, allow_async: bool, mask: u32) -> Result<Json, Error> {
-    let session = Session::new(routes, fallback, Vec::new());
-    run_entry(entry, &encode(&payload)?, session, cancel, 0, call_mask(mask, allow_async))
+    run_entry(entry, &encode(&payload)?, Session::new(routes, fallback, Vec::new()), cancel, 0, call_mask(mask, allow_async))
 }
 
 /// The handle a creating call answered.
@@ -506,50 +449,7 @@ pub(crate) fn handle_in(response: &Json) -> Result<String, Error> {
 }
 
 pub(crate) fn encode_value<T: Serialize + ?Sized>(value: &T) -> Result<Json, Error> {
-    write_bounded(value, std::io::sink())?; // to_value itself follows a value as deep as it goes
-    serde_json::to_value(value).map_err(encode_failed)
-}
-
-fn write_bounded<T: Serialize + ?Sized>(value: &T, writer: impl std::io::Write) -> Result<(), Error> {
-    serde::Serializer::serialize_some(&mut serde_json::Serializer::with_formatter(writer, BoundedText::default()), value).map_err(encode_failed)
-}
-
-/// The containers a value may nest (runtime.json json_codec.max_depth).
-const MAX_DEPTH: usize = %%MAX_DEPTH%%;
-
-/// Writes compact JSON and stops at the first container past `MAX_DEPTH` (`encode_failed`), so no value is followed deeper than that.
-#[derive(Default)]
-struct BoundedText(usize);
-
-impl BoundedText {
-    fn open<W: ?Sized + std::io::Write>(&mut self, writer: &mut W, bracket: &[u8]) -> std::io::Result<()> {
-        self.0 += 1;
-        (self.0 <= MAX_DEPTH).then_some(()).ok_or(std::io::ErrorKind::InvalidData)?;
-        writer.write_all(bracket)
-    }
-
-    fn close<W: ?Sized + std::io::Write>(&mut self, writer: &mut W, bracket: &[u8]) -> std::io::Result<()> {
-        self.0 -= 1;
-        writer.write_all(bracket)
-    }
-}
-
-impl serde_json::ser::Formatter for BoundedText {
-    fn begin_array<W: ?Sized + std::io::Write>(&mut self, writer: &mut W) -> std::io::Result<()> {
-        self.open(writer, b"[")
-    }
-
-    fn end_array<W: ?Sized + std::io::Write>(&mut self, writer: &mut W) -> std::io::Result<()> {
-        self.close(writer, b"]")
-    }
-
-    fn begin_object<W: ?Sized + std::io::Write>(&mut self, writer: &mut W) -> std::io::Result<()> {
-        self.open(writer, b"{")
-    }
-
-    fn end_object<W: ?Sized + std::io::Write>(&mut self, writer: &mut W) -> std::io::Result<()> {
-        self.close(writer, b"}")
-    }
+    ish_core::ffi::c_api::wire_value(value).map_err(encode_failed)
 }
 
 pub(crate) fn decode<T: DeserializeOwned>(value: Json) -> Result<T, Error> {
@@ -584,17 +484,23 @@ pub(crate) fn decode_union<T, E: serde::de::Error>(
         .map_or_else(|| Err(variant_refused(variant)), |(_, decode)| decode(json).map_err(E::custom))
 }
 
-/// The `subagent_name` of a subagent request Rust sent, when it is a string.
-pub(crate) fn subagent_name(args: &Json) -> Option<String> {
-    // proven: callback-args
-    args["subagent_name"].as_str().map(str::to_string)
+/// The function Rust picks from a host's table for a reserved callback's request, or its not-registered error.
+pub(crate) fn selected<'a, T>(table: impl IntoIterator<Item = &'a T>, asked: &Json) -> Result<(String, &'a T), Error> {
+    let mut answer = union_answer("HostSelected", &asked.to_string())?;
+    let name: String = decode(answer["name"].take())?;
+    let index: usize = decode(answer["index"].take())?;
+    let handler = table.into_iter().nth(index).expect("Rust picks one of the names it was given");
+    Ok((name, handler))
 }
 
-/// The `hook` of a persistence request Rust sent, when it is a string.
-pub(crate) fn persistence_hook(args: &Json) -> Option<String> {
-    // proven: callback-args
-    args["hook"].as_str().map(str::to_string)
+/// The error an answer of Rust carries (`failure`), if it refuses what was asked.
+fn refused(answer: &Json) -> Result<(), Error> {
+    match answer.get("failure") {
+        Some(failure) => Err(from_envelope(decode(failure.clone())?)),
+        None => Ok(()),
+    }
 }
+
 
 fn cstring(text: &str) -> Result<CString, Error> {
     CString::new(text).map_err(|_| host_error("nul_byte", None, None))
@@ -610,45 +516,32 @@ pub(crate) unsafe fn take(text: *mut c_char) -> Option<String> {
 }
 
 #[derive(Deserialize)]
-struct Head {
-    ok: bool,
-}
-
-#[derive(Deserialize)]
-struct Success {
-    data: Option<Json>,
-}
-
-#[derive(Deserialize)]
 struct Failure {
     error: String,
     code: String,
     details: serde_json::Map<String, Json>,
+    cause: Option<String>,
 }
 
 /// The answer of a native call: Rust normalises it (`ish_ffi_envelope_normalize`), so `{"ok": true, "data"}` is the data and
 /// anything else the typed error of its code and details.
 pub(crate) fn decode_envelope(text: Option<String>) -> Result<Json, Error> {
-    let raw = text.and_then(|text| CString::new(text).ok());
-    let answer = unsafe { take(ish_core::ffi::c_api::ish_ffi_envelope_normalize(raw.as_ref().map_or(std::ptr::null(), |raw| raw.as_ptr()))) };
-    let text = answer.ok_or_else(|| host_error("native_null", None, None))?;
-    let malformed = |cause: serde_json::Error| host_error("envelope_malformed", None, Some(Box::new(cause)));
-    if serde_json::from_str::<Head>(&text).map_err(malformed)?.ok {
-        let success: Success = serde_json::from_str(&text).map_err(malformed)?;
-        return Ok(success.data.unwrap_or(Json::Null));
+    let mut answer = ish_core::ffi::normalize_envelope(text.as_deref());
+    if answer["ok"] == true {
+        return Ok(answer["data"].take());
     }
-    let failure: Failure = serde_json::from_str(&text).map_err(malformed)?;
+    let failure = serde_json::from_value(answer).map_err(|error| host_error("envelope_malformed", None, Some(error.into())))?;
     Err(from_envelope(failure))
 }
 
 /// The handle a creating call answered: Rust's answer carries it; an answer without one is the catalogue's `no_handle`.
 pub(crate) fn handle_of(handle: Option<String>) -> Result<String, Error> {
-    handle.ok_or_else(|| host_error("no_handle", None, None))
+    decode(union_answer("OpenedHandle", &encode(&serde_json::json!({ "handle": handle }))?)?["handle"].take())
 }
 
 /// The typed error of a failure envelope.
 fn from_envelope(failure: Failure) -> Error {
-    Error::new(failure.error, Some(&failure.code), failure.details, None)
+    Error::new(failure.error, Some(&failure.code), failure.details, failure.cause.map(Into::into))
 }
 
 /// The milliseconds a wait for `timeout` seconds lasts: Rust's answer (`ish_ffi_union_variant("WaitTimeout", ..)`), or its invalid_argument error.
@@ -659,14 +552,20 @@ pub(crate) fn wait_milliseconds(timeout: Option<f64>) -> Result<u64, Error> {
     struct Limit {
         milliseconds: u64,
     }
-    let (union, value) = (cstring("WaitTimeout")?, cstring(&encode(&Seconds(timeout))?)?);
-    let data = decode_envelope(unsafe { take(ish_core::ffi::c_api::ish_ffi_union_variant(union.as_ptr(), value.as_ptr())) })?;
-    decode::<Limit>(data).map(|limit| limit.milliseconds)
+    decode::<Limit>(union_answer("WaitTimeout", &encode(&Seconds(timeout))?)?).map(|limit| limit.milliseconds)
 }
 
+/// Hands an error nobody waits for (a release from `drop`) to Rust.
+pub(crate) fn report<T>(answer: Result<T, Error>) { if let Err(error) = answer { tell(&error); } }
+fn tell(error: &Error) { ish_core::ffi::c_api::unheard(&encode_report(error)); }
+
 pub(crate) fn native_call(operation: &str, payload: &str) -> Result<Json, Error> {
+    decode_envelope(raw_call(operation, payload)?)
+}
+
+fn raw_call(operation: &str, payload: &str) -> Result<Option<String>, Error> {
     let (op, body) = (cstring(operation)?, cstring(payload)?);
-    decode_envelope(unsafe { take(ish_core::ffi::ish_ffi_call(op.as_ptr(), body.as_ptr())) })
+    Ok(unsafe { take(ish_core::ffi::ish_ffi_call(op.as_ptr(), body.as_ptr())) })
 }
 
 fn runtime() -> &'static tokio::runtime::Runtime {
@@ -674,16 +573,9 @@ fn runtime() -> &'static tokio::runtime::Runtime {
     RT.get_or_init(|| tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime"))
 }
 
-/// The `handlers` bit of a blocking call (the runtime description's blocking call mask): Rust then serves its handlers one at a time.
-pub(crate) const BLOCKING_CALL_MASK: u32 = %%BLOCKING_CALL_MASK%%;
-
-/// The mask of a call: `mask`, plus the blocking bit when the call is the blocking form (not `allow_async`).
+/// The completion mask selected by Rust.
 pub(crate) fn call_mask(mask: u32, allow_async: bool) -> u32 {
-    if allow_async {
-        mask
-    } else {
-        mask | BLOCKING_CALL_MASK
-    }
+    ish_core::ffi::host_call_mask(mask, allow_async)
 }
 
 /// Cancels its Cancellation when dropped before `disarm`.
@@ -713,94 +605,96 @@ pub(crate) async fn cancellable<T: Send + 'static>(cancel: Option<&Cancellation>
     result
 }
 
-fn unfinished(cause: Option<crate::errors::Cause>) -> Error {
-    let state = serde_json::Map::from_iter([("subject".to_string(), Json::from("blocking task")), ("state".to_string(), Json::from("failed"))]);
-    host_error("state_unexpected", Some(state), cause)
+fn unfinished(cause: crate::errors::Cause) -> Error {
+    let failure = require("blocking task", "failed", None);
+    Error::new(failure.message(), failure.code(), failure.failure().details.clone(), Some(cause))
 }
 
 pub(crate) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, Error> + Send + 'static) -> Result<T, Error> {
-    tokio::task::spawn_blocking(work).await.map_err(|e| unfinished(Some(Box::new(e)))).and_then(|result| result)
+    tokio::task::spawn_blocking(work).await.map_err(|e| unfinished(Box::new(e))).and_then(|result| result)
 }
 
 /// The members of an object that are given: an unset member is absent on the wire, never null.
 pub(crate) fn present(value: Json) -> Json {
-    match value {
-        Json::Object(members) => Json::Object(members.into_iter().filter(|(_, member)| !member.is_null()).collect()),
-        other => other,
-    }
+    ish_core::ffi::wire_present(value)
 }
 
-/// The pulls of one stream: one at a time, in the order they were made, each naming in `after` the last event handed out, which is what the
-/// core needs to answer the event behind it (and the same event again after a pull whose answer reached nobody).
+/// A host binding for a core-owned stream cursor.
 pub(crate) struct Pulls {
     operation: &'static str,
-    after: tokio::sync::Mutex<Option<u64>>,
+    cursor: ish_core::ffi::stream_cursor::StreamCursor,
 }
-
-/// The core's answer to a pull, its event not decoded yet.
-#[derive(Deserialize)]
-struct Pulled {
-    event: Option<Json>,
-    sequence: Option<u64>,
-}
-
-/// The turn of a pull, with the last event handed out.
-type Turn<'a> = tokio::sync::MutexGuard<'a, Option<u64>>;
 
 impl Pulls {
     pub(crate) fn new(operation: &'static str) -> Arc<Pulls> {
-        Arc::new(Pulls { operation, after: tokio::sync::Mutex::new(None) })
+        Arc::new(Pulls { operation, cursor: ish_core::ffi::stream_cursor::StreamCursor::new() })
     }
 
-    /// The turn of a pull; none when its cancellation fires first (the core then refuses the pull).
-    async fn turn(&self, cancel: Option<&Cancellation>) -> Option<Turn<'_>> {
-        let (fire, fired) = tokio::sync::oneshot::channel::<()>();
-        let unlink = cancel.map(|cancel| cancel.on_cancel(move || {
-            let _ = fire.send(());
-        }));
-        let fired = async {
-            // Without a cancellation nothing fires.
-            if fired.await.is_err() {
-                std::future::pending::<()>().await;
-            }
-        };
-        // `select` polls the turn first.
-        let turn = match futures::future::select(Box::pin(self.after.lock()), Box::pin(fired)).await {
-            futures::future::Either::Left((turn, _)) => Some(turn),
-            futures::future::Either::Right(_) => None,
-        };
-        unlink.into_iter().for_each(|unlink| unlink());
-        turn
+    pub(crate) fn iteration_done(&self) -> bool { self.cursor.iteration_done() }
+    pub(crate) fn delivered<T>(&self, event: Option<Result<T, Error>>, open: bool) -> Option<Result<T, Error>> {
+        self.cursor.delivered(event, open)
     }
+    pub(crate) fn observed<T>(&self, result: &Result<Option<T>, Error>) { self.cursor.observed(result) }
 
-    fn request(id: &str, turn: &Option<Turn<'_>>) -> Json {
-        present(serde_json::json!({"stream": id, "after": turn.as_ref().and_then(|after| **after)}))
-    }
-
-    /// The event of an answer; none at the end. It is handed out even when it cannot be decoded: its error is raised once, and the next pull
-    /// goes on behind it.
-    fn event<T: DeserializeOwned>(turn: Option<Turn<'_>>, answer: Json) -> Result<Option<T>, Error> {
-        let Pulled { event, sequence } = decode(answer)?;
-        turn.into_iter().for_each(|mut after| *after = sequence);
-        event.map(decode).transpose()
+    fn event<T: DeserializeOwned>(turn: Option<ish_core::ffi::stream_cursor::StreamTurn<'_>>, answer: Json) -> Result<Option<T>, Error> {
+        ish_core::ffi::stream_cursor::StreamCursor::received(turn, answer)
+            .map_err(decode_failed)?.map(decode).transpose()
     }
 
     pub(crate) fn next<T: DeserializeOwned>(&self, id: &str, cancel: Option<&Cancellation>) -> Result<Option<T>, Error> {
-        let turn = settled(self.turn(cancel));
-        let request = Pulls::request(id, &turn);
+        let turn = settled(self.cursor.blocking_turn(cancel.map(Cancellation::token_id))).map_err(|envelope| decode_envelope(Some(envelope)).unwrap_err())?;
+        let request = ish_core::ffi::stream_cursor::StreamCursor::request(id, &turn);
         let answer = match cancel {
             None => native_call(self.operation, &encode(&request)?),
             cancel => call_cancellable(self.operation, request, cancel, false),
         };
-        Pulls::event(turn, answer?)
+        Self::event(turn, answer?)
+    }
+
+    /// A loop's pull: the core closes the stream of a failed one (`close`) and says what the failure carries.
+    pub(crate) fn loop_next<T: DeserializeOwned>(&self, id: &str, close: impl Fn() -> Result<(), Error>) -> Result<Option<T>, Error> {
+        open_stream(id)?;
+        let (turn, envelope) = match settled(self.cursor.blocking_turn(None)) {
+            Ok(turn) => { let request = encode(&ish_core::ffi::stream_cursor::StreamCursor::request(id, &turn)); (turn, request.and_then(|request| raw_call(self.operation, &request))) }
+            Err(refused) => (None, Ok(Some(refused))),
+        };
+        Self::event(turn, loop_answer(envelope, &close)?).inspect_err(|_| undecoded(&close))
+    }
+
+    /// The asynchronous variant of `loop_next`. A dropped future cancels the pull and closes nothing.
+    pub(crate) async fn loop_next_async<T: DeserializeOwned>(&self, id: Result<String, Error>, close: impl Fn() -> Result<(), Error> + Send + 'static) -> Result<Option<T>, Error> {
+        let id = id?; open_stream(&id)?;
+        let turn = self.cursor.turn(None).await; let (request, operation) = (ish_core::ffi::stream_cursor::StreamCursor::request(&id, &turn), self.operation);
+        let envelope = cancellable(None, move |cancel| {
+            let session = Session::new(HashMap::new(), None, Vec::new());
+            let payload = encode(&serde_json::json!({"operation": operation, "payload": request}))?;
+            run_entry_envelope("ish_ffi_call", &payload, &session, cancel, 0, call_mask(0, true))
+        })
+        .await.map(Some); // a call that failed closes the stream too
+        let (answer, close) = blocking(move || loop_answer(envelope, &close).map(|answer| (answer, close))).await?;
+        let event = Self::event(turn, answer); if event.is_err() { blocking(move || Ok(undecoded(&close))).await?; } event
     }
 
     pub(crate) async fn next_async<T: DeserializeOwned>(&self, id: String, cancel: Option<Cancellation>) -> Result<Option<T>, Error> {
-        let turn = self.turn(cancel.as_ref()).await;
-        let (operation, request) = (self.operation, Pulls::request(&id, &turn));
+        let turn = self.cursor.turn(cancel.as_ref().map(Cancellation::token_id)).await;
+        let (request, operation) = (ish_core::ffi::stream_cursor::StreamCursor::request(&id, &turn), self.operation);
         let answer = cancellable(cancel.as_ref(), move |cancel| call_cancellable(operation, request, cancel, true)).await?;
-        Pulls::event(turn, answer)
+        Self::event(turn, answer)
     }
+}
+
+/// A loop's pull of a closed stream is refused as the core refuses every host's turn, and closes nothing.
+fn open_stream(id: &str) -> Result<(), Error> { union_answer("HostStream", &serde_json::json!({"action": "live", "stream": id}).to_string()).map(drop) }
+
+/// A loop's event that cannot be decoded: the core closes the stream, and a close that failed goes to the warnings.
+fn undecoded(close: &impl Fn() -> Result<(), Error>) {
+    ish_core::ffi::undecoded_event(|| close().map_err(|error| encode_report(&error)));
+}
+
+/// The data of a loop's pull, its failure as the core answers it once it closed the stream.
+fn loop_answer(pulled: Result<Option<String>, Error>, close: impl FnOnce() -> Result<(), Error>) -> Result<Json, Error> {
+    let envelope = match pulled { Ok(envelope) => envelope, Err(e) => Some(ish_core::ffi::failed_call(e.message(), e.code(), &e.failure().details)) };
+    decode_envelope(Some(ish_core::ffi::loop_envelope(envelope.as_deref(), || close().map_err(|error| error.message().to_string()))))
 }
 
 /// Waits for a future on this thread, inside a runtime or outside one.
@@ -823,19 +717,10 @@ fn settled<F: Future>(future: F) -> F::Output {
 
 /// The Rust core's own error for a state the host found (client closed, handler not registered, ...).
 pub(crate) fn require(subject: &str, state: &str, name: Option<&str>) -> Error {
-    let mut payload = serde_json::json!({"subject": subject, "state": state});
-    if let Some(name) = name {
-        payload["name"] = Json::String(name.to_string());
-    }
-    match native_call(crate::ops::HOST_STATE_REQUIRE, &payload.to_string()) {
-        Err(error) => error,
-        Ok(_) => {
-            let mut details = serde_json::Map::new();
-            details.insert("subject".to_string(), Json::String(subject.to_string()));
-            details.insert("state".to_string(), Json::String(state.to_string()));
-            host_error("state_unexpected", Some(details), None)
-        }
-    }
+    let answer = union_answer("HostRequire", &serde_json::json!({"subject": subject, "state": state, "name": name}).to_string())
+        .and_then(|answer| decode::<Failure>(answer["failure"].clone()))
+        .map(from_envelope);
+    match answer { Ok(error) | Err(error) => error }
 }
 
 // ---- the completion session -------------------------------------------------------------------------------
@@ -858,25 +743,24 @@ pub(crate) struct Session {
     call: Mutex<Option<Cancellation>>,
     done: Mutex<Option<std::sync::mpsc::Sender<String>>>,
     closed: Vec<String>,
-    on_closed: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     last_failure: Mutex<HashMap<u64, Error>>,
+    cause_id: u64,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        ish_core::ffi::c_api::host_cause_forget(self.cause_id);
+    }
 }
 
 impl Session {
     pub(crate) fn new(routes: HashMap<String, Route>, fallback: Option<Route>, closed: Vec<String>) -> Arc<Session> {
-        Arc::new(Session { routes, fallback, pending: Mutex::new(HashMap::new()), call: Mutex::new(None), done: Mutex::new(None), closed, on_closed: Mutex::new(None), last_failure: Mutex::new(HashMap::new()) })
+        Arc::new(Session { routes, fallback, pending: Mutex::new(HashMap::new()), call: Mutex::new(None), done: Mutex::new(None), closed, last_failure: Mutex::new(HashMap::new()), cause_id: ish_core::ffi::c_api::host_cause_session_id() })
     }
 
     /// The pointer Rust keeps as `user_data`: one strong count, released by the terminal notice.
     pub(crate) fn user_data(self: &Arc<Self>) -> *mut c_void {
         Arc::into_raw(Arc::clone(self)) as *mut c_void
-    }
-
-    /// Runs `action` once the session's closed notice arrived.
-    pub(crate) fn on_closed(&self, action: Box<dyn FnOnce() + Send>) {
-        if let Ok(mut slot) = self.on_closed.lock() {
-            *slot = Some(action);
-        }
     }
 
     /// The call runs under `cancel`'s token (a call without one runs under none).
@@ -886,28 +770,37 @@ impl Session {
     }
 
     /// The call ended: its token is no longer held here (the caller's Cancellation frees it when the caller drops it).
-    pub(crate) fn end(&self) {
-        drop(held(&self.call).take());
-    }
+    pub(crate) fn end(&self) { drop(held(&self.call).take()); }
 
-    fn call_token(&self) -> u64 {
-        held(&self.call).as_ref().map_or(0, Cancellation::token_id)
+    /// Does what Rust says follows an outcome of the session's stream. Where an error is already on its way the caller `report`s this one.
+    pub(crate) fn settle(&self, outcome: &str) -> Result<(), Error> {
+        union_answer("StreamDisposition", &format!("\"{outcome}\"")).map(|cleanup| {
+            if cleanup["end_session"] == true { self.end() }
+            if cleanup["drop_causes"] == true { ish_core::ffi::c_api::host_cause_forget(self.cause_id); held(&self.last_failure).clear() }
+        })
     }
 
     /// The error object of a failed request, for the cause of the call's error.
     pub(crate) fn failure(&self, id: u64) -> Option<Error> {
-        self.last_failure.lock().ok()?.remove(&id)
+        let (found, remove) = ish_core::ffi::c_api::host_cause_take_local(self.cause_id, id);
+        if !found { return None; }
+        let mut failures = self.last_failure.lock().ok()?;
+        if remove { failures.remove(&id) } else { failures.get(&id).cloned() }
     }
 }
 
-fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
-    if let Some(s) = payload.downcast_ref::<&str>() {
-        (*s).to_string()
-    } else if let Some(s) = payload.downcast_ref::<String>() {
-        s.clone()
-    } else {
-        "unknown panic".to_string()
-    }
+
+fn request_cancellation(session: &Session, id: u64) -> Option<Cancellation> {
+    Cancellation::of_request(held(&session.call).as_ref().map_or(0, Cancellation::token_id)).map_err(|error| refuse(session, id, error)).ok()
+}
+
+#[derive(Deserialize)]
+struct Notice { kind: String }
+
+/// Rust's plan for a notice; None for one that cannot be read: the core failed its request, and nobody waits for the error.
+fn notice_plan(session: &Session, id: u64, name: &str) -> Option<Notice> {
+    let plan = union_answer("HostNotify", &serde_json::json!({"id": id, "name": name, "closed": session.closed}).to_string()).and_then(decode::<Notice>);
+    plan.inspect_err(tell).ok()
 }
 
 pub(crate) unsafe extern "C" fn notify(id: u64, name: *const c_char, args: *const c_char, user_data: *mut c_void) {
@@ -915,9 +808,10 @@ pub(crate) unsafe extern "C" fn notify(id: u64, name: *const c_char, args: *cons
         let (name, args) = (CStr::from_ptr(name).to_string_lossy().into_owned(), CStr::from_ptr(args).to_string_lossy().into_owned());
         Arc::increment_strong_count(user_data as *const Session);
         let session = Arc::from_raw(user_data as *const Session);
-        if id != 0 {
+        let Some(plan) = notice_plan(&session, id, &name) else { return };
+        if plan.kind == "request" {
             // Registered here, on Rust's thread, so a __ish_cancel notice that follows always finds the request.
-            let cancel = Cancellation::of_request(session.call_token());
+            let Some(cancel) = request_cancellation(&session, id) else { return };
             let _ = session.pending.lock().map(|mut pending| pending.insert(id, cancel.clone()));
             let worker = Arc::clone(&session);
             let spawned = std::thread::Builder::new().spawn(move || {
@@ -926,7 +820,7 @@ pub(crate) unsafe extern "C" fn notify(id: u64, name: *const c_char, args: *cons
                 }));
                 if let Err(payload) = outcome {
                     // A panicking handler failed its request, as a handler that returned an error does (Rust names the failure).
-                    refuse(&worker, id, Error::new(panic_message(&*payload), None, serde_json::Map::new(), None));
+                    refuse(&worker, id, Error::new(ish_core::ffi::c_api::panic_message(&*payload), None, serde_json::Map::new(), None));
                     let _ = worker.pending.lock().map(|mut pending| pending.remove(&id));
                 }
             });
@@ -936,7 +830,7 @@ pub(crate) unsafe extern "C" fn notify(id: u64, name: *const c_char, args: *cons
                 let _ = session.pending.lock().map(|mut pending| pending.remove(&id));
             }
         } else {
-            control(&session, &name, args, user_data);
+            control(&session, &plan.kind, args, user_data);
         }
     }));
 }
@@ -944,17 +838,21 @@ pub(crate) unsafe extern "C" fn notify(id: u64, name: *const c_char, args: *cons
 /// A notice of the session itself (id 0): a cancellation request, the end of the call, or a closed notice.
 unsafe fn control(session: &Session, name: &str, args: String, user_data: *mut c_void) {
     match name {
-        "__ish_cancel" => read_cancel_request(session, &args),
-        "__ish_done" => finish_call(session, args, user_data),
-        other => closed_notice(session, other, user_data),
+        "cancel" => read_cancel_request(session, &args),
+        "done" => finish_call(session, args, user_data),
+        other => control_closed(session, other, user_data),
     }
 }
 
-fn read_cancel_request(session: &Session, args: &str) {
-    // proven: callback-args
-    let id = serde_json::from_str::<Json>(args).ok().and_then(|v| v["id"].as_u64());
+unsafe fn control_closed(session: &Session, kind: &str, user_data: *mut c_void) {
+    if kind == "closed" { closed_notice(session, user_data); }
+}
+
+pub(crate) fn read_cancel_request(session: &Session, args: &str) {
+    let id = union_answer("WireSelectedId:id", args).and_then(|value| decode::<Option<u64>>(value["key"].clone()));
+    let id = id.inspect_err(tell).ok().flatten(); // a notice has no caller
     let token = id.and_then(|id| session.pending.lock().ok().and_then(|p| p.get(&id).cloned()));
-    token.into_iter().for_each(|token| off_notify(Box::new(move || token.cancel())));
+    token.into_iter().for_each(|token| off_notify(Box::new(move || token.inner.listeners.cancel().into_iter().for_each(ish_core::ffi::c_api::unheard_panic))));
 }
 
 /// Runs user code a notice triggers (on-cancel callbacks, a closed hook) on a thread of its own, so Rust's notify returns at once;
@@ -969,46 +867,36 @@ fn off_notify(action: Box<dyn FnOnce() + Send>) {
 }
 
 unsafe fn finish_call(session: &Session, args: String, user_data: *mut c_void) {
-    let sender = session.done.lock().ok().and_then(|mut d| d.take());
-    sender.iter().for_each(|tx| drop(tx.send(args.clone())));
+    ish_core::ffi::c_api::host_cause_retire(session.cause_id);
+    session.done.lock().ok().and_then(|mut d| d.take()).iter().for_each(|tx| drop(tx.send(args.clone())));
     Arc::decrement_strong_count(user_data as *const Session);
 }
 
-unsafe fn closed_notice(session: &Session, name: &str, user_data: *mut c_void) {
-    if session.closed.iter().any(|n| n == name) {
-        let action = session.on_closed.lock().ok().and_then(|mut a| a.take());
-        action.into_iter().for_each(off_notify);
-        Arc::decrement_strong_count(user_data as *const Session)
-    }
+unsafe fn closed_notice(session: &Session, user_data: *mut c_void) {
+    ish_core::ffi::c_api::host_cause_retire(session.cause_id);
+    Arc::decrement_strong_count(user_data as *const Session);
 }
 
-/// The failure report Rust parses: {"type", "message"} plus "code" and "details" for an error that has a code.
+/// The failure report Rust parses: {"type", "message"} plus "code" and "details" for an error that has a code. Rust names an error
+/// without a message by its class.
 fn encode_report(error: &Error) -> String {
-    let mut report = serde_json::json!({"type": error.class_name(), "message": error.message()});
-    if let Some(code) = error.code() {
-        report["code"] = Json::from(code);
-        report["details"] = Json::Object(error.raw_details().clone());
-    }
-    report.to_string()
+    let details = error.raw_details();
+    ish_core::ffi::c_api::host_failure_report(&serde_json::json!({
+        "message": error.message(), "fallback": format!("{}Error", error.class_name()), "code": error.code(), "details": details.as_ref().ok(), "details_unwritable": details.is_err()
+    })).to_string()
 }
 
 /// What the route of `name` does with the request `args`: a malformed request or an unregistered name is Rust's error.
 fn route_work(session: &Session, id: u64, name: &str, args: &str, cancel: &Cancellation) -> Work {
     let parsed = serde_json::from_str::<Json>(args).map_err(decode_failed);
-    let route = session.routes.get(name).or(session.fallback.as_ref()).ok_or_else(|| require("handler", "not_registered", Some(name)));
+    let entries: Vec<_> = session.routes.iter().collect();
+    let bindings: Vec<_> = entries.iter().map(|(_, route)| *route).chain(session.fallback.iter()).collect();
+    let route = union_answer("HostDispatch", &serde_json::json!({"name": name, "names": entries.iter().map(|(name, _)| name).collect::<Vec<_>>(), "fallback": session.fallback.is_some()}).to_string())
+        .and_then(|choice| refused(&choice).and_then(|()| decode::<usize>(choice["index"].clone())))
+        .map(|index| bindings[index]);
     match (parsed, route) {
         (Ok(value), Ok(route)) => route(name, value, cancel, id),
         (Err(e), _) | (_, Err(e)) => Work::Ready(Err(e)),
-    }
-}
-
-/// Runs `Work` to completion (awaiting `Work::Pending` on the Tokio runtime).
-pub(crate) fn run_work(work: Work) {
-    match work {
-        Work::Ready(_) => {}
-        Work::Pending(start) => {
-            let _ = runtime().block_on(start());
-        }
     }
 }
 
@@ -1016,7 +904,7 @@ pub(crate) fn run_work(work: Work) {
 fn settle(id: u64, work: Work) -> Option<Result<Json, Error>> {
     match work {
         Work::Ready(result) => Some(result),
-        Work::Pending(start) => (ish_core::ffi::ish_ffi_callback_answers_later(id) == 0).then(|| runtime().block_on(start())),
+        Work::Pending(start) => ish_core::ffi::c_api::host_completion_accepted(ish_core::ffi::ish_ffi_callback_answers_later(id)).then(|| runtime().block_on(start())),
     }
 }
 
@@ -1030,15 +918,15 @@ fn answer(session: &Session, id: u64, result: Result<Json, Error>) {
 fn refuse(session: &Session, id: u64, error: Error) {
     let text = cstring(&encode_report(&error));
     let _ = session.last_failure.lock().map(|mut failures| failures.insert(id, error));
-    let kept = text.is_ok_and(|text| unsafe { ish_core::ffi::ish_ffi_callback_fail(id, text.as_ptr()) } == 0);
-    if !kept {
-        session.failure(id);
+    ish_core::ffi::c_api::host_cause_keep(session.cause_id, id);
+    let kept = text.is_ok_and(|text| ish_core::ffi::c_api::host_completion_accepted(unsafe { ish_core::ffi::ish_ffi_callback_fail(id, text.as_ptr()) }));
+    if !kept && ish_core::ffi::c_api::host_cause_drop(session.cause_id, id) {
+        let _ = session.last_failure.lock().map(|mut failures| failures.remove(&id));
     }
 }
 
 fn serve(session: Arc<Session>, id: u64, name: String, args: String, cancel: Cancellation) {
-    // 2: Rust gave it up while this thread started, so its function is not started.
-    if ish_core::ffi::ish_ffi_callback_on_loop(id, 0) != 2 {
+    if ish_core::ffi::c_api::host_completion_start(ish_core::ffi::ish_ffi_callback_on_loop(id, 0)) {
         let work = route_work(&session, id, &name, &args, &cancel);
         settle(id, work).into_iter().for_each(|result| answer(&session, id, result));
     }
@@ -1064,13 +952,12 @@ pub(crate) fn spawn_entry(
     let status = unsafe {
         ish_core::ffi::ish_ffi_spawn_completion(entry.as_ptr(), payload.as_ptr(), None, Some(notify), user_data, token, timeout_ms, mask)
     };
-    (status == 0).then_some(rx).ok_or_else(|| {
+    union_answer("HostStatus:spawn", &status.to_string()).and_then(|answer| refused(&answer)).map_err(|error| {
         unsafe { Arc::decrement_strong_count(user_data as *const Session) };
         session.end();
-        let mut details = serde_json::Map::new();
-        details.insert("status".to_string(), Json::from(status));
-        host_error("spawn_failed", Some(details), None)
-    })
+        error
+    })?;
+    Ok(rx)
 }
 
 /// Run a completion entry point to its end.
@@ -1082,10 +969,15 @@ pub(crate) fn run_entry(
     timeout_ms: u32,
     mask: u32,
 ) -> Result<Json, Error> {
-    let rx = spawn_entry(entry, payload, &session, cancel, timeout_ms, mask)?;
+    let envelope = run_entry_envelope(entry, payload, &session, cancel, timeout_ms, mask)?;
+    decode_envelope(Some(envelope)).map_err(|error| error.with_cause(&session))
+}
+
+fn run_entry_envelope(entry: &str, payload: &str, session: &Arc<Session>, cancel: Option<&Cancellation>, timeout_ms: u32, mask: u32) -> Result<String, Error> {
+    let rx = spawn_entry(entry, payload, session, cancel, timeout_ms, mask)?;
     let envelope = rx.recv().map_err(|_| host_error("native_null", None, None));
     session.end();
-    decode_envelope(Some(envelope?)).map_err(|error| error.with_cause(&session))
+    envelope
 }
 
 /// Open a retained session: the entry point returns the opened object at once and the session lives until its closed notice.
@@ -1098,7 +990,7 @@ pub(crate) fn open_retained(
     let payload = cstring(payload)?;
     let user_data = session.user_data();
     let answer = unsafe { take(open(payload.as_ptr(), Some(notify), user_data, timeout_ms)) };
-    let result = decode_envelope(answer);
+    let result = decode_envelope(answer).and_then(|data| union_answer("OpenedHandle", &encode(&data)?).map(|_| data)); // no handle: nothing is retained
     if result.is_err() {
         unsafe { Arc::decrement_strong_count(user_data as *const Session) };
     }
@@ -1115,11 +1007,7 @@ impl ModelChunks {
     pub fn send(&self, text: &str) -> Result<(), Error> {
         let text = cstring(text)?;
         let status = unsafe { ish_core::ffi::ish_ffi_callback_chunk(self.id, text.as_ptr()) };
-        if status == 0 {
-            return Ok(());
-        }
-        let details = serde_json::Map::from_iter([("status".to_string(), Json::from(status))]);
-        Err(host_error("chunk_refused", Some(details), None))
+        refused(&union_answer("HostStatus:chunk", &status.to_string())?)
     }
 }
 
@@ -1127,125 +1015,61 @@ pub(crate) fn json_args<T: DeserializeOwned>(value: Json) -> Result<T, Error> {
     decode(value)
 }
 
-enum HeldState {
-    Open(String, Json),
-    Closed,
-}
+/// A host binding to the core's handle state.
+pub(crate) struct Held(ish_core::ffi::HostHandle);
 
-/// The handle of an object: made when the object is constructed (the creator already ran), closed by `close` or, as the finalizer, released to Rust when the last clone is dropped (Rust closes it once nothing in the core uses it).
-pub(crate) struct Held {
-    label: Option<&'static str>,
-    subject: &'static str,
-    unset: bool,
-    state: Mutex<HeldState>,
-    /// What Rust answered to `close`; null before it.
-    pub(crate) answer: Mutex<Json>,
+/// The error of a use of a closed handle: the failure the core answers, as it is.
+fn closed_handle(envelope: String) -> Error {
+    match decode_envelope(Some(envelope)) {
+        Ok(_) => decode_failed("a closed handle has no failure"),
+        Err(refused) => refused,
+    }
 }
 
 impl Held {
-    /// The placeholder of a handle member nobody set (a class's `Default`): it names no object and is never used.
-    pub(crate) fn unset() -> Held {
-        Held { label: None, subject: "handle", unset: true, state: Mutex::new(HeldState::Closed), answer: Mutex::new(Json::Null) }
+    pub(crate) fn unset() -> Self { Self(ish_core::ffi::HostHandle::unset()) }
+
+    pub(crate) fn is_unset(&self) -> bool { self.0.is_unset() }
+
+    pub(crate) fn open(id: String, response: Json, label: &'static str) -> Self {
+        Self(ish_core::ffi::HostHandle::open(id, response, label))
     }
 
-    pub(crate) fn is_unset(&self) -> bool {
-        self.unset
+    pub(crate) fn of_subject(id: String, subject: &'static str) -> Self {
+        Self(ish_core::ffi::HostHandle::of_subject(id, subject))
     }
 
-    /// A handle that exists: the id the creator answered and its response (`Json::Null` for an object a call returned).
-    pub(crate) fn open(id: String, response: Json, label: &'static str) -> Held {
-        Held { label: Some(label), subject: "handle", unset: false, state: Mutex::new(HeldState::Open(id, response)), answer: Mutex::new(Json::Null) }
-    }
-
-    /// A handle that already exists, worded by its own subject when closed (a stream is `stream_closed`, not `handle_closed`).
-    pub(crate) fn of_subject(id: String, subject: &'static str) -> Held {
-        Held { label: None, subject, unset: false, state: Mutex::new(HeldState::Open(id, Json::Null)), answer: Mutex::new(Json::Null) }
-    }
-
-    fn read(&self) -> Result<(String, Json), Error> {
-        match &*held(&self.state) {
-            HeldState::Open(id, response) => Ok((id.clone(), response.clone())),
-            HeldState::Closed => Err(require(self.subject, "closed", self.label)),
-        }
-    }
-
-    /// The handle id; a closed object fails with Rust's closed error.
     pub(crate) fn id(&self) -> Result<String, Error> {
-        self.read().map(|(id, _)| id)
+        self.0.read().map(|(id, _)| id).map_err(closed_handle)
     }
 
-    /// The creator's response (null for an object a call returned).
-    pub(crate) fn response(&self) -> Result<Json, Error> {
-        self.read().map(|(_, response)| response)
+    pub(crate) fn member<T: DeserializeOwned>(&self, key: &str) -> Result<T, Error> {
+        self.0.read().map_err(closed_handle).and_then(|(_, response)| decode(response[key].clone()))
     }
 
-    /// The handle id when the handle is open (no error is made for a closed one).
-    pub(crate) fn open_id(&self) -> Option<String> {
-        match &*held(&self.state) {
-            HeldState::Open(id, _) => Some(id.clone()),
-            HeldState::Closed => None,
-        }
-    }
+    pub(crate) fn open_id(&self) -> Option<String> { self.0.open_id() }
 
-    #[allow(dead_code)] // read by the classes whose description names a member of the close answer
-    pub(crate) fn close_answer(&self) -> Json {
-        held(&self.answer).clone()
-    }
+    #[cfg(test)]
+    pub(crate) fn answered(&self, answer: Json) { self.0.answered(answer); }
 
-    /// Closes the handle at once. Idempotent; later uses fail with Rust's `handle_closed` error.
+    #[allow(dead_code)]
+    pub(crate) fn close_answer(&self) -> Json { self.0.close_answer() }
+
     pub(crate) fn close(&self) -> Result<(), Error> {
-        // The lock is released before the native call: a close may wait for handlers that use this same object (they find it closed).
-        let state = std::mem::replace(&mut *held(&self.state), HeldState::Closed);
-        match state {
-            HeldState::Open(id, _) => {
-                let answer = native_call(crate::ops::HANDLE_CLOSE, &serde_json::json!({"handle": id}).to_string())?;
-                *held(&self.answer) = answer;
-                Ok(())
-            }
-            HeldState::Closed => Ok(()),
-        }
+        self.0.close(|id| decode_envelope(Some(ish_core::ffi::close_held(id))))
     }
 }
 
 impl Drop for Held {
-    /// The finalizer: no object of this SDK refers to the handle any more; Rust closes it now, or when the last core user of it ends.
     fn drop(&mut self) {
-        let state = std::mem::replace(&mut *held(&self.state), HeldState::Closed);
-        if let HeldState::Open(id, _) = state {
-            let _ = native_call(crate::ops::HANDLE_RELEASE, &serde_json::json!({"handle": id}).to_string());
-        }
+        self.0.release(|id| {
+            report(native_call(crate::ops::HANDLE_RELEASE, &serde_json::json!({"handle": id}).to_string()));
+        });
     }
 }
 
 
-/// The known members Rust sent as an explicit `null`: a value decoded from Rust writes them back as `null`; a member that was absent stays absent.
-#[derive(Clone, Debug, Default)]
-pub struct Nulls(Vec<&'static str>);
-
-impl PartialEq for Nulls {
-    fn eq(&self, _: &Nulls) -> bool {
-        true
-    }
-}
-
-impl Nulls {
-    /// No member was sent as null.
-    pub(crate) fn none() -> Nulls {
-        Nulls(Vec::new())
-    }
-
-    pub(crate) fn of(raw: &Json, known: &[&'static str]) -> Nulls {
-        Nulls(known.iter().copied().filter(|key| raw.get(*key).is_some_and(Json::is_null)).collect())
-    }
-
-    pub(crate) fn write(&self, value: &mut Json) {
-        if let Json::Object(members) = value {
-            for key in &self.0 {
-                members.entry(*key).or_insert(Json::Null);
-            }
-        }
-    }
-}
+pub use ish_core::ffi::host_wire::Nulls;
 
 
 /// The name of a name member whether the schema makes it required (`String`) or optional (`Option<String>`): None when it has none.
@@ -1298,9 +1122,4 @@ pub(crate) fn handle_unset<T: HandleLike>(value: &T) -> bool {
 
 pub(crate) fn handle_id_ser<T: HandleLike, S: serde::Serializer>(value: &T, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.serialize_str(&value.handle_id().map_err(serde::ser::Error::custom)?)
-}
-
-/// Whether a member holds its type's default value, written as nothing: a plain member of a type (a value that is its default is "not set").
-pub(crate) fn is_default<T: Serialize + Default>(value: &T) -> bool {
-    matches!((serde_json::to_value(value), serde_json::to_value(T::default())), (Ok(a), Ok(b)) if a == b)
 }

@@ -8,6 +8,7 @@
 //! can reach the host during a later one.
 
 use super::completion::{self, CompletionHost, CompletionRun, Inflight};
+use super::host_wire_shape::{refusal, unknown_option};
 use super::{invalid_argument, IshCompletionCallback, RunCancellation, UniversalHandleRegistry};
 use dashmap::DashMap;
 use serde_json::{json, Value};
@@ -57,7 +58,7 @@ pub(super) fn open(
         .as_object()
         .ok_or_else(|| invalid_argument("options_json must be an object"))?;
     if let Some(unknown) = options.keys().find(|key| *key != "handlers") {
-        return Err(invalid_argument(format!("unknown option '{unknown}'")));
+        return Err(refusal(unknown_option(unknown, "", None)));
     }
     let handlers = match options.get("handlers") {
         None | Some(Value::Null) => 0,

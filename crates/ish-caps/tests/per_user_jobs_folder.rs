@@ -2,6 +2,9 @@
 //! binary has one test: it points the temp folder (`TMPDIR`) somewhere of its own.
 #![cfg(unix)]
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_caps::jobs::{CallRequest, JobController, JobsConfig};
 
 #[tokio::test(flavor = "multi_thread")]

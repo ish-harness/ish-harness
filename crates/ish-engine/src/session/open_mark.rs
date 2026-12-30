@@ -281,6 +281,34 @@ mod tests {
         assert_eq!(paged(&copy), ["auto", "ask"]);
     }
 
+    /// A restore that ended before it said the sandbox again: the loaded session says it, so a replayed history ends
+    /// with what holds.
+    #[tokio::test]
+    async fn a_loaded_session_says_the_sandbox_a_restore_left_unsaid() {
+        let dir = tempfile::tempdir().unwrap();
+        let (one, _) = host(Some(&dir.path().join("sessions.db")), "one");
+        let session = one.start_session(Default::default()).await.unwrap();
+        // a change every system says, also one that confines nothing (where an added folder changes nothing)
+        session.state.lock().sandbox = Some(ish_data_plane::events::SandboxMode::WorkspaceNetwork);
+        session.sandbox_changed();
+        let id = session.id().to_string();
+        let said = || {
+            let history = one.stored_history(&id).unwrap();
+            let states = history.iter().filter(|e| e.kind == kind::SANDBOX_STATE);
+            states.map(|e| e.payload.clone()).collect::<Vec<_>>()
+        };
+        let holds = said();
+        assert_eq!(holds.len(), 2, "{holds:?}");
+        let events = one.stored_events(&id, 0).unwrap();
+        let last = events.iter().rfind(|e| e.kind == kind::SANDBOX_STATE);
+        let hidden = last.unwrap().sequence;
+        session.state.lock().undone = vec![(hidden, hidden)];
+        session.save_state();
+        session.close().await;
+        one.load_session(&id, None).await.unwrap();
+        assert_eq!(said().last(), holds.last());
+    }
+
     /// Two agents over one store: neither can use the other's sessions by their ids. One that a
     /// version stored which did not write down the agent is anyone's.
     #[tokio::test]

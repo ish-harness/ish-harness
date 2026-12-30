@@ -61,7 +61,7 @@ internal static class UsageProbes
     {
         child["ok"] = false;
         child["code"] = error.Code;
-        child["total_tokens"] = error.Details.TryGetValue("total_tokens", out var total) ? Js.FromEl(total) : null;
+        child["total_tokens"] = error.RawDetails.TryGetValue("total_tokens", out var total) ? Js.FromEl(total) : null;
     }
 
     /// <summary>The parent delegates once to the host subagent `reviewer` (10 prompt tokens), then answers (10); the subagent's function runs the
@@ -250,7 +250,7 @@ internal static class UsageProbes
         }
         catch (IshException error)
         {
-            JsonNode? Member(string key) => error.Details.TryGetValue(key, out var value) ? Js.FromEl(value) : null;
+            JsonNode? Member(string key) => error.RawDetails.TryGetValue(key, out var value) ? Js.FromEl(value) : null;
             return Js.Obj(("content", result.Content), ("code", error.Code), ("details", Js.Obj(("status", Member("status")), ("reason", Member("reason")))));
         }
         return Js.Obj(("content", result.Content), ("code", null), ("details", null));

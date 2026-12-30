@@ -9,7 +9,7 @@ import threading
 import time
 from typing import Any
 
-from ish import Agent, Cancellation, Context, Metrics, Sandbox, _kernel
+from ish import Agent, Cancellation, Context, Metrics, Persistence, Sandbox, SideEffect, _kernel
 from ish.errors import IshError
 from ish.types import ChatMessage
 
@@ -81,7 +81,7 @@ def handler_overlap(spec: dict) -> dict:
         request = {} if spec.get("max_concurrency") is None else {"max_concurrency": spec.get("max_concurrency")}
         fleet = python_host.open_async_fleet(request, {"worker": handler})
         try:
-            reported = fleet.opened().max_concurrency
+            reported = fleet.opened("max_concurrency")
             for number in range(items):
                 fleet.launch({"subagent_name": "worker", "prompt": f"p{number}"})
             fleet.drain({"timeout_seconds": 30})
@@ -217,6 +217,27 @@ def lazy_close(spec: dict) -> dict:
     return {"first_close_ok": first_close_ok, "use_code": use_code, "second_close_ok": _code_of(metrics.close) is None}
 
 
+def after_the_end(spec: dict) -> dict:
+    """`after_the_end`: what an object kept past its call, or past its close, answers."""
+    kept: list = []
+
+    def keep(_arguments: Any, cancellation: Any) -> bool:
+        kept.append(cancellation)
+        return True
+
+    outer = Cancellation()
+    persistence = Persistence(mode="memory")
+    try:
+        SideEffect(persistence).execute("intent", "step", "keep", "stable_idempotency", keep, cancellation=outer)
+    finally:
+        persistence.close()
+    before = kept[0].is_cancelled()
+    outer.cancel()
+    sandbox = Sandbox(root_dir=os.environ["ISH_CONFORMANCE_STORAGE_DIR"])
+    sandbox.close()
+    return {"cancelled_before": before, "cancelled_after": kept[0].is_cancelled(), "accessor_code": _code_of(sandbox.root_dir)}
+
+
 def storage_directory(spec: dict) -> dict:
     """`storage_directory`: a Context built over a storage directory answers it from `storage_directory()` right after construction (the
     method, never a property; Rust answers the canonical path), and one built without a storage directory answers none."""
@@ -270,4 +291,4 @@ def typed_history(spec: dict) -> dict:
 STEPS = {"handler_overlap": handler_overlap, "handler_cancel_poll": handler_cancel_poll, "async_handler_refusal": async_handler_refusal,
          "host_task_cancel": host_task_cancel, "token_release": token_release, "lazy_close": lazy_close,
          "storage_directory": storage_directory, "close_warnings": close_warnings, "failing_model_stream": failing_model_stream,
-         "typed_history": typed_history}
+         "typed_history": typed_history, "after_the_end": after_the_end}

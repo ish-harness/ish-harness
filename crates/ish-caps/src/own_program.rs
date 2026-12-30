@@ -30,7 +30,7 @@ impl Writers {
     }
 }
 
-/// Kept for as long as the process runs: what a command wrote stays when its session ends.
+/// What a command wrote stays when its session ends, so a place is kept while it is there ([`removed`]).
 static WRITTEN: parking_lot::RwLock<BTreeMap<PathBuf, Writers>> =
     parking_lot::RwLock::new(BTreeMap::new());
 
@@ -88,6 +88,16 @@ impl From<NoProgram> for std::io::Error {
 /// A session's commands can write in `folder`: no program ish starts for itself is taken from there any more.
 pub fn commands_write_in(folder: &Path) {
     written(folder, Writers::Free);
+}
+
+/// `folder`, a resolved path ish made for a session's commands, was removed with all in it: nothing a command
+/// wrote there is left to start, so its entries go, which else grow with every session of the process.
+pub(crate) fn removed(folder: &Path) {
+    if std::fs::symlink_metadata(folder).is_err() {
+        WRITTEN
+            .write()
+            .retain(|known, _| !known.starts_with(folder));
+    }
 }
 
 /// [`commands_write_in`] of commands that a sandbox of the system holds to such folders.
@@ -423,5 +433,25 @@ mod tests {
         let own = program(&root.join("work-tools"), "tool");
         commands_write_in(&root.join("work"));
         assert_eq!(found("tool", &[root.join("work-tools")]), Ok(own));
+    }
+
+    /// The folders ish makes for a session's commands go with the session, and so do their entries here; a
+    /// workspace stays, since what a command wrote there stays too.
+    #[cfg(unix)]
+    #[test]
+    fn a_removed_temporary_folder_is_forgotten() {
+        let dir = tempfile::tempdir().unwrap();
+        let top = canonicalize(dir.path()).unwrap();
+        let (output, workspace) = (top.join("output"), top.join("workspace"));
+        let inner = output.join("tmp").join("made-by-a-command");
+        std::fs::create_dir_all(&inner).unwrap();
+        std::fs::create_dir(&workspace).unwrap();
+        for folder in [&output.join("tmp"), &inner, &workspace] {
+            confined_commands_write_in(folder);
+        }
+        crate::confine::remove_call_folders(&output).unwrap();
+        let known = |folder: &Path| WRITTEN.read().contains_key(folder);
+        assert!(!known(&output.join("tmp")) && !known(&inner));
+        assert!(known(&workspace));
     }
 }

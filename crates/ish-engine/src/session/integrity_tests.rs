@@ -1067,28 +1067,34 @@ async fn a_load_ends_an_interrupted_turn_longer_than_a_page_of_the_store() {
         .await
         .unwrap();
     let id = session.id().to_string();
-    session.emit(kind::TURN_START, json!({"turn_id": "t0", "prompt": []}));
-    session.emit(
+    session.emit_made_up(
+        kind::TURN_START,
+        json!({"turn_id": "t0", "prompt": [], "source": "prompt"}),
+    );
+    session.emit_made_up(
         kind::TURN_END,
         json!({"turn_id": "t0", "stop_reason": "end_turn"}),
     );
-    session.emit(kind::TURN_START, json!({"turn_id": "t1", "prompt": []}));
-    session.emit(
+    session.emit_made_up(
+        kind::TURN_START,
+        json!({"turn_id": "t1", "prompt": [], "source": "prompt"}),
+    );
+    session.emit_made_up(
         kind::TOOL_START,
         json!({"id": "c1", "name": "bash", "kind": "execute"}),
     );
-    session.emit(
+    session.emit_made_up(
         kind::TOOL_END,
         json!({"id": "c1", "name": "bash", "status": "completed"}),
     );
-    session.emit(
+    session.emit_made_up(
         kind::TOOL_START,
         json!({"id": "c2", "name": "bash", "kind": "execute"}),
     );
     for n in 0..STORED_PAGE + 5 {
-        session.emit(kind::TOKEN, json!({"text": n.to_string(), "attempt": 0}));
+        session.emit_made_up(kind::TOKEN, json!({"text": n.to_string(), "attempt": 0}));
     }
-    session.emit(
+    session.emit_made_up(
         kind::PERMISSION_REQUESTED,
         json!({"request_id": "r1", "tool_call_id": "c2"}),
     );
@@ -1168,7 +1174,7 @@ async fn nothing_is_logged_for_an_open_whose_close_panicked() {
     });
     let _ = closing.await;
     assert!(session.close_finished());
-    session.emit(kind::WARNING, json!({"message": "late"}));
+    session.emit_made_up(kind::WARNING, json!({"code": "test", "message": "late"}));
     session.save_state();
     assert_eq!(host.store().last_sequence(&id).unwrap(), 2);
 }
@@ -1311,7 +1317,7 @@ fn a_refused_event_does_not_wait_for_the_turn_slot() {
         refuse_events(host.store(), kind::WARNING);
         let _inside = runtime.enter();
         let slot = session.active.lock();
-        session.emit(kind::WARNING, json!({"message": "x"}));
+        session.emit_made_up(kind::WARNING, json!({"code": "test", "message": "x"}));
         drop(slot);
         let _ = done.send(());
     });
@@ -1866,7 +1872,7 @@ async fn an_event_insert_is_tried_again_while_the_store_is_locked() {
     *host.store().on_busy.lock() = Some(Box::new(move || {
         other.lock().execute_batch("COMMIT").unwrap()
     }));
-    let event = session.emit(kind::WARNING, json!({"message": "x"}));
+    let event = session.emit_made_up(kind::WARNING, json!({"code": "test", "message": "x"}));
     assert!(!event.event_id.is_empty());
     assert_eq!(host.store().all_events(session.id()).unwrap().len(), 2);
     assert!(!session.is_closed());
@@ -1885,7 +1891,7 @@ async fn a_store_locked_for_good_holds_up_neither_a_write_nor_a_close_for_long()
         let started = std::time::Instant::now();
         let writing = tokio::task::spawn_blocking({
             let session = session.clone();
-            move || session.emit(kind::WARNING, json!({"message": "x"}))
+            move || session.emit_made_up(kind::WARNING, json!({"code": "test", "message": "x"}))
         });
         if closes {
             tokio::time::timeout(SESSION_CLOSE_DEADLINE, session.close())
@@ -1914,7 +1920,8 @@ async fn the_writes_of_sessions_that_close_together_share_one_wait() {
     for _ in 1..64 {
         sessions.push(host.start_session(SessionOptions::default()).await.unwrap());
     }
-    let last = Duration::from_millis(200);
+    // (long beside a stall of a loaded machine)
+    let last = Duration::from_secs(1);
     for session in &sessions {
         session.close_waits.set_limits(store::CloseLimits {
             busy: [last / 2, last],
@@ -1940,7 +1947,8 @@ async fn a_release_tried_again_does_not_hold_up_a_close() {
     for _ in 0..64 {
         early.push(host.start_session(SessionOptions::default()).await.unwrap());
     }
-    let last = Duration::from_millis(200);
+    // (long beside a stall of a loaded machine)
+    let last = Duration::from_secs(1);
     for session in early.iter().chain([&late]) {
         session.close_waits.set_limits(store::CloseLimits {
             busy: [last / 2, last],
@@ -1955,7 +1963,7 @@ async fn a_release_tried_again_does_not_hold_up_a_close() {
     late.close().await;
     let waited = started.elapsed();
     other.execute_batch("COMMIT").unwrap();
-    // behind 64 tries that each wait for the store it would take 6 s
+    // behind 64 tries that each wait for the store it would take 30 s
     assert!(waited < last * 16, "{waited:?}");
 }
 
@@ -2009,10 +2017,10 @@ async fn a_close_that_everything_holds_up_ends_in_its_one_limit() {
         let session = host.start_session(SessionOptions::default()).await.unwrap();
         // the limit of the answer is far away: the parts keep to theirs
         session.close_waits.set_limits(store::CloseLimits {
-            turn: ms(300),
-            stop: ms(700),
-            record: ms(900),
-            all: ms(1_900),
+            turn: ms(150),
+            stop: ms(350),
+            record: ms(450),
+            all: ms(950),
             answer: Duration::from_secs(60),
             busy: [ms(100), ms(1_000)],
         });
@@ -2341,20 +2349,21 @@ async fn a_close_waits_out_a_lock_before_its_last_writes() {
 async fn a_write_that_waited_for_the_connection_still_waits_for_the_lock() {
     let (_dir, host, session, other) = lockable().await;
     let store = host.store().clone();
-    store.set_busy_limit(Duration::from_millis(100));
+    // longer than a loaded machine stalls, and shorter than the connection is held
+    store.set_busy_limit(Duration::from_secs(2));
     let (taken, is_taken) = std::sync::mpsc::channel::<()>();
     let writing = store.clone();
     let holder = std::thread::spawn(move || {
         writing.with_connection_busy(|| {
             other.execute_batch("BEGIN IMMEDIATE").unwrap();
             taken.send(()).unwrap();
-            std::thread::sleep(Duration::from_millis(300));
+            std::thread::sleep(Duration::from_millis(2_500));
         });
         std::thread::sleep(Duration::from_millis(200));
         other.execute_batch("COMMIT").unwrap();
     });
     is_taken.recv_timeout(Duration::from_secs(20)).unwrap();
-    let event = session.emit(kind::WARNING, json!({"message": "x"}));
+    let event = session.emit_made_up(kind::WARNING, json!({"code": "test", "message": "x"}));
     holder.join().unwrap();
     assert!(!event.event_id.is_empty());
     assert_eq!(store.all_events(session.id()).unwrap().len(), 2);
@@ -2502,10 +2511,13 @@ async fn asked_and_read_held() -> (
     let store = Arc::new(SessionStore::open_in_memory().unwrap());
     let host = host_on(&store, factory);
     let session = host.start_session(SessionOptions::default()).await.unwrap();
-    session.emit(kind::TURN_START, json!({"turn_id": "t1", "prompt": []}));
-    session.emit(kind::QUESTION_REQUESTED, json!({"request_id": "r0"}));
-    session.emit(kind::QUESTION_RESOLVED, json!({"request_id": "r0"}));
-    session.emit(kind::PERMISSION_REQUESTED, json!({"request_id": "r1"}));
+    session.emit_made_up(
+        kind::TURN_START,
+        json!({"turn_id": "t1", "prompt": [], "source": "prompt"}),
+    );
+    session.emit_made_up(kind::QUESTION_REQUESTED, json!({"request_id": "r0"}));
+    session.emit_made_up(kind::QUESTION_RESOLVED, json!({"request_id": "r0"}));
+    session.emit_made_up(kind::PERMISSION_REQUESTED, json!({"request_id": "r1"}));
     let (began, reading) = std::sync::mpsc::channel();
     let (go_on, held) = std::sync::mpsc::channel::<()>();
     *store.on_open_turn.lock() = Some(Box::new(move || {
@@ -2525,11 +2537,11 @@ async fn a_new_notice_is_told_of_each_request_once_whenever_it_came() {
     assert!(session.tell_requests_to(&notice).is_none(), "known");
     reading.recv_timeout(READ_WAIT).unwrap();
     // between the registration and the read: one more is asked, and the first is answered
-    session.emit(kind::PLAN_PRESENTED, json!({"request_id": "r2"}));
-    session.emit(kind::PERMISSION_RESOLVED, json!({"request_id": "r1"}));
+    session.emit_made_up(kind::PLAN_PRESENTED, json!({"request_id": "r2"}));
+    session.emit_made_up(kind::PERMISSION_RESOLVED, json!({"request_id": "r1"}));
     go_on.send(()).unwrap();
     read.await.unwrap().unwrap();
-    session.emit(kind::QUESTION_REQUESTED, json!({"request_id": "r3"}));
+    session.emit_made_up(kind::QUESTION_REQUESTED, json!({"request_id": "r3"}));
     assert_eq!(*heard.lock(), ["r2", "r1", "r3"]);
 }
 
@@ -2540,10 +2552,13 @@ async fn a_new_notice_is_told_of_a_request_whose_turn_ended_before_the_read() {
     let (notice, heard) = hearing();
     let read = session.tell_requests_to(&notice).unwrap();
     reading.recv_timeout(READ_WAIT).unwrap();
-    session.emit(kind::PERMISSION_RESOLVED, json!({"request_id": "r1"}));
-    session.emit(kind::TURN_END, json!({"turn_id": "t1"}));
-    session.emit(kind::TURN_START, json!({"turn_id": "t2", "prompt": []}));
-    session.emit(kind::QUESTION_REQUESTED, json!({"request_id": "r2"}));
+    session.emit_made_up(kind::PERMISSION_RESOLVED, json!({"request_id": "r1"}));
+    session.emit_made_up(kind::TURN_END, json!({"turn_id": "t1"}));
+    session.emit_made_up(
+        kind::TURN_START,
+        json!({"turn_id": "t2", "prompt": [], "source": "prompt"}),
+    );
+    session.emit_made_up(kind::QUESTION_REQUESTED, json!({"request_id": "r2"}));
     go_on.send(()).unwrap();
     read.await.unwrap().unwrap();
     assert_eq!(*heard.lock(), ["r2", "r1"]);
@@ -2562,7 +2577,7 @@ async fn events_are_recorded_while_the_open_requests_are_read() {
     let (done, recorded) = std::sync::mpsc::channel();
     let writer = session.clone();
     std::thread::spawn(move || {
-        writer.emit(kind::TOKEN, json!({"text": "on"}));
+        writer.emit_made_up(kind::TOKEN, json!({"text": "on"}));
         let _ = done.send(());
     });
     let during = recorded.recv_timeout(READ_WAIT);
@@ -2592,13 +2607,16 @@ async fn a_notice_whose_first_read_fails_is_told_of_every_request_once() {
     let store = Arc::new(SessionStore::open_in_memory().unwrap());
     let host = host_on(&store, factory);
     let session = host.start_session(SessionOptions::default()).await.unwrap();
-    session.emit(kind::TURN_START, json!({"turn_id": "t1", "prompt": []}));
-    session.emit(kind::PERMISSION_REQUESTED, json!({"request_id": "r1"}));
+    session.emit_made_up(
+        kind::TURN_START,
+        json!({"turn_id": "t1", "prompt": [], "source": "prompt"}),
+    );
+    session.emit_made_up(kind::PERMISSION_REQUESTED, json!({"request_id": "r1"}));
     damage_request(&store);
     let (notice, heard) = hearing();
     let read = session.tell_requests_to(&notice).unwrap().await.unwrap();
     assert!(read.is_err(), "the store's error is known");
-    session.emit(kind::QUESTION_REQUESTED, json!({"request_id": "r2"}));
+    session.emit_made_up(kind::QUESTION_REQUESTED, json!({"request_id": "r2"}));
     assert_eq!(*heard.lock(), ["r2"]);
     assert!(!session.is_closed());
 
@@ -2609,7 +2627,7 @@ async fn a_notice_whose_first_read_fails_is_told_of_every_request_once() {
     read.await.unwrap().unwrap();
     assert_eq!(*heard.lock(), ["r2", "r1"]);
     assert!(session.tell_requests_to(&notice).is_none(), "all is told");
-    session.emit(kind::PLAN_PRESENTED, json!({"request_id": "r3"}));
+    session.emit_made_up(kind::PLAN_PRESENTED, json!({"request_id": "r3"}));
     assert_eq!(*heard.lock(), ["r2", "r1", "r3"]);
 }
 
@@ -2618,8 +2636,11 @@ async fn damaged_turn(path: &std::path::Path) -> (Arc<SessionStore>, String) {
     let store = Arc::new(SessionStore::open(path).unwrap());
     let host = host_on(&store, quiet_factory());
     let session = host.start_session(SessionOptions::default()).await.unwrap();
-    session.emit(kind::TURN_START, json!({"turn_id": "t1", "prompt": []}));
-    session.emit(kind::PERMISSION_REQUESTED, json!({"request_id": "r1"}));
+    session.emit_made_up(
+        kind::TURN_START,
+        json!({"turn_id": "t1", "prompt": [], "source": "prompt"}),
+    );
+    session.emit_made_up(kind::PERMISSION_REQUESTED, json!({"request_id": "r1"}));
     damage_request(&store);
     (store.clone(), session.id().to_string())
 }
@@ -2702,16 +2723,19 @@ async fn a_session_whose_last_results_cannot_be_read_can_be_deleted() {
     let host = host_on(&store, quiet_factory());
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     let id = session.id().to_string();
-    session.emit(kind::TURN_START, json!({"turn_id": "t1", "prompt": []}));
+    session.emit_made_up(
+        kind::TURN_START,
+        json!({"turn_id": "t1", "prompt": [], "source": "prompt"}),
+    );
     let call = |id: &str| json!({"id": id, "name": "bash", "arguments": "{}"});
     let calls =
         json!({"role": "assistant", "content": null, "tool_calls": [call("c1"), call("c2")]});
     session.state.lock().history.push(calls.into());
     session.save_state();
-    session.emit(kind::TOOL_START, json!({"id": "c1", "name": "bash"}));
+    session.emit_made_up(kind::TOOL_START, json!({"id": "c1", "name": "bash"}));
     let ended = json!({"id": "c1", "name": "bash", "status": "completed", "result": "done"});
-    session.emit(kind::TOOL_END, ended);
-    session.emit(kind::TOOL_START, json!({"id": "c2", "name": "bash"}));
+    session.emit_made_up(kind::TOOL_END, ended);
+    session.emit_made_up(kind::TOOL_START, json!({"id": "c2", "name": "bash"}));
     store.execute_batch("UPDATE ui_events SET payload_json='{' WHERE kind='tool_end'");
     assert_eq!(
         store.load_state(&id).unwrap().unwrap().open_calls().len(),

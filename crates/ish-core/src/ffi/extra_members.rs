@@ -14,6 +14,8 @@ struct Shape<'a> {
     items: Vec<&'a Value>,
     /// An object with named members whose schema does not close it.
     open: bool,
+    /// A model configuration.
+    model_config: bool,
 }
 
 fn resolve<'a>(root: &'a Value, schema: &'a Value) -> &'a Value {
@@ -36,6 +38,9 @@ fn resolve<'a>(root: &'a Value, schema: &'a Value) -> &'a Value {
 fn shape<'a>(root: &'a Value, schema: &'a Value, into: &mut Shape<'a>, depth: usize) {
     if depth > 16 {
         return;
+    }
+    if schema.get("$ref").and_then(Value::as_str) == Some("#/$defs/ModelConfig") {
+        into.model_config = true;
     }
     let node = resolve(root, schema);
     if let Some(properties) = node.get("properties").and_then(Value::as_object) {
@@ -75,8 +80,14 @@ fn fold_node(
         properties: Vec::new(),
         items: Vec::new(),
         open: false,
+        model_config: false,
     };
     shape(root, schema, &mut known, 0);
+    // A model configuration keeps its `extra` until the run reads it: the keys a caller put there are not members
+    // Rust knows, and an unknown member is refused (`host_argument_checks::model_config_members`).
+    if known.model_config {
+        return Ok(());
+    }
     match value {
         Value::Object(object) => {
             if known.open {
@@ -108,23 +119,39 @@ fn take_extra(
     known: &Shape,
     path: &str,
 ) -> Result<(), String> {
+    let declares = |member: &str| known.properties.iter().any(|(name, _)| *name == member);
+    flatten(op, object, &declares, path)
+}
+
+/// Write the keys of `object.extra` beside its members and remove `extra`. `declares` says which names are members
+/// of the object's type; a key that is one, or that the object already holds, is refused.
+pub(super) fn flatten(
+    op: &str,
+    object: &mut Map<String, Value>,
+    declares: &dyn Fn(&str) -> bool,
+    path: &str,
+) -> Result<(), String> {
     let extra = match object.remove("extra") {
         None | Some(Value::Null) => return Ok(()),
         Some(Value::Object(extra)) => extra,
         Some(_) => {
-            return Err(super::invalid_argument(format!(
-                "{op} {path}.extra must be an object"
+            let at = match path.strip_prefix("request") {
+                Some(rest) => rest.trim_start_matches('.'),
+                None => path,
+            };
+            let dot = if at.is_empty() { "" } else { "." };
+            return Err(super::invalid_type(format!(
+                "{at}{dot}extra must be an object"
             )));
         }
     };
     // `extra` is itself a member name only on a type that declares it; then it is not ours to fold.
-    if known.properties.iter().any(|(name, _)| *name == "extra") {
+    if declares("extra") {
         object.insert("extra".into(), Value::Object(extra));
         return Ok(());
     }
     for (key, value) in extra {
-        let declared = known.properties.iter().any(|(name, _)| **name == key);
-        if declared || object.contains_key(&key) {
+        if declares(&key) || object.contains_key(&key) {
             return Err(super::invalid_argument(format!(
                 "{op} extra member '{key}' collides with the member '{key}' of {path}"
             )));
@@ -134,7 +161,7 @@ fn take_extra(
     Ok(())
 }
 
-fn entry_points() -> &'static Value {
+pub(super) fn entry_points() -> &'static Value {
     static SPEC: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
     SPEC.get_or_init(|| {
         serde_json::from_str(include_str!("../../schemas/host-callbacks.json"))
@@ -182,7 +209,7 @@ pub(super) fn fold_entry(name: &str, args: &mut Value) -> Result<(), String> {
 
 /// Parse the request text of an entry and fold its `extra` members.
 pub(super) fn parse_entry_request(entry: &str, text: &str) -> Result<Value, String> {
-    let mut request = super::parse_request_json(text)?;
+    let mut request = super::request_walk::request(entry, text)?;
     fold_entry(entry, &mut request)?;
     Ok(request)
 }
@@ -199,56 +226,57 @@ mod tests {
             .to_string()
     }
 
+    /// `plan.update` holds open nested objects (its steps); its request itself is closed, as every request is.
+    fn steps(step: serde_json::Value) -> serde_json::Value {
+        json!({"handle": "h", "steps": [step]})
+    }
+
     #[test]
     fn extra_members_are_written_beside_the_known_ones() {
-        // `scratchpad.set` is an open request type.
-        let mut args =
-            json!({"handle": "h", "key": "k", "value": 1, "extra": {"vendor_flag": true}});
-        fold("scratchpad.set", &mut args).unwrap();
-        assert_eq!(args["vendor_flag"], true);
-        assert!(args.get("extra").is_none(), "{args}");
+        let mut args = steps(json!({"id": "s1", "extra": {"vendor_flag": true}}));
+        fold("plan.update", &mut args).unwrap();
+        assert_eq!(args, steps(json!({"id": "s1", "vendor_flag": true})));
         // No `extra`, or a null one: nothing changes.
-        let mut plain = json!({"handle": "h", "key": "k", "value": 1, "extra": null});
-        fold("scratchpad.set", &mut plain).unwrap();
-        assert_eq!(plain, json!({"handle": "h", "key": "k", "value": 1}));
+        let mut plain = steps(json!({"id": "s1", "extra": null}));
+        fold("plan.update", &mut plain).unwrap();
+        assert_eq!(plain, steps(json!({"id": "s1"})));
     }
 
     #[test]
     fn a_key_that_is_already_a_member_is_refused_by_name() {
-        for args in [
-            json!({"handle": "h", "key": "k", "value": 1, "extra": {"key": "other"}}),
-            json!({"handle": "h", "key": "k", "value": 1, "extra": {"value": 2}}),
+        for step in [
+            json!({"id": "s1", "extra": {"id": "other"}}),
+            json!({"title": "t", "extra": {"title": "u"}}),
         ] {
-            let mut args = args;
-            let error = fold("scratchpad.set", &mut args).unwrap_err();
+            let mut args = steps(step);
+            let error = fold("plan.update", &mut args).unwrap_err();
             assert_eq!(code(&error), "invalid_argument", "{error}");
             assert!(error.contains("collides"), "{error}");
         }
-        let mut args = json!({"handle": "h", "key": "k", "value": 1, "extra": {"key": 1}});
-        assert!(fold("scratchpad.set", &mut args)
-            .unwrap_err()
-            .contains("'key'"));
+        let mut args = steps(json!({"id": "s1", "extra": {"id": 1}}));
+        assert!(fold("plan.update", &mut args).unwrap_err().contains("'id'"));
     }
 
     #[test]
     fn extra_must_be_an_object() {
-        let mut args = json!({"handle": "h", "key": "k", "value": 1, "extra": 3});
-        let error = fold("scratchpad.set", &mut args).unwrap_err();
-        assert_eq!(code(&error), "invalid_argument");
+        let mut args = steps(json!({"id": "s1", "extra": 3}));
+        let error = fold("plan.update", &mut args).unwrap_err();
+        assert_eq!(code(&error), "invalid_type");
         assert!(error.contains("extra must be an object"), "{error}");
     }
 
     #[test]
     fn extra_folds_at_any_depth() {
-        // The agent request holds open nested objects (the model config, tool descriptors).
+        // The agent request holds open nested objects (tool descriptors); its model configuration keeps its `extra`
+        // for the run, which tells the keys a caller put there from unknown members.
         let mut args = json!({
             "model_config": {"provider": "openai", "extra": {"x_vendor": 1}},
             "tools": [{"name": "t", "extra": {"x_tool": 2}}],
         });
         fold("agent.run", &mut args).unwrap();
-        assert!(args.to_string().contains("x_vendor"), "{args}");
-        assert!(args.to_string().contains("x_tool"), "{args}");
-        assert!(!args.to_string().contains("\"extra\""), "{args}");
+        assert_eq!(args["model_config"]["extra"]["x_vendor"], 1, "{args}");
+        assert_eq!(args["tools"][0]["x_tool"], 2, "{args}");
+        assert!(args["tools"][0].get("extra").is_none(), "{args}");
     }
 
     #[test]

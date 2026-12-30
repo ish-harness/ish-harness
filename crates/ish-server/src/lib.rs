@@ -1,7 +1,90 @@
+#[cfg(test)]
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 mod conn;
 mod db_threads;
 mod sessions;
 mod ssrf;
+
+/// The one rule of a route that reads a body: it is a JSON object, and holds only members the route
+/// declares. [`request_body::RequestBody`] is what a route is handed, so it cannot read one without
+/// naming them.
+mod request_body {
+    use super::{json, json_response, model_request_refused, ApiResponse, StatusCode, UiErrorCode};
+    use serde_json::{Map, Value};
+
+    pub(crate) use ish_engine::request_members::{undeclared, unknown_option};
+
+    /// The body of a request, as it was received.
+    pub(crate) struct RequestBody(Vec<u8>);
+
+    impl RequestBody {
+        pub(crate) fn new(bytes: Vec<u8>) -> Self {
+            Self(bytes)
+        }
+
+        /// The body of a route whose refusals carry no code.
+        pub(crate) fn object(&self, options: &[&str]) -> Result<Value, Box<ApiResponse>> {
+            self.read(options, |message| {
+                json_response(
+                    StatusCode::BAD_REQUEST,
+                    json!({"ok": false, "error": message}),
+                )
+            })
+            .map(Value::Object)
+        }
+
+        /// The body of a route whose refusals carry a `code`.
+        pub(crate) fn coded_members(
+            &self,
+            options: &[&str],
+        ) -> Result<Map<String, Value>, Box<ApiResponse>> {
+            self.read(options, |message| {
+                model_request_refused(
+                    StatusCode::BAD_REQUEST,
+                    UiErrorCode::InvalidArgument,
+                    "field",
+                    message,
+                )
+            })
+        }
+
+        /// The bytes for the routes under `/api/sessions`, which the session API reads and whose members it
+        /// checks itself ([`ish_engine::http_api`]). The bytes stay here: a path that is none of its routes goes on.
+        pub(crate) fn session(&self) -> Vec<u8> {
+            self.0.clone()
+        }
+
+        /// The bytes of a body whose format is open by design: OTLP/JSON, whose receivers ignore
+        /// the fields they do not know.
+        pub(crate) fn otlp(self) -> Vec<u8> {
+            self.0
+        }
+
+        fn read(
+            &self,
+            options: &[&str],
+            unknown: impl FnOnce(String) -> ApiResponse,
+        ) -> Result<Map<String, Value>, Box<ApiResponse>> {
+            let refused = |message: &str| {
+                json_response(
+                    StatusCode::BAD_REQUEST,
+                    json!({"ok": false, "error": message}),
+                )
+            };
+            match serde_json::from_slice(&self.0) {
+                Ok(Value::Object(map)) => match undeclared(&map, options) {
+                    Some(name) => Err(Box::new(unknown(unknown_option(name, options)))),
+                    None => Ok(map),
+                },
+                Ok(_) => Err(Box::new(refused("Request body must be a JSON object"))),
+                Err(_) => Err(Box::new(refused("Invalid JSON body"))),
+            }
+        }
+    }
+}
+use request_body::RequestBody;
 pub use sessions::ServerSessionFactory;
 
 use hyper::body::Incoming;
@@ -9,12 +92,14 @@ use hyper::service::service_fn;
 use hyper::{HeaderMap, Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use ish_data_plane::events::{UiError, UiErrorCode};
+use ish_data_plane::mask_budget::{MaskBudget, OverBudget};
+use ish_data_plane::redact::Redactor;
 use ish_data_plane::types::Warning;
 use parking_lot::RwLock;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -164,6 +249,9 @@ pub struct AppState {
     audit_check: parking_lot::Mutex<Option<(f64, Result<(), String>)>>,
     audit_checks: std::sync::atomic::AtomicU64,
     audit_check_waiters: std::sync::atomic::AtomicUsize,
+    /// The blob stores `GET /api/blobs` has read, by folder: a store's folder is listed again
+    /// only for a handle its listing does not answer.
+    blob_tables: parking_lot::Mutex<HashMap<PathBuf, ish_data_plane::BlobTable>>,
 }
 
 /// Connections served at once; one more is answered 503 and closed (as the session servers of
@@ -241,6 +329,9 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Longest one ingest request may hold the database's write transaction; a request that needs
 /// longer is rolled back and answered 503.
 const INGEST_BUDGET: Duration = Duration::from_secs(1);
+/// The steps (bytes searched and secrets found) masking one ingest request may take: a request past them is
+/// refused as one past its time is. The places it keeps are bounded with them.
+const INGEST_MASK_STEPS: usize = 1 << 24;
 /// Ingest requests being stored or waiting to be: of every tenant (503 beyond) and of one tenant
 /// (429 beyond).
 const MAX_INGEST_REQUESTS: usize = 4;
@@ -254,8 +345,32 @@ const TRACE_PREVIEW_CHARS: usize = 500;
 const MAX_TRACE_READ_BYTES: usize = 8 * 1024 * 1024;
 /// Agent names in one list of traces.
 const MAX_LISTED_AGENTS: usize = 500;
+/// How far below the workspace, and in how many folders, `SKILL.md` files are looked for when the
+/// server starts.
+const MAX_SKILL_DEPTH: usize = 32;
+const MAX_SKILL_FOLDERS: usize = 20_000;
+/// Rows one list of the run log (workflow steps and claims, checkpoints, side effects,
+/// evaluations, approvals) answers with: the newest.
+const MAX_LISTED_ROWS: usize = 500;
 /// The scores of a trace, newest first: at most 1,000 in one answer.
-const TRACE_SCORES_SQL: &str = "SELECT score_id,name,value,comment,created_at,value_json FROM studio_scores WHERE trace_id=?1 ORDER BY created_at DESC LIMIT 1000";
+const TRACE_SCORES_SQL: &str = "SELECT score_id,name,value,comment,created_at,value_json,source FROM studio_scores WHERE trace_id=?1 ORDER BY created_at DESC LIMIT 1000";
+
+/// A row of [`TRACE_SCORES_SQL`] as the routes list it.
+fn trace_score(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
+    let legacy = row.get::<_, Option<f64>>(2)?.map(|value| json!(value));
+    let value = row
+        .get::<_, Option<String>>(5)?
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .or(legacy);
+    Ok(json!({
+        "score_id": row.get::<_, String>(0)?,
+        "name": row.get::<_, String>(1)?,
+        "value": value,
+        "comment": row.get::<_, Option<String>>(3)?,
+        "created_at": row.get::<_, f64>(4)?,
+        "source": row.get::<_, Option<String>>(6)?
+    }))
+}
 /// Longest the queries of one audit or trace read may run for a key that is not the system
 /// administrator's (their cost depends on what the key's tenant stored); then 503.
 const READ_DEADLINE: Duration = Duration::from_secs(5);
@@ -290,10 +405,14 @@ struct ServerLimits {
     trace_read_rate_limit: usize,
     mask_test_rate_limit: usize,
     ingest_budget: Duration,
+    ingest_mask_budget: Duration,
+    ingest_mask_steps: usize,
     write_timeout: Duration,
     max_tenant_decide_calls: usize,
     read_deadline: Duration,
     max_trace_read_bytes: usize,
+    max_skill_depth: usize,
+    max_skill_folders: usize,
 }
 
 impl Default for ServerLimits {
@@ -310,10 +429,14 @@ impl Default for ServerLimits {
             trace_read_rate_limit: TRACE_READ_RATE_LIMIT,
             mask_test_rate_limit: MASK_TEST_RATE_LIMIT,
             ingest_budget: INGEST_BUDGET,
+            ingest_mask_budget: INGEST_BUDGET,
+            ingest_mask_steps: INGEST_MASK_STEPS,
             write_timeout: WRITE_TIMEOUT,
             max_tenant_decide_calls: MAX_TENANT_DECIDE_CALLS,
             read_deadline: READ_DEADLINE,
             max_trace_read_bytes: MAX_TRACE_READ_BYTES,
+            max_skill_depth: MAX_SKILL_DEPTH,
+            max_skill_folders: MAX_SKILL_FOLDERS,
         }
     }
 }
@@ -980,6 +1103,14 @@ fn with_read_deadline(limit: Option<Duration>, work: impl FnOnce() -> ApiRespons
     response
 }
 
+/// What the span `s` cost, in USD: its own column, or else what its output says. Every query
+/// that adds up costs reads it so.
+macro_rules! span_cost {
+    () => {
+        "MIN(MAX(CAST(COALESCE(s.cost_usd,json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.cost_usd'),json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.estimated_cost_usd'),json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.usage.estimated_cost_usd'),0) AS REAL),0),1e15)"
+    };
+}
+
 fn otlp_attribute(attributes: &Value, key: &str) -> Option<Value> {
     let item = attributes
         .as_array()?
@@ -1055,7 +1186,9 @@ fn use_write_ahead_log(conn: &Connection) -> Option<Warning> {
     })
 }
 
-fn init_sqlite_audit_table(conn: &Connection) {
+/// Create the server's tables, or bring those of an earlier release up to date: once, when the
+/// server starts. The first statement that fails ends it, with its error.
+fn init_sqlite_audit_table(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute(
         "CREATE TABLE IF NOT EXISTS audit_merkle_chain (
             sequence INTEGER PRIMARY KEY,
@@ -1067,8 +1200,7 @@ fn init_sqlite_audit_table(conn: &Connection) {
             hash_version INTEGER NOT NULL DEFAULT 1
         )",
         [],
-    )
-    .ok();
+    )?;
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS issued_api_keys (key_hash TEXT PRIMARY KEY, tenant TEXT NOT NULL, role TEXT NOT NULL, name TEXT NOT NULL, created_at REAL NOT NULL);
          CREATE TABLE IF NOT EXISTS studio_blackboard (key TEXT PRIMARY KEY, author TEXT NOT NULL, preview TEXT NOT NULL, revision INTEGER NOT NULL, timestamp REAL NOT NULL);
@@ -1077,23 +1209,15 @@ fn init_sqlite_audit_table(conn: &Connection) {
          CREATE TABLE IF NOT EXISTS spans (span_id TEXT PRIMARY KEY, trace_id TEXT, parent_id TEXT, name TEXT, entity_type TEXT, input TEXT, output TEXT, output_json TEXT, duration_ms REAL, tokens INTEGER);
          CREATE INDEX IF NOT EXISTS idx_spans_trace_id ON spans(trace_id);
          CREATE INDEX IF NOT EXISTS idx_traces_start_time ON traces(start_time DESC);",
-    ).ok();
-    conn.execute_batch("CREATE TABLE IF NOT EXISTS studio_scores (score_id TEXT PRIMARY KEY, trace_id TEXT NOT NULL, name TEXT NOT NULL, value REAL, comment TEXT, created_at REAL NOT NULL); CREATE INDEX IF NOT EXISTS idx_studio_scores_trace_id ON studio_scores(trace_id);").ok();
-    let has_hash_version = (|| -> rusqlite::Result<bool> {
-        let mut stmt = conn.prepare("PRAGMA table_info(audit_merkle_chain)")?;
-        let columns = stmt.query_map([], |row| row.get::<_, String>(1))?;
-        Ok(columns
-            .collect::<rusqlite::Result<Vec<_>>>()?
-            .iter()
-            .any(|name| name == "hash_version"))
-    })()
-    .unwrap_or(false);
-    if !has_hash_version {
-        conn.execute_batch(
-            "ALTER TABLE audit_merkle_chain ADD COLUMN hash_version INTEGER NOT NULL DEFAULT 1;",
-        )
-        .ok();
-    }
+    )?;
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS studio_scores (score_id TEXT PRIMARY KEY, trace_id TEXT NOT NULL, name TEXT NOT NULL, value REAL, comment TEXT, created_at REAL NOT NULL); CREATE INDEX IF NOT EXISTS idx_studio_scores_trace_id ON studio_scores(trace_id);")?;
+    key_spans_by_trace(conn)?;
+    add_column(
+        conn,
+        "audit_merkle_chain",
+        "hash_version",
+        "INTEGER NOT NULL DEFAULT 1",
+    )?;
 
     conn.execute(
         "CREATE TABLE IF NOT EXISTS tenant_quotas (
@@ -1102,76 +1226,79 @@ fn init_sqlite_audit_table(conn: &Connection) {
             updated_at REAL NOT NULL
         )",
         [],
-    )
-    .ok();
-    conn.execute_batch("CREATE TABLE IF NOT EXISTS studio_skill_revisions(revision_id TEXT PRIMARY KEY,skill_id TEXT NOT NULL,name TEXT NOT NULL,version TEXT NOT NULL,description TEXT NOT NULL,prompt TEXT NOT NULL,created_at REAL NOT NULL); CREATE INDEX IF NOT EXISTS idx_studio_skill_revisions ON studio_skill_revisions(skill_id,created_at DESC); CREATE TABLE IF NOT EXISTS studio_scores(score_id TEXT PRIMARY KEY,trace_id TEXT NOT NULL,name TEXT NOT NULL,value REAL,value_json TEXT,comment TEXT,created_at REAL NOT NULL); CREATE INDEX IF NOT EXISTS idx_studio_scores_trace_id ON studio_scores(trace_id); CREATE TABLE IF NOT EXISTS studio_trace_sessions(trace_id TEXT PRIMARY KEY,session_id TEXT NOT NULL); CREATE INDEX IF NOT EXISTS idx_spans_trace_id ON spans(trace_id); CREATE INDEX IF NOT EXISTS idx_traces_start_time ON traces(start_time DESC);").ok();
-    let has_score_value_json = conn
-        .prepare("PRAGMA table_info(studio_scores)")
-        .ok()
-        .and_then(|mut stmt| {
-            stmt.query_map([], |row| row.get::<_, String>(1))
-                .ok()
-                .map(|rows| rows.flatten().any(|name| name == "value_json"))
-        })
-        .unwrap_or(false);
-    if !has_score_value_json {
-        conn.execute_batch("ALTER TABLE studio_scores ADD COLUMN value_json TEXT;")
-            .ok();
-    }
-    let has_span_start = conn
-        .prepare("PRAGMA table_info(spans)")
-        .ok()
-        .and_then(|mut stmt| {
-            stmt.query_map([], |row| row.get::<_, String>(1))
-                .ok()
-                .map(|rows| rows.flatten().any(|name| name == "start_time"))
-        })
-        .unwrap_or(false);
-    if !has_span_start {
-        conn.execute_batch("ALTER TABLE spans ADD COLUMN start_time REAL;")
-            .ok();
-    }
+    )?;
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS studio_skill_revisions(revision_id TEXT PRIMARY KEY,skill_id TEXT NOT NULL,name TEXT NOT NULL,version TEXT NOT NULL,description TEXT NOT NULL,prompt TEXT NOT NULL,created_at REAL NOT NULL); CREATE INDEX IF NOT EXISTS idx_studio_skill_revisions ON studio_skill_revisions(skill_id,created_at DESC); CREATE TABLE IF NOT EXISTS studio_scores(score_id TEXT PRIMARY KEY,trace_id TEXT NOT NULL,name TEXT NOT NULL,value REAL,value_json TEXT,comment TEXT,created_at REAL NOT NULL); CREATE INDEX IF NOT EXISTS idx_studio_scores_trace_id ON studio_scores(trace_id); CREATE TABLE IF NOT EXISTS studio_trace_sessions(trace_id TEXT PRIMARY KEY,session_id TEXT NOT NULL); CREATE INDEX IF NOT EXISTS idx_spans_trace_id ON spans(trace_id); CREATE INDEX IF NOT EXISTS idx_traces_start_time ON traces(start_time DESC);")?;
+    add_column(conn, "studio_scores", "value_json", "TEXT")?;
+    add_column(conn, "studio_scores", "source", "TEXT")?;
+    add_column(conn, "spans", "start_time", "REAL")?;
     // The tenant whose key ingested a trace over OTLP (none: the server's own runs).
-    let has_trace_tenant = conn
-        .prepare("PRAGMA table_info(traces)")
-        .ok()
-        .and_then(|mut stmt| {
-            stmt.query_map([], |row| row.get::<_, String>(1))
-                .ok()
-                .map(|rows| rows.flatten().any(|name| name == "tenant"))
-        })
-        .unwrap_or(false);
-    if !has_trace_tenant {
-        conn.execute_batch("ALTER TABLE traces ADD COLUMN tenant TEXT;")
-            .ok();
-    }
+    add_column(conn, "traces", "tenant", "TEXT")?;
     // A span's cost has its own column, so that a list of traces adds it up without parsing
     // every span's attributes (spans written before 0.2.1 have none and are still parsed).
-    let has_span_cost = conn
-        .prepare("SELECT 1 FROM pragma_table_info('spans') WHERE name='cost_usd'")
-        .and_then(|mut statement| statement.exists([]))
-        .unwrap_or(false);
-    if !has_span_cost {
-        conn.execute_batch("ALTER TABLE spans ADD COLUMN cost_usd REAL;")
-            .ok();
-    }
+    add_column(conn, "spans", "cost_usd", "REAL")?;
     conn.execute_batch(
         "CREATE INDEX IF NOT EXISTS idx_scores_trace_id ON studio_scores(trace_id);
          CREATE INDEX IF NOT EXISTS idx_traces_tenant ON traces(tenant, start_time DESC);",
     )
-    .ok();
 }
 
-fn load_persisted_control_state(state: &AppState) -> Option<Warning> {
-    let conn = get_db_conn(state)?;
-    init_sqlite_audit_table(&conn);
-    for skill in state.skills.read().values() {
-        conn.execute("INSERT OR IGNORE INTO studio_skills (id,name,version,description,prompt) VALUES (?1,?2,?3,?4,?5)", params![skill.id, skill.name, skill.version, skill.description, skill.prompt]).ok();
+/// A span id is unique within its trace only, so spans are keyed by both: a `spans` table keyed
+/// by the span id alone (that of an earlier release, or one just created) is rebuilt.
+fn key_spans_by_trace(conn: &Connection) -> rusqlite::Result<()> {
+    let keyed = conn
+        .prepare("SELECT 1 FROM pragma_table_info('spans') WHERE name='trace_id' AND pk>0")?
+        .exists([])?;
+    if keyed {
+        return Ok(());
     }
-    if let Ok(mut stmt) =
-        conn.prepare("SELECT id,name,version,description,prompt FROM studio_skills")
-    {
-        if let Ok(rows) = stmt.query_map([], |row| {
+    let columns = conn
+        .prepare("SELECT name, type FROM pragma_table_info('spans')")?
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let quoted = |name: &str| format!("\"{}\"", name.replace('"', "\"\""));
+    let names: Vec<_> = columns.iter().map(|(name, _)| quoted(name)).collect();
+    let names = names.join(",");
+    let defined: Vec<_> = columns
+        .iter()
+        .map(|(name, kind)| format!("{} {kind}", quoted(name)))
+        .collect();
+    let defined = defined.join(",");
+    // the row ids are kept: they are the order the run log reads spans in
+    conn.execute_batch(&format!(
+        "CREATE TABLE spans_keyed ({defined}, PRIMARY KEY (trace_id, span_id));
+         INSERT INTO spans_keyed (rowid,{names}) SELECT rowid,{names} FROM spans;
+         DROP TABLE spans;
+         ALTER TABLE spans_keyed RENAME TO spans;
+         CREATE INDEX idx_spans_trace_id ON spans(trace_id);"
+    ))
+}
+
+/// Add `column` to `table` unless it has it.
+fn add_column(conn: &Connection, table: &str, column: &str, kind: &str) -> rusqlite::Result<()> {
+    let present = conn
+        .prepare("SELECT 1 FROM pragma_table_info(?1) WHERE name=?2")?
+        .exists([table, column])?;
+    if !present {
+        conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind};"))?;
+    }
+    Ok(())
+}
+
+/// Read what the database keeps of the control plane's state into `state`. A row that cannot be
+/// read is an error: the server must not run without a key, a quota or an entry it stored.
+fn load_persisted_control_state(state: &AppState) -> rusqlite::Result<Option<Warning>> {
+    let Some(conn) = get_db_conn(state) else {
+        return Err(rusqlite::Error::InvalidPath(state.db_path.clone()));
+    };
+    for skill in state.skills.read().values() {
+        conn.execute("INSERT OR IGNORE INTO studio_skills (id,name,version,description,prompt) VALUES (?1,?2,?3,?4,?5)", params![skill.id, skill.name, skill.version, skill.description, skill.prompt])?;
+    }
+    let mut statement =
+        conn.prepare("SELECT id,name,version,description,prompt FROM studio_skills")?;
+    let skills = statement
+        .query_map([], |row| {
             Ok(SkillRegistryEntry {
                 id: row.get(0)?,
                 name: row.get(1)?,
@@ -1179,18 +1306,15 @@ fn load_persisted_control_state(state: &AppState) -> Option<Warning> {
                 description: row.get(3)?,
                 prompt: row.get(4)?,
             })
-        }) {
-            let loaded: Vec<_> = rows.flatten().collect();
-            let mut skills = state.skills.write();
-            for skill in loaded {
-                skills.insert(skill.id.clone(), skill);
-            }
-        }
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for skill in skills {
+        state.skills.write().insert(skill.id.clone(), skill);
     }
-    if let Ok(mut stmt) =
-        conn.prepare("SELECT key,author,preview,revision,timestamp FROM studio_blackboard")
-    {
-        if let Ok(rows) = stmt.query_map([], |row| {
+    let mut statement =
+        conn.prepare("SELECT key,author,preview,revision,timestamp FROM studio_blackboard")?;
+    let entries = statement
+        .query_map([], |row| {
             Ok(BlackboardEntry {
                 key: row.get(0)?,
                 author: row.get(1)?,
@@ -1198,34 +1322,39 @@ fn load_persisted_control_state(state: &AppState) -> Option<Warning> {
                 revision: row.get::<_, i64>(3)?.max(0) as u64,
                 timestamp: row.get(4)?,
             })
-        }) {
-            let mut blackboard = state.blackboard.write();
-            for entry in rows.flatten() {
-                blackboard.insert(entry.key.clone(), entry);
-            }
-        }
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for entry in entries {
+        state.blackboard.write().insert(entry.key.clone(), entry);
     }
-    let mut disabled = 0;
-    if let Ok(mut stmt) = conn.prepare("SELECT key_hash,tenant,role FROM issued_api_keys") {
-        if let Ok(rows) = stmt.query_map([], |row| {
+    let mut statement = conn.prepare("SELECT tenant, req_per_min FROM tenant_quotas")?;
+    let quotas = statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? as usize))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    state.tenant_quotas.write().extend(quotas);
+    let mut statement = conn.prepare("SELECT key_hash,tenant,role FROM issued_api_keys")?;
+    let issued = statement
+        .query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
             ))
-        }) {
-            let mut keys = state.api_keys.write();
-            // a key an earlier version issued in the administrator's tenant is not loaded
-            for (hash, tenant, role) in rows.flatten() {
-                if tenant == "default" {
-                    disabled += 1;
-                } else {
-                    keys.insert(hash, (tenant, UserRole::from_str(&role)));
-                }
-            }
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut disabled = 0;
+    let mut keys = state.api_keys.write();
+    // a key an earlier version issued in the administrator's tenant is not loaded
+    for (hash, tenant, role) in issued {
+        if tenant == "default" {
+            disabled += 1;
+        } else {
+            keys.insert(hash, (tenant, UserRole::from_str(&role)));
         }
-    };
-    (disabled > 0).then(|| {
+    }
+    Ok((disabled > 0).then(|| {
         Warning::new(
             "api_keys_disabled",
             format!(
@@ -1233,25 +1362,59 @@ fn load_persisted_control_state(state: &AppState) -> Option<Warning> {
                  longer authenticate; delete them and issue keys for a named tenant"
             ),
         )
-    })
+    }))
 }
 
-fn discover_workspace_skills(state: &AppState) {
-    let mut pending = vec![state.workspace.clone()];
-    while let Some(directory) = pending.pop() {
+/// Register the `SKILL.md` files of the workspace. Links are not followed: what they lead to is
+/// not the workspace's, and a warning names each link that would have brought a skill from
+/// outside it. A skill that was changed through the server since it was discovered
+/// (its version is no longer `workspace`) stays as it is stored.
+///
+/// The search is breadth first and ends at the limits' depth and number of folders
+/// ([`MAX_SKILL_DEPTH`], [`MAX_SKILL_FOLDERS`]); a warning says that it did.
+fn discover_workspace_skills(state: &AppState) -> rusqlite::Result<Vec<Warning>> {
+    let Some(conn) = get_db_conn(state) else {
+        return Err(rusqlite::Error::InvalidPath(state.db_path.clone()));
+    };
+    let limits = &state.limits;
+    let root = ish_data_plane::paths::canonicalize(&state.workspace).ok();
+    let mut warnings = Vec::new();
+    let mut pending = VecDeque::from([(state.workspace.clone(), 0)]);
+    let mut folders = 1;
+    let mut cut_short = false;
+    while let Some((directory, depth)) = pending.pop_front() {
         let Ok(entries) = std::fs::read_dir(&directory) else {
             continue;
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() {
+            // of the entry itself, not of what a link leads to
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_symlink() {
+                if let Some(warning) = root.as_deref().and_then(|root| skill_left_out(root, &path))
+                {
+                    warnings.push(warning);
+                }
+            } else if kind.is_dir() {
                 let name = entry.file_name().to_string_lossy().to_string();
                 if !name.starts_with('.') && name != "target" && name != "node_modules" {
-                    pending.push(path);
+                    if depth < limits.max_skill_depth && folders < limits.max_skill_folders {
+                        pending.push_back((path, depth + 1));
+                        folders += 1;
+                    } else {
+                        cut_short = true;
+                    }
                 }
-            } else if entry.file_name() == "SKILL.md" {
-                let Ok(prompt) = std::fs::read_to_string(&path) else {
-                    continue;
+            } else if kind.is_file() && entry.file_name() == "SKILL.md" {
+                let prompt = match workspace_skill_text(&state.workspace, &path) {
+                    Ok(Some(prompt)) => prompt,
+                    Ok(None) => continue,
+                    Err(warning) => {
+                        warnings.push(warning);
+                        continue;
+                    }
                 };
                 let id = path
                     .parent()
@@ -1278,39 +1441,70 @@ fn discover_workspace_skills(state: &AppState) {
                     description,
                     prompt,
                 };
-                let _ = persist_skill(state, &skill);
+                conn.execute("INSERT INTO studio_skills (id,name,version,description,prompt) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET name=?2,version=?3,description=?4,prompt=?5 WHERE studio_skills.version=?3", params![skill.id, skill.name, skill.version, skill.description, skill.prompt])?;
                 state.skills.write().insert(id, skill);
             }
         }
     }
+    if cut_short {
+        warnings.push(Warning::new(
+            "skill_discovery_incomplete",
+            format!(
+                "not every folder of the workspace was searched for SKILL.md files: the search \
+                 ends {} folders deep and after {} folders",
+                limits.max_skill_depth, limits.max_skill_folders
+            ),
+        ));
+    }
+    Ok(warnings)
 }
 
-fn persist_skill(state: &AppState, skill: &SkillRegistryEntry) -> bool {
-    if let Some(conn) = get_db_conn(state) {
-        init_sqlite_audit_table(&conn);
-        return upsert_skill(&conn, skill).is_ok();
+/// The text of the `SKILL.md` at `path`, of a regular file in the workspace that is read without a wait; `None`
+/// for one that cannot be read or is not text, and a warning for one that is too large to be a skill.
+fn workspace_skill_text(workspace: &Path, path: &Path) -> Result<Option<String>, Warning> {
+    use ish_context::skills::MAX_SKILL_MANIFEST_BYTES as MOST;
+    let Ok(name) = path.strip_prefix(workspace) else {
+        return Ok(None);
+    };
+    match ish_data_plane::folder_file::read_in(workspace, name, MOST) {
+        Ok((bytes, false)) => Ok(String::from_utf8(bytes).ok()),
+        Ok((_, true)) => {
+            let diagnostic = (
+                path.to_string_lossy().into_owned(),
+                format!("it is larger than {MOST} bytes"),
+            );
+            Err(ish_engine::presets::skill_warnings(&[diagnostic]).remove(0))
+        }
+        Err(_) => Ok(None),
     }
-    false
+}
+
+/// The warning for the link at `path`, when it leads out of the workspace (`root`, canonical) to a
+/// skill: a `SKILL.md`, a skill folder, or a folder of skill folders.
+fn skill_left_out(root: &Path, path: &Path) -> Option<Warning> {
+    let real = ish_data_plane::paths::canonicalize(path).ok()?;
+    if ish_data_plane::paths::strip_canonical_prefix(&real, root).is_some() {
+        return None;
+    }
+    let has_manifest = |folder: &Path| folder.join("SKILL.md").is_file();
+    let skill = if real.is_dir() {
+        has_manifest(path)
+            || std::fs::read_dir(path)
+                .is_ok_and(|entries| entries.flatten().any(|entry| has_manifest(&entry.path())))
+    } else {
+        path.file_name().is_some_and(|name| name == "SKILL.md")
+    };
+    skill.then(|| {
+        let diagnostic = (
+            path.to_string_lossy().into_owned(),
+            "it is a link that leads out of the workspace".to_string(),
+        );
+        ish_engine::presets::skill_warnings(&[diagnostic]).remove(0)
+    })
 }
 
 fn upsert_skill(conn: &Connection, skill: &SkillRegistryEntry) -> rusqlite::Result<usize> {
     conn.execute("INSERT INTO studio_skills (id,name,version,description,prompt) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET name=?2,version=?3,description=?4,prompt=?5", params![skill.id, skill.name, skill.version, skill.description, skill.prompt])
-}
-
-fn persist_blackboard_entry(state: &AppState, entry: &BlackboardEntry) -> bool {
-    if let Some(conn) = get_db_conn(state) {
-        init_sqlite_audit_table(&conn);
-        return conn.execute("INSERT INTO studio_blackboard (key,author,preview,revision,timestamp) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(key) DO UPDATE SET author=excluded.author,preview=excluded.preview,revision=excluded.revision,timestamp=excluded.timestamp WHERE excluded.revision > studio_blackboard.revision", params![entry.key, entry.author, entry.preview, entry.revision as i64, entry.timestamp]).is_ok();
-    }
-    false
-}
-
-fn persist_api_key(state: &AppState, key_hash: &str, tenant: &str, role: &str, name: &str) -> bool {
-    if let Some(conn) = get_db_conn(state) {
-        init_sqlite_audit_table(&conn);
-        return conn.execute("INSERT INTO issued_api_keys (key_hash,tenant,role,name,created_at) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(key_hash) DO UPDATE SET tenant=?2,role=?3,name=?4", params![key_hash, tenant, role, name, chrono::Utc::now().timestamp() as f64]).is_ok();
-    }
-    false
 }
 
 /// An audit entry's details as stored and hashed. Details over [`MAX_AUDIT_DETAILS_BYTES`] are
@@ -1331,6 +1525,14 @@ fn audit_details_text(details: &Value) -> String {
 }
 
 const AUDIT_GENESIS_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+
+/// The answer of a route whose [`audited_change`] changed nothing.
+fn refused_reply(refused: Refused) -> ApiResponse {
+    json_response(
+        refused.status(),
+        json!({"ok": false, "error": refused.message()}),
+    )
+}
 
 fn append_persistent_audit_event(state: &AppState, event_type: &str, details: Value) -> bool {
     audited_change(state, event_type, |_| Ok(details)).is_ok()
@@ -1388,7 +1590,6 @@ fn audited_change(
     let Some(mut conn) = get_db_conn(state) else {
         return Err(Refused::Database);
     };
-    init_sqlite_audit_table(&conn);
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let details = change(&tx)?;
     // Verify only what was appended since this server's head (by another server on the same
@@ -1441,10 +1642,7 @@ fn audit_chain_check(state: &AppState) -> (Result<(), String>, f64) {
     let conn = get_db_conn(state);
     READ_UNTIL.set(deadline);
     let result = match conn {
-        Some(conn) => {
-            init_sqlite_audit_table(&conn);
-            verify_persistent_audit_chain(&conn)
-        }
+        Some(conn) => verify_persistent_audit_chain(&conn),
         None => Err("the database is unavailable".to_string()),
     };
     let when = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
@@ -1795,6 +1993,7 @@ fn chat_model_config(request: &Value, provider: &str, model: &str, key: &str) ->
         "api_key": key,
         "base_url": request_base_url(request),
         "max_output_tokens": request.get("max_output_tokens"),
+        "extra_headers": request.get("extra_headers"),
     });
     if let Some(temperature) = request.get("temperature").and_then(Value::as_f64) {
         config["temperature"] = json!(temperature);
@@ -1856,21 +2055,10 @@ fn truncate_reflected(text: &str) -> String {
 /// `POST /api/decide`. The call runs on its own thread (never on the runtime's blocking pool,
 /// which the status route and the UI files also use), at most [`MAX_DECIDE_CALLS`] at once, with
 /// its timing fields bounded and the reply awaited for at most [`DECIDE_DEADLINE`].
-async fn decide(state: &Arc<AppState>, auth: &AuthIdentity, body: &[u8]) -> ApiResponse {
-    let mut payload = match serde_json::from_slice::<Value>(body) {
-        Ok(Value::Object(map)) => map,
-        Ok(_) => {
-            return json_response(
-                StatusCode::BAD_REQUEST,
-                json!({"ok": false, "error": "Request body must be a JSON object"}),
-            )
-        }
-        Err(_) => {
-            return json_response(
-                StatusCode::BAD_REQUEST,
-                json!({"ok": false, "error": "Invalid JSON body"}),
-            )
-        }
+async fn decide(state: &Arc<AppState>, auth: &AuthIdentity, body: &RequestBody) -> ApiResponse {
+    let mut payload = match body.coded_members(ish_models::MODEL_DECIDE_MEMBERS) {
+        Ok(members) => members,
+        Err(refused) => return *refused,
     };
     // The provider and the model go into the audit entry: short strings, or the request is
     // refused before anything is recorded.
@@ -2074,7 +2262,27 @@ fn cut_to_bytes(mut text: String, max: usize) -> String {
     text
 }
 
-fn parse_otlp_span(span: &Value, ordinal: usize) -> Option<IngestSpan> {
+fn parse_otlp_span(
+    span: &Value,
+    ordinal: usize,
+    secrets: &Redactor,
+    budget: &MaskBudget,
+) -> Result<Option<IngestSpan>, OverBudget> {
+    Ok(match read_otlp_span(span, ordinal) {
+        Some(read) => Some(masked_otlp_span(span, read, secrets, budget)?),
+        None => None,
+    })
+}
+
+/// What of a span is read as it came: its ids and its times.
+struct ReadSpan<'a> {
+    trace_id: &'a str,
+    start: f64,
+    end: f64,
+    span_id: String,
+}
+
+fn read_otlp_span(span: &Value, ordinal: usize) -> Option<ReadSpan<'_>> {
     let trace_id = span
         .get("traceId")
         .and_then(Value::as_str)
@@ -2098,11 +2306,32 @@ fn parse_otlp_span(span: &Value, ordinal: usize) -> Option<IngestSpan> {
         .and_then(Value::as_str)
         .map(str::to_owned)
         .unwrap_or_else(|| format!("{trace_id}-{ordinal}"));
+    Some(ReadSpan {
+        trace_id,
+        start,
+        end,
+        span_id,
+    })
+}
+
+fn masked_otlp_span(
+    span: &Value,
+    read: ReadSpan<'_>,
+    secrets: &Redactor,
+    budget: &MaskBudget,
+) -> Result<IngestSpan, OverBudget> {
+    let ReadSpan {
+        trace_id,
+        start,
+        end,
+        span_id,
+    } = read;
+    // Masked before it is cut: a cut could divide a secret.
     let name = cut_to_bytes(
-        span.get("name")
-            .and_then(Value::as_str)
-            .unwrap_or("span")
-            .to_string(),
+        secrets.mask_within(
+            span.get("name").and_then(Value::as_str).unwrap_or("span"),
+            budget,
+        )?,
         MAX_SPAN_NAME_BYTES,
     );
     let parent = span
@@ -2110,7 +2339,9 @@ fn parse_otlp_span(span: &Value, ordinal: usize) -> Option<IngestSpan> {
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
-    let attrs = span.get("attributes").cloned().unwrap_or(json!([]));
+    // Everything stored of the span but its ids is read from these.
+    let mut attrs = span.get("attributes").cloned().unwrap_or(json!([]));
+    secrets.mask_value_within(&mut attrs, budget)?;
     let text = |value: Value| {
         let text = value
             .as_str()
@@ -2188,7 +2419,7 @@ fn parse_otlp_span(span: &Value, ordinal: usize) -> Option<IngestSpan> {
         summary["attributes_truncated"] = json!(true);
         output_json = summary.to_string();
     }
-    Some(IngestSpan {
+    Ok(IngestSpan {
         trace_id: trace_id.to_string(),
         span_id,
         parent,
@@ -2218,10 +2449,10 @@ struct IngestTally {
     spans: HashMap<String, usize>,
     /// Scores of a trace.
     scores: HashMap<String, usize>,
-    /// Depth of the spans this request stored (a root is 1).
-    depths: HashMap<String, usize>,
+    /// Depth of the spans this request stored (a root is 1), by trace and span id.
+    depths: HashMap<(String, String), usize>,
     /// Spans this request sent that lie too deep: what hangs below them is rejected with them.
-    too_deep: std::collections::HashSet<String>,
+    too_deep: std::collections::HashSet<(String, String)>,
 }
 
 /// The depth `span` gets below its trace's root (a root is 1), or None when that is over
@@ -2235,11 +2466,12 @@ fn ingest_span_depth(
     let mut above = 0_usize;
     let mut next = span.parent.clone();
     while let Some(id) = next {
-        if let Some(depth) = tally.depths.get(&id) {
+        let key = (span.trace_id.clone(), id.clone());
+        if let Some(depth) = tally.depths.get(&key) {
             above += depth;
             break;
         }
-        if above >= MAX_SPAN_DEPTH || id == span.span_id || tally.too_deep.contains(&id) {
+        if above >= MAX_SPAN_DEPTH || id == span.span_id || tally.too_deep.contains(&key) {
             return Ok(None);
         }
         above += 1;
@@ -2256,8 +2488,7 @@ fn ingest_span_depth(
 }
 
 /// Store one span for `tenant` inside the request's transaction: false (nothing written) when the
-/// trace belongs to another tenant, the span id is already a span of another trace, an id is
-/// longer than [`MAX_SPAN_ID_BYTES`], the trace has [`MAX_TRACE_SPANS`] spans, or the span would
+/// trace belongs to another tenant, an id is longer than [`MAX_SPAN_ID_BYTES`], the trace has [`MAX_TRACE_SPANS`] spans, or the span would
 /// lie deeper than [`MAX_SPAN_DEPTH`]. A trace a request creates belongs to the request's tenant;
 /// a trace with no tenant (written by the server's own runs) belongs to the system administrator.
 fn store_otlp_span(
@@ -2294,19 +2525,6 @@ fn store_otlp_span(
     {
         return Ok(false);
     }
-    let span_trace: Option<Option<String>> = tx
-        .query_row(
-            "SELECT trace_id FROM spans WHERE span_id=?1",
-            [&span.span_id],
-            |row| row.get(0),
-        )
-        .optional()?;
-    if span_trace
-        .as_ref()
-        .is_some_and(|trace| trace.as_deref() != Some(span.trace_id.as_str()))
-    {
-        return Ok(false);
-    }
     let stored = match tally.spans.get(&span.trace_id) {
         Some(count) => *count,
         None => tx.query_row(
@@ -2315,12 +2533,16 @@ fn store_otlp_span(
             |row| row.get::<_, usize>(0),
         )?,
     };
-    let replaces = span_trace.is_some();
+    // a span's id names it within its trace only
+    let replaces = tx
+        .prepare_cached("SELECT 1 FROM spans WHERE trace_id=?1 AND span_id=?2")?
+        .exists([&span.trace_id, &span.span_id])?;
     if !replaces && stored >= MAX_TRACE_SPANS {
         return Ok(false);
     }
     let Some(depth) = ingest_span_depth(tx, tally, span)? else {
-        tally.too_deep.insert(span.span_id.clone());
+        let key = (span.trace_id.clone(), span.span_id.clone());
+        tally.too_deep.insert(key);
         return Ok(false);
     };
     if owner.is_none() {
@@ -2333,6 +2555,14 @@ fn store_otlp_span(
         "UPDATE traces SET start_time=MIN(COALESCE(start_time,?1),?1), end_time=MAX(COALESCE(end_time,?2),?2) WHERE trace_id=?3",
         params![span.start, span.end, span.trace_id],
     )?;
+    // One failed span fails the trace, whichever of them came first. (A trace without a tenant
+    // is a run of the server's own: its run says how it ended.)
+    if span.status == "error" {
+        tx.execute(
+            "UPDATE traces SET status='error' WHERE trace_id=?1 AND tenant IS NOT NULL",
+            [&span.trace_id],
+        )?;
+    }
     tx.execute(
         "INSERT OR REPLACE INTO spans(span_id,trace_id,parent_id,name,entity_type,input,output,output_json,duration_ms,tokens,start_time,cost_usd) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
         params![span.span_id, span.trace_id, span.parent, span.name, span.entity_type, span.input, span.output, span.output_json, (span.end - span.start) * 1000.0, span.total_tokens as i64, span.start, span.cost],
@@ -2340,7 +2570,8 @@ fn store_otlp_span(
     tally
         .spans
         .insert(span.trace_id.clone(), stored + usize::from(!replaces));
-    tally.depths.insert(span.span_id.clone(), depth);
+    let key = (span.trace_id.clone(), span.span_id.clone());
+    tally.depths.insert(key, depth);
     if span.scores.is_empty() {
         return Ok(true);
     }
@@ -2402,21 +2633,41 @@ async fn ingest_otlp(
             json!({"ok": false, "error": "Too many ingest requests are being stored; retry later", "max_in_flight": MAX_INGEST_REQUESTS}),
         );
     };
-    let request = match db_read(state, move |_| parse_otlp_request(&body)).await {
-        Ok(Ok(request)) => request,
-        Ok(Err(IngestRefusal::NotJson)) => {
+    // Spans are stored without their secrets, as the run log stores a run's: the forms of a
+    // secret and the server's own provider keys. Parsing and masking read no database, so they
+    // take no database thread from another tenant.
+    let secrets = Redactor::new(state.settings.provider_api_keys.values().cloned());
+    let (steps, time) = (
+        state.limits.ingest_mask_steps,
+        state.limits.ingest_mask_budget,
+    );
+    let parse = tokio::task::spawn_blocking(move || {
+        let budget = MaskBudget::new(steps, Instant::now().checked_add(time));
+        let parsed = parse_otlp_request(&body, &secrets, &budget);
+        // The places are held for as long as the work runs, also when the caller has gone.
+        (parsed, tenant_place, place)
+    });
+    let Ok((parsed, tenant_place, place)) = parse.await else {
+        return json_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            json!({"ok":false,"error":"The request could not be read"}),
+        );
+    };
+    let request = match parsed {
+        Ok(request) => request,
+        Err(IngestRefusal::NotJson) => {
             return json_response(
                 StatusCode::BAD_REQUEST,
                 json!({"ok":false,"error":"Invalid OTLP JSON"}),
             )
         }
-        Ok(Err(IngestRefusal::TooManySpans)) => {
+        Err(IngestRefusal::TooManySpans) => {
             return json_response(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 json!({"ok": false, "error": format!("An ingest request carries at most {MAX_INGEST_SPANS} spans"), "max_spans": MAX_INGEST_SPANS}),
             )
         }
-        Err(db_threads::Busy) => return busy_response(),
+        Err(IngestRefusal::OverBudget) => return ingest_over_budget(),
     };
     let system_admin = is_system_admin(auth);
     let tenant = auth.tenant.clone();
@@ -2440,11 +2691,30 @@ struct IngestRequest {
 enum IngestRefusal {
     NotJson,
     TooManySpans,
+    OverBudget,
+}
+
+impl From<OverBudget> for IngestRefusal {
+    fn from(_: OverBudget) -> Self {
+        Self::OverBudget
+    }
+}
+
+/// The answer to an ingest request that could not be handled within its budget.
+fn ingest_over_budget() -> ApiResponse {
+    json_response(
+        StatusCode::SERVICE_UNAVAILABLE,
+        json!({"ok": false, "error": "Storing the request took too long and nothing was stored; send fewer spans in a request"}),
+    )
 }
 
 /// Parse an OTLP JSON request. More than [`MAX_INGEST_SPANS`] spans are refused here, before
 /// anything is stored.
-fn parse_otlp_request(body: &[u8]) -> Result<IngestRequest, IngestRefusal> {
+fn parse_otlp_request(
+    body: &[u8],
+    secrets: &Redactor,
+    budget: &MaskBudget,
+) -> Result<IngestRequest, IngestRefusal> {
     let payload: Value = serde_json::from_slice(body).map_err(|_| IngestRefusal::NotJson)?;
     let mut spans = Vec::new();
     for resource in payload
@@ -2454,10 +2724,10 @@ fn parse_otlp_request(body: &[u8]) -> Result<IngestRequest, IngestRefusal> {
         .flatten()
     {
         let agent = resource
-            .pointer("/resource/attributes/0/value/stringValue")
-            .and_then(Value::as_str)
-            .unwrap_or("otel");
-        let agent = cut_to_bytes(agent.to_string(), MAX_SPAN_NAME_BYTES);
+            .pointer("/resource/attributes")
+            .and_then(|attributes| otlp_attribute(attributes, "service.name"));
+        let agent = agent.as_ref().and_then(Value::as_str).unwrap_or("otel");
+        let agent = cut_to_bytes(secrets.mask_within(agent, budget)?, MAX_SPAN_NAME_BYTES);
         let scopes = resource
             .get("scopeSpans")
             .or_else(|| resource.get("instrumentationLibrarySpans"))
@@ -2472,7 +2742,7 @@ fn parse_otlp_request(body: &[u8]) -> Result<IngestRequest, IngestRefusal> {
                 if spans.len() == MAX_INGEST_SPANS {
                     return Err(IngestRefusal::TooManySpans);
                 }
-                if let Some(span) = parse_otlp_span(span, spans.len()) {
+                if let Some(span) = parse_otlp_span(span, spans.len(), secrets, budget)? {
                     spans.push((agent.clone(), span));
                 }
             }
@@ -2497,7 +2767,6 @@ fn store_otlp_request(
     let Some(mut conn) = get_db_conn(state) else {
         return unavailable();
     };
-    init_sqlite_audit_table(&conn);
     let budget = state.limits.ingest_budget;
     let Ok(tx) = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate) else {
         return unavailable();
@@ -2510,10 +2779,7 @@ fn store_otlp_request(
         // Other writers wait behind this transaction: over its budget it is given up (dropping
         // it rolls it back), so the request is stored whole or not at all.
         if started.elapsed() >= budget {
-            return json_response(
-                StatusCode::SERVICE_UNAVAILABLE,
-                json!({"ok": false, "error": "Storing the request took too long and nothing was stored; send fewer spans in a request"}),
-            );
+            return ingest_over_budget();
         }
         match store_otlp_span(&tx, agent, tenant, system_admin, span, &mut tally) {
             Ok(true) => ingested += 1,
@@ -2764,6 +3030,7 @@ pub async fn handle_request(
         }
     };
 
+    let body = RequestBody::new(body_bytes);
     if session_route {
         if let Some(response) = sessions::handle(
             &state,
@@ -2772,7 +3039,7 @@ pub async fn handle_request(
             &path,
             &uri_query,
             &headers,
-            body_bytes.clone(),
+            body.session(),
         )
         .await
         {
@@ -2781,13 +3048,13 @@ pub async fn handle_request(
     }
 
     if path == "/api/decide" && method == Method::POST {
-        return Ok(decide(&state, &auth, &body_bytes).await);
+        return Ok(decide(&state, &auth, &body).await);
     }
     if path == "/api/otel/v1/traces" || path == "/api/public/otel/v1/traces" {
-        return Ok(ingest_otlp(&state, &auth, &method, body_bytes).await);
+        return Ok(ingest_otlp(&state, &auth, &method, body.otlp()).await);
     }
     if path == "/api/chat" && method == Method::POST {
-        return chat(state, auth, body_bytes).await;
+        return chat(state, auth, body).await;
     }
     // Every other route is synchronous and reads or writes the database, so it runs on the
     // database threads: a route that writes on the write thread, behind the writes before it.
@@ -2824,7 +3091,7 @@ pub async fn handle_request(
         move || {
             let (tenant_place, place) = read_place.unzip();
             let response = with_read_deadline(deadline, || {
-                match database_routes(state, auth, method, path, uri_query, body_bytes) {
+                match database_routes(state, auth, method, path, uri_query, body) {
                     Ok(response) => response,
                     Err(never) => match never {},
                 }
@@ -2887,6 +3154,57 @@ fn unreadable() -> ApiResponse {
     )
 }
 
+/// The rows of `sql` (one JSON value of each): every row is read or the error is returned.
+fn query_rows(
+    conn: &Connection,
+    sql: &str,
+    params: impl rusqlite::Params,
+    row: impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<Value>,
+) -> rusqlite::Result<Vec<Value>> {
+    conn.prepare(sql)?.query_map(params, row)?.collect()
+}
+
+/// [`query_rows`] of a list of the run log, from `table`: at most [`MAX_LISTED_ROWS`] rows, and
+/// whether there are more. A database no run has written has no such table, and lists nothing.
+fn run_log_rows(
+    conn: &Connection,
+    table: &str,
+    sql: &str,
+    params: impl rusqlite::Params,
+    row: impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<Value>,
+) -> rusqlite::Result<(Vec<Value>, bool)> {
+    if !has_table(conn, table)? {
+        return Ok((Vec::new(), false));
+    }
+    let sql = format!("{sql} LIMIT {}", MAX_LISTED_ROWS + 1);
+    let mut rows = query_rows(conn, &sql, params, row)?;
+    let more = rows.len() > MAX_LISTED_ROWS;
+    rows.truncate(MAX_LISTED_ROWS);
+    Ok((rows, more))
+}
+
+/// The blob `handle` names in the store in `folder`, and that store. Reading creates nothing: a
+/// folder that is not there holds no blob.
+fn find_blob(
+    state: &AppState,
+    folder: PathBuf,
+    handle: &str,
+) -> Option<(ish_data_plane::BlobTable, Vec<u8>)> {
+    let mut tables = state.blob_tables.lock();
+    if let Some(blobs) = tables.get(&folder) {
+        if let Some(bytes) = blobs.get(handle) {
+            return Some((blobs.clone(), bytes));
+        }
+    }
+    if !folder.is_dir() {
+        return None;
+    }
+    // no payload is kept in memory: a blob that was deleted is not served
+    let blobs = ish_data_plane::BlobTable::with_cache_capacity(Some(&folder), 0);
+    tables.insert(folder, blobs.clone());
+    blobs.get(handle).map(|bytes| (blobs, bytes))
+}
+
 /// The answer when the database threads have no room for another job.
 fn busy_response() -> ApiResponse {
     json_response(
@@ -2903,7 +3221,7 @@ fn database_routes(
     method: Method,
     path: String,
     uri_query: String,
-    body_bytes: Vec<u8>,
+    body: RequestBody,
 ) -> Result<ApiResponse, Infallible> {
     if path == "/api/status" && method == Method::GET {
         if !is_system_admin(&auth) {
@@ -2912,17 +3230,15 @@ fn database_routes(
                 json!({"ok": false, "error": "System administrator access required"}),
             ));
         }
-        let db_active = get_db_conn(&state).is_some();
-        let (trace_count, span_count) = if let Some(conn) = get_db_conn(&state) {
-            let tc: i64 = conn
-                .query_row("SELECT COUNT(*) FROM traces", [], |r| r.get(0))
-                .unwrap_or(0);
-            let sc: i64 = conn
-                .query_row("SELECT COUNT(*) FROM spans", [], |r| r.get(0))
-                .unwrap_or(0);
-            (tc, sc)
-        } else {
-            (0, 0)
+        let counts = get_db_conn(&state).map(|conn| -> rusqlite::Result<(i64, i64)> {
+            let count = |sql| conn.query_row(sql, [], |row| row.get(0));
+            Ok((
+                count("SELECT COUNT(*) FROM traces")?,
+                count("SELECT COUNT(*) FROM spans")?,
+            ))
+        });
+        let Some(Ok((trace_count, span_count))) = counts else {
+            return Ok(unreadable());
         };
 
         // A quick, local operation, answered here rather than on the blocking pool, so a full
@@ -2942,7 +3258,7 @@ fn database_routes(
                 "version": env!("CARGO_PKG_VERSION"),
                 "abi_version": state.core.abi_version(),
                 "workspace": state.workspace.to_string_lossy(),
-                "db_active": db_active,
+                "db_active": true,
                 "tier": "local_control_plane",
                 "tenant": auth.tenant,
                 "role": match auth.role {
@@ -2990,10 +3306,10 @@ fn database_routes(
                 let passed=conn.query_row("SELECT COUNT(*) FROM traces WHERE lower(COALESCE(status,'')) IN ('passed','completed') AND (?1 IS NULL OR start_time>=?1) AND (?2 IS NULL OR start_time<=?2)",params![after,before],|r|r.get::<_,i64>(0))?;
                 let failed=conn.query_row("SELECT COUNT(*) FROM traces WHERE lower(COALESCE(status,'')) IN ('error','failed') AND (?1 IS NULL OR start_time>=?1) AND (?2 IS NULL OR start_time<=?2)",params![after,before],|r|r.get::<_,i64>(0))?;
                 let tokens=conn.query_row("SELECT COALESCE(SUM(MIN(MAX(CAST(COALESCE(s.tokens,CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.usage.total_tokens') AS INTEGER),CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.total_tokens') AS INTEGER)) AS INTEGER),0),1000000000)),0) FROM spans s JOIN traces t USING(trace_id) WHERE (?1 IS NULL OR t.start_time>=?1) AND (?2 IS NULL OR t.start_time<=?2)",params![after,before],|r|r.get::<_,i64>(0))?.max(0) as u64;
-                let cost=conn.query_row("SELECT COALESCE(SUM(MIN(MAX(CAST(COALESCE(CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.cost_usd') AS REAL),CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.estimated_cost_usd') AS REAL),CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.usage.estimated_cost_usd') AS REAL)) AS REAL),0),1e15)),0) FROM spans s JOIN traces t USING(trace_id) WHERE (?1 IS NULL OR t.start_time>=?1) AND (?2 IS NULL OR t.start_time<=?2)",params![after,before],|r|r.get::<_,f64>(0))?;
+                let cost=conn.query_row(concat!("SELECT COALESCE(SUM(", span_cost!(), "),0) FROM spans s JOIN traces t USING(trace_id) WHERE (?1 IS NULL OR t.start_time>=?1) AND (?2 IS NULL OR t.start_time<=?2)"),params![after,before],|r|r.get::<_,f64>(0))?;
                 let usage=conn.query_row("SELECT COALESCE(SUM(MIN(MAX(CAST(CAST(COALESCE(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.prompt_tokens'),json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.usage.prompt_tokens')) AS INTEGER) AS INTEGER),0),1000000000)),0),COALESCE(SUM(MIN(MAX(CAST(CAST(COALESCE(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.completion_tokens'),json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.usage.completion_tokens')) AS INTEGER) AS INTEGER),0),1000000000)),0),COALESCE(SUM(MIN(MAX(CAST(CAST(COALESCE(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.cached_prompt_tokens'),json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.usage.cached_prompt_tokens')) AS INTEGER) AS INTEGER),0),1000000000)),0),COALESCE(SUM(MIN(MAX(CAST(CAST(COALESCE(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.reasoning_tokens'),json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.usage.reasoning_tokens')) AS INTEGER) AS INTEGER),0),1000000000)),0) FROM spans s JOIN traces t USING(trace_id) WHERE (?1 IS NULL OR t.start_time>=?1) AND (?2 IS NULL OR t.start_time<=?2)",params![after,before],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,i64>(2)?,r.get::<_,i64>(3)?)))?;
-                let models=conn.prepare("SELECT CAST(COALESCE(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.model'),json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.usage.model'),'unknown') AS TEXT),SUM(MIN(MAX(CAST(COALESCE(s.tokens,CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.usage.total_tokens') AS INTEGER),CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.total_tokens') AS INTEGER),0) AS INTEGER),0),1000000000)),SUM(MIN(MAX(CAST(COALESCE(CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.cost_usd') AS REAL),CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.usage.estimated_cost_usd') AS REAL),0) AS REAL),0),1e15)) FROM spans s JOIN traces t USING(trace_id) WHERE (?1 IS NULL OR t.start_time>=?1) AND (?2 IS NULL OR t.start_time<=?2) GROUP BY 1 ORDER BY 2 DESC")?.query_map(params![after,before],|r|Ok(json!({"model":r.get::<_,String>(0)?,"tokens":r.get::<_,i64>(1)?,"cost_usd":r.get::<_,f64>(2)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
-                let agents=conn.prepare("WITH per_trace AS (SELECT t.trace_id,COALESCE(t.agent_name,'unknown') agent,lower(COALESCE(t.status,'')) status,MIN(MAX(COALESCE(t.end_time-t.start_time,0)*1000,0),1e15) latency,COALESCE(SUM(MIN(MAX(CAST(COALESCE(s.tokens,CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.usage.total_tokens') AS INTEGER),CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.total_tokens') AS INTEGER),0) AS INTEGER),0),1000000000)),0) tokens,COALESCE(SUM(MIN(MAX(CAST(COALESCE(CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.cost_usd') AS REAL),CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.estimated_cost_usd') AS REAL),CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.usage.estimated_cost_usd') AS REAL),0) AS REAL),0),1e15)),0) cost FROM traces t LEFT JOIN spans s USING(trace_id) WHERE (?1 IS NULL OR t.start_time>=?1) AND (?2 IS NULL OR t.start_time<=?2) GROUP BY t.trace_id) SELECT agent,COUNT(*),SUM(CASE WHEN status IN ('passed','completed') THEN 1 ELSE 0 END),SUM(CASE WHEN status IN ('failed','error') THEN 1 ELSE 0 END),AVG(latency),SUM(tokens),SUM(cost) FROM per_trace GROUP BY agent ORDER BY COUNT(*) DESC")?.query_map(params![after,before],|r|Ok(json!({"agent_name":r.get::<_,String>(0)?,"traces":r.get::<_,i64>(1)?,"passed":r.get::<_,i64>(2)?,"failed":r.get::<_,i64>(3)?,"mean_latency_ms":r.get::<_,f64>(4)?,"tokens":r.get::<_,i64>(5)?,"cost_usd":r.get::<_,f64>(6)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                let models=conn.prepare(concat!("SELECT CAST(COALESCE(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.model'),json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.usage.model'),'unknown') AS TEXT),SUM(MIN(MAX(CAST(COALESCE(s.tokens,CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.usage.total_tokens') AS INTEGER),CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.total_tokens') AS INTEGER),0) AS INTEGER),0),1000000000)),SUM(", span_cost!(), ") FROM spans s JOIN traces t USING(trace_id) WHERE (?1 IS NULL OR t.start_time>=?1) AND (?2 IS NULL OR t.start_time<=?2) GROUP BY 1 ORDER BY 2 DESC"))?.query_map(params![after,before],|r|Ok(json!({"model":r.get::<_,String>(0)?,"tokens":r.get::<_,i64>(1)?,"cost_usd":r.get::<_,f64>(2)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                let agents=conn.prepare(concat!("WITH per_trace AS (SELECT t.trace_id,COALESCE(t.agent_name,'unknown') agent,lower(COALESCE(t.status,'')) status,MIN(MAX(COALESCE(t.end_time-t.start_time,0)*1000,0),1e15) latency,COALESCE(SUM(MIN(MAX(CAST(COALESCE(s.tokens,CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.usage.total_tokens') AS INTEGER),CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.total_tokens') AS INTEGER),0) AS INTEGER),0),1000000000)),0) tokens,COALESCE(SUM(", span_cost!(), "),0) cost FROM traces t LEFT JOIN spans s USING(trace_id) WHERE (?1 IS NULL OR t.start_time>=?1) AND (?2 IS NULL OR t.start_time<=?2) GROUP BY t.trace_id) SELECT agent,COUNT(*),SUM(CASE WHEN status IN ('passed','completed') THEN 1 ELSE 0 END),SUM(CASE WHEN status IN ('failed','error') THEN 1 ELSE 0 END),AVG(latency),SUM(tokens),SUM(cost) FROM per_trace GROUP BY agent ORDER BY COUNT(*) DESC"))?.query_map(params![after,before],|r|Ok(json!({"agent_name":r.get::<_,String>(0)?,"traces":r.get::<_,i64>(1)?,"passed":r.get::<_,i64>(2)?,"failed":r.get::<_,i64>(3)?,"mean_latency_ms":r.get::<_,f64>(4)?,"tokens":r.get::<_,i64>(5)?,"cost_usd":r.get::<_,f64>(6)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
                 let volume=conn.prepare("SELECT CAST(MIN(MAX(start_time,0),1e12)/3600 AS INTEGER)*3600,COUNT(*),COALESCE(SUM((SELECT SUM(MIN(MAX(CAST(COALESCE(s.tokens,CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.usage.total_tokens') AS INTEGER),CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.total_tokens') AS INTEGER),0) AS INTEGER),0),1000000000)) FROM spans s WHERE s.trace_id=t.trace_id)),0) FROM traces t WHERE start_time IS NOT NULL AND (?1 IS NULL OR start_time>=?1) AND (?2 IS NULL OR start_time<=?2) GROUP BY 1 ORDER BY 1")?.query_map(params![after,before],|r|Ok(json!({"bucket_start":r.get::<_,i64>(0)?,"traces":r.get::<_,i64>(1)?,"tokens":r.get::<_,i64>(2)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
                 let scores=conn.prepare("SELECT COALESCE(t.agent_name,'unknown'),COUNT(*),AVG(sc.value) FROM studio_scores sc JOIN traces t USING(trace_id) WHERE (?1 IS NULL OR t.start_time>=?1) AND (?2 IS NULL OR t.start_time<=?2) GROUP BY 1 ORDER BY 2 DESC")?.query_map(params![after,before],|r|Ok(json!({"agent_name":r.get::<_,String>(0)?,"score_count":r.get::<_,i64>(1)?,"mean_score":r.get::<_,Option<f64>>(2)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
                 Ok((tokens, traces, passed, failed, cost, usage, models, agents, volume, scores))
@@ -3065,11 +3381,11 @@ fn database_routes(
                 json!({"ok":false,"error":"System administrator access required"}),
             ));
         }
-        let keys = if let Some(conn) = get_db_conn(&state) {
-            let mut s=conn.prepare("SELECT substr(key_hash,1,12),tenant,role,name,created_at FROM issued_api_keys ORDER BY created_at DESC").ok();
-            s.as_mut().and_then(|s|s.query_map([],|r|Ok(json!({"key_hash_prefix":r.get::<_,String>(0)?,"tenant":r.get::<_,String>(1)?,"role":r.get::<_,String>(2)?,"name":r.get::<_,String>(3)?,"created_at":r.get::<_,f64>(4)?,"active":r.get::<_,String>(1)?!="default"}))).ok().map(|rows|rows.flatten().collect::<Vec<_>>())).unwrap_or_default()
-        } else {
-            Vec::new()
+        let keys = get_db_conn(&state).map(|conn| {
+            query_rows(&conn, "SELECT substr(key_hash,1,12),tenant,role,name,created_at FROM issued_api_keys ORDER BY created_at DESC", [], |r|Ok(json!({"key_hash_prefix":r.get::<_,String>(0)?,"tenant":r.get::<_,String>(1)?,"role":r.get::<_,String>(2)?,"name":r.get::<_,String>(3)?,"created_at":r.get::<_,f64>(4)?,"active":r.get::<_,String>(1)?!="default"})))
+        });
+        let Some(Ok(keys)) = keys else {
+            return Ok(unreadable());
         };
         return Ok(json_response(
             StatusCode::OK,
@@ -3101,7 +3417,10 @@ fn database_routes(
             ));
         }
         let id = decoded_path_segment(&path, "/api/skills/", "/rollback");
-        let val: Value = serde_json::from_slice(&body_bytes).unwrap_or(json!({}));
+        let val = match body.object(&["revision_id"]) {
+            Ok(val) => val,
+            Err(refused) => return Ok(*refused),
+        };
         let revision = val.get("revision_id").and_then(Value::as_str).unwrap_or("");
         let mut restored = None;
         let outcome = audited_change(&state, "SKILL_ROLLED_BACK", |tx| {
@@ -3157,41 +3476,24 @@ fn database_routes(
         }
         let id_from_path = decoded_path_segment(&path, "/api/skills/", "");
         if method == Method::DELETE {
-            let Some(conn) = get_db_conn(&state) else {
-                return Ok(json_response(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    json!({"ok":false,"error":"Database unavailable"}),
-                ));
-            };
-            if !append_persistent_audit_event(
-                &state,
-                "SKILL_DELETED",
-                json!({"id":id_from_path,"tenant":auth.tenant}),
-            ) {
-                return Ok(json_response(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    json!({"ok":false,"error":"Audit storage unavailable"}),
-                ));
-            }
-            conn.execute(
-                "DELETE FROM studio_skills WHERE id=?1",
-                [id_from_path.as_str()],
-            )
-            .ok();
-            state.skills.write().remove(&id_from_path);
-            return Ok(json_response(
-                StatusCode::OK,
-                json!({"ok":true,"id":id_from_path}),
-            ));
+            let outcome = audited_change(&state, "SKILL_DELETED", |tx| {
+                tx.execute(
+                    "DELETE FROM studio_skills WHERE id=?1",
+                    [id_from_path.as_str()],
+                )?;
+                Ok(json!({"id":id_from_path,"tenant":auth.tenant}))
+            });
+            return Ok(match outcome {
+                Ok(()) => {
+                    state.skills.write().remove(&id_from_path);
+                    json_response(StatusCode::OK, json!({"ok":true,"id":id_from_path}))
+                }
+                Err(refused) => refused_reply(refused),
+            });
         }
-        let val: Value = match serde_json::from_slice(&body_bytes) {
-            Ok(v) => v,
-            Err(_) => {
-                return Ok(json_response(
-                    StatusCode::BAD_REQUEST,
-                    json!({"ok":false,"error":"Invalid JSON body"}),
-                ))
-            }
+        let val = match body.object(&["id", "name", "version", "description", "prompt"]) {
+            Ok(val) => val,
+            Err(refused) => return Ok(*refused),
         };
         let id = if id_from_path.is_empty() {
             val.get("id")
@@ -3230,41 +3532,23 @@ fn database_routes(
                 .unwrap_or("")
                 .into(),
         };
-        let Some(conn) = get_db_conn(&state) else {
-            return Ok(json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"ok":false,"error":"Database unavailable"}),
-            ));
-        };
-        init_sqlite_audit_table(&conn);
-        // Recorded before anything changes: without its audit entry the skill is not saved.
-        if !append_persistent_audit_event(
-            &state,
-            "SKILL_SAVED",
-            json!({"id":id,"tenant":auth.tenant}),
-        ) {
-            return Ok(json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"ok":false,"error":"Audit storage unavailable"}),
-            ));
-        }
-        if let Some(old) = state.skills.read().get(&id).cloned() {
-            conn.execute("INSERT INTO studio_skill_revisions(revision_id,skill_id,name,version,description,prompt,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7)",params![uuid::Uuid::new_v4().to_string(),id,old.name,old.version,old.description,old.prompt,chrono::Utc::now().timestamp() as f64]).ok();
-            if val.get("version").is_none() {
-                skill.version = format!("{}+1", old.version);
+        let outcome = audited_change(&state, "SKILL_SAVED", |tx| {
+            if let Some(old) = state.skills.read().get(&id) {
+                tx.execute("INSERT INTO studio_skill_revisions(revision_id,skill_id,name,version,description,prompt,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7)",params![uuid::Uuid::new_v4().to_string(),id,old.name,old.version,old.description,old.prompt,chrono::Utc::now().timestamp() as f64])?;
+                if val.get("version").is_none() {
+                    skill.version = format!("{}+1", old.version);
+                }
             }
-        }
-        if !persist_skill(&state, &skill) {
-            return Ok(json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"ok":false,"error":"Skill persistence failed"}),
-            ));
-        }
-        state.skills.write().insert(id.clone(), skill.clone());
-        return Ok(json_response(
-            StatusCode::OK,
-            json!({"ok":true,"skill":skill}),
-        ));
+            upsert_skill(tx, &skill)?;
+            Ok(json!({"id":id,"tenant":auth.tenant}))
+        });
+        return Ok(match outcome {
+            Ok(()) => {
+                state.skills.write().insert(id.clone(), skill.clone());
+                json_response(StatusCode::OK, json!({"ok":true,"skill":skill}))
+            }
+            Err(refused) => refused_reply(refused),
+        });
     }
     if path.starts_with("/api/skills/") && path.ends_with("/revisions") && method == Method::GET {
         if !is_system_admin(&auth) {
@@ -3274,11 +3558,11 @@ fn database_routes(
             ));
         }
         let id = decoded_path_segment(&path, "/api/skills/", "/revisions");
-        let revisions = if let Some(conn) = get_db_conn(&state) {
-            let mut s=conn.prepare("SELECT revision_id,version,prompt,created_at FROM studio_skill_revisions WHERE skill_id=?1 ORDER BY created_at DESC").ok();
-            s.as_mut().and_then(|s|s.query_map([id.as_str()],|r|Ok(json!({"revision_id":r.get::<_,String>(0)?,"version":r.get::<_,String>(1)?,"prompt":r.get::<_,String>(2)?,"created_at":r.get::<_,f64>(3)?}))).ok().map(|r|r.flatten().collect::<Vec<_>>())).unwrap_or_default()
-        } else {
-            Vec::new()
+        let revisions = get_db_conn(&state).map(|conn| {
+            query_rows(&conn, "SELECT revision_id,version,prompt,created_at FROM studio_skill_revisions WHERE skill_id=?1 ORDER BY created_at DESC", [id.as_str()], |r|Ok(json!({"revision_id":r.get::<_,String>(0)?,"version":r.get::<_,String>(1)?,"prompt":r.get::<_,String>(2)?,"created_at":r.get::<_,f64>(3)?})))
+        });
+        let Some(Ok(revisions)) = revisions else {
+            return Ok(unreadable());
         };
         return Ok(json_response(
             StatusCode::OK,
@@ -3293,20 +3577,9 @@ fn database_routes(
             ));
         }
 
-        let val: Value = match serde_json::from_slice(&body_bytes) {
-            Ok(value @ Value::Object(_)) => value,
-            Ok(_) => {
-                return Ok(json_response(
-                    StatusCode::BAD_REQUEST,
-                    json!({"ok": false, "error": "Request body must be a JSON object"}),
-                ))
-            }
-            Err(_) => {
-                return Ok(json_response(
-                    StatusCode::BAD_REQUEST,
-                    json!({"ok": false, "error": "Invalid JSON body"}),
-                ))
-            }
+        let val = match body.object(&["id", "content"]) {
+            Ok(val) => val,
+            Err(refused) => return Ok(*refused),
         };
         let id = val.get("id").and_then(Value::as_str).unwrap_or("");
         let content = val.get("content").and_then(Value::as_str).unwrap_or("");
@@ -3318,25 +3591,10 @@ fn database_routes(
             ));
         }
 
-        if !append_persistent_audit_event(
-            &state,
-            "SKILL_PROMPT_COMMIT_REQUESTED",
-            json!({"skill_id": id, "tenant": auth.tenant, "bytes": content.len()}),
-        ) {
-            return Ok(json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"ok": false, "error": "Audit storage is unavailable; skill update was not applied"}),
-            ));
-        }
-        let _updated_skill = {
-            // as for the blackboard: no lock is held across the database work
+        let mut committed = None;
+        let outcome = audited_change(&state, "SKILL_PROMPT_COMMIT_REQUESTED", |tx| {
             let found = state.skills.read().get(id).cloned();
-            let Some(mut skill) = found else {
-                return Ok(json_response(
-                    StatusCode::NOT_FOUND,
-                    json!({"ok": false, "error": "Unknown skill id"}),
-                ));
-            };
+            let mut skill = found.ok_or(Refused::NotFound("Unknown skill id"))?;
             skill.prompt = content.to_string();
             let rev_num: u32 = skill
                 .version
@@ -3346,20 +3604,22 @@ fn database_routes(
                 .and_then(|n| n.parse().ok())
                 .unwrap_or(0);
             skill.version = format!("v1.0.{}", rev_num.saturating_add(1));
-            if !persist_skill(&state, &skill) {
-                return Ok(json_response(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    json!({"ok": false, "error": "Failed to persist skill update"}),
-                ));
+            upsert_skill(tx, &skill)?;
+            committed = Some(skill);
+            Ok(json!({"skill_id": id, "tenant": auth.tenant, "bytes": content.len()}))
+        });
+        return Ok(match outcome {
+            Ok(()) => {
+                if let Some(skill) = committed {
+                    state.skills.write().insert(id.to_string(), skill);
+                }
+                json_response(
+                    StatusCode::OK,
+                    json!({"ok": true, "id": id, "action": "committed"}),
+                )
             }
-            state.skills.write().insert(id.to_string(), skill.clone());
-            skill
-        };
-
-        return Ok(json_response(
-            StatusCode::OK,
-            json!({"ok": true, "id": id, "action": "committed"}),
-        ));
+            Err(refused) => refused_reply(refused),
+        });
     }
 
     if path == "/api/audit" && method == Method::GET {
@@ -3464,20 +3724,9 @@ fn database_routes(
             ));
         }
 
-        let val: Value = match serde_json::from_slice(&body_bytes) {
-            Ok(value @ Value::Object(_)) => value,
-            Ok(_) => {
-                return Ok(json_response(
-                    StatusCode::BAD_REQUEST,
-                    json!({"ok": false, "error": "Request body must be a JSON object"}),
-                ))
-            }
-            Err(_) => {
-                return Ok(json_response(
-                    StatusCode::BAD_REQUEST,
-                    json!({"ok": false, "error": "Invalid JSON body"}),
-                ))
-            }
+        let val = match body.object(&["tenant", "req_per_min"]) {
+            Ok(val) => val,
+            Err(refused) => return Ok(*refused),
         };
         let tenant = match val.get("tenant").and_then(Value::as_str) {
             Some(t) if !t.trim().is_empty() => t.trim().to_string(),
@@ -3499,31 +3748,18 @@ fn database_routes(
             }
         };
 
-        if !append_persistent_audit_event(
-            &state,
-            "TENANT_QUOTA_CHANGE_REQUESTED",
-            json!({"configured_by": auth.key_prefix, "target_tenant": tenant, "new_req_per_min": req_per_min}),
-        ) {
-            return Ok(json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"ok": false, "error": "Audit storage is unavailable; quota update was not applied"}),
-            ));
-        }
-
         // Persist before exposing the updated in-memory quota.
-        let Some(conn) = get_db_conn(&state) else {
-            return Ok(json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"ok": false, "error": "Unable to open quota database"}),
-            ));
-        };
-        init_sqlite_audit_table(&conn);
-        let now = chrono::Utc::now().timestamp() as f64;
-        if conn.execute(
-            "INSERT INTO tenant_quotas (tenant, req_per_min, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(tenant) DO UPDATE SET req_per_min = ?2, updated_at = ?3",
-            params![tenant, req_per_min as i64, now],
-        ).is_err() {
-            return Ok(json_response(StatusCode::INTERNAL_SERVER_ERROR, json!({"ok": false, "error": "Quota request was audited but could not be persisted"})));
+        let outcome = audited_change(&state, "TENANT_QUOTA_CHANGE_REQUESTED", |tx| {
+            tx.execute(
+                "INSERT INTO tenant_quotas (tenant, req_per_min, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(tenant) DO UPDATE SET req_per_min = ?2, updated_at = ?3",
+                params![tenant, req_per_min as i64, chrono::Utc::now().timestamp() as f64],
+            )?;
+            Ok(
+                json!({"configured_by": auth.key_prefix, "target_tenant": tenant, "new_req_per_min": req_per_min}),
+            )
+        });
+        if let Err(refused) = outcome {
+            return Ok(refused_reply(refused));
         }
 
         // Update in-memory state
@@ -3551,20 +3787,9 @@ fn database_routes(
             ));
         }
 
-        let val: Value = match serde_json::from_slice(&body_bytes) {
-            Ok(value @ Value::Object(_)) => value,
-            Ok(_) => {
-                return Ok(json_response(
-                    StatusCode::BAD_REQUEST,
-                    json!({"ok": false, "error": "Request body must be a JSON object"}),
-                ))
-            }
-            Err(_) => {
-                return Ok(json_response(
-                    StatusCode::BAD_REQUEST,
-                    json!({"ok": false, "error": "Invalid JSON body"}),
-                ))
-            }
+        let val = match body.object(&["name", "role", "tenant"]) {
+            Ok(val) => val,
+            Err(refused) => return Ok(*refused),
         };
         let name = val.get("name").and_then(Value::as_str).unwrap_or("api_key");
         let role_str = val
@@ -3601,21 +3826,17 @@ fn database_routes(
         hasher.update(new_key.as_bytes());
         let hash = hex::encode(hasher.finalize());
 
-        if !append_persistent_audit_event(
-            &state,
-            "API_KEY_ISSUE_REQUESTED",
-            json!({"name": name, "tenant": tenant, "role": role_str, "key_hash_prefix": &hash[..12]}),
-        ) {
-            return Ok(json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"ok": false, "error": "Audit storage is unavailable; API key was not issued"}),
-            ));
-        }
-        if !persist_api_key(&state, &hash, &tenant, role_str, name) {
-            return Ok(json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"ok": false, "error": "Failed to persist API key"}),
-            ));
+        let outcome = audited_change(&state, "API_KEY_ISSUE_REQUESTED", |tx| {
+            tx.execute(
+                "INSERT INTO issued_api_keys (key_hash,tenant,role,name,created_at) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(key_hash) DO UPDATE SET tenant=?2,role=?3,name=?4",
+                params![hash, tenant, role_str, name, chrono::Utc::now().timestamp() as f64],
+            )?;
+            Ok(
+                json!({"name": name, "tenant": tenant, "role": role_str, "key_hash_prefix": &hash[..12]}),
+            )
+        });
+        if let Err(refused) = outcome {
+            return Ok(refused_reply(refused));
         }
         state
             .api_keys
@@ -3636,7 +3857,6 @@ fn database_routes(
         }
         let scope = trace_scope(&auth);
         if let Some(conn) = get_db_conn(&state) {
-            init_sqlite_audit_table(&conn);
             let query = uri_query.as_str();
             let params = parse_query(query);
             let limit = params
@@ -3689,7 +3909,7 @@ fn database_routes(
                 return Ok(unreadable());
             };
             let order = match sort { "duration"=>"(COALESCE(end_time-start_time,0)) DESC", "tokens"=>"(SELECT COALESCE(SUM(MIN(MAX(CAST(COALESCE(tokens,json_extract(CASE WHEN json_valid(output_json) THEN output_json END,'$.usage.total_tokens'),json_extract(CASE WHEN json_valid(output_json) THEN output_json END,'$.total_tokens'),0) AS INTEGER),0),1000000000)),0) FROM spans s WHERE s.trace_id=traces.trace_id) DESC", _=>"start_time DESC" };
-            let mut stmt = match conn.prepare(&format!("SELECT trace_id, agent_name, substr(input_prompt,1,{TRACE_LIST_PROMPT_CHARS}), start_time, end_time, status, (SELECT COUNT(*) FROM spans s WHERE s.trace_id=traces.trace_id), COALESCE((SELECT SUM(MIN(MAX(CAST(COALESCE(tokens,json_extract(CASE WHEN json_valid(output_json) THEN output_json END,'$.usage.total_tokens'),json_extract(CASE WHEN json_valid(output_json) THEN output_json END,'$.total_tokens'),0) AS INTEGER),0),1000000000)) FROM spans s WHERE s.trace_id=traces.trace_id),0), (SELECT substr(output,1,{TRACE_PREVIEW_CHARS}) FROM spans s WHERE s.trace_id=traces.trace_id ORDER BY duration_ms DESC LIMIT 1), (SELECT COUNT(*) FROM spans s WHERE s.trace_id=traces.trace_id AND lower(COALESCE(entity_type,''))='model'), (SELECT COUNT(*) FROM spans s WHERE s.trace_id=traces.trace_id AND lower(COALESCE(entity_type,''))='tool'), COALESCE((SELECT SUM(MIN(MAX(CAST(COALESCE(cost_usd,json_extract(CASE WHEN json_valid(output_json) THEN output_json END,'$.cost_usd'),json_extract(CASE WHEN json_valid(output_json) THEN output_json END,'$.estimated_cost_usd'),json_extract(CASE WHEN json_valid(output_json) THEN output_json END,'$.usage.estimated_cost_usd')) AS REAL),0),1e15)) FROM spans s WHERE s.trace_id=traces.trace_id),0) FROM traces WHERE {where_sql} AND (?9='' OR start_time < (SELECT start_time FROM traces WHERE trace_id=?9 AND (?8 IS NULL OR tenant=?8))) ORDER BY {order} LIMIT ?10 OFFSET ?11")) {
+            let mut stmt = match conn.prepare(&format!("SELECT trace_id, agent_name, substr(input_prompt,1,{TRACE_LIST_PROMPT_CHARS}), start_time, end_time, status, (SELECT COUNT(*) FROM spans s WHERE s.trace_id=traces.trace_id), COALESCE((SELECT SUM(MIN(MAX(CAST(COALESCE(tokens,json_extract(CASE WHEN json_valid(output_json) THEN output_json END,'$.usage.total_tokens'),json_extract(CASE WHEN json_valid(output_json) THEN output_json END,'$.total_tokens'),0) AS INTEGER),0),1000000000)) FROM spans s WHERE s.trace_id=traces.trace_id),0), (SELECT substr(output,1,{TRACE_PREVIEW_CHARS}) FROM spans s WHERE s.trace_id=traces.trace_id ORDER BY duration_ms DESC LIMIT 1), (SELECT COUNT(*) FROM spans s WHERE s.trace_id=traces.trace_id AND lower(COALESCE(entity_type,''))='model'), (SELECT COUNT(*) FROM spans s WHERE s.trace_id=traces.trace_id AND lower(COALESCE(entity_type,''))='tool'), COALESCE((SELECT SUM({cost}) FROM spans s WHERE s.trace_id=traces.trace_id),0) FROM traces WHERE {where_sql} AND (?9='' OR start_time < (SELECT start_time FROM traces WHERE trace_id=?9 AND (?8 IS NULL OR tenant=?8))) ORDER BY {order} LIMIT ?10 OFFSET ?11", cost = span_cost!())) {
                 Ok(stmt) => stmt,
                 Err(_) => return Ok(unreadable()),
             };
@@ -3735,14 +3955,9 @@ fn database_routes(
             ));
         }
         let trace_id = decoded_path_segment(&path, "/api/traces/", "/scores");
-        let val: Value = match serde_json::from_slice(&body_bytes) {
-            Ok(v) => v,
-            Err(_) => {
-                return Ok(json_response(
-                    StatusCode::BAD_REQUEST,
-                    json!({"ok":false,"error":"Invalid JSON body"}),
-                ))
-            }
+        let val = match body.object(&["name", "value", "comment", "source"]) {
+            Ok(val) => val,
+            Err(refused) => return Ok(*refused),
         };
         let name = val.get("name").and_then(Value::as_str).unwrap_or("");
         let score_value = val.get("value");
@@ -3760,45 +3975,36 @@ fn database_routes(
                 json!({"ok":false,"error":"name and numeric or boolean value are required"}),
             ));
         }
-        if let Some(conn) = get_db_conn(&state) {
-            init_sqlite_audit_table(&conn);
-            let Ok(exists) = conn.query_row(
+        let id = uuid::Uuid::new_v4().to_string();
+        let comment = val.get("comment").and_then(Value::as_str).unwrap_or("");
+        let source = match val.get("source") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(source)) => Some(source.as_str()),
+            Some(_) => {
+                return Ok(json_response(
+                    StatusCode::BAD_REQUEST,
+                    json!({"ok":false,"error":"source must be a string"}),
+                ));
+            }
+        };
+        let value_json =
+            serde_json::to_string(score_value.unwrap()).unwrap_or_else(|_| "null".into());
+        let outcome = audited_change(&state, "TRACE_SCORED", |tx| {
+            let exists = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM traces WHERE trace_id=?1)",
                 [trace_id.as_str()],
                 |r| r.get::<_, bool>(0),
-            ) else {
-                return Ok(json_response(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    json!({"ok":false,"error":"Database unavailable"}),
-                ));
-            };
+            )?;
             if !exists {
-                return Ok(json_response(
-                    StatusCode::NOT_FOUND,
-                    json!({"ok":false,"error":"Trace not found"}),
-                ));
+                return Err(Refused::NotFound("Trace not found"));
             }
-            let id = uuid::Uuid::new_v4().to_string();
-            let comment = val.get("comment").and_then(Value::as_str).unwrap_or("");
-            let value_json =
-                serde_json::to_string(score_value.unwrap()).unwrap_or_else(|_| "null".into());
-            // Recorded before the score is stored: without its audit entry there is no score.
-            if !append_persistent_audit_event(
-                &state,
-                "TRACE_SCORED",
-                json!({"trace_id":trace_id,"score":name,"value":score_value,"tenant":auth.tenant}),
-            ) {
-                return Ok(json_response(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    json!({"ok":false,"error":"Audit storage unavailable"}),
-                ));
-            }
-            if conn.execute("INSERT INTO studio_scores(score_id,trace_id,name,value,value_json,comment,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7)",params![id,trace_id,name,score,value_json,comment,chrono::Utc::now().timestamp() as f64]).is_ok() { return Ok(json_response(StatusCode::CREATED,json!({"ok":true,"score_id":id}))); }
-        }
-        return Ok(json_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"ok":false,"error":"Score storage unavailable"}),
-        ));
+            tx.execute("INSERT INTO studio_scores(score_id,trace_id,name,value,value_json,comment,created_at,source) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![id,trace_id,name,score,value_json,comment,chrono::Utc::now().timestamp() as f64,source])?;
+            Ok(json!({"trace_id":trace_id,"score":name,"value":score_value,"tenant":auth.tenant}))
+        });
+        return Ok(match outcome {
+            Ok(()) => json_response(StatusCode::CREATED, json!({"ok":true,"score_id":id})),
+            Err(refused) => refused_reply(refused),
+        });
     }
     if path.starts_with("/api/traces/") && path.ends_with("/scores") && method == Method::GET {
         if !may_read_traces(&auth) {
@@ -3811,7 +4017,6 @@ fn database_routes(
         let Some(conn) = get_db_conn(&state) else {
             return Ok(unreadable());
         };
-        init_sqlite_audit_table(&conn);
         // an auditor reads the scores of its own tenant's traces only
         if scope.is_some() {
             match trace_in_scope(&conn, &trace_id, scope.as_deref()) {
@@ -3826,7 +4031,9 @@ fn database_routes(
             }
         }
         let scores = conn.prepare(TRACE_SCORES_SQL).and_then(|mut statement| {
-            statement.query_map([trace_id.as_str()],|r|{let legacy=r.get::<_,Option<f64>>(2)?.map(|value|json!(value));let value=r.get::<_,Option<String>>(5)?.and_then(|raw|serde_json::from_str::<Value>(&raw).ok()).or(legacy);Ok(json!({"score_id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"value":value,"comment":r.get::<_,Option<String>>(3)?,"created_at":r.get::<_,f64>(4)?}))})?.collect::<Result<Vec<Value>, _>>()
+            statement
+                .query_map([trace_id.as_str()], trace_score)?
+                .collect::<Result<Vec<Value>, _>>()
         });
         let Ok(scores) = scores else {
             return Ok(unreadable());
@@ -3845,7 +4052,6 @@ fn database_routes(
         let trace_id = decoded_path_segment(&path, "/api/traces/", "");
         let scope = trace_scope(&auth);
         if let Some(conn) = get_db_conn(&state) {
-            init_sqlite_audit_table(&conn);
             let t_res = conn.query_row(
                 "SELECT trace_id, agent_name, input_prompt, start_time, end_time, status FROM traces WHERE trace_id = ?1 AND (?2 IS NULL OR tenant = ?2)",
                 params![trace_id.as_str(), scope],
@@ -3927,8 +4133,10 @@ fn database_routes(
                 trace_obj["span_tree"] = json!(span_tree(
                     trace_obj["spans"].as_array().unwrap_or(&Vec::new())
                 ));
-                init_sqlite_audit_table(&conn);
-                let scores = conn.prepare(TRACE_SCORES_SQL).and_then(|mut s|s.query_map([trace_id.as_str()],|r|{let legacy=r.get::<_,Option<f64>>(2)?.map(|value|json!(value));let value=r.get::<_,Option<String>>(5)?.and_then(|raw|serde_json::from_str::<Value>(&raw).ok()).or(legacy);Ok(json!({"score_id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"value":value,"comment":r.get::<_,Option<String>>(3)?,"created_at":r.get::<_,f64>(4)?}))})?.collect::<Result<Vec<Value>, _>>());
+                let scores = conn.prepare(TRACE_SCORES_SQL).and_then(|mut s| {
+                    s.query_map([trace_id.as_str()], trace_score)?
+                        .collect::<Result<Vec<Value>, _>>()
+                });
                 let Ok(scores) = scores else {
                     return Ok(unreadable());
                 };
@@ -3993,20 +4201,9 @@ fn database_routes(
             ));
         }
 
-        let val: Value = match serde_json::from_slice(&body_bytes) {
-            Ok(value @ Value::Object(_)) => value,
-            Ok(_) => {
-                return Ok(json_response(
-                    StatusCode::BAD_REQUEST,
-                    json!({"ok": false, "error": "Request body must be a JSON object"}),
-                ))
-            }
-            Err(_) => {
-                return Ok(json_response(
-                    StatusCode::BAD_REQUEST,
-                    json!({"ok": false, "error": "Invalid JSON body"}),
-                ))
-            }
+        let val = match body.object(&["key", "value", "author", "expected_rev"]) {
+            Ok(val) => val,
+            Err(refused) => return Ok(*refused),
         };
         let key = val.get("key").and_then(Value::as_str).unwrap_or("");
         let author = val
@@ -4044,21 +4241,12 @@ fn database_routes(
             revision: rev,
             timestamp: now,
         };
-        if !append_persistent_audit_event(
-            &state,
-            "BLACKBOARD_WRITE_REQUESTED",
-            json!({"key": key, "author": author, "rev": rev, "tenant": auth.tenant}),
-        ) {
-            return Ok(json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"ok": false, "error": "Audit storage is unavailable; blackboard update was not applied"}),
-            ));
-        }
-        if !persist_blackboard_entry(&state, &entry) {
-            return Ok(json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"ok": false, "error": "Failed to persist blackboard entry"}),
-            ));
+        let outcome = audited_change(&state, "BLACKBOARD_WRITE_REQUESTED", |tx| {
+            tx.execute("INSERT INTO studio_blackboard (key,author,preview,revision,timestamp) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(key) DO UPDATE SET author=excluded.author,preview=excluded.preview,revision=excluded.revision,timestamp=excluded.timestamp WHERE excluded.revision > studio_blackboard.revision", params![entry.key, entry.author, entry.preview, entry.revision as i64, entry.timestamp])?;
+            Ok(json!({"key": key, "author": author, "rev": rev, "tenant": auth.tenant}))
+        });
+        if let Err(refused) = outcome {
+            return Ok(refused_reply(refused));
         }
         state.blackboard.write().insert(key.to_string(), entry);
 
@@ -4082,40 +4270,32 @@ fn database_routes(
                 json!({"ok":false,"error":"key query parameter is required"}),
             ));
         }
-        if !append_persistent_audit_event(
-            &state,
-            "BLACKBOARD_DELETED",
-            json!({"key":key,"tenant":auth.tenant}),
-        ) {
-            return Ok(json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"ok":false,"error":"Audit storage unavailable"}),
-            ));
-        }
-        if let Some(conn) = get_db_conn(&state) {
-            conn.execute("DELETE FROM studio_blackboard WHERE key=?1", [&key])
-                .ok();
+        let outcome = audited_change(&state, "BLACKBOARD_DELETED", |tx| {
+            tx.execute("DELETE FROM studio_blackboard WHERE key=?1", [&key])?;
+            Ok(json!({"key":key,"tenant":auth.tenant}))
+        });
+        if let Err(refused) = outcome {
+            return Ok(refused_reply(refused));
         }
         state.blackboard.write().remove(&key);
         return Ok(json_response(StatusCode::OK, json!({"ok":true,"key":key})));
     }
 
     if path == "/api/policy/test-mask" && method == Method::POST {
-        let val: Value = match serde_json::from_slice(&body_bytes) {
-            Ok(value @ Value::Object(_)) => value,
-            Ok(_) => {
-                return Ok(json_response(
-                    StatusCode::BAD_REQUEST,
-                    json!({"ok": false, "error": "Request body must be a JSON object"}),
-                ))
-            }
-            Err(_) => {
-                return Ok(json_response(
-                    StatusCode::BAD_REQUEST,
-                    json!({"ok": false, "error": "Invalid JSON body"}),
-                ))
-            }
+        let val = match body.object(&["text", "patterns"]) {
+            Ok(val) => val,
+            Err(refused) => return Ok(*refused),
         };
+        // the route masks with the server's own rules and takes none of the caller's
+        let asked_patterns = val
+            .get("patterns")
+            .is_some_and(|patterns| !patterns.is_null() && *patterns != json!([]));
+        if asked_patterns {
+            return Ok(json_response(
+                StatusCode::BAD_REQUEST,
+                json!({"ok":false,"error":"`patterns` is not supported: the text is masked with the server's own rules"}),
+            ));
+        }
         let text = val.get("text").and_then(Value::as_str).unwrap_or("");
         let masker = ish_data_plane::SecretMasker::new(Vec::new());
         let masked = masker.mask(text);
@@ -4150,8 +4330,8 @@ fn database_routes(
         blob_dirs.push(state.workspace.join(".ish").join("blobs"));
         // last the user's own store (no directory named), under the home the platform names
         for directory in blob_dirs.into_iter().map(Some).chain([None]) {
-            let blobs = ish_data_plane::BlobTable::new(directory);
-            if let Some(bytes) = blobs.get(&handle) {
+            let folder = ish_data_plane::BlobTable::folder_of(directory.as_deref());
+            if let Some((blobs, bytes)) = find_blob(&state, folder, &handle) {
                 let text = String::from_utf8(bytes.clone()).ok();
                 let preview = String::from_utf8_lossy(&bytes[..bytes.len().min(512)]).into_owned();
                 let metadata = blobs.metadata(&handle);
@@ -4176,11 +4356,10 @@ fn database_routes(
             ));
         }
         let workflow = decoded_path_segment(&path, "/api/workflows/", "");
-        let rows = if let Some(conn) = get_db_conn(&state) {
-            let mut st = conn.prepare("SELECT s.snapshot_id,s.workflow_id,s.step_name,s.step_key,s.status,s.input_payload,s.output_payload,s.error,s.duration_ms,s.created_at,(SELECT COUNT(*) FROM step_snapshots prior WHERE prior.workflow_id=s.workflow_id AND prior.step_name=s.step_name AND COALESCE(prior.step_key,'')=COALESCE(s.step_key,'') AND substr(prior.snapshot_id,1,20)<>'memoized_replay_hit_' AND prior.created_at<=s.created_at),substr(s.snapshot_id,1,20)='memoized_replay_hit_' FROM step_snapshots s WHERE (?1='' OR s.workflow_id=?1) ORDER BY s.created_at DESC").ok();
-            st.as_mut()
-                .and_then(|s| {
-                    s.query_map([workflow.as_str()], |r| {
+        let Some(conn) = get_db_conn(&state) else {
+            return Ok(unreadable());
+        };
+        let steps = run_log_rows(&conn, "step_snapshots", "SELECT s.snapshot_id,s.workflow_id,s.step_name,s.step_key,s.status,s.input_payload,s.output_payload,s.error,s.duration_ms,s.created_at,(SELECT COUNT(*) FROM step_snapshots prior WHERE prior.workflow_id=s.workflow_id AND prior.step_name=s.step_name AND COALESCE(prior.step_key,'')=COALESCE(s.step_key,'') AND substr(prior.snapshot_id,1,20)<>'memoized_replay_hit_' AND prior.created_at<=s.created_at),substr(s.snapshot_id,1,20)='memoized_replay_hit_' FROM step_snapshots s WHERE (?1='' OR s.workflow_id=?1) ORDER BY s.created_at DESC", [workflow.as_str()], |r| {
                         Ok(json!({
                             "snapshot_id":r.get::<_,String>(0)?,
                             "workflow_id":r.get::<_,Option<String>>(1)?,
@@ -4195,22 +4374,14 @@ fn database_routes(
                             "attempt":r.get::<_,i64>(10)?,
                             "memoized_replay_hit":r.get::<_,bool>(11)?,
                         }))
-                    })
-                    .ok()
-                    .map(|r| r.flatten().collect::<Vec<_>>())
-                })
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        let claims = if let Some(conn) = get_db_conn(&state) {
-            conn.prepare("SELECT workflow_id,step_name,step_key,input_payload,status,output_payload,error,updated_at FROM workflow_step_claims WHERE (?1='' OR workflow_id=?1) ORDER BY updated_at DESC").ok().and_then(|mut q|q.query_map([workflow.as_str()],|r|Ok(json!({"workflow_id":r.get::<_,String>(0)?,"step_name":r.get::<_,String>(1)?,"step_key":r.get::<_,String>(2)?,"input":r.get::<_,String>(3)?,"status":r.get::<_,String>(4)?,"output":r.get::<_,Option<String>>(5)?,"error":r.get::<_,Option<String>>(6)?,"updated_at":r.get::<_,f64>(7)?}))).ok().map(|r|r.flatten().collect::<Vec<_>>())).unwrap_or_default()
-        } else {
-            Vec::new()
+});
+        let claims = run_log_rows(&conn, "workflow_step_claims", "SELECT workflow_id,step_name,step_key,input_payload,status,output_payload,error,updated_at FROM workflow_step_claims WHERE (?1='' OR workflow_id=?1) ORDER BY updated_at DESC", [workflow.as_str()], |r|Ok(json!({"workflow_id":r.get::<_,String>(0)?,"step_name":r.get::<_,String>(1)?,"step_key":r.get::<_,String>(2)?,"input":r.get::<_,String>(3)?,"status":r.get::<_,String>(4)?,"output":r.get::<_,Option<String>>(5)?,"error":r.get::<_,Option<String>>(6)?,"updated_at":r.get::<_,f64>(7)?})));
+        let (Ok((rows, more_steps)), Ok((claims, more_claims))) = (steps, claims) else {
+            return Ok(unreadable());
         };
         return Ok(json_response(
             StatusCode::OK,
-            json!({"ok":true,"workflows":rows,"steps":rows,"claims":claims}),
+            json!({"ok":true,"workflows":rows,"steps":rows,"claims":claims,"truncated":more_steps||more_claims}),
         ));
     }
     if (path == "/api/checkpoints" || path.starts_with("/api/checkpoints/"))
@@ -4223,15 +4394,15 @@ fn database_routes(
             ));
         }
         let run_id = decoded_path_segment(&path, "/api/checkpoints/", "");
-        let rows = if let Some(conn) = get_db_conn(&state) {
-            let mut s=conn.prepare("SELECT run_id,revision,sequence,status,state_json,state_sha256,updated_at FROM runner_checkpoints WHERE (?1='' OR run_id=?1) ORDER BY updated_at DESC").ok();
-            s.as_mut().and_then(|s|s.query_map([run_id],|r|Ok(json!({"run_id":r.get::<_,String>(0)?,"revision":r.get::<_,i64>(1)?,"sequence":r.get::<_,i64>(2)?,"status":r.get::<_,String>(3)?,"state":r.get::<_,String>(4)?,"state_sha256":r.get::<_,String>(5)? ,"updated_at":r.get::<_,f64>(6)?}))).ok().map(|r|r.flatten().collect::<Vec<_>>())).unwrap_or_default()
-        } else {
-            Vec::new()
+        let listed = get_db_conn(&state).map(|conn| {
+            run_log_rows(&conn, "runner_checkpoints", "SELECT run_id,revision,sequence,status,state_json,state_sha256,updated_at FROM runner_checkpoints WHERE (?1='' OR run_id=?1) ORDER BY updated_at DESC", [run_id], |r|Ok(json!({"run_id":r.get::<_,String>(0)?,"revision":r.get::<_,i64>(1)?,"sequence":r.get::<_,i64>(2)?,"status":r.get::<_,String>(3)?,"state":r.get::<_,String>(4)?,"state_sha256":r.get::<_,String>(5)? ,"updated_at":r.get::<_,f64>(6)?})))
+        });
+        let Some(Ok((rows, truncated))) = listed else {
+            return Ok(unreadable());
         };
         return Ok(json_response(
             StatusCode::OK,
-            json!({"ok":true,"checkpoints":rows}),
+            json!({"ok":true,"checkpoints":rows,"truncated":truncated}),
         ));
     }
     if path == "/api/side-effects" && method == Method::GET {
@@ -4241,15 +4412,15 @@ fn database_routes(
                 json!({"ok":false,"error":"System administrator access required"}),
             ));
         }
-        let rows = if let Some(conn) = get_db_conn(&state) {
-            let mut s=conn.prepare("SELECT intent_id,step_id,idempotency_key,tool_name,arguments_json,capability_tier,status,created_at,updated_at,result_json,error_message FROM side_effect_intents ORDER BY created_at DESC").ok();
-            s.as_mut().and_then(|s|s.query_map([],|r|Ok(json!({"intent_id":r.get::<_,String>(0)?,"step_id":r.get::<_,Option<String>>(1)?,"idempotency_key":r.get::<_,Option<String>>(2)?,"tool_name":r.get::<_,Option<String>>(3)?,"arguments":r.get::<_,Option<String>>(4)?,"capability_tier":r.get::<_,Option<String>>(5)?,"status":r.get::<_,Option<String>>(6)?,"created_at":r.get::<_,Option<f64>>(7)?,"updated_at":r.get::<_,Option<f64>>(8)?,"result":r.get::<_,Option<String>>(9)?,"error":r.get::<_,Option<String>>(10)?}))).ok().map(|r|r.flatten().collect::<Vec<_>>())).unwrap_or_default()
-        } else {
-            Vec::new()
+        let listed = get_db_conn(&state).map(|conn| {
+            run_log_rows(&conn, "side_effect_intents", "SELECT intent_id,step_id,idempotency_key,tool_name,arguments_json,capability_tier,status,created_at,updated_at,result_json,error_message FROM side_effect_intents ORDER BY created_at DESC", [], |r|Ok(json!({"intent_id":r.get::<_,String>(0)?,"step_id":r.get::<_,Option<String>>(1)?,"idempotency_key":r.get::<_,Option<String>>(2)?,"tool_name":r.get::<_,Option<String>>(3)?,"arguments":r.get::<_,Option<String>>(4)?,"capability_tier":r.get::<_,Option<String>>(5)?,"status":r.get::<_,Option<String>>(6)?,"created_at":r.get::<_,Option<f64>>(7)?,"updated_at":r.get::<_,Option<f64>>(8)?,"result":r.get::<_,Option<String>>(9)?,"error":r.get::<_,Option<String>>(10)?})))
+        });
+        let Some(Ok((rows, truncated))) = listed else {
+            return Ok(unreadable());
         };
         return Ok(json_response(
             StatusCode::OK,
-            json!({"ok":true,"intents":rows}),
+            json!({"ok":true,"intents":rows,"truncated":truncated}),
         ));
     }
     if path.starts_with("/api/side-effects/")
@@ -4263,7 +4434,10 @@ fn database_routes(
             ));
         }
         let id = decoded_path_segment(&path, "/api/side-effects/", "/reconcile");
-        let val: Value = serde_json::from_slice(&body_bytes).unwrap_or(json!({}));
+        let val = match body.object(&["status"]) {
+            Ok(val) => val,
+            Err(refused) => return Ok(*refused),
+        };
         let status = val
             .get("status")
             .and_then(Value::as_str)
@@ -4304,21 +4478,17 @@ fn database_routes(
             ));
         }
         let id = path.strip_prefix("/api/evaluations/").unwrap_or("");
-        let runs = if let Some(conn) = get_db_conn(&state) {
-            let mut st=conn.prepare("SELECT run_id,artifact_json,total,passed,failed,input_sha256,report_sha256,created_at FROM evaluation_runs WHERE (?1='' OR run_id=?1) ORDER BY created_at DESC").ok();
-            st.as_mut().and_then(|s|s.query_map([id],|r|Ok(json!({"run_id":r.get::<_,String>(0)?,"artifact":r.get::<_,String>(1)?,"total":r.get::<_,i64>(2)?,"passed":r.get::<_,i64>(3)?,"failed":r.get::<_,i64>(4)?,"input_sha256":r.get::<_,String>(5)?,"report_sha256":r.get::<_,String>(6)?,"created_at":r.get::<_,f64>(7)?}))).ok().map(|r|r.flatten().collect::<Vec<_>>())).unwrap_or_default()
-        } else {
-            Vec::new()
+        let Some(conn) = get_db_conn(&state) else {
+            return Ok(unreadable());
         };
-        let agent_metrics = if let Some(conn) = get_db_conn(&state) {
-            let sql="WITH per_trace AS (SELECT t.trace_id,COALESCE(t.agent_name,'unknown') agent,MIN(MAX(COALESCE(t.end_time-t.start_time,0)*1000,0),1e15) latency,COALESCE(SUM(MIN(MAX(CAST(COALESCE(s.tokens,CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.usage.total_tokens') AS INTEGER),CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.total_tokens') AS INTEGER),0) AS INTEGER),0),1000000000)),0) tokens,COALESCE(SUM(MIN(MAX(CAST(COALESCE(CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.cost_usd') AS REAL),CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.estimated_cost_usd') AS REAL),CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.usage.estimated_cost_usd') AS REAL),0) AS REAL),0),1e15)),0) cost FROM traces t LEFT JOIN spans s USING(trace_id) GROUP BY t.trace_id), ranked AS (SELECT *,ROW_NUMBER() OVER(PARTITION BY agent ORDER BY latency) rn,COUNT(*) OVER(PARTITION BY agent) n FROM per_trace) SELECT agent,COUNT(*),AVG(latency),MIN(CASE WHEN rn>=MAX(1,CAST(n*0.50 AS INTEGER)) THEN latency END),MIN(CASE WHEN rn>=MAX(1,CAST(n*0.95 AS INTEGER)) THEN latency END),AVG(tokens),AVG(cost) FROM ranked GROUP BY agent ORDER BY COUNT(*) DESC";
-            conn.prepare(sql).ok().and_then(|mut q|q.query_map([],|r|Ok(json!({"agent_name":r.get::<_,String>(0)?,"traces":r.get::<_,i64>(1)?,"mean_latency_ms":r.get::<_,f64>(2)?,"p50_latency_ms":r.get::<_,f64>(3)?,"p95_latency_ms":r.get::<_,f64>(4)?,"mean_tokens":r.get::<_,f64>(5)?,"mean_cost_usd":r.get::<_,f64>(6)?}))).ok().map(|r|r.flatten().collect::<Vec<_>>())).unwrap_or_default()
-        } else {
-            Vec::new()
+        let runs = run_log_rows(&conn, "evaluation_runs", "SELECT run_id,artifact_json,total,passed,failed,input_sha256,report_sha256,created_at FROM evaluation_runs WHERE (?1='' OR run_id=?1) ORDER BY created_at DESC", [id], |r|Ok(json!({"run_id":r.get::<_,String>(0)?,"artifact":r.get::<_,String>(1)?,"total":r.get::<_,i64>(2)?,"passed":r.get::<_,i64>(3)?,"failed":r.get::<_,i64>(4)?,"input_sha256":r.get::<_,String>(5)?,"report_sha256":r.get::<_,String>(6)?,"created_at":r.get::<_,f64>(7)?})));
+        let agent_metrics = query_rows(&conn, concat!("WITH per_trace AS (SELECT t.trace_id,COALESCE(t.agent_name,'unknown') agent,MIN(MAX(COALESCE(t.end_time-t.start_time,0)*1000,0),1e15) latency,COALESCE(SUM(MIN(MAX(CAST(COALESCE(s.tokens,CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.usage.total_tokens') AS INTEGER),CAST(json_extract(CASE WHEN json_valid(s.output_json) THEN s.output_json END,'$.total_tokens') AS INTEGER),0) AS INTEGER),0),1000000000)),0) tokens,COALESCE(SUM(", span_cost!(), "),0) cost FROM traces t LEFT JOIN spans s USING(trace_id) GROUP BY t.trace_id), ranked AS (SELECT *,ROW_NUMBER() OVER(PARTITION BY agent ORDER BY latency) rn,COUNT(*) OVER(PARTITION BY agent) n FROM per_trace) SELECT agent,COUNT(*),AVG(latency),MIN(CASE WHEN rn>=MAX(1,CAST(n*0.50 AS INTEGER)) THEN latency END),MIN(CASE WHEN rn>=MAX(1,CAST(n*0.95 AS INTEGER)) THEN latency END),AVG(tokens),AVG(cost) FROM ranked GROUP BY agent ORDER BY COUNT(*) DESC"), [], |r|Ok(json!({"agent_name":r.get::<_,String>(0)?,"traces":r.get::<_,i64>(1)?,"mean_latency_ms":r.get::<_,f64>(2)?,"p50_latency_ms":r.get::<_,f64>(3)?,"p95_latency_ms":r.get::<_,f64>(4)?,"mean_tokens":r.get::<_,f64>(5)?,"mean_cost_usd":r.get::<_,f64>(6)?})));
+        let (Ok((runs, truncated)), Ok(agent_metrics)) = (runs, agent_metrics) else {
+            return Ok(unreadable());
         };
         return Ok(json_response(
             StatusCode::OK,
-            json!({"ok":true,"runs":runs,"run":runs.first(),"agent_metrics":agent_metrics}),
+            json!({"ok":true,"runs":runs,"run":runs.first(),"agent_metrics":agent_metrics,"truncated":truncated}),
         ));
     }
     if path == "/api/approvals" && method == Method::GET
@@ -4331,15 +4501,15 @@ fn database_routes(
             ));
         }
         let id = decoded_path_segment(&path, "/api/approvals/", "");
-        let rows = if let Some(conn) = get_db_conn(&state) {
-            let mut st=conn.prepare("SELECT s.snapshot_id,s.payload_json,s.updated_at,s.revision,COALESCE(c.status,'pending') FROM snapshots s LEFT JOIN approval_resume_claims c USING(snapshot_id) WHERE (?1='' OR s.snapshot_id=?1) ORDER BY s.updated_at DESC").ok();
-            st.as_mut().and_then(|s|s.query_map([id.as_str()],|r|Ok(json!({"snapshot_id":r.get::<_,String>(0)?,"payload":serde_json::from_str::<Value>(&r.get::<_,String>(1)?).unwrap_or(Value::Null),"updated_at":r.get::<_,f64>(2)?,"revision":r.get::<_,i64>(3)?,"status":r.get::<_,String>(4)?}))).ok().map(|r|r.flatten().collect::<Vec<_>>())).unwrap_or_default()
-        } else {
-            Vec::new()
+        let listed = get_db_conn(&state).map(|conn| {
+            run_log_rows(&conn, "snapshots", "SELECT s.snapshot_id,s.payload_json,s.updated_at,s.revision,COALESCE(c.status,'pending') FROM snapshots s LEFT JOIN approval_resume_claims c USING(snapshot_id) WHERE (?1='' OR s.snapshot_id=?1) ORDER BY s.updated_at DESC", [id.as_str()], |r|Ok(json!({"snapshot_id":r.get::<_,String>(0)?,"payload":serde_json::from_str::<Value>(&r.get::<_,String>(1)?).unwrap_or(Value::Null),"updated_at":r.get::<_,f64>(2)?,"revision":r.get::<_,i64>(3)?,"status":r.get::<_,String>(4)?})))
+        });
+        let Some(Ok((rows, truncated))) = listed else {
+            return Ok(unreadable());
         };
         return Ok(json_response(
             StatusCode::OK,
-            json!({"ok":true,"approvals":rows,"approval":rows.first()}),
+            json!({"ok":true,"approvals":rows,"approval":rows.first(),"truncated":truncated}),
         ));
     }
     if path.starts_with("/api/approvals/") && path.ends_with("/resolve") && method == Method::POST {
@@ -4350,7 +4520,10 @@ fn database_routes(
             ));
         }
         let id = decoded_path_segment(&path, "/api/approvals/", "/resolve");
-        let val: Value = serde_json::from_slice(&body_bytes).unwrap_or(json!({}));
+        let val = match body.object(&["decision", "note"]) {
+            Ok(val) => val,
+            Err(refused) => return Ok(*refused),
+        };
         let decision = val.get("decision").and_then(Value::as_str).unwrap_or("");
         if !matches!(decision, "approve" | "reject") {
             return Ok(json_response(
@@ -4462,11 +4635,94 @@ fn database_routes(
     ))
 }
 
+/// The first member of a `/api/chat` request that cannot be read. Such a member is refused: left out, it
+/// would lift a budget or change what the run is given.
+fn unreadable_chat_member(request: &Value) -> Option<String> {
+    type Fits = fn(&Value) -> bool;
+    const LIMITS: [(&str, &str, Fits); 2] = [
+        ("max_tokens", "a non-negative integer", Value::is_u64),
+        ("max_cost_usd", "a non-negative number", |value| {
+            value.as_f64().is_some_and(|number| number >= 0.0)
+        }),
+    ];
+    const MEMBERS: [(&str, &str, Fits); 16] = [
+        ("message", "a string", Value::is_string),
+        ("input", "a string", Value::is_string),
+        ("provider", "a string", Value::is_string),
+        ("model", "a string", Value::is_string),
+        ("system_prompt", "a string", Value::is_string),
+        ("session_id", "a string", Value::is_string),
+        ("skill_id", "a string", Value::is_string),
+        ("base_url", "a string", Value::is_string),
+        ("api_key", "a string", Value::is_string),
+        ("temperature", "a number", Value::is_number),
+        ("max_turns", "a non-negative integer", Value::is_u64),
+        ("max_output_tokens", "a non-negative integer", Value::is_u64),
+        ("extra_headers", "an object of strings", |value| {
+            value
+                .as_object()
+                .is_some_and(|headers| headers.values().all(Value::is_string))
+        }),
+        ("attach_blackboard", "a boolean", Value::is_boolean),
+        ("workspace_tools", "a boolean", Value::is_boolean),
+        ("blackboard_keys", "an array of strings", |value| {
+            value
+                .as_array()
+                .is_some_and(|keys| keys.iter().all(Value::is_string))
+        }),
+    ];
+    let wrong = |object: &Value, at: &str, members: &[(&str, &str, Fits)]| {
+        members.iter().find_map(|(name, kind, fits)| {
+            let value = object.get(name).filter(|value| !value.is_null())?;
+            (!fits(value)).then(|| format!("{at}{name} must be {kind}"))
+        })
+    };
+    let budget = match request.get("budget") {
+        None | Some(Value::Null) => None,
+        Some(budget @ Value::Object(members)) => {
+            if let Some(other) = members
+                .keys()
+                .find(|name| !LIMITS.iter().any(|(limit, ..)| limit == name))
+            {
+                return Some(format!("unknown budget member '{other}'"));
+            }
+            wrong(budget, "budget.", &LIMITS)
+        }
+        Some(_) => return Some("budget must be an object".into()),
+    };
+    wrong(request, "", &MEMBERS)
+        .or_else(|| wrong(request, "", &LIMITS))
+        .or(budget)
+}
+
+/// The members of a `/api/chat` request.
+const CHAT_MEMBERS: &[&str] = &[
+    "message",
+    "input",
+    "provider",
+    "model",
+    "api_key",
+    "base_url",
+    "extra_headers",
+    "session_id",
+    "system_prompt",
+    "skill_id",
+    "workspace_tools",
+    "attach_blackboard",
+    "blackboard_keys",
+    "temperature",
+    "max_output_tokens",
+    "max_turns",
+    "max_tokens",
+    "max_cost_usd",
+    "budget",
+];
+
 /// `POST /api/chat`: one run of the Studio chat agent for a system administrator.
 async fn chat(
     state: Arc<AppState>,
     auth: AuthIdentity,
-    body_bytes: Vec<u8>,
+    body: RequestBody,
 ) -> Result<ApiResponse, Infallible> {
     if !is_system_admin(&auth) {
         return Ok(json_response(
@@ -4474,15 +4730,18 @@ async fn chat(
             json!({"ok":false,"error":"System administrator access required"}),
         ));
     }
-    let val: Value = match serde_json::from_slice(&body_bytes) {
-        Ok(v) => v,
-        Err(_) => {
-            return Ok(json_response(
-                StatusCode::BAD_REQUEST,
-                json!({"ok":false,"error":"Invalid JSON body"}),
-            ))
-        }
+    let val = match body.coded_members(CHAT_MEMBERS) {
+        Ok(members) => Value::Object(members),
+        Err(refused) => return Ok(*refused),
     };
+    if let Some(error) = unreadable_chat_member(&val) {
+        return Ok(model_request_refused(
+            StatusCode::BAD_REQUEST,
+            UiErrorCode::InvalidRequest,
+            "field",
+            error,
+        ));
+    }
     let prompt = val
         .get("message")
         .or_else(|| val.get("input"))
@@ -4547,6 +4806,13 @@ async fn chat(
                 json!({"ok":false,"error":"Supported providers: mock, openai-compatible, anthropic, gemini"}),
             ));
         }
+        // A header no request can carry is this caller's mistake, not the provider's: refused before a turn.
+        if let Err(error) = ish_models::transport::parse_gateway_headers(val.get("extra_headers")) {
+            return Ok(json_response(
+                StatusCode::BAD_REQUEST,
+                json!({"ok":false,"error":error}),
+            ));
+        }
         let config = chat_model_config(&val, normalized_provider, model_name, &key);
         match ish_models::model_backend_from_config(&config, None) {
             Ok(backend) => backend,
@@ -4565,13 +4831,25 @@ async fn chat(
         .map(str::to_owned)
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let trace = uuid::Uuid::new_v4().to_string();
+    // Refused before anything is recorded: no row is left for a trace that never began.
+    let skill = match val.get("skill_id").and_then(Value::as_str) {
+        Some(id) => match state.skills.read().get(id) {
+            Some(skill) => Some(skill.prompt.clone()),
+            None => {
+                return Ok(json_response(
+                    StatusCode::NOT_FOUND,
+                    json!({"ok":false,"error":"Selected skill was not found"}),
+                ))
+            }
+        },
+        None => None,
+    };
     // The run's log is opened and its session recorded on the write thread.
     let opened = {
         let (trace, session) = (trace.clone(), session.clone());
         db_write(&state, move |state| {
             let wal = ish_storage::wal::SqliteWalLogger::new(&db).ok()?;
             let conn = get_db_conn(state)?;
-            init_sqlite_audit_table(&conn);
             conn.execute(
                 "INSERT OR REPLACE INTO studio_trace_sessions(trace_id,session_id) VALUES(?1,?2)",
                 params![trace, session],
@@ -4616,16 +4894,9 @@ async fn chat(
         .and_then(Value::as_str)
         .unwrap_or("You are a helpful assistant.")
         .to_owned();
-    if let Some(skill_id) = val.get("skill_id").and_then(Value::as_str) {
-        if let Some(skill) = state.skills.read().get(skill_id) {
-            instructions.push_str("\n\n## Selected skill\n");
-            instructions.push_str(&skill.prompt);
-        } else {
-            return Ok(json_response(
-                StatusCode::NOT_FOUND,
-                json!({"ok":false,"error":"Selected skill was not found"}),
-            ));
-        }
+    if let Some(skill) = skill {
+        instructions.push_str("\n\n## Selected skill\n");
+        instructions.push_str(&skill);
     }
     if val.get("attach_blackboard").and_then(Value::as_bool) == Some(true)
         || val.get("blackboard_keys").is_some()
@@ -4749,7 +5020,7 @@ impl ServerHandle {
     }
 
     /// Stop accepting connections, let open connections finish for up to `timeout`, then close
-    /// the live sessions (for at most 25 s more) and return. Returns true when every connection
+    /// the live sessions (for at most 25 s more) and the session store, and return. Returns true when every connection
     /// drained in time. A handle that was already stopped returns false.
     pub fn shutdown(&mut self, timeout: Duration) -> bool {
         let Some(tx) = self.shutdown_tx.take() else {
@@ -4759,7 +5030,10 @@ impl ServerHandle {
         let drained = self
             .finished_rx
             .take()
-            .and_then(|finished| finished.recv_timeout(timeout + Duration::from_secs(1)).ok())
+            .and_then(|finished| {
+                let wait = timeout.saturating_add(Duration::from_secs(1));
+                finished.recv_timeout(wait).ok()
+            })
             .unwrap_or(false);
         if let Some(closed) = self.sessions_closed_rx.take() {
             let _ =
@@ -4965,6 +5239,7 @@ pub(crate) fn start_control_plane_resolved(
         audit_check: parking_lot::Mutex::new(None),
         audit_checks: Default::default(),
         audit_check_waiters: Default::default(),
+        blob_tables: Default::default(),
         settings,
     });
 
@@ -4976,7 +5251,6 @@ pub(crate) fn start_control_plane_resolved(
     warnings.extend(use_write_ahead_log(&conn));
     drop(conn);
 
-    // Load persisted tenant quotas from SQLite WAL
     // The tables of this release, with a copy of a database that an earlier release wrote made
     // first; then its sessions.
     let Some(mut conn) = get_db_conn(&state) else {
@@ -4984,11 +5258,8 @@ pub(crate) fn start_control_plane_resolved(
             "Unable to create or open the configured SQLite database".into(),
         ));
     };
-    ish_storage::upgrade::upgrade(&mut conn, |conn| {
-        init_sqlite_audit_table(conn);
-        Ok(())
-    })
-    .map_err(|error| ControlPlaneError::Startup(format!("The control database: {error}")))?;
+    ish_storage::upgrade::upgrade(&mut conn, init_sqlite_audit_table)
+        .map_err(|error| ControlPlaneError::Startup(format!("The control database: {error}")))?;
     drop(conn);
     let imported = store
         .import_control_database(
@@ -5005,22 +5276,11 @@ pub(crate) fn start_control_plane_resolved(
             .map(|what| Warning::new("session_not_imported", what)),
     );
 
-    if let Some(conn) = get_db_conn(&state) {
-        if let Ok(mut stmt) = conn.prepare("SELECT tenant, req_per_min FROM tenant_quotas") {
-            let rows = stmt.query_map([], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as usize))
-            });
-            if let Ok(mapped) = rows {
-                let mut q = state.tenant_quotas.write();
-                for r in mapped.flatten() {
-                    q.insert(r.0, r.1);
-                }
-            }
-        }
-    }
-
-    discover_workspace_skills(&state);
-    warnings.extend(load_persisted_control_state(&state));
+    let unreadable = |error: rusqlite::Error| {
+        ControlPlaneError::Startup(format!("The control database: {error}"))
+    };
+    warnings.extend(discover_workspace_skills(&state).map_err(unreadable)?);
+    warnings.extend(load_persisted_control_state(&state).map_err(unreadable)?);
 
     // Requests present the key trimmed (`authenticate_request`), so it is stored trimmed: a key
     // read from a file with a trailing newline still authenticates.
@@ -5093,8 +5353,11 @@ pub(crate) fn start_control_plane_resolved(
                 })
                 .await;
             });
-            let _ = sessions_closed_tx.send(());
+            // Everything that holds the session store goes before the stop is told it is over: the
+            // host may delete the folder as soon as it returns.
             drop(rt);
+            drop(sessions);
+            let _ = sessions_closed_tx.send(());
         })
         .map_err(|e| ControlPlaneError::Startup(format!("Thread error: {e}")))?;
 
@@ -5293,6 +5556,8 @@ fn test_state(
 ) -> AppState {
     if let Ok(conn) = Connection::open(workspace.join(&db_path)) {
         use_write_ahead_log(&conn);
+        // a database a test made unusable stays so
+        let _ = init_sqlite_audit_table(&conn);
     }
     let (sessions, session_factory) = sessions::in_memory_api();
     AppState {
@@ -5318,6 +5583,7 @@ fn test_state(
         audit_check: parking_lot::Mutex::new(None),
         audit_checks: Default::default(),
         audit_check_waiters: Default::default(),
+        blob_tables: Default::default(),
     }
 }
 
@@ -6222,6 +6488,16 @@ mod control_plane_lifecycle_tests {
     }
 
     #[tokio::test]
+    async fn shutdown_takes_the_longest_timeout() {
+        let root = std::env::temp_dir().join(format!("ish-shutdown-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut server = start_control_plane(config(&root), Arc::new(FixedHost)).unwrap();
+        assert!(server.shutdown(Duration::MAX));
+        assert!(!server.is_alive());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
     async fn port_zero_binds_serves_and_shuts_down_gracefully() {
         let root = std::env::temp_dir().join(format!("ish-lifecycle-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
@@ -6361,6 +6637,8 @@ mod control_plane_lifecycle_tests {
         provider.join().unwrap();
         assert_eq!(envelope["ok"], false, "{envelope}");
         assert_eq!(envelope["code"], "unclassified_error", "{envelope}");
+        // the failure is the provider's reply, not a connection that never got one
+        assert!(envelope.to_string().contains("401"), "{envelope}");
         assert_eq!(envelope["details"], json!({}), "{envelope}");
     }
 
@@ -6388,3 +6666,47 @@ mod session_tests;
 
 #[cfg(test)]
 mod hardening_tests;
+
+#[cfg(test)]
+mod chat_member_tests {
+    use super::unreadable_chat_member;
+    use serde_json::json;
+
+    #[test]
+    fn a_chat_member_that_cannot_be_read_is_named() {
+        for (request, member) in [
+            (json!({"max_tokens": 100000.0}), "max_tokens"),
+            (json!({"budget": {"max_tokens": "5"}}), "budget.max_tokens"),
+            (json!({"budget": {"max_token": 5}}), "max_token"),
+            (json!({"budget": 5}), "budget"),
+            (json!({"max_cost_usd": "1"}), "max_cost_usd"),
+            (json!({"provider": 3}), "provider"),
+            (json!({"blackboard_keys": ["a", 1]}), "blackboard_keys"),
+        ] {
+            let error = unreadable_chat_member(&request).expect("refused");
+            assert!(error.contains(member), "{member}: {error}");
+        }
+        let fine = json!({"message": "hi", "budget": {"max_cost_usd": 1}, "max_turns": null});
+        assert_eq!(unreadable_chat_member(&fine), None);
+    }
+
+    #[test]
+    fn every_chat_member_of_another_type_is_refused() {
+        // `[1]` is of no member's type.
+        for member in super::CHAT_MEMBERS {
+            let error = unreadable_chat_member(&json!({ *member: [1] }))
+                .unwrap_or_else(|| panic!("{member} is not checked"));
+            assert!(error.contains(member), "{member}: {error}");
+        }
+        assert!(unreadable_chat_member(&json!({"extra_headers": {"x-a": 1}})).is_some());
+    }
+
+    #[test]
+    fn the_headers_and_limits_of_a_chat_request_are_the_model_s() {
+        let request = json!({"extra_headers": {"x-team": "a"}, "max_output_tokens": 7});
+        assert_eq!(unreadable_chat_member(&request), None);
+        let config = super::chat_model_config(&request, "openai_chat", "m", "k");
+        assert_eq!(config["extra_headers"], json!({"x-team": "a"}));
+        assert_eq!(config["max_output_tokens"], 7);
+    }
+}

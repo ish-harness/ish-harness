@@ -1,6 +1,9 @@
 //! The response trace (`ISH_ABI_RESPONSE_TRACE_FILE`) holds the answer of a call that runs with host callbacks too: a run
 //! and the operations a host serves handlers for answer outside `ish_invoke_json`.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use std::ffi::{c_char, c_void, CStr, CString};
 
 unsafe extern "C" fn model(

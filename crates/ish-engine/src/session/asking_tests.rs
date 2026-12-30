@@ -741,7 +741,7 @@ impl ToolBackend for Bash {
             data: json!({"id": "inner", "name": "bash", "result": result}),
             ..Default::default()
         };
-        super::super::forward_child_event(&parent, event);
+        let _ = super::super::forward_child_event(&parent, event);
         Ok("done".into())
     }
     fn read_only(&self) -> bool {

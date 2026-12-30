@@ -7,16 +7,17 @@ use crate::host::{self, InvokeError};
 use crate::uerrors::error_type;
 use ish_harness::errors::Error;
 use ish_harness::types::{
-    AgentRunRequest, DataPolicyEngineCheckRequest, HostModelRequest, ModelResponse,
-    SecuritySanitizeRequest, SideEffectCapabilityTier, TraceParentFields, WalMode,
+    AgentRunRequest, DataPolicyEngineCheckRequest, EvalArtifactCase, EvalRunGetRequest,
+    EvalSuiteRequest, HostModelRequest, ModelResponse, SecuritySanitizeRequest,
+    SideEffectCapabilityTier, TraceParentFields, WalMode,
 };
 use ish_harness::{
     Agent, AgentStream, AsyncTool, BlobTable, BlobTableOptions, Cancellation, Context,
-    ContextOptions, DataPolicy, DataPolicyOptions, DocumentIndex, DocumentIndexOptions, Graph,
-    GraphOptions, Mailbox, MailboxOptions, McpServer, McpServerOptions, ModelChunks, ObjectTable,
-    ObjectTableOptions, Persistence, PersistenceOptions, Sandbox, SandboxOptions, SecretMasker,
-    SecretMaskerOptions, Security, SideEffect, Skills, Subagent, Tool, Trace, Workflow,
-    WorkflowOptions,
+    ContextOptions, DataPolicy, DataPolicyOptions, DocumentIndex, DocumentIndexOptions, Evaluation,
+    Graph, GraphOptions, Mailbox, MailboxOptions, McpServer, McpServerOptions, ModelChunks,
+    ObjectTable, ObjectTableOptions, Persistence, PersistenceOptions, Sandbox, SandboxOptions,
+    SecretMasker, SecretMaskerOptions, Security, SideEffect, Skills, Subagent, Tool, Trace,
+    Workflow, WorkflowOptions,
 };
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
@@ -322,6 +323,8 @@ pub fn kind_results(case: &Value) -> Option<(String, Value)> {
         "function_answers_later" => function_answers_later,
         "agent_borrows_context" => agent_borrows_context,
         "agent_skill_paths" => agent_skill_paths,
+        "tool_skill_catalog" => tool_skill_catalog,
+        "eval_suite_store" => eval_suite_store,
         "facade_required_positional" => facade_required_positional,
         "facade_bare_result" => facade_bare_result,
         "mailbox_path" => mailbox_path,
@@ -598,6 +601,64 @@ fn agent_skill_paths(case: &Value) -> Result<Value, InvokeError> {
     }))
 }
 
+fn tool_skill_catalog(case: &Value) -> Result<Value, InvokeError> {
+    let mut tools = Vec::new();
+    let mut catalogs = Vec::new();
+    for name in ["shut", "open"] {
+        let catalog = Skills::new()?;
+        catalog.register("deploy", "---\nname: deploy\ndescription: d\n---\nbody")?;
+        if name == "open" {
+            catalog.activate("deploy")?;
+        }
+        let tool = Tool::new(
+            name,
+            name,
+            "city: string",
+            |_arguments: Map<String, Value>, _cancel: Cancellation| Ok::<_, Error>(json!("x")),
+        );
+        tools.push(tool.requires_skill("deploy").skills(catalog.clone()));
+        catalogs.push(catalog);
+    }
+    let model = Scripted::new(None);
+    let agent = Agent::new().tools(tools).model_handler(model.function());
+    agent.run(prompt_of(case))?;
+    for catalog in catalogs {
+        catalog.close()?;
+    }
+    let offered = model.first_tools();
+    let has = |name: &str| offered.iter().any(|tool| tool == name);
+    Ok(json!({"shut_offered": has("shut"), "open_offered": has("open")}))
+}
+
+fn eval_suite_store(_case: &Value) -> Result<Value, InvokeError> {
+    let store = Persistence::new(PersistenceOptions::new().mode(WalMode::MEMORY))?;
+    let case = EvalArtifactCase::new()
+        .id("only")
+        .observed(json!({"content": "one"}))
+        .expected(json!({"expected_output_contains": "one"}));
+    let request = EvalSuiteRequest::new()
+        .persistence(store.clone())
+        .run_id("suite-1");
+    let suite = Evaluation::build_suite_with([case], request)?;
+    let stored = Evaluation::load_run_with(
+        "suite-1",
+        EvalRunGetRequest::new().persistence(store.clone()),
+    )?;
+    store.close()?;
+    let built: Vec<String> = suite
+        .cases
+        .into_iter()
+        .flatten()
+        .map(|result| result.id)
+        .collect();
+    let loaded: Vec<String> = stored
+        .into_iter()
+        .flat_map(|artifact| artifact.cases)
+        .map(|result| result.id)
+        .collect();
+    Ok(json!({"suite_case_ids": built, "stored_case_ids": loaded}))
+}
+
 fn sandbox_of(case: &Value) -> Result<Sandbox, Error> {
     let root = storage(case);
     if root.is_empty() {
@@ -763,7 +824,10 @@ fn store_warnings(case: &Value) -> Result<Value, InvokeError> {
             .database_path("control.sqlite3")
             .admin_api_key("conformance-admin-key-0123456789abcdef"),
     )?;
+    // What is read is the caller's own: the next read is whole.
+    persistence.warnings()?.clear();
     let results = json!({
+        "persistence_read_again": codes(persistence.warnings()?),
         "persistence_private": codes(private.warnings()?),
         "persistence": codes(persistence.warnings()?),
         "mailbox": codes(mailbox.warnings()?),

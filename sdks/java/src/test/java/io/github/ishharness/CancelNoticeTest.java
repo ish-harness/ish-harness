@@ -47,6 +47,36 @@ class CancelNoticeTest {
     }
   }
 
+  /** The child's part: the first of a handler's cancel callbacks throws. */
+  public static void main(String[] args) throws Exception {
+    CountDownLatch registered = new CountDownLatch(1);
+    CountDownLatch second = new CountDownLatch(1);
+    Session.Route route = (name, arguments, cancel, id) -> {
+      cancel.onCancel(() -> {
+        throw new IllegalStateException("first callback");
+      });
+      cancel.onCancel(second::countDown);
+      registered.countDown();
+      return new CompletableFuture<JsonNode>();
+    };
+    Session session = new Session(Map.of("work", route), null, true, List.of());
+    session.notify(NEVER_ISSUED, "work", "{}");
+    if (!registered.await(10, TimeUnit.SECONDS)) System.exit(1);
+    session.notify(0, "__ish_cancel", "{\"id\":" + NEVER_ISSUED + "}");
+    System.exit(second.await(10, TimeUnit.SECONDS) ? 0 : 2);
+  }
+
+  @Test
+  void aCallbackThatThrowsOnACancelNoticeIsOneWarningAndTheOthersRun() throws Exception {
+    Process process = new ProcessBuilder(java.nio.file.Path.of(System.getProperty("java.home"), "bin", "java").toString(), "--enable-native-access=ALL-UNNAMED",
+        "-XX:TieredStopAtLevel=1", "-cp", System.getProperty("java.class.path"), CancelNoticeTest.class.getName()).redirectErrorStream(true).start();
+    String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+    assertEquals(0, process.waitFor(), output);
+    List<String> warned = output.lines().filter(line -> line.contains("ish: warning: an error nobody was waiting for")).toList();
+    assertEquals(1, warned.size(), output);
+    org.junit.jupiter.api.Assertions.assertTrue(warned.get(0).contains("first callback"), output);
+  }
+
   @Test
   void aCancelNoticeDeliveredRightAfterTheRequestReachesTheHandler() throws Exception {
     CountDownLatch cancelled = new CountDownLatch(1);
@@ -137,8 +167,7 @@ class CancelNoticeTest {
   void aSlowCloseFunctionDoesNotHoldTheNotifyingThread() throws Exception {
     CountDownLatch release = new CountDownLatch(1);
     CountDownLatch closing = new CountDownLatch(1);
-    Session session = new Session(Map.of(), null, true, List.of("closed"));
-    session.onClosed(() -> {
+    Session.Route close = Routes.storageClose(() -> {
       closing.countDown();
       try {
         release.await(10, TimeUnit.SECONDS);
@@ -146,8 +175,9 @@ class CancelNoticeTest {
         Thread.currentThread().interrupt();
       }
     });
+    Session session = new Session(Map.of("__ish_storage_close", close), null, true, List.of("closed"));
     try {
-      CompletableFuture<Void> notified = CompletableFuture.runAsync(() -> session.notify(0, "closed", "{}"));
+      CompletableFuture<Void> notified = CompletableFuture.runAsync(() -> session.notify(NEVER_ISSUED, "__ish_storage_close", "{}"));
       notified.get(2, TimeUnit.SECONDS);
       assertTrue(closing.await(5, TimeUnit.SECONDS), "the close function never ran");
     } finally {

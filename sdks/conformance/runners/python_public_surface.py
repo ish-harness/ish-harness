@@ -10,8 +10,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from ish import Agent, Cancellation, Evaluation, Fleet, Graph, Model, Persistence, Tool, Workflow, types
-from ish.errors import IshError, ModelFailureError
+from ish import A2aRouter, Agent, Cancellation, Evaluation, Fleet, Graph, HttpServer, McpServer, Model, Persistence, Subagent, Tool, Workflow, errors, types
+from ish.errors import IshError, JobNotFoundError, ModelFailureError
 
 
 def _refused_with_a_wait(_case: dict) -> dict:
@@ -112,6 +112,72 @@ def _debug_text_pairs(_case: dict) -> dict:
     return {"placeholder": "<redacted>" in text, "name": "conformance-name" in text, "value": "conformance-value" in text}
 
 
+_NOT_UNICODE = "a\ud800b"
+
+
+def _failed_run(handler: Callable[..., Any], **members: Any) -> IshError | None:
+    try:
+        Agent(model_handler=handler, **members).run("x")
+    except IshError as error:
+        return error
+    return None
+
+
+def _handler_errors(_case: dict) -> dict:
+    def raising(error: Exception) -> IshError | None:
+        def fail(_request: Any, _chunks: Any) -> Any:
+            raise error
+
+        return _failed_run(fail)
+
+    class Unreadable(JobNotFoundError):
+        def __str__(self) -> str:
+            raise ValueError("no text")
+
+    class NoMessage(Exception):
+        pass
+
+    mistyped = raising(IshError("host refused", "interrupted", {"stop_reason": 7, "extra": "x"}))
+    unreadable = raising(Unreadable("", errors.JobNotFoundDetails(job_id="job-7")))
+    unnamed = raising(NoMessage())
+    return {
+        "mistyped": {"code": mistyped.code, "details": sorted({"stop_reason", "extra"} & set(mistyped.raw_details))},
+        "unreadable": {"code": unreadable.code, "job_id": unreadable.details.job_id, "named": "Unreadable" in str(unreadable)},
+        "no_message": {"named": "NoMessage" in str(unnamed)},
+    }
+
+
+def _lone_surrogate(_case: dict) -> dict:
+    def seen(error: IshError | None) -> dict:
+        return {"code": error.code, "message": str(error)}
+
+    def answer(_request: Any, _chunks: Any) -> types.ModelResponse:
+        return types.ModelResponse(content="ok")
+
+    def call_the_tool(request: Any, _chunks: Any) -> types.ModelResponse:
+        if request.messages[-1]["role"] == "tool":
+            return types.ModelResponse(content="done")
+        return types.ModelResponse(tool_calls=[types.ToolCall(id="call_1", name="look", arguments={"a": "1"})])
+
+    def request() -> IshError | None:
+        try:
+            Agent(model_handler=answer).run(_NOT_UNICODE)
+        except IshError as error:
+            return error
+        return None
+
+    def fail(_request: Any, _chunks: Any) -> Any:
+        raise ValueError(_NOT_UNICODE)
+
+    tool = Tool("look", "Looks.", "a: string", lambda _arguments, _cancellation: _NOT_UNICODE)
+    return {
+        "request": seen(request()),
+        "model_answer": seen(_failed_run(lambda _request, _chunks: types.ModelResponse(content=_NOT_UNICODE))),
+        "tool_result": seen(_failed_run(call_the_tool, tools=[tool])),
+        "handler_message": "a\ufffdb" in str(_failed_run(fail)),
+    }
+
+
 def _cancelled_calls(_case: dict) -> dict:
     def code_of(call: Any) -> str | None:
         try:
@@ -163,7 +229,63 @@ def _configuration_calls_nothing(_case: dict) -> dict:
     return {"tools": configuration.tools, "models": configuration.models, "called": before_the_run, "called_by_a_run": called}
 
 
+def _failing_storage_close(_case: dict) -> dict:
+    closes: list[int] = []
+
+    def finish() -> None:
+        closes.append(1)
+        raise OSError("disk close failed")
+
+    store = Persistence(storage=lambda _request: {}, storage_close=finish)
+    answer: dict = {}
+    try:
+        store.close()
+    except IshError as error:
+        answer = {"code": error.code, "message": str(error)}
+    try:
+        store.flush()
+    except IshError as error:
+        answer["after_close"] = error.code
+    store.close()
+    return {**answer, "closed_again": True, "close_calls": len(closes)}
+
+
+def _duplicate_function_names(_case: dict) -> dict:
+    listing = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    run = Tool("run", "Run.", "prompt: string", lambda _arguments, _cancellation: "done")
+    worker = Subagent("worker", "Works.", lambda _arguments, _cancellation: "done")
+
+    def refusal(call: Callable[[], object]) -> list | None:
+        try:
+            call()
+        except IshError as error:
+            return [error.code, str(error)]
+        return None
+
+    server = McpServer()
+    mcp = refusal(lambda: server.handle(listing, [run, run]))
+    registered = len(server.handle(listing, [run])["result"]["tools"])
+    return {"http_server": refusal(lambda: HttpServer([run, run], port=0)), "fleet": refusal(lambda: Fleet([worker, worker])),
+            "reserved_subagent": refusal(lambda: Fleet([Subagent("__ish_cancel", "Works.", lambda _arguments, _cancellation: "done")])),
+            "a2a_router": refusal(lambda: A2aRouter().send({"sender": "client", "recipient": "run", "payload": {}}, [run, run])),
+            "mcp_server": mcp, "registered_after": registered}
+
+
+def _storage_without_close(_case: dict) -> dict:
+    store = Persistence(storage=lambda _request: {})
+    store.close()
+    answer: dict = {}
+    try:
+        store.flush()
+    except IshError as error:
+        answer["after_close"] = error.code
+    store.close()
+    return {**answer, "closed_again": True}
+
+
 PROBES: dict[str, Callable[[dict], dict]] = {
+    "duplicate_function_names": _duplicate_function_names,
+    "storage_without_close": _storage_without_close,
     "refused_with_a_wait": _refused_with_a_wait,
     "fleet_store_warnings": _fleet_store_warnings,
     "run_claim": _run_claim,
@@ -171,7 +293,10 @@ PROBES: dict[str, Callable[[dict], dict]] = {
     "cancelled_calls": _cancelled_calls,
     "model_settings": _model_settings,
     "debug_text_pairs": _debug_text_pairs,
+    "handler_errors": _handler_errors,
+    "lone_surrogate": _lone_surrogate,
     "configuration_calls_nothing": _configuration_calls_nothing,
+    "failing_storage_close": _failing_storage_close,
 }
 
 

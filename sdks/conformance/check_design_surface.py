@@ -73,7 +73,7 @@ class DocRules:
 
     removed_classes: tuple  # classes that no longer exist at all, whatever the document's headings say
     client_keyed: bool  # section 6 rows are `IshClient` method names (0.2.0), checked gone from `IshClient`; 0.2.1 keys them by operation
-    methods_only: bool  # a row written as a call (`Context.storage_directory() -> str`) is a method: the lock must not declare a `@property` (0.2.1, plan D.3)
+    methods_only: bool  # a row written as a call (`Context.storage_directory() -> str`) is a method: the lock must not declare a `@property` (0.2.1)
 
 
 # 0.2.0: the client is gone. 0.2.1 adds the class that `Agent.serve_acp()` and `AgentSession` replace.
@@ -551,7 +551,7 @@ def document_names(text: str) -> tuple[list[Name], list[str]]:
 
 def symbol_pattern(text: str) -> str | None:
     """The folded pattern of a name such as `types.X.member`, `X.method(params) -> result`, `X(params)` or `X`; None for any other text."""
-    m = re.match(r"^(?:types\.|errors\.)?_?([A-Z][\w*]*|\*)(?:\.([\w*]+))?(\()?(?=[^\w*]|$)", text)
+    m = re.match(r"^(?:types\.|errors\.)?_?([A-Z][\w*]*|\*[\w*]*)(?:\.([\w*]+))?(\()?(?=[^\w*]|$)", text)
     if m is None:
         return None
     if m.group(2):

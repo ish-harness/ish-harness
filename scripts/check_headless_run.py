@@ -2,17 +2,18 @@
 """Check the outputs of one headless `ish code run` against the scripted stub model (standard library only).
 
     python3 scripts/check_headless_run.py --stdout out/stdout.json --log-dir out/logs --trajectory out/logs/trajectory.json \
-        --answer "stub answer" --tool bash --tool-output hi --exit-code 0
+        --answer "stub answer" --tool bash --tool-output ish-headless-7f3a9c-ran --exit-code 0
 
 Requires, each reported as a FAIL line:
-  * the exit code is the expected one (default 0),
+  * the exit code (--exit-code, else the file `exit-code` beside --stdout) is 0,
   * the one-line JSON result on standard output (json mode) and <log dir>/result.json are the same object, with the
     expected answer, stop_reason "end_turn", a positive turn count, the usage fields (integers) and exit_status 0,
   * the trajectory is valid ATIF-v1.7 (the public Agent Trajectory Interchange Format: only the fields that version
     defines, numbered steps, agent-only fields on agent steps, observation results that reference the step's tool
     calls, subagent references that name a trajectory embedded in `subagent_trajectories`), and is what ish writes
     for a finished run (a user step first, one result per tool call, final_metrics),
-  * the trajectory holds the named tool call and its output, and ends with the answer,
+  * the trajectory holds the named tool call, its own result is exactly the expected output (surrounding white space
+    aside), and it ends with the answer,
   * the API key (--secret, default the fake `stub-key` of scripts/headless_stub_run.sh) appears in no file the run wrote:
     standard output, the --stderr capture, the trajectory, every file under the log dir and under each --scan-dir.
 Exit status 0 only when nothing failed.
@@ -49,7 +50,7 @@ def load_json(path, problems, what):
 
 
 def check_result(result, answer, label):
-    """Problems with one JSON result object."""
+    """Problems with one JSON result value."""
     problems = []
     if not isinstance(result, dict):
         return ["%s: not a JSON object" % label]
@@ -357,17 +358,25 @@ def check_trajectory_content(doc, answer, tool, tool_output):
     for step in steps:
         if not isinstance(step, dict):
             continue
-        calls = [c for c in step.get("tool_calls") or [] if isinstance(c, dict) and c.get("function_name") == tool]
-        if calls:
-            found_call = True
-            ids = {c.get("tool_call_id") for c in calls}
-            for result in (step.get("observation") or {}).get("results") or []:
-                if result.get("source_call_id") in ids and tool_output in str(result.get("content")):
-                    found_output = True
+        calls = step.get("tool_calls")
+        ids = [c.get("tool_call_id") for c in calls if isinstance(c, dict) and c.get("function_name") == tool] \
+            if isinstance(calls, list) else []
+        if not ids:
+            continue
+        found_call = True
+        observation = step.get("observation")
+        results = observation.get("results") if isinstance(observation, dict) else None
+        for result in results if isinstance(results, list) else []:
+            if not isinstance(result, dict) or result.get("source_call_id") not in ids:
+                continue
+            # the whole result: a text that only mentions the output, such as an error that repeats the command, is not it
+            content = result.get("content")
+            if isinstance(content, str) and content.strip() == tool_output:
+                found_output = True
     if not found_call:
         problems.append("trajectory: no %r tool call" % tool)
     elif not found_output:
-        problems.append("trajectory: the %r call has no output containing %r" % (tool, tool_output))
+        problems.append("trajectory: no result of a %r call is %r" % (tool, tool_output))
     last = steps[-1] if steps and isinstance(steps[-1], dict) else {}
     if last.get("source") != "agent" or last.get("message") != answer:
         problems.append("trajectory: the last step must be the agent's answer %r" % answer)
@@ -408,30 +417,43 @@ def main(argv=None):
     parser.add_argument("--trajectory", required=True)
     parser.add_argument("--answer", required=True)
     parser.add_argument("--tool", required=True, help="function name the trajectory must hold a call to")
-    parser.add_argument("--tool-output", required=True, help="text the tool call's output must contain")
-    parser.add_argument("--exit-code", type=int, default=None, help="the run's exit code (checked against 0)")
+    parser.add_argument("--tool-output", required=True, help="what the tool call's result must be")
+    parser.add_argument("--exit-code", type=int, default=None,
+                        help="the run's exit code (checked against 0; default: read from `exit-code` beside --stdout)")
     parser.add_argument("--stderr", help="file holding the run's standard error (searched for the API key)")
     parser.add_argument("--secret", action="append", help="API key that must appear in no output file (repeatable; default %s)" % STUB_KEY)
     parser.add_argument("--scan-dir", action="append", default=[], help="another folder whose files are searched for the API key (repeatable)")
     args = parser.parse_args(argv)
 
     problems = []
-    if args.exit_code is not None and args.exit_code != 0:
-        problems.append("exit code is %d, expected 0" % args.exit_code)
+    exit_code = args.exit_code
+    if exit_code is None:
+        recorded = pathlib.Path(args.stdout).with_name("exit-code")
+        try:
+            exit_code = int(recorded.read_text().strip())
+        except (OSError, ValueError) as error:
+            problems.append("exit code unknown: give --exit-code, or record it in %s (%s)" % (recorded, error))
+    if exit_code is not None and exit_code != 0:
+        problems.append("exit code is %d, expected 0" % exit_code)
     raw = pathlib.Path(args.stdout).read_text() if pathlib.Path(args.stdout).is_file() else ""
     lines = raw.splitlines()
     if len(lines) != 1:
         problems.append("stdout: expected exactly one JSON line, found %d lines" % len(lines))
-    try:
-        from_stdout = json.loads(lines[0]) if lines else None
-    except ValueError as error:
-        from_stdout = None
-        problems.append("stdout: not JSON (%s)" % error)
+    results = {}
+    if lines:
+        try:
+            results["stdout result"] = json.loads(lines[0])
+        except ValueError as error:
+            problems.append("stdout: not JSON (%s)" % error)
+    before = len(problems)
     from_file = load_json(pathlib.Path(args.log_dir) / "result.json", problems, "result.json")
-    for label, result in (("stdout result", from_stdout), ("result.json", from_file)):
-        if result is not None:
-            problems += check_result(result, args.answer, label)
-    if from_stdout is not None and from_file is not None:
+    if len(problems) == before:
+        results["result.json"] = from_file
+    # `null` and other values that are not objects are results too, and wrong ones
+    for label, result in results.items():
+        problems += check_result(result, args.answer, label)
+    from_stdout, from_file = results.get("stdout result"), results.get("result.json")
+    if isinstance(from_stdout, dict) and isinstance(from_file, dict):
         for volatile in ("duration_ms",):
             from_stdout.pop(volatile, None)
             from_file.pop(volatile, None)

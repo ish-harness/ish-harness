@@ -8,7 +8,7 @@
 
 use super::gate::GatedCall;
 use super::queue::HoldReason;
-use super::store::SessionState;
+use super::store::{SessionState, SessionStore};
 use super::turn::{self, Built};
 use super::{ActiveTurn, HostInner, Session, UiError};
 use crate::changes::{
@@ -144,6 +144,29 @@ fn count(number: i64) -> u64 {
 pub(super) fn hides(undone: &[HiddenEvents], sequence: u64) -> bool {
     let mut ranges = undone.iter();
     ranges.any(|(first, last)| (*first..=*last).contains(&sequence))
+}
+
+/// The payload of the last event of this kind that session `id` shows: an undo hides what its turns said.
+pub(super) fn last_shown(
+    store: &SessionStore,
+    id: &str,
+    undone: &[HiddenEvents],
+    kind: &str,
+) -> Option<serde_json::Value> {
+    let sequences = store.read(|conn| {
+        conn.prepare(
+            "SELECT sequence FROM ui_events WHERE session_id=?1 AND kind=?2 ORDER BY sequence DESC",
+        )?
+        .query_map(rusqlite::params![id, kind], |row| row.get::<_, i64>(0))?
+        .collect::<rusqlite::Result<Vec<i64>>>()
+    });
+    let sequence = sequences
+        .ok()?
+        .into_iter()
+        .filter_map(|sequence| u64::try_from(sequence).ok())
+        .find(|sequence| !hides(undone, *sequence))?;
+    let events = store.events_after(id, sequence.checked_sub(1)?, 1).ok()?;
+    Some(events.into_iter().next()?.payload)
 }
 
 /// What a copy of a session answers for a checkpoint whose conversation it was not given.
@@ -687,11 +710,17 @@ impl Session {
         let session = self.weak.upgrade()?;
         let file = call.file.clone();
         let id = call.id.to_string();
+        // the listing of the workspace ends with the turn that is cancelled
+        let cancel = session.turn_cancel().unwrap_or_default();
         let open = blocking(move || {
             let call_id = Some(id.as_str()).filter(|id| !id.is_empty());
             let open = session.tracker().and_then(|tracker| match file {
-                Some(file) => tracker.watch_file(&file, call_id).map(CallChange::File),
-                None => tracker.begin_command(call_id).map(CallChange::Command),
+                Some(file) => tracker
+                    .watch_file_until(&file, call_id, cancel)
+                    .map(CallChange::File),
+                None => tracker
+                    .begin_command_until(call_id, cancel)
+                    .map(CallChange::Command),
             });
             if let Err(why) = &open {
                 session.not_recorded(why);

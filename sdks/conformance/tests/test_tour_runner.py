@@ -149,3 +149,16 @@ def test_no_language_is_refused_before_anything_runs():
             raise AssertionError(f"--langs {langs!r} was accepted")
     with pytest.raises(ValueError):
         rt.compare({}, [])
+
+
+def test_a_program_that_reads_its_input_gets_none(tmp_path):
+    """The tour serves MCP over stdio: it must not wait for the input of whoever runs the runner."""
+    runner = ("import os, sys\nsys.path.insert(0, sys.argv[1])\nimport run_tour\n"
+              "done = run_tour.sh([sys.executable, '-c', 'import sys; sys.stdin.read()'], sys.argv[2], dict(os.environ), 5)\n"
+              "sys.exit(done.returncode)")
+    held = subprocess.Popen([sys.executable, "-c", runner, str(TOUR), str(tmp_path)], stdin=subprocess.PIPE)  # never closed
+    try:
+        assert held.wait(timeout=60) == 0
+    finally:
+        held.kill()
+        held.stdin.close()

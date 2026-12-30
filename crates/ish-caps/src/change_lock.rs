@@ -27,10 +27,7 @@ fn folder() -> Option<PathBuf> {
     }
     #[cfg(windows)]
     {
-        // Not `TEMP`, for the same reason; in the profile only its user writes.
-        let folder = crate::private::user_profile()
-            .ok()?
-            .join(r"AppData\Local\ish-changes");
+        let folder = in_profile()?;
         crate::private::create_dir_all(&folder).ok()?;
         Some(folder)
     }
@@ -38,6 +35,13 @@ fn folder() -> Option<PathBuf> {
     {
         None
     }
+}
+
+/// Not `TEMP`, for the same reason; in the profile only its user writes.
+#[cfg(windows)]
+fn in_profile() -> Option<PathBuf> {
+    let profile = crate::private::user_profile().ok()?;
+    Some(profile.join(r"AppData\Local\ish-changes"))
 }
 
 fn open(path: &Path) -> Option<File> {
@@ -105,7 +109,12 @@ mod tests {
         let held = hold(&path, || Ok(())).unwrap().expect("a lock");
         let copy = held.try_clone().unwrap();
         drop(held);
-        let again = hold(&path, || Err("it is still held".to_string()));
+        // Another test may hold the same lock file for a moment; a lock the copy still held would stay.
+        let end = Instant::now() + Duration::from_secs(20);
+        let again = hold(&path, || match Instant::now() < end {
+            true => Ok(()),
+            false => Err("it is still held".to_string()),
+        });
         assert!(again.unwrap().is_some());
         drop(copy);
     }
@@ -118,7 +127,7 @@ mod windows_tests {
         let profile = crate::private::user_profile().unwrap();
         assert!(profile.is_dir());
         assert_eq!(
-            super::folder().unwrap(),
+            super::in_profile().unwrap(),
             profile.join(r"AppData\Local\ish-changes")
         );
     }

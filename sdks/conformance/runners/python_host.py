@@ -68,8 +68,12 @@ class InvokeError(Exception):
 
 
 def raw_details(error: IshError) -> dict:
-    """The JSON details Rust sent with an error (`details` answers a typed record for the classes that document members)."""
-    return error._raw_details
+    """The JSON details Rust sent with an error (`details` answers a typed record for the classes that document members); a reading
+    Rust refuses shows as `{"refused": code}`, never as no details."""
+    try:
+        return error.raw_details
+    except IshError as refused:
+        return {"refused": refused.code}
 
 
 def wire(value: Any) -> Any:
@@ -269,8 +273,8 @@ def _compose(request: dict, handlers: AgentHandlers) -> tuple[Any, dict[str, Any
             subagents[chosen["name"]] = handler
         elif handler is not None:
             routes[chosen["name"]] = handler._route()
-    routes["__ish_host_subagent"] = _kernel.selected_route(subagents, "subagent_name", "subagent")
-    routes["__ish_host_persistence"] = _kernel.selected_route(handlers.host_persistence, "hook", "host_persistence")
+    routes["__ish_host_subagent"] = _kernel.selected_routes({name: handler._route() for name, handler in subagents.items()}, "subagent_name", "subagent")
+    routes["__ish_host_persistence"] = _kernel.selected_routes({name: handler._route() for name, handler in handlers.host_persistence.items()}, "hook", "host_persistence")
     chosen_members = {choice["member"] for choice in composed["host_members"]}
     mask = 0
     for member, callback, bit, handler, _ in functions:
@@ -398,12 +402,12 @@ def open_stream(request: Any, handlers: AgentHandlers, cancel: Any = None, loop:
     try:
         agent, prompt, overrides = _public(request, handlers)
     except _Inexpressible:
-        opened = decode(T.AgentStreamOpenResponse, _kernel.native_call(_ops.AGENT_STREAM_OPEN, encode({})))
+        stream = _kernel.native_call(_ops.AGENT_STREAM_OPEN, encode({}))["stream"]
         composed, routes, mask = _raw(request, handlers)
         session = _kernel.Session(routes, None, loop)
-        composed["stream_handle"] = opened.stream
+        composed["stream_handle"] = stream
         session.spawn(_RUN_ENTRY, encode(composed), cancel, 0, mask)
-        return AgentStream._start(opened.stream, session)
+        return AgentStream._start(stream, session)
     return agent.stream(prompt, cancellation=cancel, **overrides)
 
 
@@ -550,7 +554,9 @@ def call_envelope(operation: str, payload: Any) -> dict[str, Any]:
 
 def call_with_handlers(operation: str, payload: dict, handlers: dict[str, Any], cancel: Any = None, loop: Any = None) -> Any:
     """An operation through the handler-taking entry point: `registered_handlers` names the handlers given (None entries left out)."""
-    return _kernel.run_handlers(operation, payload, handlers, cancel, loop)
+    routes = {name: handler._route() for name, handler in handlers.items() if handler is not None}
+    body = {**payload, "registered_handlers": list(routes)}
+    return _kernel.run_call("ish_ffi_call_with_completion_handlers", {"operation": operation, "payload": body}, None, routes, cancel, loop)
 
 
 # ---- objects over a Rust handle (what the old facades and entry points answered) -------------------------------------------
@@ -559,12 +565,13 @@ def call_with_handlers(operation: str, payload: dict, handlers: dict[str, Any], 
 class Over:
     """A Rust handle and its operations: `obj.method(request)` calls `<prefix>.<method>` with the handle; `close()` releases it once."""
 
-    def __init__(self, handle: str, prefix: str, created: Any = None, session: Any = None) -> None:
-        self._cell = _kernel.HandleCell(handle, True, "", "handle")
-        self._prefix, self._created, self._session = prefix, created, session
+    def __init__(self, handle: str, prefix: str, answer: Any = None, session: Any = None) -> None:
+        self._cell = _kernel.HandleCell(handle, True, "", "handle", answer)
+        self._prefix, self._session = prefix, session
 
-    def opened(self) -> Any:
-        return self._created
+    def opened(self, member: str) -> Any:
+        """One member of the answer that opened the handle."""
+        return self._cell.member("member", member, None)
 
     def handle_id(self) -> str:
         return self._cell.id()
@@ -589,33 +596,39 @@ class Over:
         return method
 
 
-def _open_entry(entry: str, request: dict, handlers: dict[str, ToolHandler], closed: str, response_type: Any, prefix: str) -> Over:
-    data, session = _kernel.open_call(entry, request, _kernel.table_route(handlers), {}, (closed,))
-    created = _kernel.adopt(response_type, data, session)
-    return Over(_kernel.created_handle(data), prefix, created, session)
+def _table_route(table: dict[str, ToolHandler]) -> Any:
+    """A route serving every callback name from a table of handlers; Rust answers a name that is not in it."""
+
+    def serve(name: str, args: Any, cancel: Cancellation, rid: int) -> Any:
+        return table[_kernel.picked(table, "name", "handler", {"name": name})]._route()(name, args, cancel, rid)
+
+    return serve
+
+
+def _open_entry(entry: str, request: dict, handlers: dict[str, ToolHandler], closed: str, prefix: str) -> Over:
+    data, session = _kernel.open_call(entry, request, _table_route(handlers), {}, (closed,))
+    return Over(_kernel.created_handle(data), prefix, data, session)
 
 
 def open_async_fleet(request: Any, handlers: dict[str, ToolHandler]) -> Over:
     """A fleet of asynchronous subagent jobs run by host handlers; the handlers' names are the request's subagents."""
-    return _open_entry("ish_ffi_async_jobs_open_fleet_completion", {**dict(request or {}), "subagents": list(handlers)}, handlers, "__ish_fleet_closed",
-                       T.AsyncJobsOpenFleetResponse, "async_fleet")
+    return _open_entry("ish_ffi_async_jobs_open_fleet_completion", {**dict(request or {}), "subagents": list(handlers)}, handlers, "__ish_fleet_closed", "async_fleet")
 
 
 def open_http_server(request: Any, handlers: dict[str, ToolHandler]) -> Over:
     """The agent HTTP server: Rust owns the socket, the host serves the routes; the handlers' names are the request's handlers."""
-    return _open_entry("ish_ffi_http_server_open_completion", {**dict(request or {}), "handlers": list(handlers)}, handlers, "__ish_http_server_closed",
-                       T.HttpServerOpenResponse, "http_server")
+    return _open_entry("ish_ffi_http_server_open_completion", {**dict(request or {}), "handlers": list(handlers)}, handlers, "__ish_http_server_closed", "http_server")
 
 
 def open_persistence_connector(request: Any, storage: StorageHandler, storage_close: StorageCloseHandler | None = None) -> Over:
     """A persistence store whose records the host stores (a storage connector)."""
-    session = _kernel.Session({"__ish_storage": storage._route()}, None, None, ("__ish_storage_closed",), True)
+    routes = {"__ish_storage": storage._route()}
     if storage_close is not None:
-        route = storage_close._route()
-        session.on_closed = lambda: _kernel.settle_sync(route("", None, Cancellation(), 0))
-    data = _kernel.open_retained("ish_ffi_persistence_open_connector_completion", encode(dict(request or {})), session)
-    created = _kernel.adopt(T.PersistenceOpenConnectorResponse, data, session)
-    return Over(_kernel.created_handle(data), "persistence", created, session)
+        routes["__ish_storage_close"] = storage_close._route()
+    session = _kernel.Session(routes, None, None, ("__ish_storage_closed",), True)
+    options = {**dict(request or {}), "close_function": storage_close is not None}
+    data = _kernel.open_retained("ish_ffi_persistence_open_connector_completion", encode(options), session)
+    return Over(_kernel.created_handle(data), "persistence", data, session)
 
 
 def build_graph(spec: Any) -> str:
@@ -645,7 +658,7 @@ def _step(handlers: Any, key: str) -> Callable[..., Any]:
     handler = handlers if isinstance(handlers, ToolHandler) else handlers.get(key)
     if handler is None:
         def missing(_args: Any, _cancel: Any) -> Any:
-            raise _kernel.require("handler", "not_registered", key)
+            call_typed("host.state.require", {"subject": "handler", "state": "not_registered", "name": key})
 
         return missing
     return _tool_function(handler, key)

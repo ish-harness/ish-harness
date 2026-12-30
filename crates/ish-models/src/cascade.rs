@@ -140,11 +140,12 @@ impl Attempts {
         error: &ModelError,
         on_event: &mut (dyn FnMut(ModelEvent) + Send),
     ) {
-        // The member's earlier attempts were announced with its own `Retry` events.
+        // The member's earlier attempts were announced with its own `Retry` events. `error` is
+        // numbered among the cascade's attempts already.
         let usage = error
             .failed_attempts()
             .last()
-            .map(|usage| self.shift(usage.clone()))
+            .cloned()
             .filter(|usage| usage.attempt == self.last);
         self.offset = self.last + 1;
         self.last = self.offset;
@@ -237,6 +238,18 @@ impl ModelBackend for ModelCascade {
             .map(|provider| provider.resolved_limits())
             .unwrap_or_default();
         limits.reply_limit = self.largest_reply_limit();
+        // Kept for whichever provider takes them; the others get a note on the wire.
+        limits.images = self
+            .providers
+            .iter()
+            .any(|provider| provider.resolved_limits().images);
+        // A summary call may be answered by any of them: the plan reserves the largest budget.
+        limits.summary_thinking_budget = self
+            .providers
+            .iter()
+            .map(|provider| provider.resolved_limits().summary_thinking_budget)
+            .max()
+            .unwrap_or(0);
         limits
     }
 

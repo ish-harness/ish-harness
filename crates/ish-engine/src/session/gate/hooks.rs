@@ -4,10 +4,12 @@
 
 use super::GateRule;
 use crate::session::checkpoints::CallChange;
+use crate::session::delegate::Delegation;
 use crate::session::rules::ToolOwner;
 use crate::session::user_hooks::{HookInput, HookTool, HookVerdict};
 use crate::session::{plan, Session};
 use ish_data_plane::events::RefusedBy;
+use ish_data_plane::tool_backend::ToolBackend;
 use parking_lot::Mutex;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -30,6 +32,8 @@ pub(crate) struct GatedCall<'a> {
     pub(crate) records_change: bool,
     /// The one file the call changes, when it is a call of a file tool.
     pub(crate) file: Option<std::path::PathBuf>,
+    /// The client the call's file work is delegated to, and the tool that says which paths it may be given.
+    pub(crate) client: Option<(&'a Delegation, &'a dyn ToolBackend)>,
 }
 
 /// A call that was let through. It is handed to [`Session::after_call`] with the call's result;

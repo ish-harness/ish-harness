@@ -169,7 +169,7 @@ if paused.status != "pending_approval" or paused.snapshot_id is None:
 workflow.approve(paused.snapshot_id)
 persistence.save_snapshot("snapshot-1", {"snapshot_id": "snapshot-1", "status": "pending_approval",
                                          "pending_actions": [{"id": "call-1", "name": "delete_files", "arguments": {"path": "/tmp/demo"}}]})
-render(ApprovalSession(persistence, "snapshot-1").inspect().blocked)
+render(ApprovalSession(persistence, "snapshot-1", True).inspect().blocked)
 SideEffect(persistence).execute("intent-1", "step-1", "send_email", "stable_idempotency",
                                 lambda arguments, cancellation: {"sent": True})
 fleet = Fleet([Subagent("researcher", "Researches a topic.", research)])
@@ -198,9 +198,9 @@ render(Trace.parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"))
 serve = Tool("run", "Run the agent on a prompt.", "prompt: string", lambda arguments, cancellation: agent.run(arguments["prompt"]).content)
 render(HttpServer([serve]).start())
 render(ControlPlaneServer(port=8787).status())
-render(Evaluation.evaluate_case({"input": "2+2", "expected_output_contains": "4"}, "4"))
+render(Evaluation.evaluate_case({"input": "2+2", "expected_output_contains": "4"}, {"content": "4"}))
 run: EvalRun = Evaluation.prepare_run([{"input": "2+2", "expected_output_contains": "4"}])
-run.record_case("4")
+run.record_case({"content": "4"})
 render(run.finish())
 question: types.DecisionQuestion = {"type": "choice", "name": "intent", "instructions": "Pick the intent.",
                                     "choices": ["refund", "question"]}
@@ -214,6 +214,7 @@ delete_files = Tool("delete_files", "Delete files.", "path: string", lambda argu
 try:
     Agent(model="openai:gpt-4o", tools=[delete_files]).run("Delete the files in /tmp/demo.")
 except errors.ApprovalRequiredError as error:
-    render(f"needs approval: {error.details.reason}")
+    if error.details:
+        render(f"needs approval: {error.details.reason}")
 finally:
     cancellation.cancel()

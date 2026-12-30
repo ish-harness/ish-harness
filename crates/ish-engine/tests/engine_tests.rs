@@ -1,3 +1,6 @@
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_engine::RunnerConfig;
 
 #[test]

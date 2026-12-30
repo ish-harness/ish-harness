@@ -837,6 +837,12 @@ pub fn host_argument_checks() -> Value {
         let out = call(op, payload);
         json!({"code": out["code"], "message": out["error"]})
     };
+    // The typed ModelConfig cannot name a member it does not have; the agent's `model_config` takes a plain object too.
+    let config = json!({"provider": "openai_chat", "name": "m", "api_key": "test", "base_url": "http://127.0.0.1:1", "modle": 1});
+    let member = match Agent::new().model_config(config).run("x") {
+        Err(error) => json!({"code": error.code(), "message": error.message()}),
+        Ok(_) => json!({"code": null, "message": null}),
+    };
     json!({
         "sandbox_or_path": refused(
             "host.value.require",
@@ -850,6 +856,7 @@ pub fn host_argument_checks() -> Value {
             "host.options.validate",
             json!({"kind": "host_subagent", "options": ["bogus"]}),
         ),
+        "model_config_member": member,
         "valid_text": refused(
             "host.value.require",
             json!({"rule": "callable", "kind": "null", "name": "na\u{ef}ve \u{1F600} \"q\" \\ \t end"}),
@@ -858,16 +865,18 @@ pub fn host_argument_checks() -> Value {
     })
 }
 
-/// A Rust `String` cannot hold text that is not text (a lone surrogate, bytes that are not UTF-8), so the step is not representable
-/// through the typed SDK: the payload is written by hand with the lone-surrogate escape every other SDK sends, and the core answers it.
+/// A Rust `String` cannot hold text that is not text (a lone surrogate): a host that holds UTF-16 units hands them to the core,
+/// as the SDKs of the languages with such strings do, and the core refuses them.
 fn invalid_text() -> Value {
-    let operation = std::ffi::CString::new("host.value.require").unwrap();
-    let payload = std::ffi::CString::new(
-        r#"{"rule":"callable","kind":"null","name":"lone \ud800 surrogate"}"#,
-    )
-    .unwrap();
+    let units: Vec<u16> = "lone "
+        .encode_utf16()
+        .chain([0xd800])
+        .chain(" surrogate".encode_utf16())
+        .collect();
+    let union = std::ffi::CString::new("WireUtf16").unwrap();
+    let input = std::ffi::CString::new(json!(units).to_string()).unwrap();
     let answer = unsafe {
-        let raw = ish_core::ffi::ish_ffi_call(operation.as_ptr(), payload.as_ptr());
+        let raw = ish_core::ffi::ish_ffi_union_variant(union.as_ptr(), input.as_ptr());
         let text = std::ffi::CStr::from_ptr(raw).to_string_lossy().into_owned();
         ish_core::ffi::ish_ffi_free(raw);
         text

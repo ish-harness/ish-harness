@@ -184,9 +184,14 @@ async fn acp_initialize_new_prompt_updates_cancel_and_load() {
             "params": {"sessionId": session, "prompt": [{"type": "text", "text": "wait"}]}}),
         )
         .await;
-    while stub.requests().len() < 2 {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    let asked = async {
+        while stub.requests().len() < 2 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), asked)
+        .await
+        .expect("the turn asks the model");
     client
         .send(
             json!({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": session}}),

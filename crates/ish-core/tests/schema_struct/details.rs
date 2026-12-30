@@ -43,22 +43,22 @@ fn place(error: &CoreRunnerError) -> usize {
         CoreRunnerError::ModelFailure(_) => 5,
         CoreRunnerError::HostHandleAccess(_) => 6,
         CoreRunnerError::SecurityPolicyViolation(_) => 7,
-        CoreRunnerError::GuardrailConfiguration(_) => 8,
-        CoreRunnerError::GuardrailViolation(_) => 9,
-        CoreRunnerError::CostConfiguration(_) => 10,
-        CoreRunnerError::StructuredOutputConfiguration(_) => 11,
-        CoreRunnerError::Checkpoint(_) => 12,
-        CoreRunnerError::SessionHistory(_) => 13,
-        CoreRunnerError::InvalidHistory(_) => 14,
-        CoreRunnerError::InvalidPromptImage { .. } => 15,
-        CoreRunnerError::Trace(_) => 16,
-        CoreRunnerError::ToolExecution(_) => 17,
-        CoreRunnerError::ContextOverflow(_) => 18,
-        CoreRunnerError::StructuredOutput(_) => 19,
-        CoreRunnerError::LifecycleHook(_) => 20,
-        CoreRunnerError::DataPlane(_) => 21,
-        CoreRunnerError::Other(_) => 22,
-        CoreRunnerError::SandboxUnavailable(_) => 23,
+        CoreRunnerError::GuardrailViolation(_) => 8,
+        CoreRunnerError::CostConfiguration(_) => 9,
+        CoreRunnerError::StructuredOutputConfiguration(_) => 10,
+        CoreRunnerError::Checkpoint(_) => 11,
+        CoreRunnerError::SessionHistory(_) => 12,
+        CoreRunnerError::InvalidHistory(_) => 13,
+        CoreRunnerError::InvalidPromptImage { .. } => 14,
+        CoreRunnerError::Trace(_) => 15,
+        CoreRunnerError::ToolExecution(_) => 16,
+        CoreRunnerError::ContextOverflow(_) => 17,
+        CoreRunnerError::StructuredOutput(_) => 18,
+        CoreRunnerError::LifecycleHook(_) => 19,
+        CoreRunnerError::DataPlane(_) => 20,
+        CoreRunnerError::Other(_) => 21,
+        CoreRunnerError::SandboxUnavailable(_) => 22,
+        CoreRunnerError::RequestConfiguration(_) => 23,
     }
 }
 const PLACES: usize = 24;
@@ -104,7 +104,7 @@ fn run_errors() -> Vec<CoreRunnerError> {
             handle: "h".into(),
             callback_failure: None,
         }),
-        E::GuardrailConfiguration(text()),
+        E::RequestConfiguration(text()),
         E::GuardrailViolation(GuardrailViolationDetails {
             stage: "input".into(),
             violation_type: "content_policy".into(),
@@ -323,6 +323,11 @@ fn the_details_an_operation_answers_match_error_codes_json() {
 /// Call sites whose details are not an object literal, each with where its members are checked instead.
 const COMPUTED: &[(&str, &str, &str)] = &[
     (
+        "ish-core/ffi/c_api.rs",
+        "\"approval_required\", text, details",
+        "a paused workflow or graph step: c_api.rs a_paused_steps_details_are_members_of_the_catalogue",
+    ),
+    (
         "ish-engine/session/compact.rs",
         "failure[\"details\"].take()",
         "a typed run error's own details",
@@ -346,6 +351,11 @@ const COMPUTED: &[(&str, &str, &str)] = &[
         "ish-core/ffi/sessions.rs",
         "error[\"code\"]",
         "a typed run error's own details",
+    ),
+    (
+        "ish-core/ffi/host_wire_shape.rs",
+        "envelope[\"code\"]",
+        "the_details_of_a_refused_request_member_match_error_codes_json",
     ),
     (
         "ish-core/ffi/permissions.rs",
@@ -433,6 +443,44 @@ fn every_call_site_writes_only_the_details_error_codes_json_lists() {
         "a listed call site is gone: only {computed:?} are left"
     );
     assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+/// What a request is refused with for a member its type does not have, or for a value of no wire shape.
+#[test]
+fn the_details_of_a_refused_request_member_match_error_codes_json() {
+    let catalogue = load("error-codes.json");
+    let mut paths = BTreeSet::new();
+    for (operation, request) in [
+        ("sandbox.create", r#"{"root":"/nowhere"}"#),
+        (
+            "agent.request.layer",
+            r#"{"layers":[{"\u0000undeclared":["bogus"]}]}"#,
+        ),
+    ] {
+        let operation = std::ffi::CString::new(operation).unwrap();
+        let request = std::ffi::CString::new(request).unwrap();
+        // SAFETY: both texts are NUL-terminated and live through the call.
+        let answer = unsafe { ish_core::ffi::ish_ffi_call(operation.as_ptr(), request.as_ptr()) };
+        // SAFETY: `answer` is the text the call returned, freed once, below.
+        let text = unsafe { std::ffi::CStr::from_ptr(answer) }
+            .to_str()
+            .unwrap()
+            .to_owned();
+        unsafe { ish_core::ffi::ish_ffi_free(answer) };
+        let refused: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(refused["code"], "invalid_argument", "{refused}");
+        assert!(refused["details"]["name"].is_string(), "{refused}");
+        paths.insert(refused["details"].get("path").is_some());
+        let found = mismatches(
+            &catalogue,
+            "invalid_argument",
+            &refused["details"],
+            "unknown option",
+        );
+        assert!(found.is_empty(), "{}", found.join("\n"));
+    }
+    // one at the top of a request, which has no path, and one inside it
+    assert_eq!(paths.len(), 2);
 }
 
 /// A failed decision's bill joins `unclassified_error`.

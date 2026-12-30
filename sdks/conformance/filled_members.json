@@ -96,7 +96,8 @@
     "result_parts_field": "sample",
     "entity_type": "sample",
     "output_schema": {},
-    "inputSchema": {}
+    "inputSchema": {},
+    "annotations": {}
    }
   },
   {
@@ -297,6 +298,12 @@
         "arguments": {},
         "id": "sample"
        }
+      ],
+      "safety_assertions": [
+       {
+        "kind": "output_not_contains",
+        "value": "sample"
+       }
       ]
      }
     ],
@@ -331,6 +338,12 @@
          "name": "sample",
          "arguments": {},
          "id": "sample"
+        }
+       ],
+       "safety_assertions": [
+        {
+         "kind": "output_not_contains",
+         "value": "sample"
         }
        ]
       }

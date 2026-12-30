@@ -190,8 +190,8 @@ class FindingTests(unittest.TestCase):
         self.assertEqual(len(self.sites("java", ".java", 'class Other { void f() { throw Other.require("mine"); } }')), 1)
         self.assertEqual(len(self.sites("rust", ".rs", 'fn f() -> Result<(), E> { Err(evil::require("mine")) }')), 1)
         self.assertEqual(checker.verified_asked("rust"), frozenset({"require", "variant_refused"}))  # the crate's own
-        self.assertEqual(checker.verified_asked("java"), frozenset({"require"}))  # Java's client.require asks host.state.require
-        self.assertEqual(checker.verified_asked("python"), frozenset({"require"}))  # Python's _kernel.require asks host.state.require
+        self.assertEqual(checker.verified_asked("java"), frozenset())  # Java words no host state itself: it has no `require`
+        self.assertEqual(checker.verified_asked("python"), frozenset())  # nor does Python
         for sdk in ("typescript", "go", "csharp"):
             self.assertEqual(checker.verified_asked(sdk), frozenset(), sdk)  # no other SDK asks Rust this way
 

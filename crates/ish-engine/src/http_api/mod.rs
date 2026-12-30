@@ -10,12 +10,13 @@
 //! [`guard_request`] is the browser guard a listener runs on each request head before reading the
 //! body (Host on a loopback bind, Origin, and a JSON `Content-Type` on a body).
 
+use crate::request_members::{fields_of, only_declared};
 use crate::session::{
     AddressGuard, ClientOrigin, LoadOptions, RequestNotice, Session, SessionHost, SessionState,
 };
 use crate::sse::SseStream;
 use ish_data_plane::events::{
-    ContentPart, McpServerSpec, SessionOptions, SettingsChange, UiError, UiErrorCode,
+    ContentPart, McpServerSpec, NameValue, SessionOptions, SettingsChange, UiError, UiErrorCode,
 };
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
@@ -505,9 +506,7 @@ fn object_body(
         return Err(bad("request body must be a JSON object"));
     };
     if let Some(allowed) = allowed {
-        if let Some(unknown) = map.keys().find(|key| !allowed.contains(&key.as_str())) {
-            return Err(bad(format!("unknown member '{unknown}'")));
-        }
+        only_declared(&map, allowed)?;
     }
     Ok(map)
 }
@@ -520,7 +519,33 @@ fn string_member(map: &Map<String, Value>, key: &str) -> Result<String, UiError>
     }
 }
 
+/// The members a create and a load take for the session: those of both, and `more`.
+fn start_options(more: &[&'static str]) -> Vec<&'static str> {
+    [&["cwd", "mcp_servers"][..], &SETTINGS, more].concat()
+}
+
+/// The members of each server of `mcp_servers`, and of its `env` and `headers`, are declared ones: a misspelt
+/// `headers` would else start the server without them.
+fn declared_server_members(servers: &Value) -> Result<(), UiError> {
+    for server in servers.as_array().into_iter().flatten() {
+        let Some(server) = server.as_object() else {
+            continue;
+        };
+        only_declared(server, fields_of::<McpServerSpec>())?;
+        for list in ["env", "headers"] {
+            let pairs = server.get(list).and_then(Value::as_array);
+            for pair in pairs.into_iter().flatten().filter_map(Value::as_object) {
+                only_declared(pair, fields_of::<NameValue>())?;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn mcp_servers_member(map: &Map<String, Value>) -> Result<Option<Vec<McpServerSpec>>, UiError> {
+    if let Some(servers) = map.get("mcp_servers") {
+        declared_server_members(servers)?;
+    }
     match map.get("mcp_servers") {
         None | Some(Value::Null) => Ok(None),
         Some(value) => serde_json::from_value(value.clone())
@@ -913,13 +938,8 @@ impl SessionApi {
         let options = match body.get("options") {
             None | Some(Value::Null) => SessionOptions::default(),
             Some(Value::Object(map)) => {
-                let known = |key: &str| {
-                    matches!(key, "mode" | "cwd" | "mcp_servers" | "agent")
-                        || SETTINGS.contains(&key)
-                };
-                if let Some(unknown) = map.keys().find(|key| !known(key)) {
-                    return Err(bad(format!("unknown session option '{unknown}'")));
-                }
+                only_declared(map, &start_options(&["mode", "agent"]))?;
+                mcp_servers_member(map)?;
                 if !self.policy.allow_agent_options
                     && map.get("agent").is_some_and(|agent| !agent.is_null())
                 {
@@ -968,8 +988,7 @@ impl SessionApi {
         let body = object_body(request, Some(&["text", "parts"]), false)?;
         let parts: Vec<ContentPart> = match (body.get("text"), body.get("parts")) {
             (Some(Value::String(text)), None) => vec![ContentPart::Text { text: text.clone() }],
-            (None, Some(parts)) => serde_json::from_value(parts.clone())
-                .map_err(|error| bad(format!("'parts' is not a list of content parts: {error}")))?,
+            (None, Some(parts)) => crate::session::prompt_parts(parts)?,
             (Some(_), Some(_)) => return Err(bad("send 'text' or 'parts', not both")),
             (Some(_), None) => return Err(bad("'text' must be a string")),
             (None, None) => return Err(bad("send 'text' or 'parts'")),
@@ -980,6 +999,7 @@ impl SessionApi {
 
     pub(super) async fn load(&self, id: &str, request: &ApiRequest) -> Result<ApiReply, UiError> {
         let mut body = object_body(request, None, true)?;
+        only_declared(&body, &start_options(&[]))?;
         let servers = mcp_servers_member(&body)?;
         body.remove("mcp_servers");
         let cwd = match body.remove("cwd") {
@@ -987,9 +1007,6 @@ impl SessionApi {
             Some(Value::String(cwd)) => Some(cwd),
             Some(_) => return Err(bad("'cwd' must be a string")),
         };
-        if let Some(unknown) = body.keys().find(|key| !SETTINGS.contains(&key.as_str())) {
-            return Err(bad(format!("unknown member '{unknown}'")));
-        }
         let settings: SettingsChange = serde_json::from_value(Value::Object(body))
             .map_err(|error| bad(format!("invalid session options: {error}")))?;
         let asked = ClientAsk {

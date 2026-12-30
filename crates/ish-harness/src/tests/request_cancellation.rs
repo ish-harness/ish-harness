@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 fn a_handlers_wait_and_on_cancel_see_a_call_that_is_already_cancelled() {
     let call = Cancellation::new();
     call.cancel();
-    let request = Cancellation::of_request(call.token_id());
+    let request = Cancellation::of_request(call.token_id()).unwrap();
     let began = Instant::now();
     assert!(request.wait(Some(10.0)).unwrap());
     assert!(
@@ -34,7 +34,7 @@ fn a_wait_during_which_the_cancelled_call_ends_reports_the_cancel() {
     for round in 0..20_000 {
         let call = Cancellation::new();
         call.cancel();
-        let request = Cancellation::of_request(call.token_id());
+        let request = Cancellation::of_request(call.token_id()).unwrap();
         let (waiting, about_to_wait) = (request.clone(), Arc::new(AtomicBool::new(false)));
         let started = about_to_wait.clone();
         let waiter = std::thread::spawn(move || {

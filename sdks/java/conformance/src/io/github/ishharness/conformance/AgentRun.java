@@ -24,6 +24,14 @@ final class AgentRun {
     return node.hasNonNull(key) ? node.get(key).asText() : null;
   }
 
+  /** A handle is text: the typed request cannot hold anything else. */
+  private static String handle(JsonNode node, String key) {
+    if (node.hasNonNull(key) && !node.get(key).isTextual()) {
+      throw new Host.InvokeError(key + " is not text", "decode_failed", null, null);
+    }
+    return text(node, key);
+  }
+
   private static Boolean flag(JsonNode node, String key) {
     return node.hasNonNull(key) ? node.get(key).asBoolean() : null;
   }
@@ -93,7 +101,7 @@ final class AgentRun {
     if (flag(d, "unfoldable") != null) built.withUnfoldable(flag(d, "unfoldable"));
     if (d.hasNonNull("unfold_strategy")) built.withUnfoldStrategy(d.get("unfold_strategy").asText());
     if (d.hasNonNull("requires_skill")) built.withRequiresSkill(d.get("requires_skill").asText());
-    if (d.hasNonNull("skills")) built.withSkills(d.get("skills").asText());
+    if (d.hasNonNull("skill_catalog_handle")) built.withSkills(Attach.skills(d.get("skill_catalog_handle").asText()));
     if (d.hasNonNull("result_text_field")) built.withResultTextField(d.get("result_text_field").asText());
     if (d.hasNonNull("entity_type")) built.withEntityType(d.get("entity_type").asText());
     if (d.hasNonNull("output_schema")) built.withOutputSchema(d.get("output_schema"));
@@ -121,7 +129,10 @@ final class AgentRun {
     request = Host.definition(request);
     ObjectNode plain = request.deepCopy();
     VALUES.forEach(plain::remove);
-    AgentRunRequest built = Host.typed(AgentRunRequest.class, plain);
+    AgentRunRequest built = Host.build(AgentRunRequest.class, plain);
+    Host.Comparison found = new Host.Comparison("agent.run", false);
+    found.whole("AgentRunRequest", plain, Host.toJson(built), "");
+    found.done();
     List<Tool> tools = new ArrayList<>();
     for (JsonNode descriptor : request.path("tools")) {
       tools.add(tool(nameOf(descriptor), descriptor, null));
@@ -138,17 +149,17 @@ final class AgentRun {
     }
     if (!definitions.isEmpty()) built.withSubagentDefinitions(definitions);
     String h;
-    if ((h = text(request, "blob_table_handle")) != null) built.withBlobTable(Attach.blobTable(h));
-    if ((h = text(request, "object_table_handle")) != null) built.withObjectTable(Attach.objectTable(h));
-    if ((h = text(request, "persistence_handle")) != null) built.withPersistence(Attach.persistence(h));
-    if ((h = text(request, "data_policy_handle")) != null) built.withDataPolicy(Attach.dataPolicy(h));
-    if ((h = text(request, "secret_masker_handle")) != null) built.withSecretMasker(Attach.secretMasker(h));
-    if ((h = text(request, "skill_catalog_handle")) != null) built.withSkills(Attach.skills(h));
-    if ((h = text(request, "context_handle")) != null) built.withContext(Attach.context(h));
-    if ((h = text(request, "memory_handle")) != null) built.withMemory(Attach.memory(h));
-    if ((h = text(request, "sandbox_handle")) != null) built.withSandbox(Attach.sandbox(h));
-    if ((h = text(request, "plan_handle")) != null) built.withPlan(Attach.plan(h));
-    if ((h = text(request, "event_bus_handle")) != null) built.withEventBus(Attach.eventBus(h));
+    if ((h = handle(request, "blob_table_handle")) != null) built.withBlobTable(Attach.blobTable(h));
+    if ((h = handle(request, "object_table_handle")) != null) built.withObjectTable(Attach.objectTable(h));
+    if ((h = handle(request, "persistence_handle")) != null) built.withPersistence(Attach.persistence(h));
+    if ((h = handle(request, "data_policy_handle")) != null) built.withDataPolicy(Attach.dataPolicy(h));
+    if ((h = handle(request, "secret_masker_handle")) != null) built.withSecretMasker(Attach.secretMasker(h));
+    if ((h = handle(request, "skill_catalog_handle")) != null) built.withSkills(Attach.skills(h));
+    if ((h = handle(request, "context_handle")) != null) built.withContext(Attach.context(h));
+    if ((h = handle(request, "memory_handle")) != null) built.withMemory(Attach.memory(h));
+    if ((h = handle(request, "sandbox_handle")) != null) built.withSandbox(Attach.sandbox(h));
+    if ((h = handle(request, "plan_handle")) != null) built.withPlan(Attach.plan(h));
+    if ((h = handle(request, "event_bus_handle")) != null) built.withEventBus(Attach.eventBus(h));
     if (request.hasNonNull("mcp_client_handles")) {
       List<McpClient> clients = new ArrayList<>();
       request.get("mcp_client_handles").forEach(item -> clients.add(Attach.mcpClient(item.asText())));
@@ -267,23 +278,38 @@ final class AgentRun {
     return request.hasNonNull("user_prompt") ? request.get("user_prompt").asText() : "";
   }
 
+  /** A part of the run, built before anything is sent: a payload it cannot hold is unholdable. */
+  private static <T> T unsent(java.util.function.Supplier<T> build) {
+    try {
+      return build.get();
+    } catch (io.github.ishharness.errors.IshError error) {
+      if (error instanceof Host.Unholdable || !"decode_failed".equals(error.getCode())) {
+        throw error;
+      }
+      throw new Host.Unholdable(error.getMessage());
+    } catch (Host.InvokeError error) {
+      error.unholdable = "decode_failed".equals(error.code);
+      throw error;
+    }
+  }
+
   static AgentRunResponse run(JsonNode request, AgentHandlers handlers, Cancellation cancel) {
-    AgentRunRequest options = options(request);
-    Agent agent = agent(options, handlers);
+    AgentRunRequest options = unsent(() -> options(request));
+    Agent agent = unsent(() -> agent(options, handlers));
     if (cancel != null) options.withCancellation(cancel);
     return agent.run(promptOf(request), options);
   }
 
   static CompletableFuture<AgentRunResponse> runAsync(JsonNode request, AgentHandlers handlers, Cancellation cancel) {
-    AgentRunRequest options = options(request);
-    Agent agent = agent(options, handlers);
+    AgentRunRequest options = unsent(() -> options(request));
+    Agent agent = unsent(() -> agent(options, handlers));
     if (cancel != null) options.withCancellation(cancel);
     return agent.runAsync(promptOf(request), options);
   }
 
   static AgentStream stream(JsonNode request, AgentHandlers handlers, Cancellation cancel) {
-    AgentRunRequest options = options(request);
-    Agent agent = agent(options, handlers);
+    AgentRunRequest options = unsent(() -> options(request));
+    Agent agent = unsent(() -> agent(options, handlers));
     if (cancel != null) options.withCancellation(cancel);
     return agent.stream(promptOf(request), options);
   }

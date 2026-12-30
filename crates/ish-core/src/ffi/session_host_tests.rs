@@ -656,12 +656,21 @@ fn an_approval_is_asked_for_at_every_call_whatever_was_allowed() {
     assert_eq!(app.asked().len(), 2);
 
     let stream = prompt(&session, "again");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     let request = loop {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the second turn asked for no permission"
+        );
         let event = data(
             "agent.stream.advance",
             crate::ffi::stream::behind(stream.as_str()),
         )["event"]
             .clone();
+        assert!(
+            !event.is_null(),
+            "the turn ended and asked for no permission"
+        );
         if event["event_type"] == "permission_requested" {
             break event["data"]["request_id"].clone();
         }
@@ -1016,6 +1025,30 @@ fn failures_of_the_apps_functions_end_a_turn_as_they_end_a_run() {
         app.tool_result(requests - 1).contains("no such order"),
         "{events:?}"
     );
+    close(&session["handle"]);
+    app.release();
+    app.gone();
+}
+
+#[test]
+fn a_pause_that_cannot_be_read_ends_the_turn_with_its_error() {
+    let app = App::new(
+        EVENT,
+        vec![uses("lookup_order", json!({}))],
+        |name, _| match name {
+            "lookup_order" => Answer::Fail(
+                r#"{"message":"m","code":"approval_required","details":{"spent":"much"}}"#,
+            ),
+            _ => Answer::Json(Value::Null),
+        },
+    );
+    let agent = Agent::new(json!({"tools": [lookup()]}));
+    let session = agent.start(&app, "auto");
+    let (events, result) = turn(&session, "go", "");
+    assert_eq!(result["code"], "host_callback_failed", "{result}");
+    assert!(result["error"].as_str().unwrap().contains("`spent`"));
+    assert_eq!(events.last().unwrap()["data"]["stop_reason"], "error");
+    assert_eq!(app.model_requests.lock().len(), 1);
     close(&session["handle"]);
     app.release();
     app.gone();
@@ -1508,7 +1541,8 @@ fn what_a_session_cannot_serve_is_refused_by_name() {
         json!({"host_subagents": [{"name": "s", "description": "s"}]}),
         false,
     );
-    // An empty member asks for nothing, whatever its shape: what is wrong with it is not that a session cannot serve it.
+    // An empty member asks for nothing: what is wrong with one of another shape than the member's is that shape, in
+    // the words a run has for it, and not that a session cannot serve it.
     for member in [
         "workflows",
         "registered_tools",
@@ -1521,7 +1555,17 @@ fn what_a_session_cannot_serve_is_refused_by_name() {
             if out["ok"] == true {
                 data("handle.close", json!({"handle": out["data"]["handle"]}));
             }
-            assert!(!out.to_string().contains(member), "{member}: {out}");
+            match super::request_walk::request(
+                "agent.run",
+                &json!({member: empty, "user_prompt": "hi"}).to_string(),
+            ) {
+                Ok(_) => assert!(!out.to_string().contains(member), "{member}: {out}"),
+                Err(run) => {
+                    let run = crate::ffi::error_envelope(run);
+                    assert_eq!(out["error"], run["error"], "{member} {empty}");
+                    assert_eq!(out["code"], run["code"], "{member} {empty}");
+                }
+            }
         }
     }
     app.release();

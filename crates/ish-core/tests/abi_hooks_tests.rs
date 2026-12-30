@@ -1,6 +1,9 @@
 //! The conformance hooks (`ISH_ABI_FAULT_INJECT`, `ISH_ABI_MUTATE`) act in a library built with the cargo feature
 //! `abi-mutation-hook` and in no other: run with and without the feature.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use std::ffi::{CStr, CString};
 
 fn host_call(operation: &str, payload: &str) -> serde_json::Value {

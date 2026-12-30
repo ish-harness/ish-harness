@@ -401,7 +401,8 @@ internal static partial class Runner
                     var kept = SecretMasker.Adopt(Js.Str(masker) ?? "");
                     GC.SuppressFinalize(kept.Cell());
                     return Js.Obj(("value", Js.FromEl(Codec.ToElement(policy.Unmask(kept, null, function, value: Js.Clone(Js.At(members, "value")),
-                        principal: Optional("principal"), targetTool: Optional("target_tool"), argumentPath: Optional("argument_path"), failClosed: Js.At(members, "fail_closed")?.GetValue<bool>())))));
+                        principal: Optional("principal"), targetTool: Optional("target_tool"), argumentPath: Optional("argument_path"), failClosed: Js.At(members, "fail_closed")?.GetValue<bool>(),
+                        opaquePaths: (Js.At(members, "opaque_paths") as JsonArray)?.Select(path => (IReadOnlyList<object>)path!.AsArray().Select(step => (object)step!.GetValue<string>()).ToList()).ToList())))));
                 default:
                     throw new IshException($"not a policy engine operation: {op}", null, new Dictionary<string, JsonElement>(), null);
             }

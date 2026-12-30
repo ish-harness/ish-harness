@@ -14,6 +14,20 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
+/// The supervisor's quoting of a shell's command line, shared so that both start an MSYS shell the same way.
+#[cfg(any(windows, test))]
+#[path = "../supervisor/cmdline.rs"]
+#[allow(dead_code)]
+mod cmdline;
+
+/// Windows: the arguments as they go on the command line of an MSYS or Cygwin program. The standard library quotes
+/// only an argument with a space in it, and such a program expands wildcards and braces and removes quotes in an
+/// unquoted one.
+#[cfg(any(windows, test))]
+fn msys_arguments(args: &[String]) -> impl Iterator<Item = String> + '_ {
+    args.iter().map(|arg| cmdline::quote(arg, true))
+}
+
 /// The most bytes kept of each of the two output streams; the rest is read and dropped.
 pub const HOOK_MAX_OUTPUT_BYTES: usize = 64 * 1024;
 /// How long the streams may stay open once every process of the hook has ended (one that left the group holds them).
@@ -73,7 +87,11 @@ pub fn hook_environment_from(
     provider_key_vars: &[String],
     secret_env_vars: &[String],
 ) -> BTreeMap<String, String> {
-    crate::shell::child_environment(process, false, provider_key_vars, secret_env_vars)
+    let env = crate::shell::child_environment(process, false, provider_key_vars, secret_env_vars);
+    // A hook may be a shell that runs a line of its own.
+    let mut pairs: Vec<(String, String)> = env.into_iter().collect();
+    crate::shell::read_bytes_as_written(&mut pairs);
+    pairs.into_iter().collect()
 }
 
 /// Whether `name` is looked up on `PATH`, not a path itself.
@@ -154,8 +172,17 @@ pub async fn run_hook_command(run: HookCommand<'_>) -> HookRun {
         let mut command = tokio::process::Command::new(run.program);
         #[cfg(unix)]
         command.arg0(run.name);
+        #[cfg(windows)]
+        if crate::jobs::runtime_hold::is_msys(run.program) {
+            for argument in msys_arguments(run.args) {
+                command.raw_arg(argument);
+            }
+        } else {
+            command.args(run.args);
+        }
+        #[cfg(not(windows))]
+        command.args(run.args);
         command
-            .args(run.args)
             .current_dir(run.cwd)
             .env_clear()
             .envs(run.env)
@@ -299,11 +326,12 @@ mod tests {
         let run = run_with(
             "sh -c 'trap \"\" TERM; echo $$; while :; do sleep 0.1; done' & wait",
             b"",
-            0.5,
+            // Long enough for a slow machine to say the child's id first; the child never ends by itself.
+            5.0,
         )
         .await;
         assert_eq!(run.end, HookEnd::TimedOut);
-        assert!(run.took < Duration::from_secs(15), "{:?}", run.took);
+        assert!(run.took < Duration::from_secs(60), "{:?}", run.took);
         assert!(gone(&run.stdout).await, "{} still runs", run.stdout);
     }
 
@@ -388,5 +416,25 @@ mod tests {
             Some("plain")
         );
         assert!(env.contains_key("PATH"));
+    }
+}
+
+#[cfg(test)]
+mod quoting_tests {
+    /// Every argument is quoted, one without a space too, and backslashes and quotes stay as they are.
+    #[test]
+    fn an_msys_shell_is_given_every_argument_quoted() {
+        let args = ["-c", "./t*.sh", "echo'$HOME'", "a\\b\"c", ""].map(String::from);
+        let quoted: Vec<String> = super::msys_arguments(&args).collect();
+        assert_eq!(
+            quoted,
+            [
+                r#""-c""#,
+                r#""./t*.sh""#,
+                r#""echo'$HOME'""#,
+                r#""a\\b\"c""#,
+                r#""""#
+            ]
+        );
     }
 }

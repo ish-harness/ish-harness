@@ -10,7 +10,7 @@ from pathlib import Path
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 from packaging.tags import platform_tags
 
-LIBRARIES = ("libish_core.dylib", "libish_core.so", "ish_core.dll")  # the file names of the generator's one platform table
+LIBRARIES = %%LIBRARIES%%  # the file names of the generator's one platform table
 
 
 def platform_tag() -> str:

@@ -65,7 +65,7 @@ func runWorkflowAdapterSection(client *IshClient) (_ map[string]any, closeErr er
 		return nil, err
 	}
 	defer closeInto(&closeErr, store)
-	handle, err := store.PersistenceHandle()
+	handle, err := core.HandleOf(store)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +108,7 @@ func runWorkflowCallbackStepLifecycleSection(client *IshClient) (_ map[string]an
 		return nil, err
 	}
 	defer closeInto(&closeErr, workflow)
-	storeHandle, err := workflow.WorkflowHandle()
+	storeHandle, err := core.HandleOf(workflow)
 	if err != nil {
 		return nil, err
 	}
@@ -660,7 +660,7 @@ func runConformanceSections(
 				return out, err
 			}
 			defer closeInto(&closeErr, graphStore)
-			graphHandle, err := graphStore.PersistenceHandle()
+			graphHandle, err := core.HandleOf(graphStore)
 			if err != nil {
 				return out, err
 			}
@@ -883,7 +883,7 @@ func runConformanceSections(
 			return out, err
 		}
 		out.workflowResults = wr
-	case "metrics_interceptor_facade", "otel_interceptor_facade", "otel_exporter_telemetry", "mcp_client_facade", "mcp_tool_set_facade",
+	case "metrics_interceptor_facade", "otel_interceptor_facade", "otel_exporter_telemetry", "otel_exporter_memory_limit", "mcp_client_facade", "mcp_tool_set_facade",
 		"model_providers_facade":
 		wr, err := runObservabilityMcpFacadeSection(client, testCase, kind, mockURL)
 		if err != nil {
@@ -3833,7 +3833,7 @@ func runEvaluationSection(client *IshClient) (any, error) {
 		return nil, err
 	}
 	suiteFinalization, err := invoke(client, "eval.suite", map[string]any{
-		"cases":            []any{map[string]any{"id": "first", "input": "one"}, map[string]any{"id": "second", "input": "two"}},
+		"cases":            []any{map[string]any{"id": "first", "input": "one", "expected": map[string]any{"expected_output_contains": "1"}}, map[string]any{"id": "second", "input": "two", "expected": map[string]any{"expected_output_contains": "2"}}},
 		"captures":         []any{map[string]any{"id": "second", "observed": map[string]any{"content": "2", "history": []any{}, "duration_ms": 2}}, map[string]any{"id": "first", "observed": map[string]any{"content": "1", "history": []any{}, "duration_ms": 1}}},
 		"capture_artifact": true, "capture_inputs": false,
 	})
@@ -4136,7 +4136,7 @@ func runPersistenceLimitSection(client *IshClient) (_ any, closeErr error) {
 		return nil, err
 	}
 	defer closeInto(&closeErr, telemetryStore)
-	telemetryHandle, err := telemetryStore.PersistenceHandle()
+	telemetryHandle, err := core.HandleOf(telemetryStore)
 	if err != nil {
 		return nil, err
 	}
@@ -4537,7 +4537,7 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 			closeInto(&closeErr, server)
 		}
 	}()
-	handle, err := server.HttpServerHandle()
+	handle, err := core.HandleOf(server)
 	if err != nil {
 		return nil, err
 	}

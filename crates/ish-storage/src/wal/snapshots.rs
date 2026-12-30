@@ -47,6 +47,83 @@ fn rollback_snapshot(
     }
 }
 
+/// Whether a claim in this state keeps its snapshot from being saved over.
+fn holds_its_snapshot(claim: &serde_json::Value) -> bool {
+    matches!(
+        claim.get("status").and_then(serde_json::Value::as_str),
+        Some("running" | "uncertain" | "retry_authorized" | "approve" | "reject")
+    )
+}
+
+/// Gives up the claim `made` that was just written over `before`, unless somebody else has changed it since.
+fn give_up_claim(
+    connector: &dyn StorageConnector,
+    snapshot_id: &str,
+    made: &serde_json::Value,
+    before: Option<serde_json::Value>,
+) -> Result<(), String> {
+    if connector
+        .get("approval_resume_claims", snapshot_id)?
+        .as_ref()
+        != Some(made)
+    {
+        return Ok(());
+    }
+    let done = match before {
+        None => connector.delete("approval_resume_claims", snapshot_id)?,
+        Some(mut before) => {
+            let revision = made.get("revision").and_then(serde_json::Value::as_u64);
+            let revision = revision.unwrap_or(1);
+            before["revision"] =
+                serde_json::json!(super::connector_backend::next_revision(revision)?);
+            connector.put_if(
+                "approval_resume_claims",
+                snapshot_id,
+                before,
+                Some(revision),
+            )?
+        }
+    };
+    if done {
+        Ok(())
+    } else {
+        Err(format!(
+            "approval claim of '{snapshot_id}' changed while it was given up"
+        ))
+    }
+}
+
+/// Writes the claim `made` over `before` (none: a new one), and keeps it only if the snapshot is still at
+/// `expected_revision`. A connector has no transaction over both records: a save that read no claim before this one
+/// was written may have gone through in between.
+fn write_claim(
+    connector: &dyn StorageConnector,
+    snapshot_id: &str,
+    expected_revision: i64,
+    made: serde_json::Value,
+    before: Option<serde_json::Value>,
+) -> Result<bool, String> {
+    let at = before.as_ref().map(|before| {
+        let revision = before.get("revision").and_then(serde_json::Value::as_u64);
+        revision.unwrap_or(1)
+    });
+    if !connector.put_if("approval_resume_claims", snapshot_id, made.clone(), at)? {
+        return Ok(false);
+    }
+    let snapshot = connector.get("snapshots", snapshot_id);
+    let stands = match &snapshot {
+        Ok(Some(snapshot)) => {
+            let revision = snapshot.get("revision").and_then(serde_json::Value::as_i64);
+            revision == Some(expected_revision)
+        }
+        _ => false,
+    };
+    if !stands {
+        give_up_claim(connector, snapshot_id, &made, before)?;
+    }
+    snapshot.map(|_| stands)
+}
+
 impl SqliteWalLogger {
     /// Atomically save the next approval pause and complete its predecessor's
     /// resume claim. A failed ownership check rolls back the new snapshot.
@@ -215,11 +292,26 @@ impl SqliteWalLogger {
         if let Some(connector) = self.storage_connector() {
             if let Some(mut existing) = connector.get("snapshots", snapshot_id).map_err(super::connector_backend::sql_error)? {
                 let claim = connector.get("approval_resume_claims", snapshot_id).map_err(super::connector_backend::sql_error)?;
-                if claim.as_ref().and_then(|row| row.get("status")).and_then(serde_json::Value::as_str).is_some_and(|status| matches!(status,"running"|"uncertain"|"retry_authorized"|"approve"|"reject")) { return Err(rusqlite::Error::QueryReturnedNoRows); }
+                if claim.as_ref().is_some_and(holds_its_snapshot) { return Err(rusqlite::Error::QueryReturnedNoRows); }
+                let old_snapshot = existing.clone();
                 let revision = existing.get("revision").and_then(serde_json::Value::as_u64).unwrap_or(1);
                 let next_revision = super::connector_backend::next_revision(revision).map_err(super::connector_backend::sql_error)?;
                 existing["payload_json"] = serde_json::json!(payload_json); existing["updated_at"] = serde_json::json!(updated_at); existing["revision"] = serde_json::json!(next_revision);
                 if !connector.put_if("snapshots", snapshot_id, existing, Some(revision)).map_err(super::connector_backend::sql_error)? { return Err(rusqlite::Error::QueryReturnedNoRows); }
+                // A claim written since the look above is one on the payload that was just replaced: the save is taken
+                // back. One on the new revision is a claim on what is stored.
+                let claim = connector.get("approval_resume_claims", snapshot_id);
+                let overtaken = match &claim {
+                    Ok(claim) => claim.as_ref().is_some_and(|claim| {
+                        let claimed = claim.get("snapshot_revision").and_then(serde_json::Value::as_u64);
+                        holds_its_snapshot(claim) && claimed != Some(next_revision)
+                    }),
+                    Err(_) => true,
+                };
+                if overtaken {
+                    rollback_snapshot(connector.as_ref(), snapshot_id, old_snapshot, next_revision as i64).map_err(super::connector_backend::sql_error)?;
+                    return Err(claim.map_or_else(super::connector_backend::sql_error, |_| rusqlite::Error::QueryReturnedNoRows));
+                }
             } else if !connector.put_if("snapshots", snapshot_id, serde_json::json!({"snapshot_id":snapshot_id,"payload_json":payload_json,"updated_at":updated_at,"revision":1}), None).map_err(super::connector_backend::sql_error)? { return Err(rusqlite::Error::QueryReturnedNoRows); }
             return Ok(());
         }
@@ -424,6 +516,30 @@ impl SqliteWalLogger {
         Ok(Some(next_revision))
     }
 
+    /// The payloads of the stored snapshots that hold `text`.
+    pub fn snapshots_holding(&self, text: &str) -> Result<Vec<String>, rusqlite::Error> {
+        self.flush_before_tiered_read()?;
+        if let Some(connector) = self.storage_connector() {
+            let rows = connector
+                .query("snapshots", &Default::default(), None, false, None)
+                .map_err(super::connector_backend::sql_error)?;
+            return Ok(rows
+                .iter()
+                .filter_map(|row| row.get("payload_json").and_then(serde_json::Value::as_str))
+                .filter(|payload| payload.contains(text))
+                .map(str::to_owned)
+                .collect());
+        }
+        let conn = self
+            .sqlite_connection()
+            .expect("connector path handled before SQLite access")
+            .lock();
+        let mut held =
+            conn.prepare("SELECT payload_json FROM snapshots WHERE instr(payload_json, ?1) > 0")?;
+        let payloads = held.query_map(params![text], |row| row.get(0))?;
+        payloads.collect()
+    }
+
     pub fn get_snapshot(&self, snapshot_id: &str) -> Result<Option<String>, rusqlite::Error> {
         self.flush_before_tiered_read()?;
         if let Some(connector) = self.storage_connector() {
@@ -522,40 +638,44 @@ impl SqliteWalLogger {
             {
                 return Ok(false);
             }
-            let Some(mut claim) = connector
+            let before = connector
                 .get("approval_resume_claims", snapshot_id)
-                .map_err(super::connector_backend::sql_error)?
-            else {
-                let claim = serde_json::json!({"snapshot_id":snapshot_id,"snapshot_revision":expected_revision,"claim_token":claim_token,"status":"running","updated_at":updated_at,"revision":1});
-                return connector
-                    .put_if("approval_resume_claims", snapshot_id, claim, None)
-                    .map_err(super::connector_backend::sql_error);
-            };
-            let claim_revision = claim
-                .get("revision")
-                .and_then(serde_json::Value::as_u64)
-                .unwrap_or(1);
-            match claim.get("status").and_then(serde_json::Value::as_str) {
-                Some("retry_authorized" | "approve") => {
+                .map_err(super::connector_backend::sql_error)?;
+            let claim = match &before {
+                None => {
+                    serde_json::json!({"snapshot_id":snapshot_id,"snapshot_revision":expected_revision,"claim_token":claim_token,"status":"running","updated_at":updated_at,"revision":1})
+                }
+                Some(before)
+                    if matches!(
+                        before.get("status").and_then(serde_json::Value::as_str),
+                        Some("retry_authorized" | "approve")
+                    ) =>
+                {
+                    let claim_revision = before
+                        .get("revision")
+                        .and_then(serde_json::Value::as_u64)
+                        .unwrap_or(1);
                     let next_claim_revision =
                         super::connector_backend::next_revision(claim_revision)
                             .map_err(super::connector_backend::sql_error)?;
+                    let mut claim = before.clone();
                     claim["snapshot_revision"] = serde_json::json!(expected_revision);
                     claim["claim_token"] = serde_json::json!(claim_token);
                     claim["status"] = serde_json::json!("running");
                     claim["updated_at"] = serde_json::json!(updated_at);
                     claim["revision"] = serde_json::json!(next_claim_revision);
-                    return connector
-                        .put_if(
-                            "approval_resume_claims",
-                            snapshot_id,
-                            claim,
-                            Some(claim_revision),
-                        )
-                        .map_err(super::connector_backend::sql_error);
+                    claim
                 }
-                _ => return Ok(false),
-            }
+                Some(_) => return Ok(false),
+            };
+            return write_claim(
+                connector.as_ref(),
+                snapshot_id,
+                expected_revision,
+                claim,
+                before,
+            )
+            .map_err(super::connector_backend::sql_error);
         }
         let mut conn = self
             .sqlite_connection()

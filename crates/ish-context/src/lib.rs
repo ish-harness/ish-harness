@@ -5,6 +5,7 @@ pub mod memory;
 pub mod search;
 pub mod skills;
 pub mod store;
+mod walk;
 
 pub use document::*;
 pub use memory::*;

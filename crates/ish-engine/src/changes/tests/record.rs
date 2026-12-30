@@ -1324,6 +1324,104 @@ fn a_cancelled_call_that_cannot_be_written_down_is_written_down_later() {
     );
 }
 
+/// The journal can fail while the call's own end is written, or while an earlier call's end that
+/// waits is, before it.
+#[test]
+fn a_returned_call_that_cannot_be_written_down_is_written_down_later() {
+    let space = repo();
+    let tracker = space.tracker("s");
+    tracker.turn();
+    let cancelled = tracker.watch_file(&space.root.join("a.txt"), None).unwrap();
+    let returned = tracker
+        .watch_file(&space.root.join("sub/b.txt"), None)
+        .unwrap();
+    let alone = tracker
+        .watch_file(&space.root.join("new.txt"), None)
+        .unwrap();
+    space.write("a.txt", "agent\n");
+    space.write("sub/b.txt", "agent\n");
+    space.write("new.txt", "agent\n");
+    let db = rusqlite::Connection::open(space.file()).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER no BEFORE UPDATE ON ui_file_changes BEGIN SELECT RAISE(ABORT, 'no'); END",
+    )
+    .unwrap();
+    assert!(alone.finish().is_err());
+    drop(cancelled);
+    assert!(returned.finish().is_err());
+    db.execute_batch("DROP TRIGGER no").unwrap();
+    // what a command changes afterwards is the command's
+    let command = tracker.begin_command(None).unwrap();
+    space.write("sub/b.txt", "command\n");
+    space.write("new.txt", "command\n");
+    command.finish(false).unwrap();
+    let mut log = log(&space, &tracker);
+    log.sort();
+    assert_eq!(
+        log,
+        [
+            "a.txt file_tool a => agent",
+            "new.txt command agent => command",
+            "new.txt file_tool - => agent",
+            "sub/b.txt command agent => command",
+            "sub/b.txt file_tool b => agent",
+        ]
+    );
+    // and no call is running
+    tracker.clear_checkpoint_files(None).unwrap();
+}
+
+/// The journal can fail while a command's end is written, or while an earlier call's end that
+/// waits is, before it.
+#[test]
+fn a_command_that_cannot_be_written_down_is_written_down_later() {
+    let space = repo();
+    let tracker = space.tracker("s");
+    tracker.turn();
+    let db = rusqlite::Connection::open(space.file()).unwrap();
+    let refuse = |table: &str| {
+        db.execute_batch(&format!(
+            "CREATE TRIGGER no BEFORE UPDATE ON {table} BEGIN SELECT RAISE(ABORT, 'no'); END"
+        ))
+        .unwrap();
+    };
+    let allow = || db.execute_batch("DROP TRIGGER no").unwrap();
+
+    let command = tracker.begin_command(None).unwrap();
+    space.write("a.txt", "agent\n");
+    refuse("ui_command_periods");
+    assert!(command.finish(false).is_err());
+    // what the user changes afterwards is nobody's
+    space.write("sub/b.txt", "user\n");
+    allow();
+    tracker.command(|| space.write("new.txt", "command\n"));
+
+    let cancelled = tracker
+        .watch_file(&space.root.join("file.txt"), None)
+        .unwrap();
+    let command = tracker.begin_command(None).unwrap();
+    space.write("file.txt", "agent\n");
+    refuse("ui_file_changes");
+    drop(cancelled);
+    assert!(command.finish(false).is_err());
+    allow();
+
+    space.write("a.txt", "user\n");
+    tracker.command(|| {});
+    let mut log = log(&space, &tracker);
+    log.sort();
+    assert_eq!(
+        log,
+        [
+            "a.txt command a => agent",
+            "file.txt file_tool - => agent",
+            "new.txt command - => command",
+        ]
+    );
+    // and no call is running
+    tracker.clear_checkpoint_files(None).unwrap();
+}
+
 /// Runs this test again in a process of its own, which `act`s and dies.
 fn dies(test: &str, space: &Space, act: impl FnOnce(&Space)) -> bool {
     const ROOT: &str = "ISH_TEST_CHANGES_ROOT";
@@ -1591,5 +1689,223 @@ fn the_store_is_its_owners_alone() {
         if found.is_dir() {
             todo.extend(std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
         }
+    }
+}
+
+/// Every file the record knows of is in the folder `root`.
+fn all_within(tracker: &ChangeTracker, root: &Path) {
+    let live = tracker.inner.lock().unwrap();
+    let root = paths::stored(root).unwrap();
+    for path in live.last.as_ref().unwrap().view.keys() {
+        let below = paths::relative(path, &root);
+        let below = below.unwrap_or_else(|| panic!("{}", paths::shown(path)));
+        assert!(paths::plain(&paths::from_stored(below)), "{below:?}");
+    }
+}
+
+/// A repository of its own with a file that no other folder's record is to see.
+fn another() -> Space {
+    let other = repo();
+    other.write("other.txt", "not yours\n");
+    other.write("sub/deep.txt", "not yours either\n");
+    run(&other.root, &["add", "."]);
+    run(&other.root, &["commit", "-q", "-m", "other"]);
+    other
+}
+
+/// A command of the workspace changes a file of its own and one elsewhere: the first is
+/// recorded, the second is neither listed nor copied.
+fn only_its_own_are_recorded(space: &Space, outside: &Path) {
+    let tracker = space.tracker("s");
+    tracker.turn();
+    tracker.command(|| {
+        space.write("a.txt", "mine now\n");
+        std::fs::write(outside, "not yours, changed\n").unwrap();
+    });
+    assert_eq!(log(space, &tracker), ["a.txt command a => mine now"]);
+    assert!(unknown(&tracker).is_empty(), "{:?}", unknown(&tracker));
+    all_within(&tracker, &space.root);
+    assert!(stored_anywhere(space, b"mine now"));
+    assert!(!stored_anywhere(space, b"not yours"));
+}
+
+/// `core.worktree` can name any folder. One that is neither the watched folder nor around it is
+/// not listed: the folder is watched as one without git.
+#[test]
+fn a_work_tree_in_another_repository_is_not_listed() {
+    for below in ["", "sub"] {
+        let (space, other) = (repo(), another());
+        let tree = other.root.join(below);
+        run(
+            &space.root,
+            &["config", "core.worktree", tree.to_str().unwrap()],
+        );
+        only_its_own_are_recorded(&space, &other.root.join("sub/deep.txt"));
+    }
+}
+
+/// A folder around the watched one is taken for the work tree only when git, asked there, still
+/// reads the same repository.
+#[test]
+fn a_work_tree_around_the_folder_that_is_anothers_is_not_used() {
+    for outer_is_a_repository in [true, false] {
+        let mut space = plain();
+        let outer = space.root.clone();
+        space.root = outer.join("project");
+        std::fs::create_dir(&space.root).unwrap();
+        if outer_is_a_repository {
+            run(&outer, &["init", "-q"]);
+        }
+        run(&space.root, &["init", "-q"]);
+        run(
+            &space.root,
+            &["config", "core.worktree", outer.to_str().unwrap()],
+        );
+        space.write("a.txt", "a\n");
+        std::fs::write(outer.join("beside.txt"), "not yours\n").unwrap();
+        only_its_own_are_recorded(&space, &outer.join("beside.txt"));
+    }
+}
+
+/// A repository inside the workspace whose work tree is elsewhere is said not to be watched.
+#[test]
+fn a_nested_repository_whose_work_tree_is_elsewhere_is_not_listed() {
+    let (space, other) = (repo(), another());
+    let nested = space.root.join("in");
+    run(&space.root, &["init", "-q", "in"]);
+    space.write("in/r.txt", "r\n");
+    run(
+        &nested,
+        &["config", "core.worktree", other.root.to_str().unwrap()],
+    );
+    let tracker = space.tracker("s");
+    tracker.turn();
+    tracker.command(|| {
+        space.write("a.txt", "mine now\n");
+        other.write("other.txt", "not yours, changed\n");
+    });
+    assert_eq!(log(&space, &tracker), ["a.txt command a => mine now"]);
+    all_within(&tracker, &space.root);
+    assert!(!stored_anywhere(&space, b"not yours"));
+    let said = tracker.unwatched();
+    assert_eq!(said.len(), 1, "{said:?}");
+}
+
+/// An index that git did not write can name files above the top of its repository, and git lists
+/// them. They are not looked at.
+#[test]
+fn an_index_that_names_a_file_outside_the_folder_is_not_followed() {
+    for (watched, name) in [("", "../outside.txt"), ("sub", "sub/../../outside.txt")] {
+        let mut space = repo();
+        let top = space.root.clone();
+        let outside = top.parent().unwrap().join("outside.txt");
+        std::fs::write(&outside, "not yours\n").unwrap();
+        // one entry, as git's index format has it: 40 bytes of what was last seen, the object,
+        // the length of the name, the name, and the hash of it all (zeros: not checked)
+        let mut index = b"DIRC\0\0\0\x02\0\0\0\x01".to_vec();
+        let mut entry = vec![0; 40];
+        entry[24..28].copy_from_slice(&0o100_644u32.to_be_bytes());
+        entry.extend([1; 20]);
+        entry.extend(u16::try_from(name.len()).unwrap().to_be_bytes());
+        entry.extend(name.as_bytes());
+        entry.resize((entry.len() / 8 + 1) * 8, 0);
+        index.extend(entry);
+        index.extend([0; 20]);
+        std::fs::write(top.join(".git/index"), index).unwrap();
+        assert!(run(&top, &["ls-files"]).contains("outside.txt"));
+        space.root = top.join(watched);
+        space.write("a.txt", "a\n");
+        only_its_own_are_recorded(&space, &outside);
+    }
+}
+
+/// A submodule and a linked working tree have a `.git` file and their repository elsewhere, a
+/// submodule also a `core.worktree`: they are watched with git, as is a folder inside one.
+#[test]
+fn submodules_and_linked_working_trees_are_watched_with_git() {
+    let (library, space) = (another(), repo());
+    let add = ["-c", "protocol.file.allow=always", "submodule", "add", "-q"];
+    let from = library.root.to_str().unwrap();
+    run(&space.root, &[&add[..], &[from, "lib"]].concat());
+    run(&space.root, &["commit", "-q", "-m", "library"]);
+    let linked = space.root.parent().unwrap().join("linked");
+    run(
+        &space.root,
+        &["worktree", "add", "-q", linked.to_str().unwrap()],
+    );
+    let top = space.root.clone();
+    let module = top.join("lib");
+    let watched = [
+        (top, "lib/other.txt"),
+        (module.clone(), "other.txt"),
+        (module.join("sub"), "deep.txt"),
+        (linked.clone(), "a.txt"),
+        (linked.join("sub"), "b.txt"),
+    ];
+    for (at, (folder, name)) in watched.into_iter().enumerate() {
+        let file = folder.join(name);
+        let tracker = ChangeTracker::open(
+            &space.sessions(&format!("s{at}")),
+            &format!("s{at}"),
+            std::slice::from_ref(&folder),
+            Limits::default(),
+        )
+        .unwrap();
+        tracker.turn();
+        // ignored by the rules that git reads, so it is git that lists
+        std::fs::write(folder.join("made.log"), "ignored\n").unwrap();
+        tracker.command(|| {
+            std::fs::write(folder.join("made.log"), "ignored still\n").unwrap();
+            std::fs::write(&file, format!("changed {at}\n")).unwrap();
+        });
+        assert!(unknown(&tracker).is_empty(), "{folder:?}");
+        assert!(tracker.unwatched().is_empty(), "{folder:?}");
+        let live = tracker.inner.lock().unwrap();
+        let changes = live.journal.changes(0).unwrap();
+        let changed: Vec<_> = changes.iter().map(|change| change.path.clone()).collect();
+        assert_eq!(changed, [paths::stored(&file).unwrap()], "{folder:?}");
+    }
+}
+
+/// Folders that hold next to nothing have limits too: their number, and the time to list them.
+#[test]
+fn a_plain_folder_with_too_many_folders_is_said_and_not_walked_to_its_end() {
+    for by_time in [false, true] {
+        let space = plain();
+        for at in 0..30 {
+            std::fs::create_dir_all(space.root.join(format!("d{at:02}/e"))).unwrap();
+        }
+        space.write("a.txt", "a\n");
+        let limits = Limits {
+            plain_folders: if by_time { usize::MAX } else { 5 },
+            scan_time: if by_time {
+                std::time::Duration::ZERO
+            } else {
+                Limits::default().scan_time
+            },
+            ..Limits::default()
+        };
+        let tracker = space.tracker_with("s", limits);
+        tracker.turn();
+        let listed = std::rc::Rc::new(std::cell::Cell::new(0));
+        let count = listed.clone();
+        hooks::set(Some(Box::new(move |step, _| {
+            if step == "listing" {
+                count.set(count.get() + 1);
+            }
+        })));
+        tracker.command(|| space.write("a.txt", "a2\n"));
+        hooks::set(None);
+        // two listings, each given up early
+        assert!(listed.get() <= 2 * 6, "{}", listed.get());
+        assert_eq!(log(&space, &tracker), [""; 0]);
+        let why = if by_time {
+            "take more than 0 s to list"
+        } else {
+            "more than 5 folders"
+        };
+        let unknown = unknown(&tracker);
+        assert!(unknown[0].contains(why), "{unknown:?}");
+        assert_eq!(tracker.unwatched().len(), 1);
     }
 }

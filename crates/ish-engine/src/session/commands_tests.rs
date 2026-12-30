@@ -2,7 +2,9 @@
 
 use super::*;
 use crate::session::fork::ForkPoint;
-use crate::session::tests::{call, host_with, response, text, ScriptModel, TestFactory, WaitTool};
+use crate::session::tests::{
+    call, host_with, response, text, FixedTool, ScriptModel, TestFactory, WaitTool,
+};
 use crate::session::{
     SessionContext, SessionFactory, SessionHost, SessionOptions, TurnAgent, TurnBuild, UiError,
 };
@@ -542,7 +544,7 @@ async fn plan_shows_the_presented_plan_and_the_steps() {
         {"content": "write", "priority": "medium", "status": "in_progress"},
         {"content": "test", "priority": "medium", "status": "pending"},
     ]});
-    session.emit("plan", steps);
+    session.emit_made_up("plan", steps);
     let list = "- [x] read\n- [/] write\n- [ ] test";
     assert_eq!(say(&session, "/plan").await, planning(list));
     let plan = json!({
@@ -557,6 +559,111 @@ async fn plan_shows_the_presented_plan_and_the_steps() {
     set.unwrap();
     let expected = format!("Plan 2 (presented):\n\n# Do it\n\n{list}");
     assert_eq!(say(&session, "/plan").await, planning(&expected));
+}
+
+#[tokio::test]
+async fn plan_shows_no_steps_of_an_undone_turn() {
+    let planned = |id: &str, title: &str| {
+        let steps = json!({"steps": [{"title": title, "status": "pending"}]});
+        response(None, vec![call(id, "update_plan", steps)])
+    };
+    let model = ScriptModel::new(vec![
+        planned("c1", "first"),
+        response(Some("done"), vec![]),
+        planned("c2", "second"),
+        response(Some("done"), vec![]),
+    ]);
+    let tool = FixedTool::new("update_plan", true, "noted");
+    let agent = TestFactory::new(model, vec![tool]);
+    let factory = WithWorkspace(agent, Arc::new(Bench::default()));
+    let (host, _) = host_with(Arc::new(factory));
+    let session = host.start_session(commands_are(true)).await.unwrap();
+    turn(&session, text("one")).await;
+    turn(&session, text("two")).await;
+    assert_eq!(say(&session, "/plan").await, planning("- [ ] second"));
+    say(&session, "/undo").await;
+    assert_eq!(say(&session, "/plan").await, planning("- [ ] first"));
+    say(&session, "/undo").await;
+    say(&session, "/undo").await;
+    assert_eq!(say(&session, "/plan").await, planning("No plan yet."));
+}
+
+/// An agent whose input guardrail refuses "forbidden"; it notes the mode each agent is built for.
+struct Guarded(Arc<dyn SessionFactory>, Arc<parking_lot::Mutex<Vec<Mode>>>);
+
+impl SessionFactory for Guarded {
+    fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
+        self.1.lock().push(build.mode);
+        let mut agent = self.0.build_turn(build)?;
+        agent.config.guardrails.input = vec![crate::interceptors::GuardrailChecker::new(
+            vec![],
+            vec!["forbidden".into()],
+        )];
+        Ok(agent)
+    }
+}
+
+#[tokio::test]
+async fn a_prompt_that_is_not_accepted_leaves_the_mode() {
+    let model = ScriptModel::new(vec![response(Some("planned"), vec![])]);
+    let built = Arc::new(parking_lot::Mutex::new(Vec::new()));
+    let agent = Guarded(TestFactory::new(model, vec![]), built.clone());
+    let factory = WithWorkspace(Arc::new(agent), Arc::new(Bench::default()));
+    let (host, _) = host_with(Arc::new(factory));
+    let session = host.start_session(commands_are(true)).await.unwrap();
+
+    let refused = session.prompt(text("/plan a forbidden word")).await;
+    let error = refused.err().expect("refused");
+    assert_eq!(error.details["kind"], "guardrail_violation");
+    assert_eq!(session.mode(), Mode::Auto);
+
+    let cancelled = tokio_util::sync::CancellationToken::new();
+    cancelled.cancel();
+    let asked = session.start_prompt(text("/plan later"), &cancelled, "t".into(), None);
+    assert!(asked.await.is_err());
+    assert_eq!(session.mode(), Mode::Auto);
+    assert!(modes(&log(&host, &session)).is_empty());
+
+    // one that is accepted is built for the mode and enters it
+    built.lock().clear();
+    turn(&session, text("/plan add a flag")).await;
+    assert_eq!(*built.lock(), [Mode::Plan]);
+    assert_eq!(session.mode(), Mode::Plan);
+    assert_eq!(modes(&log(&host, &session)), ["plan"]);
+}
+
+/// No agent can be built for the mode `plan`.
+struct NoPlanAgent(Arc<dyn SessionFactory>);
+
+impl SessionFactory for NoPlanAgent {
+    fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
+        match build.mode {
+            Mode::Plan => Err(UiError::invalid_argument("no planner")),
+            _ => self.0.build_turn(build),
+        }
+    }
+}
+
+/// A turn that no agent can be built for fails, and leaves the mode: sent at once or from the queue.
+#[tokio::test]
+async fn plan_with_a_task_leaves_the_mode_when_no_agent_can_be_built() {
+    let agent = TestFactory::new(ScriptModel::new(vec![]), vec![]);
+    let factory = WithWorkspace(Arc::new(NoPlanAgent(agent)), Arc::new(Bench::default()));
+    let (host, _) = host_with(Arc::new(factory));
+    let session = host.start_session(commands_are(true)).await.unwrap();
+    let events = turn(&session, text("/plan fix the bug")).await;
+    assert!(events.iter().any(|event| event.kind == "error"));
+    assert_eq!(session.mode(), Mode::Auto);
+
+    let mut reader = session.events(None);
+    enqueue(&session, "/plan fix the other", Delivery::Queue).await;
+    let ended = |events: &[CoreEvent]| events.iter().filter(|e| e.kind == "turn_end").count();
+    let mut seen = Vec::new();
+    while ended(&seen) < 2 {
+        seen.push(reader.next().await.expect("the session is open"));
+    }
+    assert_eq!(session.mode(), Mode::Auto);
+    assert!(modes(&log(&host, &session)).is_empty());
 }
 
 fn modes(events: &[CoreEvent]) -> Vec<&str> {

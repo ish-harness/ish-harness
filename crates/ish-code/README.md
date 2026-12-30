@@ -83,8 +83,9 @@ cat ./task.md | ./target/release/ish code run --task-file - --workspace . --mode
 | `run` | Headless task run for shells, CI and benchmarks |
 | `eval` | Run a JSONL task set |
 | `serve-acp` | ACP over stdio (the engine's ACP server: modes, config options, cancel, `session/load`, permission requests in `ask` mode); sessions are stored in `<config dir>/sessions.db` with `--config-dir`, else in `ish/sessions.db` under the platform's per-user data folder |
-| `serve-mcp` | MCP stdio server |
+| `serve-mcp` | MCP stdio server. Every request read is answered, also after its input ends; a line may be 8 MiB, and 256 requests may wait for the running one |
 | `login` / `logout` | Stores or removes the provider's API key ([Sign in](#sign-in)) |
+| `trust` | Shows what a folder's settings file asks for and records whether you trust it (`--remove` takes the answers back) |
 | `status` | Provider, model and where the API key comes from (never the key) |
 | `settings` | Prints the harness settings record of an invocation (`--format json`, the same options as `run`) |
 
@@ -106,6 +107,7 @@ it ends the session. A turn that fails is reported and the session goes on with 
 model/tool loop.
 
 - Pass one inline prompt or `--task-file`; `--task-file -` reads standard input.
+- A prompt that begins with `-` goes last, after `--`.
 - With `--output-format json`, stdout holds one line, the run's JSON result (`answer`, `stop_reason`, `turns`,
   `usage`, `tool_calls`, `background_jobs`, `warnings`, `duration_ms`, `exit_status`, `version`, and `error` when it
   failed; `usage` has `prompt_tokens`, `completion_tokens`, `reasoning_tokens`, `total_tokens`, `cost_usd`,
@@ -114,7 +116,9 @@ model/tool loop.
   last line on stderr. `eval` prints one serialized `AgentResult` per case.
 - Diagnostics go to stderr. Exit status: 0 finished, 1 the run failed for a reason that is not the provider's (a
   tool, the `--db` store, a budget, a guardrail, the run loop itself), 2 bad configuration or usage, 3 provider
-  failure, 4 context overflow, 130 interrupted (a second signal exits at once).
+  failure, 4 context overflow, 130 interrupted (a second signal ends it without waiting for the run, once its container is removed).
+- SIGINT, SIGTERM and SIGHUP (not under `nohup`) end `run`, `eval`, `serve-mcp` and `serve-acp` with status 130, and
+  SIGTERM and SIGHUP end the interactive session; a container is removed first, also one that is still being made.
 
 ### Every `run` option
 
@@ -186,6 +190,14 @@ system.
 The file holds the keys as plain text, not encrypted. Only you can read it: mode 0600 on Linux and macOS (one that others can read or own is refused), an access list
 that names you alone on Windows. A command that runs as your user without a sandbox can read it too. A Keychain or
 Credential Manager that is locked or refuses is an error, not a reason to use the file.
+
+A store may want to ask you something where nobody can see it, as over ssh or in a service. `ish code` does not wait for
+ever: it gives up after 30 seconds when it reads a key and after 2 minutes when it stores or removes one, with an error
+that says so. A key in the provider's variable needs no store, and `ISH_CREDENTIAL_STORE=file` uses the file instead.
+
+After 3 seconds of such a wait it says once, on standard error, that it is waiting for the store and how to go on
+without it. Under `serve-acp` that line is only in the server's standard error, which an editor may not show; a store
+that gives no answer in time is then the turn's error.
 
 A stored key belongs to its provider and the address it was entered for (`--base-url`): with another address it is not
 used, and `login` asks for that one's key. The key comes from the flag's variable (`--api-key-env`), else from the

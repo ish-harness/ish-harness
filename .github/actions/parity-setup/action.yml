@@ -72,9 +72,13 @@ runs:
       if: runner.os == 'Linux'
       shell: bash
       run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-    - name: Build the shared Rust runtime
+    # The library the packages bundle, built as CI's native-c-abi job builds it (TLS features of the platform, the C runtime
+    # linked into the Windows DLL, the glibc 2.28 container on Linux), so the cases test what is released. CI's own artifact of
+    # the commit is not used: it may not be there yet, never is for a branch CI did not run on, and expires after 7 days.
+    # It stays out of target/release, where a plain cargo build writes a library of the default features over it.
+    - name: Build the shared Rust runtime as the packages bundle it
       shell: bash
-      run: cargo build -p ish-core --release --locked
+      run: python scripts/build_native_library.py build --out target/bundled
     - name: Install Python SDK and test dependencies
       shell: bash
       run: uv sync --locked --extra dev
@@ -87,4 +91,7 @@ runs:
         npm ci
         npm run build
         npm run build:native
+      env:
+        # build:native packages this one; without it, it builds a library of its own.
+        ISH_PREBUILT_LIBRARY: ${{ env.ISH_NATIVE_LIBRARY }}
       working-directory: sdks/typescript

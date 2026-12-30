@@ -1,6 +1,9 @@
-//! Acceptance cases for the 0.2.1 tools (B.1–B.5): tool set, read-only mode, paths, shell,
+//! Acceptance cases for the 0.2.1 tools: tool set, read-only mode, paths, shell,
 //! output cap, paged reads and edit. The shell cases need bash (Git for Windows' on Windows); the ones that
 //! exercise process groups or `setsid` run on Unix only, and a Windows counterpart stands beside them.
+
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
 
 use ish_caps::{coding_tool_catalog, LocalSandbox, ToolSelection};
 use ish_data_plane::tool_backend::ToolBackend;
@@ -128,6 +131,12 @@ async fn paths_follow_the_isolated_setting() {
         .to_string_lossy()
         .into_owned();
     let abs_dir = outside.path().to_string_lossy().into_owned();
+    // The same file, named from the workspace: both temporary folders stand beside each other.
+    assert_eq!(dir.path().parent(), outside.path().parent());
+    let beside = format!(
+        "../{}/target.txt",
+        outside.path().file_name().unwrap().to_string_lossy()
+    );
     #[cfg(unix)]
     std::os::unix::fs::symlink(outside.path(), dir.path().join("link")).unwrap();
 
@@ -139,20 +148,11 @@ async fn paths_follow_the_isolated_setting() {
         let edit = tool(&tools, "edit");
         let grep = tool(&tools, "grep");
         #[cfg(unix)]
-        let attempts = vec![
-            abs.clone(),
-            "../target.txt".to_string(),
-            "link/target.txt".to_string(),
-        ];
+        let attempts = vec![abs.clone(), beside.clone(), "link/target.txt".to_string()];
         #[cfg(not(unix))]
-        let attempts = vec![abs.clone(), "../target.txt".to_string()];
+        let attempts = vec![abs.clone(), beside.clone()];
         for path in &attempts {
             let r = read.call(json!({"path": path})).await;
-            // `../target.txt` only resolves to the outside file when it sits next to the workspace.
-            if path == "../target.txt" {
-                assert!(r.is_err());
-                continue;
-            }
             assert_eq!(r.is_ok(), isolated, "read {path}: {r:?}");
         }
         let w = write
@@ -218,6 +218,34 @@ async fn argument_name_variants_work_and_errors_list_the_parameters() {
         None::<PathBuf>
     );
 }
+
+/// The variables the shell tests read, set before `main`, while the program has one thread. The git ones leave no
+/// system or global configuration, so no identity anywhere.
+#[used]
+#[cfg_attr(target_vendor = "apple", link_section = "__DATA,__mod_init_func")]
+#[cfg_attr(windows, link_section = ".CRT$XCU")]
+#[cfg_attr(
+    not(any(target_vendor = "apple", windows)),
+    link_section = ".init_array"
+)]
+static SHELL_ENVIRONMENT: extern "C" fn() = {
+    extern "C" fn set() {
+        // first: it removes the provider variables, whichever of the two initializers runs first
+        own_home::take();
+        for (name, value) in [
+            ("OPENAI_API_KEY", "tools-test-secret-one"),
+            ("ISH_TEST_COPY_OF_ONE", "tools-test-secret-one"),
+            ("ISH_TEST_CONFIGURED_KEY", "tools-test-secret-two"),
+            ("ISH_TEST_COPY_OF_TWO", "tools-test-secret-two"),
+            ("ISH_TEST_PLAIN", "plain-value"),
+            ("GIT_CONFIG_NOSYSTEM", "1"),
+            ("GIT_CONFIG_GLOBAL", "/dev/null"),
+        ] {
+            std::env::set_var(name, value);
+        }
+    }
+    set
+};
 
 mod shell {
     use super::*;
@@ -296,13 +324,9 @@ mod shell {
     }
 
     async fn environment_credentials_and_defaults(sup: bool) {
+        // without the key itself the copy of it is not one
+        assert!(std::env::var("OPENAI_API_KEY").is_ok_and(|key| key == "tools-test-secret-one"));
         let dir = tempfile::tempdir().unwrap();
-        // The process environment is shared by the test binary: use unique names.
-        std::env::set_var("OPENAI_API_KEY", "tools-test-secret-one");
-        std::env::set_var("ISH_TEST_COPY_OF_ONE", "tools-test-secret-one");
-        std::env::set_var("ISH_TEST_CONFIGURED_KEY", "tools-test-secret-two");
-        std::env::set_var("ISH_TEST_COPY_OF_TWO", "tools-test-secret-two");
-        std::env::set_var("ISH_TEST_PLAIN", "plain-value");
         for isolated in [false, true] {
             let sb = sb(&dir, sup).map(|s| {
                 s.with_isolated(isolated)
@@ -310,9 +334,15 @@ mod shell {
             });
             let tools = coding(&sb);
             let out = bash(&tools, json!({"command": "env"})).await.unwrap();
+            // Names only: a value is never printed.
+            let carriers: Vec<&str> = out
+                .lines()
+                .filter(|line| line.contains("tools-test-secret"))
+                .filter_map(|line| line.split('=').next())
+                .collect();
             assert!(
-                !out.contains("tools-test-secret"),
-                "credentials leaked (isolated={isolated})"
+                carriers.is_empty(),
+                "credentials leaked (isolated={isolated}) by {carriers:?}"
             );
             assert!(out.contains("DEBIAN_FRONTEND=noninteractive"));
             assert!(out.contains("GIT_PAGER=cat") && out.contains("PAGER=cat"));
@@ -352,18 +382,12 @@ mod shell {
     }
 
     async fn git_identity_fallback_is_set_only_when_none_exists(sup: bool) {
-        if std::process::Command::new("git")
-            .arg("--version")
-            .output()
-            .is_err()
-        {
-            return;
-        }
+        let git = std::process::Command::new("git").arg("--version").output();
+        assert!(
+            git.as_ref().is_ok_and(|g| g.status.success()),
+            "this test needs git on PATH: {git:?}"
+        );
         let dir = tempfile::tempdir().unwrap();
-        // No system or global configuration: no identity anywhere. HOME stays as it is, because the
-        // other tests of this process use it too (the supervisor's cache folder is in it).
-        std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
-        std::env::set_var("GIT_CONFIG_GLOBAL", "/dev/null");
         let sb = sb(&dir, sup).with_isolated(true);
         let tools = coding(&sb);
         let out = bash(
@@ -626,15 +650,14 @@ mod shell {
         let dir = tempfile::tempdir().unwrap();
         let sb = sb(&dir, sup);
         let tools = coding(&sb);
-        let started = Instant::now();
-        // Without a redirect it must not block either: the pipe is drained.
-        let _ = bash(
-            &tools,
-            json!({"command": "(sleep 3; echo late) &\necho up"}),
-        )
-        .await
-        .unwrap();
-        assert!(started.elapsed() < Duration::from_secs(2));
+        // Without a redirect it must not block either: the pipe is drained. The job waits for the test, so a call
+        // that answers did not wait for the job.
+        let job = "(n=0; while [ ! -e release ] && [ $n -lt 1200 ]; do sleep 0.1; n=$((n+1)); done; echo late) &\necho up";
+        let call = bash(&tools, json!({ "command": job }));
+        let _ = tokio::time::timeout(Duration::from_secs(60), call)
+            .await
+            .expect("the call waited for its background job")
+            .unwrap();
         // The job outlives the call: wait for its last line, so it is done writing to the
         // output folder before the test removes that folder.
         let jobs = sb.output_folder().unwrap().join("jobs");
@@ -648,6 +671,8 @@ mod shell {
                     std::fs::read_to_string(entry.path()).is_ok_and(|log| log.contains("late"))
                 })
         };
+        assert!(!finished(), "the job ended before the test let it");
+        std::fs::write(dir.path().join("release"), "").unwrap();
         while !finished() {
             assert!(
                 Instant::now() < deadline,
@@ -849,9 +874,21 @@ mod shell {
         let s = super::sandbox(&dir);
         let controller = s.job_controller().unwrap();
         let tools = coding(&s);
+        // Numbers of this run's own, so that what an earlier run left behind is not found, and whatever still
+        // runs is ended when the test is over, failed or not.
+        struct EndOnDrop(String);
+        impl Drop for EndOnDrop {
+            fn drop(&mut self) {
+                let _ = std::process::Command::new("pkill")
+                    .args(["-f", &format!("sleep {}$", self.0.replace('.', "\\."))])
+                    .status();
+            }
+        }
+        let server = EndOnDrop(format!("777.{}", std::process::id()));
+        let foreground = EndOnDrop(format!("778.{}", std::process::id()));
         let alive = |n: &str| {
             std::process::Command::new("pgrep")
-                .args(["-f", &format!("^sleep {n}$")])
+                .args(["-f", &format!("^sleep {}$", n.replace('.', "\\."))])
                 .output()
                 .map(|o| !o.stdout.is_empty())
                 .unwrap_or(false)
@@ -861,7 +898,7 @@ mod shell {
         let started = Instant::now();
         bash(
             &tools,
-            json!({"command": format!("{helper} sleep 777 > /dev/null 2>&1 &\necho up")}),
+            json!({"command": format!("{helper} sleep {} > /dev/null 2>&1 &\necho up", server.0)}),
         )
         .await
         .unwrap();
@@ -877,12 +914,12 @@ mod shell {
         }
         // The helper execs into `sleep` a moment after the call returns.
         for _ in 0..30 {
-            if alive("777") {
+            if alive(&server.0) {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        assert!(alive("777"));
+        assert!(alive(&server.0));
         if !cfg!(target_os = "linux") {
             // macOS: once the server has left the call's session nothing tracks it (documented);
             // before that the helper still sits in the call's group, so the check waits for it.
@@ -894,12 +931,18 @@ mod shell {
             );
         }
         // A later call's timeout stops its own sleep and leaves the server (tracked on Linux).
-        let out = bash(&tools, json!({"command": "sleep 778", "timeout": 1}))
-            .await
-            .unwrap();
+        let out = bash(
+            &tools,
+            json!({"command": format!("sleep {}", foreground.0), "timeout": 1}),
+        )
+        .await
+        .unwrap();
         assert!(out.contains("timed out after 1 s"), "{out}");
-        assert!(alive("777"), "the setsid server must survive the timeout");
-        assert!(!alive("778"));
+        assert!(
+            alive(&server.0),
+            "the setsid server must survive the timeout"
+        );
+        assert!(!alive(&foreground.0));
         if cfg!(target_os = "linux") {
             // Tracked on Linux: listed running, and end_job stops it.
             let all = controller.jobs().await;
@@ -910,16 +953,14 @@ mod shell {
                 .clone();
             controller.end_job(&job.id).await.unwrap();
             let deadline = Instant::now() + Duration::from_secs(10);
-            while alive("777") && Instant::now() < deadline {
+            while alive(&server.0) && Instant::now() < deadline {
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
-            assert!(!alive("777"), "end_job left the server running");
+            assert!(!alive(&server.0), "end_job left the server running");
         } else {
             // macOS: a process that left the call's session is untracked (documented), so it
             // survives and is reported as exited from ish's point of view.
-            let _ = std::process::Command::new("pkill")
-                .args(["-f", "^sleep 777$"])
-                .status();
+            drop(server);
         }
         controller.end_all().await;
     }

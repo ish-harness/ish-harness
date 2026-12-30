@@ -102,10 +102,11 @@ def _call(lib, op, payload):
 def test_real_responses_for_previously_drifting_operations_validate():
     lib = _library()
     store = _call(lib, "persistence.create", {"mode": "memory"})["data"]["handle"]
-    cases = [{"id": "a", "input": "i", "expected_output_contains": "x"}]
-    from_cases = _call(lib, "eval.suite", {"cases": [{"id": "a", "observed": {"output": "x"}, "expected": {"output_contains": "x"}}]})
-    _call(lib, "eval.run.prepare", {"handle": store, "run_id": "r1", "cases": cases})
-    captured = _call(lib, "eval.suite", {"cases": cases, "captures": [{"id": "a", "observed": {"output": "x"}}], "capture_artifact": True})
+    cases = [{"id": "a", "input": "i"}]
+    scored = [{**case, "expected": {"expected_output_contains": "x"}} for case in cases]
+    from_cases = _call(lib, "eval.suite", {"cases": [{"id": "a", "observed": {"output": "x"}, "expected": {"expected_output_contains": "x"}}]})
+    assert _call(lib, "eval.run.prepare", {"handle": store, "run_id": "r1", "cases": cases})["ok"]
+    captured = _call(lib, "eval.suite", {"cases": scored, "captures": [{"id": "a", "observed": {"output": "x"}}], "capture_artifact": True})
     saved = _call(lib, "eval.run.save_claimed", {"handle": store, "run_id": "r1", "artifact": captured["data"]["artifact"]})
     # a graph is built on a handle (create, add_node, add_edge) and validated by that handle
     graph = _call(lib, "workflow.graph.create", {"entry": "a"})["data"]["handle"]
@@ -210,3 +211,32 @@ def test_a_marker_names_known_codes_and_goes_with_the_unsatisfiable_schema(tmp_p
 
 def test_only_the_state_report_always_fails():
     assert [op for op, entry in CATALOG.items() if "always_fails" in entry] == ["host.state.require"]
+
+
+def test_a_name_the_response_type_does_not_declare_is_listed():
+    types = {"R": {"fields": [{"key": "a", "type": {"k": "list", "of": {"k": "type", "name": "I"}}}, {"key": "open", "type": {"k": "json"}}]},
+             "I": {"fields": [{"key": "b", "type": {"k": "string"}}]}}
+    data = {"a": [{"b": "x", "c": 1}], "open": {"anything": 1}, "d": 2}
+    assert sorted(audit.undeclared(types, {"k": "type", "name": "R"}, data, "op.x")) == ["op.x.a[].c", "op.x.d"]
+
+
+def test_the_check_fails_on_an_undeclared_name(tmp_path, monkeypatch, capsys):
+    op = "mcp.client.catalog"
+    trace = tmp_path / "trace"
+    trace.write_text(f'{op}\t{json.dumps({"ok": True, "data": {"items": []}})}\n')
+    monkeypatch.setattr(sys, "argv", ["check_response_schemas", str(trace)])
+    assert audit.main() == 0
+    trace.write_text(f'{op}\t{json.dumps({"ok": True, "data": {"items": [], "surplus": 1}})}\n')
+    monkeypatch.setattr(audit, "load_catalog", lambda: {op: {"request_schema": {}, "response_schema": {"type": "object"}}})
+    assert audit.main() == 1
+    assert f"UNDECLARED {op}.surplus" in capsys.readouterr().out
+
+
+def test_names_the_schema_says_are_not_fixed_are_not_undeclared():
+    types = {"R": {"fields": [{"key": "tool", "type": {"k": "type", "name": "T"}}]}, "T": {"fields": [{"key": "a", "type": {"k": "string"}}]}, "E": {"fields": []}}
+    of = lambda name, data, schema: sorted(audit.undeclared(types, {"k": "type", "name": name}, data, "op.x", schema))  # noqa: E731
+    data = {"tool": {"a": "x", "own": 1}}
+    assert of("R", data, {"properties": {"tool": {"type": "object"}}}) == ["op.x.tool.own"]
+    assert of("R", data, {"properties": {"tool": {"x-ish-free-form": "the caller's tool"}}}) == []
+    assert of("E", {"caller_key": {}}, {"type": "object", "additionalProperties": {"type": "object"}}) == []
+    assert of("E", {"caller_key": {}}, {"type": "object", "additionalProperties": True}) == ["op.x.caller_key"]

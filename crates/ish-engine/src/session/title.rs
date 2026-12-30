@@ -309,6 +309,8 @@ impl SessionStore {
                 child_sequence: None,
             })
             .collect();
+        #[cfg(test)]
+        events.iter().for_each(crate::event_schemas::session);
         self.commit_unless(
             id,
             host,

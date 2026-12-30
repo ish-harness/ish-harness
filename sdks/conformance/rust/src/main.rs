@@ -1097,6 +1097,27 @@ fn observability_mcp_facade_results(test_case: &Value) -> Result<Value, InvokeEr
                 "preset_name": preset["preset"], "preset_endpoint": preset["endpoint"], "preset_headers": preset_headers,
             })
         }
+        "otel_exporter_memory_limit" => {
+            // More tool spans than an exporter keeps in memory: the oldest are dropped and counted.
+            let opened = invoke(
+                "otel.exporter.create",
+                json!({"service_name": "conformance-otel-limit", "export_to_memory": true}),
+            )?;
+            for number in 0..test_case["span_count"].as_u64().unwrap_or(0) {
+                let context = json!({"trace_id": "0123456789abcdef0123456789abcdef", "span_id": "0123456789abcdef",
+                    "entity_type": "tool", "entity_name": format!("tool-{number}"), "duration_ms": 1});
+                invoke(
+                    "otel.exporter.on_lifecycle",
+                    json!({"handle": opened["handle"], "request": {"event": "after_tool", "context": context}}),
+                )?;
+            }
+            let answer = invoke("otel.exporter.spans", json!({"handle": opened["handle"]}))?;
+            invoke("handle.close", json!({"handle": opened["handle"]}))?;
+            let spans = answer["spans"].as_array().cloned().unwrap_or_default();
+            json!({"kept": spans.len(), "dropped": answer["dropped"],
+                "first_name": spans.first().map(|span| &span["name"]),
+                "last_name": spans.last().map(|span| &span["name"])})
+        }
         "otel_exporter_telemetry" => {
             // Model and tool success/error spans, in the standard and the GenAI convention, kept in memory; and one span
             // exported over HTTP to the mock collector (its requests are read through the mock's barrier).
@@ -1466,6 +1487,12 @@ fn restored_surface_results(kind: &str) -> Result<Value, InvokeError> {
                 json!({"handle": policy, "masker_handle": masker, "value": {"a": reference}}),
                 Some(&replace),
             )?;
+            let unmasked_opaque = invoke_with_engine(
+                "data_policy.engine.unmask",
+                json!({"handle": policy, "masker_handle": masker, "value": {"token": "[SECRET:forged]"},
+                       "fail_closed": true, "opaque_paths": [["token"]]}),
+                None,
+            )?;
             for handle in [&masker, &policy] {
                 invoke("handle.close", json!({"handle": handle}))?;
             }
@@ -1487,6 +1514,7 @@ fn restored_surface_results(kind: &str) -> Result<Value, InvokeError> {
                 "engine_denial_message": denial.map(|error| error.message),
                 "unmasked_without_engine": unmasked["value"], "unmasked_with_engine": unmasked_engine["value"],
                 "unmask_engine_payloads": unmask_payloads,
+                "unmasked_opaque": unmasked_opaque["value"],
             })
         }
         "policy_rule_json" => {
@@ -1821,7 +1849,7 @@ fn on_lifecycle(state: &AgentCallbackState, req: &Value) -> Result<Value, Error>
     let event = req["event"].as_str().unwrap_or_default().to_string();
     state.events.lock().push(event.clone());
     let mut ctx = req.get("context").cloned().unwrap_or(Value::Null);
-    if state.kind == "model_lifecycle" && event == "before_model" {
+    if state.kind == "model_lifecycle" && event == "before_model" && req["chunk"].is_null() {
         if let Some(arr) = ctx.get_mut("input_payload").and_then(Value::as_array_mut) {
             arr.push(json!({"role": "system", "content": [{"type": "text", "text": "conformance-before-model"}]}));
         }
@@ -2417,7 +2445,15 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
                 // One operation as the wire has it: the payload goes to Rust as written, below the typed request.
                 dispatch::raw(operation, &payload).map_err(InvokeError::from)
             } else {
-                invoke(operation, payload.clone())
+                match host::invoke_step(operation, payload.clone(), expect.is_some()) {
+                    // The typed request cannot hold a value a case is about: Rust is asked with the payload as written.
+                    Err(host::Failed::Unholdable(_))
+                        if expect.is_some() || step.get("as_written_if_unholdable").is_some() =>
+                    {
+                        dispatch::raw(operation, &payload).map_err(InvokeError::from)
+                    }
+                    answer => answer.map_err(|failed| InvokeError::from(Error::from(failed))),
+                }
             };
             if attempt.is_ok() == expect.is_none() || Instant::now() >= deadline {
                 break attempt;
@@ -6662,6 +6698,7 @@ fn run_case() -> Result<Value, InvokeError> {
         "metrics_interceptor_facade"
             | "otel_interceptor_facade"
             | "otel_exporter_telemetry"
+            | "otel_exporter_memory_limit"
             | "mcp_client_facade"
             | "mcp_tool_set_facade"
             | "model_providers_facade"
@@ -7291,8 +7328,8 @@ fn run_case() -> Result<Value, InvokeError> {
             "eval.suite",
             json!({
                 "cases": [
-                    {"id":"first","input":"one","expected_output_contains":"1"},
-                    {"id":"second","input":"two","expected_output_contains":"2"}
+                    {"id":"first","input":"one","expected":{"expected_output_contains":"1"}},
+                    {"id":"second","input":"two","expected":{"expected_output_contains":"2"}}
                 ],
                 "captures": [
                     {"id":"second","observed":{"content":"2","history":[],"duration_ms":2}},
@@ -8237,14 +8274,6 @@ fn latin1(text: &str) -> Vec<u8> {
 }
 
 /// Send raw bytes and read until the server closes the connection (5 s at most).
-/// A string, or a list of strings put together (so that one can name an earlier answer).
-fn joined(value: &Value) -> String {
-    match value.as_array() {
-        Some(parts) => parts.iter().filter_map(Value::as_str).collect(),
-        None => value.as_str().unwrap_or_default().to_string(),
-    }
-}
-
 fn socket_exchange(port: u64, raw: &[u8]) -> String {
     use std::io::{Read, Write};
     let mut socket = std::net::TcpStream::connect(("127.0.0.1", port as u16)).unwrap();

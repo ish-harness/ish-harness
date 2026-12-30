@@ -162,7 +162,7 @@ func main() {
 	render(result.Content)
 	render(must(agent.RunWith("And tomorrow?", types.AgentRunRequest{History: result.History})).Content)
 
-	cancellation := ish.NewCancellation()
+	cancellation := must(ish.NewCancellation())
 	var stream *ish.AgentStream = must(agent.StreamWith("Plan a trip to Oslo.", types.AgentRunRequest{Cancellation: cancellation}))
 	for event, err := range stream.Events() {
 		var e ish.StreamEvent = must(event, err)
@@ -191,7 +191,7 @@ func main() {
 		},
 		UploadFiles:   func(types.SandboxUpload) ([]types.SandboxFile, error) { return nil, nil },
 		DownloadFiles: func(types.SandboxDownload) ([]types.SandboxFile, error) { return nil, nil },
-		WorkingDir:    "/work",
+		WorkingDir:    new("/work"),
 	}))
 	render(must(must(ish.NewSandbox(ish.SandboxOptions{Backend: box})).WorkingDir()))
 	must(plan.UpdateSteps([]types.PlanStepUpdate{{Title: "Research", Status: "done"}}))
@@ -239,7 +239,7 @@ func main() {
 	check(workflow.Approve(*paused.SnapshotID))
 	check(persistence.SaveSnapshot("snapshot-1", map[string]any{"snapshot_id": "snapshot-1", "status": "pending_approval",
 		"pending_actions": []any{map[string]any{"id": "call-1", "name": "delete_files", "arguments": map[string]any{"path": "/tmp/demo"}}}}))
-	render(must(must(ish.NewApprovalSession(persistence, "snapshot-1", ish.ApprovalSessionOptions{})).Inspect()).Blocked)
+	render(must(must(ish.NewApprovalSession(persistence, "snapshot-1", true, ish.ApprovalSessionOptions{})).Inspect()).Blocked)
 	must((&ish.SideEffect{Persistence: persistence}).Execute("intent-1", "step-1", "send_email", "stable_idempotency",
 		func(map[string]any, *ish.Cancellation) (any, error) { return map[string]any{"sent": true}, nil }))
 	fleet := must(ish.NewFleet([]ish.Subagent{{Name: "researcher", Description: "Researches a topic.", Function: research}}, ish.FleetOptions{}))
@@ -272,20 +272,20 @@ func main() {
 	}}
 	render(must(must(ish.NewHttpServer([]ish.Tool{serve}, ish.HttpServerOptionsInit{})).Start()))
 	render(must(must(ish.NewControlPlaneServer(ish.ControlPlaneServerOptions{Port: 8787})).Status()))
-	render(must(ish.Evaluation.EvaluateCase(map[string]any{"input": "2+2", "expected_output_contains": "4"}, "4")))
+	render(must(ish.Evaluation.EvaluateCase(map[string]any{"input": "2+2", "expected_output_contains": "4"}, map[string]any{"content": "4"})))
 	run := must(ish.Evaluation.PrepareRun([]types.EvalCase{{Input: "2+2", ExpectedOutputContains: new("4")}}))
-	must(run.RecordCase("4"))
+	must(run.RecordCase(map[string]any{"content": "4"}))
 	render(must(run.Finish()))
 	render(must(ish.Decisions.Decide("I want a refund.", []types.DecisionQuestion{{Type: "choice", Name: "intent",
 		Instructions: "Pick the intent.", Choices: []string{"refund", "question"}}})))
 	render(must(must(ish.NewMetrics()).Snapshot()))
-	render(must(must(ish.NewOtelExporter(ish.OtelExporterOptions{ServiceName: "demo", ExportToMemory: true})).ExportedSpans()))
+	render(must(must(ish.NewOtelExporter(ish.OtelExporterOptions{ServiceName: new("demo"), ExportToMemory: true})).ExportedSpans()))
 
 	// ---- 9. Errors -------------------------------------------------------------------------
 	deleteFiles := ish.Tool{Name: "delete_files", Description: "Delete files.", Parameters: "path: string", RequiresApproval: true,
 		Function: func(map[string]any, *ish.Cancellation) (any, error) { return "deleted", nil }}
 	_, err := ish.Agent{Model: "openai:gpt-4o", Tools: []ish.Tool{deleteFiles}}.Run("Delete the files in /tmp/demo.")
-	if approval, ok := errors.AsType[*isherrors.ApprovalRequiredError](err); ok {
+	if approval, ok := errors.AsType[*isherrors.ApprovalRequiredError](err); ok && approval.Details != nil {
 		render("needs approval: " + approval.Details.Reason)
 	}
 	cancellation.Cancel()

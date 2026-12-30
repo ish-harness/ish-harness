@@ -158,7 +158,12 @@ class StubProcessTest(unittest.TestCase):
             text=True,
         )
         self.addCleanup(lambda: proc.poll() is None and proc.kill())
-        self.assertIn("listening", proc.stderr.readline())
+        # read on a thread of its own: a server that says nothing fails the test instead of holding it
+        said = []
+        reader = threading.Thread(target=lambda: said.append(proc.stderr.readline()), daemon=True)
+        reader.start()
+        reader.join(timeout=30)
+        self.assertIn("listening", "".join(said))
         proc.send_signal(signal.SIGTERM)
         self.assertEqual(proc.wait(timeout=10), 0)
 

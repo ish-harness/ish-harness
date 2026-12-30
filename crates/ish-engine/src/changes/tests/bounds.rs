@@ -385,6 +385,36 @@ fn a_damaged_copy_is_called_so() {
     }
 }
 
+#[test]
+fn a_stored_name_that_is_no_hash_is_damage_of_its_record() {
+    // Too short to be split in two, and one whose second byte lies inside a character.
+    for name in ["", "a", "aé"] {
+        let space = repo();
+        let tracker = space.tracker("s");
+        let checkpoint = tracker.turn();
+        tracker.tool(&space, "a.txt", "agent\n");
+        let records = rusqlite::Connection::open(space.file()).unwrap();
+        let kept = super::super::objects::hash(b"a\n");
+        let changed = records
+            .execute(
+                "UPDATE ui_file_changes SET detail_json=replace(detail_json, ?1, ?2) WHERE instr(detail_json, ?1)",
+                [kept.as_str(), name],
+            )
+            .unwrap();
+        assert_eq!(changed, 1);
+        let read = tracker.inner.objects.get(name).unwrap_err();
+        assert_eq!(read.word, RecordReason::Damaged, "{name:?}");
+        let report = tracker.restore(checkpoint, &Selection::default()).unwrap();
+        match &report.files[0].outcome {
+            Outcome::NotRestored {
+                why: Decision::Unavailable { reason },
+            } => assert_eq!(reason.word, RecordReason::Damaged, "{name:?}"),
+            other => panic!("{name:?}: {other:?}"),
+        }
+        assert_eq!(space.read("a.txt").unwrap(), "agent\n");
+    }
+}
+
 /// What a killed process had half copied goes when its session is opened again.
 #[test]
 fn a_half_written_copy_goes() {
@@ -418,6 +448,28 @@ fn a_long_ignore_file_is_not_read() {
     std::fs::write(&path, long).unwrap();
     assert_ne!(rule_of(&path), rule_of(&path));
     hooks::UNPROVEN.lock().remove(&number);
+}
+
+/// Where the file system proves nothing, an ignore file is read: one that is a pipe, or a link to a device, is
+/// not. The read fails the test after a minute instead of holding it.
+#[cfg(unix)]
+#[test]
+fn an_ignore_file_that_is_no_regular_file_is_not_read() {
+    use std::os::unix::fs::MetadataExt;
+    let dir = tempfile::tempdir().unwrap();
+    let pipe = dir.path().join(".gitignore");
+    let status = std::process::Command::new("mkfifo")
+        .arg(&pipe)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let number = std::fs::metadata(&pipe).unwrap().ino();
+    hooks::UNPROVEN.lock().insert(number);
+    let (done, result) = mpsc::channel();
+    std::thread::spawn(move || done.send(super::super::scan::rule_of(&pipe)));
+    let rule = result.recv_timeout(LONG);
+    hooks::UNPROVEN.lock().remove(&number);
+    rule.expect("no pipe is waited for");
 }
 
 /// What the user's own configuration ignores is left alone, and a change of it is a change of the

@@ -72,7 +72,9 @@ pub(super) fn run(
     let policy = req.confinement.as_ref().map(|c| c.policy());
     let mut cmd = crate::confine::confined_command(policy, &req.shell, &req.shell_args, &req.cwd)
         .map_err(JobError::Launch)?;
-    cmd.env_clear().envs(req.env.iter().map(|(k, v)| (k, v)));
+    let mut env = req.env.clone();
+    crate::shell::read_bytes_as_written(&mut env);
+    cmd.env_clear().envs(env);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::from(w))
         .stderr(Stdio::from(w2));

@@ -1,6 +1,9 @@
 //! `GET /api/blobs` finds a blob in the user's own store, under the home directory the platform
 //! names: `HOME`, or `USERPROFILE` where `HOME` is not set (Windows).
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use serde_json::Value;
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
@@ -75,4 +78,21 @@ async fn the_users_blob_store_is_found_without_home() {
         .await
         .unwrap();
     assert_eq!(body["content"], "kept in the user's store", "{body}");
+
+    let status = |handle: String| {
+        let request = reqwest::Client::new()
+            .get(format!("{base}/api/blobs"))
+            .query(&[("handle", handle)])
+            .bearer_auth(ADMIN);
+        async move { request.send().await.unwrap().status().as_u16() }
+    };
+    // the listing of a store is kept: it is not read again for a handle it answers (a second
+    // file with the same short name would make a new listing call the handle ambiguous)
+    let short = handle.trim_start_matches("$BLOB:");
+    let twin = format!("{short}{}.bin", "0".repeat(64 - short.len()));
+    std::fs::write(profile.join(".ish").join("blobs").join(twin), "twin").unwrap();
+    assert_eq!(status(handle.clone()).await, 200);
+    // a read creates no store: the workspace has none
+    assert_eq!(status("$BLOB:0000000000000000".into()).await, 404);
+    assert!(!workspace.join(".ish").join("blobs").exists());
 }

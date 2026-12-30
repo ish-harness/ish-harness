@@ -25,7 +25,6 @@ func TestTheMembersACallAddsAreLaidOverItsRequest(t *testing.T) {
 		}
 		return extra
 	}
-	carried := map[string]any{"carried": "the class's", "private": "not a carried member"}
 	clients := []any{"id_a", "id_b"}
 	for _, form := range []struct {
 		name string
@@ -34,7 +33,6 @@ func TestTheMembersACallAddsAreLaidOverItsRequest(t *testing.T) {
 	}{
 		{"payload", func(e *core.Extra) (any, error) { return e.Payload(request) }, map[string]any{"carried": "the caller's"}},
 		{"opening", func(e *core.Extra) (any, error) { return e.Opening(request) }, map[string]any{"carried": "the caller's"}},
-		{"carried", func(e *core.Extra) (any, error) { return e.Carried(carried, request, "carried") }, map[string]any{"carried": "the class's"}},
 	} {
 		for _, fixes := range []bool{false, true} {
 			want := map[string]any{"name": "n", "handle": "the caller's", "persistence": "id_store", "clients": clients}

@@ -441,6 +441,37 @@ fn an_id_is_known_for_as_long_as_the_session_is() {
     assert!(known(&mut queue, &next.id));
 }
 
+#[test]
+fn the_record_of_messages_that_left_keeps_the_newest() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE ui_queue(session_id TEXT, message_id TEXT, position INTEGER, delivery TEXT, \
+         parts_json TEXT, content_hash TEXT, state TEXT, created_ms INTEGER, origin_json TEXT, \
+         PRIMARY KEY(session_id, message_id));",
+    )
+    .unwrap();
+    let max = super::queue::MAX_LEFT;
+    let mut queue = QueueState::default();
+    let mut sent = Vec::new();
+    for _ in 0..max + 2 {
+        let message = queue.add(text("go"), Queue).unwrap();
+        super::queue::write_rows(&conn, "s", &queue).unwrap();
+        assert!(queue.take(&message));
+        super::queue::write_rows(&conn, "s", &queue).unwrap();
+        sent.push(message.id.clone());
+    }
+    let rows: usize = conn
+        .query_row("SELECT COUNT(*) FROM ui_queue", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(rows, max);
+    let mut loaded = QueueState::default();
+    super::queue::read_rows(&conn, "s", &mut loaded).unwrap();
+    for queue in [&queue, &loaded] {
+        assert!(queue.gone(&sent[0]).is_none() && queue.gone(&sent[1]).is_none());
+        assert!(sent[2..].iter().all(|id| queue.gone(id).is_some()));
+    }
+}
+
 /// The messages may be large, and the state is written at every step of a turn.
 #[test]
 fn only_the_rows_of_what_changed_are_written() {

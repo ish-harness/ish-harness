@@ -2,6 +2,7 @@
 //! (its role, whether it is the expected kind, which option names it was given) and Rust decides, with one code
 //! (`invalid_argument`) and one message for every SDK.
 
+use super::host_wire_shape::{self, refusal};
 use serde_json::{json, Value};
 
 pub(super) const OPERATIONS: &[&str] = &[
@@ -80,6 +81,100 @@ fn option_names(kind: &str) -> Option<Vec<&'static str>> {
     Some(names.to_vec())
 }
 
+/// The refusal of a key that `names` does not list, at `path` of the request.
+pub(super) fn unknown_option(key: &str, path: &str, names: Vec<&str>) -> String {
+    refusal(host_wire_shape::unknown_option(key, path, Some(&names)))
+}
+
+/// A model configuration given as a plain object, where Rust reads it: a key that is not a member is refused as the
+/// typed form refuses it (`host.options.validate` of kind `model_config`), and the keys of `extra` are written
+/// beside the members. `model` is read as `name` (a cascade member carries it). `refuse_unknown` is false for the options of a host model provider, which are the
+/// host's own, and only then may the configuration be something else than an object. The members of a cascade are
+/// configurations too: there is at least one, none is itself a cascade, and nothing stands beside them (it would
+/// not be read).
+pub(super) fn model_config_members(
+    op: &str,
+    path: &str,
+    config: &mut Value,
+    refuse_unknown: bool,
+) -> Result<(), String> {
+    let at = path.strip_prefix("request.").unwrap_or(path);
+    let Some(object) = config.as_object_mut() else {
+        if refuse_unknown {
+            return Err(super::invalid_type(format!("{at} must be an object")));
+        }
+        return Ok(());
+    };
+    let names = option_names("model_config")
+        .ok_or_else(|| "the model configuration schema is missing".to_string())?;
+    let read = |key: &str| key == "model";
+    if refuse_unknown {
+        if let Some(key) = object
+            .keys()
+            .find(|key| !names.contains(&key.as_str()) && !read(key))
+        {
+            return Err(unknown_option(key, path, names));
+        }
+    }
+    // Refused under its own name, before its members are written beside the others. What is no
+    // object is refused for its type first.
+    let extra = object.get("extra").filter(|extra| match extra {
+        Value::Object(members) => !members.is_empty(),
+        _ => false,
+    });
+    if refuse_unknown && extra.is_some() && object.get("providers").is_some_and(Value::is_array) {
+        return Err(super::invalid_argument(format!(
+            "{at}.extra is not read beside providers: set it on each member"
+        )));
+    }
+    // `extra` is written beside the members: it may not say what only ish's own members say.
+    if refuse_unknown {
+        let extra = object.get("extra").and_then(Value::as_object);
+        let smuggled = |key: &&str| extra.is_some_and(|extra| extra.contains_key(*key));
+        if let Some(key) = ["host", "extra"].iter().find(|key| smuggled(key)) {
+            return Err(super::invalid_argument(format!(
+                "{at}.extra.{key}: '{key}' is read by ish itself and is not taken under extra"
+            )));
+        }
+    }
+    let declares = |key: &str| (key != "extra" && names.contains(&key)) || read(key);
+    super::extra_members::flatten(op, object, &declares, path)?;
+    if refuse_unknown {
+        super::request_walk::declared("ModelConfig", object, path)?;
+    }
+    if refuse_unknown && object.get("providers").is_some_and(Value::is_array) {
+        let beside = object
+            .iter()
+            .find(|(key, value)| key.as_str() != "providers" && !value.is_null());
+        if let Some((key, _)) = beside {
+            return Err(super::invalid_argument(format!(
+                "{at}.{key} is not read beside providers: set it on each member"
+            )));
+        }
+    }
+    if let Some(Value::Array(members)) = object.get_mut("providers") {
+        if refuse_unknown && members.is_empty() {
+            return Err(super::invalid_argument(format!(
+                "{at}.providers must not be empty"
+            )));
+        }
+        for (index, member) in members.iter_mut().enumerate() {
+            if refuse_unknown
+                && member
+                    .get("providers")
+                    .is_some_and(|inner| !inner.is_null())
+            {
+                return Err(super::invalid_argument(format!(
+                    "{at}.providers[{index}].providers: a cascade member cannot itself be a cascade"
+                )));
+            }
+            let path = format!("{path}.providers[{index}]");
+            model_config_members(op, &path, member, refuse_unknown)?;
+        }
+    }
+    Ok(())
+}
+
 /// The model arguments given as wire values (a model name or configuration) and the host provider each is paired with.
 const WIRE_MODEL_FIELDS: &[(&str, &str)] = &[
     ("model", "model_provider"),
@@ -131,7 +226,13 @@ const VALUE_RULES: &[(&str, Judge, &str, &str)] = &[
         "callable",
     ),
     ("string", Judge::Kinds(&["string"]), "{name}", "a string"),
-    ("object", Judge::Kinds(&["object"]), "{name}", "an object"),
+    // an object a constructor is given: null counts as absent
+    (
+        "object",
+        Judge::Kinds(&["object", "null"]),
+        "{name}",
+        "an object",
+    ),
     (
         "sandbox_or_path",
         Judge::HostType,
@@ -254,6 +355,18 @@ struct StateRule {
 
 const STATE_RULES: &[StateRule] = &[
     StateRule {
+        subject: "blocking task",
+        state: "failed",
+        code: "state_unexpected",
+        text: "the blocking task failed",
+    },
+    StateRule {
+        subject: "open_entry",
+        state: "unknown",
+        code: "state_unexpected",
+        text: "open_entry is unknown",
+    },
+    StateRule {
         subject: "runner",
         state: "closed",
         code: "runner_closed",
@@ -357,6 +470,25 @@ const STATE_RULES: &[StateRule] = &[
     },
 ];
 
+/// Materialize the error of a state report as data for bindings that return errors as values.
+pub(super) fn require_answer(args: &Value) -> Result<Value, String> {
+    let error = require_state(args).expect_err("host.state.require always reports an error");
+    Ok(json!({"failure": super::error_envelope(error)}))
+}
+
+/// The refusal of an `async` lambda given for a callback that returns nothing: C# would run it as `async void`, whose work nobody
+/// awaits and whose failure ends the process. It names what to use in its place.
+pub(super) fn async_void(callback: &str) -> String {
+    let instead = match callback {
+        "on_event" | "__ish_event" => "give a function that is not async and waits for its own work, or, for a stream, iterate it with `await foreach`",
+        "cancel" => "give a function that is not async and only starts its own work: it runs on the thread that calls `Cancel()`, which a wait would block",
+        _ => "give a function that is not async and waits for its own work",
+    };
+    super::invalid_argument(format!(
+        "an async lambda was given for `{callback}`, which returns nothing, so it would run as async void and is refused: {instead}"
+    ))
+}
+
 /// `host.state.require`: the host reports a state it found (a closed runner or stream, a handler or
 /// subagent that is not registered, a hook the host object does not implement, a stream that is not open) and
 /// Rust raises the error: the coded failure with Rust's text, the same in every SDK. The operation always
@@ -404,7 +536,13 @@ pub(super) fn require_state(args: &Value) -> Result<Value, String> {
         )));
     }
     let message = rule.text.replace("{name}", name.unwrap_or(""));
-    if rule.code == "invalid_argument" {
+    if rule.code == "state_unexpected" {
+        Err(super::coded_error_with_details(
+            "state_unexpected",
+            message,
+            json!({"subject": subject, "state": state}),
+        ))
+    } else if rule.code == "invalid_argument" {
         Err(super::invalid_argument(message))
     } else {
         Err(super::coded_error(rule.code, message))
@@ -442,7 +580,7 @@ fn run(op: &str, args: &Value) -> Result<Value, String> {
         }
         "host.options.validate" => {
             let kind = text(args, op, "kind")?;
-            let mut names = option_names(kind).ok_or_else(|| {
+            let names = option_names(kind).ok_or_else(|| {
                 super::invalid_argument(format!("{op} does not know the options kind {kind}"))
             })?;
             let given = args
@@ -454,11 +592,7 @@ fn run(op: &str, args: &Value) -> Result<Value, String> {
                     super::invalid_argument(format!("{op} options must be strings"))
                 })?;
                 if !names.contains(&key) && !is_blank(args, key) {
-                    names.sort_unstable();
-                    return Err(super::invalid_argument(format!(
-                        "unknown option '{key}'; options are [{}]",
-                        names.join(", "),
-                    )));
+                    return Err(unknown_option(key, "", names));
                 }
             }
             Ok(json!({"kind": kind}))
@@ -471,6 +605,21 @@ fn run(op: &str, args: &Value) -> Result<Value, String> {
 mod tests {
     use super::super::ish_invoke_json;
     use serde_json::{json, Value};
+
+    #[test]
+    fn an_unknown_open_entry_preserves_state_details() {
+        let out = envelope(
+            "host.state.require",
+            json!({"subject": "open_entry", "state": "unknown"}),
+        );
+        assert_eq!(out["ok"], false);
+        assert_eq!(out["code"], "state_unexpected");
+        assert_eq!(out["error"], "open_entry is unknown");
+        assert_eq!(
+            out["details"],
+            json!({"subject": "open_entry", "state": "unknown"})
+        );
+    }
 
     fn call(op: &str, args: Value) -> Result<Value, String> {
         let response: Value =
@@ -804,6 +953,22 @@ mod tests {
                 out["error"].as_str().unwrap().contains(needle),
                 "{args}: {out}"
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod async_void_tests {
+    #[test]
+    fn a_refused_async_void_callback_names_what_to_use() {
+        for (callback, instead) in [
+            ("cancel", "not async"),
+            ("__ish_event", "await foreach"),
+            ("__ish_event", "not async"),
+            ("close", "not async"),
+        ] {
+            let error = super::async_void(callback);
+            assert!(error.contains(instead), "{error}");
         }
     }
 }

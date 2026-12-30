@@ -8,10 +8,11 @@ use crate::host::{self, InvokeError};
 use crate::session_functions::Observed;
 use ish_harness::errors::Error;
 use ish_harness::types::{
-    AgentSessionOptions, SessionAnswerPlanRequest, SessionAnswerQuestionRequest,
-    SessionCompactRequest, SessionEnqueueRequest, SessionEventsRequest, SessionForkRequest,
-    SessionHistoryRequest, SessionHttpServerOptions, SessionServeAcpRequest,
-    SessionServeHttpRequest, SessionStartRequest, SkillsRegisterRequest, TextPart,
+    AgentSessionOptions, McpServerSpec, PromptPart, SessionAnswerPlanRequest,
+    SessionAnswerQuestionRequest, SessionCompactRequest, SessionEnqueueRequest,
+    SessionEventsRequest, SessionForkRequest, SessionHistoryRequest, SessionHttpServerOptions,
+    SessionLoadRequest, SessionServeAcpRequest, SessionServeHttpRequest, SessionStartRequest,
+    SessionUpdateQueuedRequest, SkillsRegisterRequest, SubagentDefinition, TurnStart,
 };
 use ish_harness::{
     Agent, AgentSession, AgentStream, Persistence, PersistenceOptions, Plan, Sandbox,
@@ -20,13 +21,64 @@ use ish_harness::{
 use serde_json::{json, Value};
 use std::io::{BufRead, Read};
 
+fn parts(given: &Value) -> Vec<PromptPart> {
+    serde_json::from_value(given.clone()).expect("prompt parts")
+}
+
+fn servers(given: &Value) -> Vec<McpServerSpec> {
+    serde_json::from_value(given.clone()).expect("MCP servers")
+}
+
 struct Calls {
     agent: Agent,
     session: Option<(AgentSession, SessionEventStream)>,
     turn: Option<AgentStream>,
+    /// Runs the async forms of the handle's controls, for an agent with functions of its own.
+    asynchronous: Option<tokio::runtime::Runtime>,
 }
 
 impl Calls {
+    fn session(&self) -> &AgentSession {
+        &self.session.as_ref().expect("a session was opened").0
+    }
+
+    /// A control of the handle, in its sync or its async form.
+    fn control(&self, name: &str, call: &Value) -> Result<Value, Error> {
+        let text = |member: &str| call[member].as_str().unwrap_or_default().to_string();
+        let session = self.session();
+        let later = self.asynchronous.as_ref();
+        macro_rules! on {
+            ($sync:ident, $async:ident $(, $argument:expr)*) => {
+                match later {
+                    Some(runtime) => runtime.block_on(session.$async($($argument),*)),
+                    None => session.$sync($($argument),*),
+                }
+            };
+        }
+        match name {
+            "cancel" => on!(cancel, cancel_async).map(|()| Value::Null),
+            "answer_permission" => on!(
+                answer_permission,
+                answer_permission_async,
+                text("request_id"),
+                text("option_id")
+            )
+            .map(|()| Value::Null),
+            "set_mode" => host::to_json(on!(set_mode, set_mode_async, text("mode"))?),
+            "set_config" => {
+                let (key, value) = (text("key"), text("value"));
+                host::to_json(on!(set_config, set_config_async, key, value)?)
+            }
+            "config" => host::to_json(on!(config, config_async)?),
+            "jobs" => host::to_json(on!(jobs, jobs_async)?),
+            "rules" => host::to_json(on!(rules, rules_async)?),
+            "delete_rule" => {
+                on!(delete_rule, delete_rule_async, text("rule_id")).map(|()| Value::Null)
+            }
+            _ => host::to_json(on!(end_job, end_job_async, text("job_id"))?),
+        }
+    }
+
     fn opened(&mut self, session: AgentSession, after: i64) -> Result<Value, Error> {
         let events = session.events_with(SessionEventsRequest::new().after_sequence(after))?;
         let id = session.id()?;
@@ -38,6 +90,65 @@ impl Calls {
         let text = |member: &str| call[member].as_str().unwrap_or_default().to_string();
         let name = text("do");
         match name.as_str() {
+            "enqueue_parts" => {
+                let session = self.session();
+                let options = SessionEnqueueRequest::new().message_id(text("message_id"));
+                return host::to_json(session.enqueue_with(parts(&call["parts"]), options)?);
+            }
+            "resend_queued" => {
+                let session = self.session();
+                let read = session.queue()?.messages.remove(0).parts;
+                let mut edited = read.clone();
+                edited[0].text = Some(text("text").to_string());
+                let change = SessionUpdateQueuedRequest::new().parts(edited);
+                let updated = session.update_queued_with(text("message_id"), change)?;
+                return Ok(
+                    json!({"queued": host::to_json(&read)?, "updated": host::to_json(&updated.parts)?}),
+                );
+            }
+            "resend_restored" => {
+                let session = self.session();
+                let last = session.checkpoints()?.checkpoints.remove(0).checkpoint_id;
+                let restored = session.restore_checkpoint(&last, "conversation")?;
+                let prompt = restored.conversation.expect("the conversation").prompt;
+                let turn = session.prompt_parts(prompt.clone())?;
+                let mut started = Value::Null;
+                while let Some(event) = turn.next()? {
+                    if event.event_type == "turn_start" {
+                        let data = host::to_json(&event.data)?;
+                        let read: TurnStart = serde_json::from_value(data).expect("a turn_start");
+                        started = host::to_json(&read.prompt)?;
+                    }
+                }
+                return Ok(json!({"restored": host::to_json(&prompt)?, "started": started}));
+            }
+            "update_parts" => {
+                let change = SessionUpdateQueuedRequest::new().parts(parts(&call["parts"]));
+                let session = self.session();
+                return host::to_json(session.update_queued_with(text("message_id"), change)?);
+            }
+            "prompt_parts" => {
+                self.session().prompt_parts(parts(&call["parts"]))?;
+                return Ok(Value::Null);
+            }
+            "typed_prompts" => {
+                let session = self.agent.load_session(text("session_id"))?;
+                let events = session.events_with(SessionEventsRequest::new().after_sequence(0))?;
+                let stored = loop {
+                    let event = events.next()?.expect("the log has a turn");
+                    if event.kind == "turn_start".into() {
+                        break host::to_json(&event.payload)?;
+                    }
+                };
+                let read = |data: Value| -> Result<Value, Error> {
+                    let turn: TurnStart = serde_json::from_value(data).expect("a turn_start");
+                    host::to_json(&turn.prompt)
+                };
+                let answer =
+                    json!({"stored": read(stored)?, "later": read(call["later"].clone())?});
+                session.close()?;
+                return Ok(answer);
+            }
             "start" => {
                 let mut options = AgentSessionOptions::new().cwd(text("cwd"));
                 if let Some(interactive) = call["interactive"].as_bool() {
@@ -53,13 +164,20 @@ impl Calls {
                     let folders = folders.iter().filter_map(Value::as_str);
                     options = options.additional_folders(folders);
                 }
+                if !call["mcp_servers"].is_null() {
+                    options = options.mcp_servers(servers(&call["mcp_servers"]));
+                }
                 let started = self
                     .agent
                     .start_session_with(SessionStartRequest::new().options(options))?;
                 return self.opened(started, 0);
             }
             "load" => {
-                let loaded = self.agent.load_session(text("session_id"))?;
+                let mut request = SessionLoadRequest::new();
+                if !call["mcp_servers"].is_null() {
+                    request = request.mcp_servers(servers(&call["mcp_servers"]));
+                }
+                let loaded = self.agent.load_session_with(text("session_id"), request)?;
                 let after = call["after_sequence"].as_i64().unwrap_or_default();
                 return self.opened(loaded, after);
             }
@@ -79,27 +197,48 @@ impl Calls {
             _ => {}
         }
         let (session, events) = self.session.as_ref().expect("a session was opened");
+        if matches!(
+            name.as_str(),
+            "cancel"
+                | "answer_permission"
+                | "set_mode"
+                | "set_config"
+                | "config"
+                | "jobs"
+                | "end_job"
+                | "rules"
+                | "delete_rule"
+        ) {
+            return self.control(&name, call);
+        }
         match name.as_str() {
             "event" => host::to_json(events.next()?),
             "prompt" => {
                 self.turn = Some(session.prompt(text("text"))?);
                 Ok(Value::Null)
             }
-            "cancel" => session.cancel().map(|()| Value::Null),
-            "answer_permission" => session
-                .answer_permission(text("request_id"), text("option_id"))
-                .map(|()| Value::Null),
-            "set_mode" => host::to_json(session.set_mode(text("mode"))?),
-            "set_config" => host::to_json(session.set_config(text("key"), text("value"))?),
             "answer_question" => {
-                let selected = call["selected"].as_array().into_iter().flatten();
-                let selected = selected.filter_map(Value::as_str).map(str::to_string);
-                let answer =
-                    SessionAnswerQuestionRequest::new().selected(selected.collect::<Vec<_>>());
+                let mut answer = SessionAnswerQuestionRequest::new();
+                if let Some(selected) = call["selected"].as_array() {
+                    let selected = selected
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string);
+                    answer = answer.selected(selected.collect::<Vec<_>>());
+                }
+                if let Some(words) = call["text"].as_str() {
+                    answer = answer.text(words);
+                }
                 host::to_json(session.answer_question_with(text("request_id"), answer)?)
             }
             "answer_plan" => {
-                let answer = SessionAnswerPlanRequest::new().mode(text("mode"));
+                let mut answer = SessionAnswerPlanRequest::new();
+                if let Some(mode) = call["mode"].as_str() {
+                    answer = answer.mode(mode);
+                }
+                if let Some(words) = call["text"].as_str() {
+                    answer = answer.text(words);
+                }
                 host::to_json(session.answer_plan_with(
                     text("request_id"),
                     text("decision"),
@@ -111,7 +250,7 @@ impl Calls {
             }
             "clear_checkpoint_files" => host::to_json(session.clear_checkpoint_files()?),
             "enqueue" => {
-                let part = TextPart::new().r#type("text").text(text("text"));
+                let part = PromptPart::new().r#type("text").text(text("text"));
                 let options = SessionEnqueueRequest::new()
                     .delivery(text("delivery"))
                     .message_id(text("message_id"));
@@ -123,8 +262,6 @@ impl Calls {
                 ish_harness::types::TrustDecision::from(text("decision")),
                 text("content_hash"),
             )?),
-            "jobs" => host::to_json(session.jobs()?),
-            "end_job" => host::to_json(session.end_job(text("job_id"))?),
             "set_title" => host::to_json(session.set_title(text("title"))?),
             "compact" => {
                 let request = SessionCompactRequest::new().instructions(text("instructions"));
@@ -146,6 +283,13 @@ impl Calls {
             other => panic!("unknown call {other}"),
         }
     }
+}
+
+fn auth_env_names(case: &Value) -> Vec<String> {
+    let names = case["auth_env_names"].as_array().into_iter().flatten();
+    names
+        .filter_map(|name| name.as_str().map(str::to_string))
+        .collect()
 }
 
 pub fn run(case: &Value) -> Result<(), InvokeError> {
@@ -182,6 +326,10 @@ pub fn run(case: &Value) -> Result<(), InvokeError> {
         masker.register(secret)?;
         agent = agent.secret_masker(&masker);
     }
+    if let Some(children) = case.get("subagent_definitions") {
+        agent =
+            agent.subagent_definitions(host::typed::<Vec<SubagentDefinition>>(children.clone())?);
+    }
     if let Some(skills) = case["skills"].as_array() {
         let catalog = Skills::new()?;
         for skill in skills {
@@ -194,7 +342,8 @@ pub fn run(case: &Value) -> Result<(), InvokeError> {
     match case["entry"].as_str() {
         Some("acp") => agent.serve_acp_with(
             SessionServeAcpRequest::new()
-                .settings_files(case["settings_files"].as_bool().unwrap_or_default()),
+                .settings_files(case["settings_files"].as_bool().unwrap_or_default())
+                .auth_env_names(auth_env_names(&case)),
         )?,
         Some("http") => {
             let options = SessionHttpServerOptions::new()
@@ -210,6 +359,12 @@ pub fn run(case: &Value) -> Result<(), InvokeError> {
         }
         _ => {
             let mut calls = Calls {
+                asynchronous: case.get("tools").map(|_| {
+                    tokio::runtime::Builder::new_multi_thread()
+                        .enable_all()
+                        .build()
+                        .expect("tokio runtime")
+                }),
                 agent,
                 session: None,
                 turn: None,

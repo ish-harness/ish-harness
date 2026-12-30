@@ -5,6 +5,16 @@ use std::sync::Arc;
 /// Default upper bound for object payloads retained in the in-memory ObjectTable.
 pub const DEFAULT_OBJECT_TABLE_CAPACITY_BYTES: usize = 64 * 1024 * 1024;
 
+/// A payload that is larger than the whole table: it was not kept, so there is no reference to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "a payload of {size} bytes was not stored: the object table holds at most {capacity} bytes"
+)]
+pub struct ObjectTooLarge {
+    pub size: usize,
+    pub capacity: usize,
+}
+
 #[derive(Default)]
 struct ObjectTableInner {
     // Maps full digest ref ($DATA:<64-hex>) to payload
@@ -80,16 +90,19 @@ impl ObjectTable {
         self.inner.read().bytes
     }
 
-    pub fn store(&self, data: &[u8]) -> String {
+    /// Keeps `data` and returns its reference. A payload over the capacity is refused: no reference would resolve.
+    pub fn store(&self, data: &[u8]) -> Result<String, ObjectTooLarge> {
         let full_hash = crate::crypto::hash_sha256(data);
         let full_ref = format!("$DATA:{}", full_hash);
         let short_ref = format!("$DATA:{}", &full_hash[..16]);
 
         let mut inner = self.inner.write();
 
-        // If a single payload exceeds the entire non-zero capacity, reject it from memory cache
         if inner.capacity_bytes > 0 && data.len() > inner.capacity_bytes {
-            return full_ref;
+            return Err(ObjectTooLarge {
+                size: data.len(),
+                capacity: inner.capacity_bytes,
+            });
         }
 
         if !inner.storage.contains_key(&full_ref) {
@@ -130,10 +143,10 @@ impl ObjectTable {
             }
         }
 
-        full_ref
+        Ok(full_ref)
     }
 
-    pub fn store_str(&self, data: &str) -> String {
+    pub fn store_str(&self, data: &str) -> Result<String, ObjectTooLarge> {
         self.store(data.as_bytes())
     }
 
@@ -207,8 +220,8 @@ mod object_table_capacity_tests {
     #[test]
     fn test_object_table_bounded_capacity_and_fifo_eviction() {
         let table = ObjectTable::with_capacity(5);
-        let first = table.store(b"abc");
-        let second = table.store(b"de");
+        let first = table.store(b"abc").unwrap();
+        let second = table.store(b"de").unwrap();
 
         assert_eq!(table.capacity(), 5);
         assert_eq!(table.bytes(), 5);
@@ -217,7 +230,7 @@ mod object_table_capacity_tests {
 
         // Storing "fg" (2 bytes) causes total to exceed 5 (5 + 2 = 7 > 5).
         // FIFO evicts the oldest entry ("abc", 3 bytes), leaving "de" and "fg" (4 bytes).
-        let third = table.store(b"fg");
+        let third = table.store(b"fg").unwrap();
         assert_eq!(table.bytes(), 4);
         assert!(table.get(&first).is_none());
         assert_eq!(table.get(&second).unwrap(), b"de");
@@ -227,16 +240,18 @@ mod object_table_capacity_tests {
     #[test]
     fn test_object_table_oversized_payload_rejected_from_cache() {
         let table = ObjectTable::with_capacity(3);
-        let handle = table.store(b"oversized_payload");
-        assert_eq!(table.bytes(), 0);
-        assert!(table.get(&handle).is_none());
+        let kept = table.store(b"abc").unwrap();
+        let refused = table.store(b"oversized_payload").unwrap_err();
+        assert_eq!((refused.size, refused.capacity), (17, 3));
+        assert_eq!(table.bytes(), 3);
+        assert_eq!(table.get(&kept).unwrap(), b"abc");
     }
 
     #[test]
     fn test_object_table_delete_and_clear_updates_bytes() {
         let table = ObjectTable::with_capacity(100);
-        let first = table.store(b"hello");
-        let second = table.store(b"world");
+        let first = table.store(b"hello").unwrap();
+        let second = table.store(b"world").unwrap();
         assert_eq!(table.bytes(), 10);
 
         assert!(table.delete(&first));

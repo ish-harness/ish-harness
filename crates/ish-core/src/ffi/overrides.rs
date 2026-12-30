@@ -37,8 +37,7 @@ pub(crate) fn positive_usize(args: &Value, field: &str) -> Result<Option<usize>,
 pub(crate) fn nonnegative_u64(args: &Value, field: &str) -> Result<Option<u64>, String> {
     match present(args, field) {
         None => Ok(None),
-        Some(value) => value
-            .as_u64()
+        Some(value) => super::request_walk::whole(value)
             .map(Some)
             .ok_or_else(|| invalid_argument(format!("{field} must be a non-negative integer"))),
     }

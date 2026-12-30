@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -155,6 +156,35 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 			"observer_handle_matches": observer["handle"] == exporterHandle,
 			"preset_name":             preset["preset"], "preset_endpoint": preset["endpoint"], "preset_headers": presetDescribed["headers"],
 		}, nil
+	case "otel_exporter_memory_limit":
+		// More tool spans than an exporter keeps in memory: the oldest are dropped and counted.
+		opened, err := invoke(client, "otel.exporter.create", map[string]any{"service_name": "conformance-otel-limit", "export_to_memory": true})
+		if err != nil {
+			return nil, err
+		}
+		count, err := strconv.Atoi(fmt.Sprint(testCase["span_count"]))
+		if err != nil {
+			return nil, err
+		}
+		for number := 0; number < count; number++ {
+			context := map[string]any{"trace_id": "0123456789abcdef0123456789abcdef", "span_id": "0123456789abcdef",
+				"entity_type": "tool", "entity_name": fmt.Sprintf("tool-%d", number), "duration_ms": 1}
+			if _, err := invoke(client, "otel.exporter.on_lifecycle", map[string]any{"handle": opened["handle"],
+				"request": map[string]any{"event": "after_tool", "context": context}}); err != nil {
+				return nil, err
+			}
+		}
+		answer, err := invoke(client, "otel.exporter.spans", map[string]any{"handle": opened["handle"]})
+		if err != nil {
+			return nil, err
+		}
+		if _, err := invoke(client, "handle.close", map[string]any{"handle": opened["handle"]}); err != nil {
+			return nil, err
+		}
+		spans := asSlice(answer["spans"])
+		first, _ := spans[0].(map[string]any)
+		last, _ := spans[len(spans)-1].(map[string]any)
+		return map[string]any{"kept": len(spans), "dropped": answer["dropped"], "first_name": first["name"], "last_name": last["name"]}, nil
 	case "otel_exporter_telemetry":
 		// Model and tool success/error spans, in the standard and the GenAI convention, kept in memory; and one span
 		// exported over HTTP to the mock collector (its requests are read through the mock's barrier). Rust drives this
@@ -310,7 +340,7 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 			{"gemini", types.ModelConfigRequest{Provider: new(types.ModelProviderKind("gemini")), Model: new("gemini-2.5-flash"), Temperature: ref(0.5)}},
 			{"openai_chat", types.ModelConfigRequest{Provider: new(types.ModelProviderKind("openai_chat")), Model: new("gpt-4.1-mini"), RetryAttempts: ref(2)}},
 			{"openai_responses", types.ModelConfigRequest{Provider: new(types.ModelProviderKind("openai_responses")), Model: new("gpt-4.1"), Store: new(false)}},
-			{"openai_compatible", types.ModelConfigRequest{Provider: new(types.ModelProviderKind("openai_compatible")), Model: new("llama3"), BaseURL: "http://localhost:11434/v1"}},
+			{"openai_compatible", types.ModelConfigRequest{Provider: new(types.ModelProviderKind("openai_compatible")), Model: new("llama3"), BaseURL: new("http://localhost:11434/v1")}},
 			{"resolved_anthropic", types.ModelConfigRequest{Model: new("claude-3-5-haiku")}},
 			{"resolved_gemini", types.ModelConfigRequest{Model: new("gemini-2.0-flash")}},
 		} {

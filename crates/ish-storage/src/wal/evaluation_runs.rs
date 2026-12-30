@@ -13,6 +13,59 @@ pub struct EvaluationRunSummary {
     pub created_at: f64,
 }
 
+/// The rule of a time an evaluation run is saved or claimed at.
+pub fn validate_eval_time(member: &str, time: f64) -> Result<(), String> {
+    if time.is_finite() && time >= 0.0 {
+        return Ok(());
+    }
+    Err(format!("{member} must be finite and non-negative"))
+}
+
+/// The rule of the `limit` of a list of runs.
+pub fn validate_eval_list_limit(limit: usize) -> Result<(), String> {
+    if (1..=1_000).contains(&limit) {
+        return Ok(());
+    }
+    Err("limit must be between 1 and 1000".into())
+}
+
+/// Whether an evaluation artifact may be saved: it is one of version 2 that its own source cases give again.
+pub fn validate_eval_artifact(artifact_json: &str) -> Result<(), String> {
+    let artifact: serde_json::Value = serde_json::from_str(artifact_json)
+        .map_err(|error| format!("artifact_json is invalid JSON: {error}"))?;
+    evaluation_run_summary("", 0.0, &artifact).map(drop)
+}
+
+/// What a claimed save takes of the artifact it is given. It must be whole, and only its version and its
+/// `source_cases` are read: the artifact stored is rebuilt from those, so no other member is compared with what was
+/// sent.
+fn rebuild_claimed_artifact(artifact_json: &str) -> Result<serde_json::Value, String> {
+    let submitted: serde_json::Value = serde_json::from_str(artifact_json)
+        .map_err(|error| format!("artifact_json is invalid JSON: {error}"))?;
+    if submitted
+        .get("artifact_version")
+        .and_then(serde_json::Value::as_u64)
+        != Some(2)
+    {
+        return Err("evaluation artifact version 2 is required".into());
+    }
+    let source_cases = submitted
+        .get("source_cases")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("evaluation artifact is missing source_cases")?;
+    for member in ["input_sha256", "report_sha256", "aggregate", "cases"] {
+        if submitted.get(member).is_none() {
+            return Err(format!("evaluation artifact is missing {member}"));
+        }
+    }
+    crate::protocols::evaluate_case_suite(source_cases)
+}
+
+/// Whether [`SqliteWalLogger::save_claimed_eval_run`] takes this artifact, checked without a store.
+pub fn validate_claimed_eval_artifact(artifact_json: &str) -> Result<(), String> {
+    rebuild_claimed_artifact(artifact_json).map(drop)
+}
+
 fn evaluation_run_summary(
     run_id: &str,
     created_at: f64,
@@ -128,9 +181,7 @@ impl SqliteWalLogger {
         ended: &dyn Fn(&str) -> bool,
     ) -> Result<(), String> {
         validate_eval_run_id(run_id)?;
-        if !claimed_at.is_finite() || claimed_at < 0.0 {
-            return Err("claimed_at must be finite and non-negative".into());
-        }
+        validate_eval_time("claimed_at", claimed_at)?;
         let now = unix_now();
         let lease_until = now + CLAIM_LEASE.as_secs_f64();
         let in_progress = || format!("evaluation run '{run_id}' is already in progress");
@@ -283,26 +334,11 @@ impl SqliteWalLogger {
         created_at: f64,
     ) -> Result<String, String> {
         validate_eval_run_id(run_id)?;
-        if !created_at.is_finite() || created_at < 0.0 {
-            return Err("created_at must be finite and non-negative".into());
-        }
-        let submitted: serde_json::Value = serde_json::from_str(artifact_json)
-            .map_err(|error| format!("artifact_json is invalid JSON: {error}"))?;
-        if submitted
-            .get("artifact_version")
-            .and_then(serde_json::Value::as_u64)
-            != Some(2)
-        {
-            return Err("evaluation artifact version 2 is required".into());
-        }
-        let source_cases = submitted
-            .get("source_cases")
-            .and_then(serde_json::Value::as_array)
-            .ok_or("evaluation artifact is missing source_cases")?;
+        validate_eval_time("created_at", created_at)?;
         // Rebuild in Rust after crossing the language boundary. JSON serializers
         // differ in how they preserve integral floating-point values (for example,
         // `0.0` may become `0`), which otherwise changes the report hash.
-        let artifact = crate::protocols::evaluate_case_suite(source_cases)?;
+        let artifact = rebuild_claimed_artifact(artifact_json)?;
         let canonical_artifact_json =
             serde_json::to_string(&artifact).map_err(|error| error.to_string())?;
         let summary = evaluation_run_summary(run_id, created_at, &artifact)?;
@@ -423,9 +459,7 @@ impl SqliteWalLogger {
         created_at: f64,
     ) -> Result<(), String> {
         validate_eval_run_id(run_id)?;
-        if !created_at.is_finite() || created_at < 0.0 {
-            return Err("created_at must be finite and non-negative".into());
-        }
+        validate_eval_time("created_at", created_at)?;
         let artifact: serde_json::Value = serde_json::from_str(artifact_json)
             .map_err(|error| format!("artifact_json is invalid JSON: {error}"))?;
         let summary = evaluation_run_summary(run_id, created_at, &artifact)?;
@@ -499,9 +533,7 @@ impl SqliteWalLogger {
 
     /// List newest runs first, with run_id as a stable tie-breaker.
     pub fn list_eval_runs(&self, limit: usize) -> Result<Vec<EvaluationRunSummary>, String> {
-        if !(1..=1_000).contains(&limit) {
-            return Err("limit must be between 1 and 1000".into());
-        }
+        validate_eval_list_limit(limit)?;
         if self.wal_mode == super::WalMode::Tiered {
             self.flush().map_err(|error| error.to_string())?;
         }
@@ -603,6 +635,18 @@ mod evaluation_run_store_tests {
             "expected": {"expected_output_contains": "answer"}
         })];
         serde_json::to_string(&evaluate_case_suite(&cases).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_claimed_artifact_without_a_member_is_refused_by_name() {
+        let whole = serde_json::json!({"artifact_version": 2, "source_cases": [], "input_sha256": "",
+            "report_sha256": "", "aggregate": {}, "cases": []});
+        for member in ["input_sha256", "report_sha256", "aggregate", "cases"] {
+            let mut short = whole.clone();
+            short.as_object_mut().unwrap().remove(member);
+            let error = super::validate_claimed_eval_artifact(&short.to_string()).unwrap_err();
+            assert_eq!(error, format!("evaluation artifact is missing {member}"));
+        }
     }
 
     #[test]
@@ -771,7 +815,7 @@ mod evaluation_run_store_tests {
         assert!(logger.release_eval_run_claim("a").unwrap());
         assert_eq!(owners(), 0, "release");
         let cases = vec![json!(
-            {"id": "c", "input": "x", "observed": {"output": "x"}, "expected": {"contains": "x"}}
+            {"id": "c", "input": "x", "observed": {"output": "x"}, "expected": {"expected_output_contains": "x"}}
         )];
         let artifact = crate::protocols::evaluate_case_suite(&cases).unwrap();
         logger.claim_eval_run("saved", 1.0).unwrap();

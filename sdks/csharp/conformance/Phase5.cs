@@ -316,6 +316,7 @@ internal static partial class Runner
         if (kind is "metrics_interceptor_facade"
             or "otel_interceptor_facade"
             or "otel_exporter_telemetry"
+            or "otel_exporter_memory_limit"
             or "mcp_client_facade"
             or "mcp_tool_set_facade"
             or "model_providers_facade")

@@ -36,7 +36,16 @@ impl Client {
         Client::spawn(serve(dir, stub, Some("stub-model")))
     }
 
-    fn spawn(mut command: Command) -> Client {
+    fn spawn(command: Command) -> Client {
+        let capabilities = json!({
+            "elicitation": {"form": {}},
+            "session": {"compaction": {}, "notices": {}},
+        });
+        Client::offering(command, capabilities)
+    }
+
+    /// A client that says it has `capabilities`.
+    fn offering(mut command: Command, capabilities: Value) -> Client {
         let mut child = command.spawn().unwrap();
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().unwrap();
@@ -57,10 +66,6 @@ impl Client {
             next_id: 1,
             seen: Vec::new(),
         };
-        let capabilities = json!({
-            "elicitation": {"form": {}},
-            "session": {"compaction": {}, "notices": {}},
-        });
         let shaken = client.ok(
             "initialize",
             json!({"protocolVersion": 1, "clientCapabilities": capabilities}),
@@ -268,6 +273,29 @@ fn serve(dir: &Scratch, stub: &Stub, model: Option<&str>) -> Command {
     cmd
 }
 
+/// `ish code login`, fed the default provider and `key`.
+fn sign_in(dir: &Scratch, stub: &Stub, key: &str) {
+    let mut command = ish(&dir.path("home"));
+    command
+        .args(["code", "login", "--workspace"])
+        .arg(dir.path("ws"))
+        .arg("--config-dir")
+        .arg(dir.path("config"))
+        .args(["--model", "stub-model", "--base-url", &stub.base_url])
+        .args(["--api-key-env", "STUB_KEY"])
+        .stdin(Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    let input = format!("\n{key}\n");
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+}
+
 fn put(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
@@ -341,7 +369,8 @@ fn a_client_uses_every_feature_of_a_session_across_a_restart_of_the_built_binary
         says("first done"),
         says("summed up"),
         // live output
-        bash("echo ready; while [ ! -f go ]; do sleep 0.05; done; echo finished"),
+        // (both loops give up after longer than the test waits for anything)
+        bash("echo ready; n=0; while [ ! -f go ] && [ $n -lt 4800 ]; do sleep 0.05; n=$((n+1)); done; echo finished"),
         says(&long),
         // a question, and an edit
         Reply::Tool {
@@ -358,7 +387,7 @@ fn a_client_uses_every_feature_of_a_session_across_a_restart_of_the_built_binary
         // the message that waited
         says("went on"),
         // a job
-        bash("(while [ ! -f job-go ]; do sleep 0.05; done; echo from the job; sleep 600) & echo started"),
+        bash("(n=0; while [ ! -f job-go ] && [ $n -lt 4800 ]; do sleep 0.05; n=$((n+1)); done; echo from the job; sleep 600) & echo started"),
         says("job runs"),
         // the summary, and the turn of the copy
         says("the summary"),
@@ -572,6 +601,16 @@ fn a_client_uses_every_feature_of_a_session_across_a_restart_of_the_built_binary
     let load = json!({"sessionId": id, "cwd": ws, "mcpServers": []});
     let loaded = client.ok("session/load", load);
     assert_eq!(loaded["modes"]["currentModeId"], "auto", "{loaded}");
+
+    // 2: the key is the variable's; one stored by a sign-in can be removed by signing out
+    let status = client.ok("auth/status", json!({}));
+    assert_eq!(status["state"], "authenticated", "{status}");
+    assert!(status.to_string().contains("STUB_KEY"), "{status}");
+    sign_in(&dir, &stub, "stored-key-of-the-features-test");
+    let stored = dir.path("config").join("credentials.json");
+    assert!(stored.exists());
+    client.ok("logout", json!({}));
+    assert!(!stored.exists());
     let mut session = Session {
         client: &mut client,
         id: id.clone(),
@@ -615,12 +654,17 @@ fn a_client_uses_every_feature_of_a_session_across_a_restart_of_the_built_binary
         "{held}"
     );
     assert_eq!(ids(&held["messages"]), ["later"]);
+    // 1: another model holds from the next turn on
+    let set = json!({"configId": "model", "value": "second"});
+    session.ok("session/set_config_option", set);
     let from = session.client.seen.len();
     session.ok("_ish/session/queue/resume", json!({}));
     session.client.event("turn_end", from, |e| {
         e["payload"]["stop_reason"] == "end_turn"
     });
     assert!(session.said(from).contains("went on"));
+    let asked = stub.requests().last().unwrap().body.clone();
+    assert_eq!(asked["model"], "second", "{asked}");
 
     // 7: the rule and the trust are kept, and a rule can go
     let rules = session.ok("_ish/session/rules/list", json!({}));
@@ -862,5 +906,106 @@ fn a_client_cancels_turns_and_calls_an_mcp_server_of_its_settings_file() {
     session.prompt("Ping");
     assert_eq!(pinged.load(Ordering::SeqCst), 1);
     assert!(stub.requests()[4].body.to_string().contains("pong"));
+    client.leave();
+}
+
+/// A client with its own files and terminal: ish edits and runs through them, not on this disk,
+/// and asks before it does.
+#[test]
+fn a_client_with_files_and_a_terminal_is_used_instead_of_the_local_disk() {
+    let dir = Scratch::new("acp-client-tools");
+    let ws = dir.path("ws");
+    put(&ws.join("a.txt"), "on disk\n");
+    put(
+        &dir.path("config").join("settings.json"),
+        &json!({"default_mode": "ask"}).to_string(),
+    );
+    let stub = Stub::start(vec![
+        Reply::Tool {
+            name: "edit".into(),
+            args: json!({"path": "a.txt", "edits": [{"old_string": "one", "new_string": "two"}]}),
+        },
+        bash("touch ran"),
+        bash("touch refused"),
+        says("done"),
+    ]);
+    // a command the sandbox confines stays here: only one that nothing confines is the client's
+    let mut command = serve(&dir, &stub, Some("stub-model"));
+    command.args(["--sandbox", "off"]);
+    let capabilities = json!({
+        "fs": {"readTextFile": true, "writeTextFile": true},
+        "terminal": true,
+    });
+    let mut client = Client::offering(command, capabilities);
+    let new = client.ok("session/new", json!({"cwd": ws, "mcpServers": []}));
+    let id = new["sessionId"].as_str().unwrap().to_string();
+    let prompt = client.start_request(
+        "session/prompt",
+        json!({"sessionId": id, "prompt": parts("go")}),
+    );
+
+    // the editor's buffer, which is not what the disk holds
+    let mut buffer = "one in the editor\n".to_string();
+    let mut asked = Vec::new();
+    let mut commands = Vec::new();
+    let mut at = 0;
+    let result = loop {
+        let from = at;
+        let message = client.wait("a request or the answer", from, |m| {
+            m.get("id").is_some() && (m.get("method").is_some() || m["id"] == json!(prompt))
+        });
+        at = from
+            + client.seen[from..]
+                .iter()
+                .position(|m| *m == message)
+                .unwrap()
+            + 1;
+        let params = &message["params"];
+        let answer = match message["method"].as_str() {
+            None if message["id"] == json!(prompt) => break message["result"].clone(),
+            None => continue,
+            Some("session/request_permission") => {
+                let call = params["toolCall"].to_string();
+                let option = if call.contains("touch refused") {
+                    "reject_once"
+                } else {
+                    "allow_once"
+                };
+                asked.push(option);
+                client.choose(&message, option);
+                continue;
+            }
+            Some("fs/read_text_file") => json!({"content": buffer}),
+            Some("fs/write_text_file") => {
+                buffer = params["content"].as_str().unwrap().to_string();
+                json!({})
+            }
+            Some("terminal/create") => {
+                commands.push(params["args"].to_string());
+                json!({"terminalId": "t1"})
+            }
+            Some("terminal/wait_for_exit") => json!({"exitCode": 0}),
+            Some("terminal/output") => json!({
+                "output": "from the client's terminal\n",
+                "truncated": false,
+                "exitStatus": {"exitCode": 0},
+            }),
+            Some("terminal/release" | "terminal/kill") => json!({}),
+            Some(other) => panic!("not offered: {other}"),
+        };
+        client.answer(&message, answer);
+    };
+    assert_eq!(result["stopReason"], "end_turn", "{result}");
+    assert_eq!(asked, ["allow_once", "allow_once", "reject_once"]);
+    assert_eq!(buffer, "two in the editor\n");
+    assert_eq!(
+        std::fs::read_to_string(ws.join("a.txt")).unwrap(),
+        "on disk\n"
+    );
+    assert_eq!(commands.len(), 1, "{commands:?}");
+    assert!(commands[0].contains("touch ran"), "{commands:?}");
+    assert!(!ws.join("ran").exists() && !ws.join("refused").exists());
+    let told = stub.requests()[2].body.to_string();
+    assert!(told.contains("from the client's terminal"), "{told}");
     client.leave();
 }

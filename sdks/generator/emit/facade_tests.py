@@ -156,7 +156,7 @@ def go(description: dict) -> str:
             options = ("ish." + n + ("OptionsInit" if n + "Options" in description["types"] else "Options") + "{}") if has_options else ""
             eager.append(f'\t\t"{n}": {{"{c["creator"]["op"]}", func() (interface{{ Close() error }}, func() (string, error), error) {{\n'
                          f"\t\t\tobject, err := ish.New{n}({options})\n\t\t\tif err != nil {{\n\t\t\t\treturn nil, nil, err\n\t\t\t}}\n"
-                         f"\t\t\treturn object, object.{n}Handle, nil\n\t\t}}}},\n")
+                         f"\t\t\treturn object, func() (string, error) {{ return core.HandleOf(object) }}, nil\n\t\t}}}},\n")
     text = r'''// BANNER
 
 package tests
@@ -170,6 +170,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
@@ -588,7 +589,7 @@ test("a ModelConfig is made of the members given", () => {
   const members = { name: "m", timeout: 5, api_key: "tok-never-printed", extra: { future: 1 } };
   const config = new ish.ModelConfig(members);
   assert.deepEqual({ ...config }, members);
-  assert.equal(encode(encodeShape(config, ["s", "ModelConfig"])), encode(encodeShape(members, ["s", "ModelConfig"])));
+  assert.equal(encode(config), encode(members));
   assert.deepEqual({ ...ish.ModelConfig.fromName("m") }, { name: "m" });
   assert.deepEqual({ ...new ish.ModelConfig(config) }, members);
   assert.deepEqual({ ...new ish.ModelConfig() }, {});
@@ -610,7 +611,7 @@ def typescript_values() -> str:
     return (f"// {BANNER}\n"
             "// A value one call returns is a value another call takes, with no conversion.\n"
             'import assert from "node:assert/strict";\nimport { test } from "node:test";\nimport { inspect } from "node:util";\nimport * as ish from "../dist/index.js";\n'
-            'import { encode, encodeShape } from "../dist/runtime.js";\n\n'
+            'import { encode } from "../dist/runtime.js";\n\n'
             'test("a Tool is a value: its fields are what it was built with", () => {\n'
             '  const tool = new ish.Tool("t", "d", { type: "object" }, (args) => args);\n'
             '  assert.deepEqual([tool.name, tool.description], ["t", "d"]);\n'

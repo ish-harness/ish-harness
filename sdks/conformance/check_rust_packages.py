@@ -15,6 +15,8 @@ import subprocess
 import sys
 import tarfile
 
+from publish_crates import published_dependencies
+
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -28,21 +30,6 @@ def cargo_metadata() -> dict:
         text=True,
     )
     return json.loads(result.stdout)
-
-
-def published_dependencies(package: dict, workspace: set[str]) -> set[str]:
-    """The workspace crates the published manifest of `package` names.
-
-    Cargo leaves a dev-dependency without a version out of the published manifest, so it neither orders the
-    crates nor has to be publishable (a crate that turns on its own test-only feature for its tests names itself so).
-    """
-    return {
-        dependency["name"]
-        for dependency in package["dependencies"]
-        if dependency.get("path")
-        and dependency["name"] in workspace
-        and not (dependency.get("kind") == "dev" and dependency["req"] == "*")
-    }
 
 
 def main() -> int:

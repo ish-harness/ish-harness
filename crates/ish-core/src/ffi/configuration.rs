@@ -22,7 +22,23 @@ fn resolve(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, String>
         .get("agent")
         .filter(|agent| agent.is_object())
         .ok_or_else(|| super::invalid_argument("agent must be an object (the agent definition)"))?;
-    let mut prepared = super::agent_definition::prepare_agent_request(agent)?;
+    {
+        use super::request_walk::{readable, Kind};
+        readable(
+            agent,
+            "agent",
+            &[
+                ("timeout", Kind::Number),
+                ("max_turns", Kind::Count),
+                ("preset", Kind::Text),
+            ],
+        )?;
+    }
+    let timeout = agent.get("timeout").and_then(Value::as_f64);
+    super::validate_runner_execution_options(&Value::Null, timeout)?;
+    let host_model = super::agent_host::named(args)?
+        .is_some_and(|host| host.has(super::completion::HANDLER_MODEL));
+    let mut prepared = super::agent_definition::prepare_agent_request_for(agent, host_model)?;
     if let Some(object) = prepared.as_object_mut() {
         object.remove("mcp_servers");
     }
@@ -72,20 +88,34 @@ fn resolve(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, String>
             }
             .unwrap_or(crate::caps::shell::DEFAULT_BASH_TIMEOUT_SECONDS),
         });
-    let config = crate::runner::RunnerConfig::from_json(&request.to_string());
-    let model_config = request.get("model").cloned().unwrap_or_else(|| json!({}));
     let functions = super::agent_host::named(args)?;
-    let models = if functions.is_some_and(|host| host.has(super::completion::HANDLER_MODEL)) {
+    // As a run refuses it: nothing else would serve that draft.
+    if super::host_draft(&request)
+        && !functions
+            .as_ref()
+            .is_some_and(|host| host.has(super::completion::HANDLER_DRAFT_MODEL))
+    {
+        return Err(super::host_draft_unserved());
+    }
+    let config = super::engine_config(&request, host_model);
+    if let Some(error) = config.request_config_error.clone() {
+        return Err(super::refused_member(error));
+    }
+    // The models of the sub-agents are made as a run makes them.
+    super::agent_definition::make_subagent_models(&request, config.model_timeout)?;
+    let model_config = request.get("model").cloned().unwrap_or_else(|| json!({}));
+    let models = if host_model {
         Vec::new()
     } else {
         let timeout = request.get("timeout").and_then(Value::as_f64);
-        crate::models::model_backend_from_config(&model_config, timeout)?.settings()
+        crate::models::model_backend_from_config(&model_config, timeout)
+            .map_err(super::caller_mistake)?
+            .settings()
     };
-    // A run takes at most 256 as its cap.
     let max_turns = request
         .get("max_turns")
         .and_then(Value::as_u64)
-        .map(|turns| turns.min(256) as usize)
+        .map(super::turn_cap)
         .or((config.max_turns != usize::MAX).then_some(config.max_turns));
     let definition = Definition {
         name: super::resolved_agent_name(&request).to_string(),

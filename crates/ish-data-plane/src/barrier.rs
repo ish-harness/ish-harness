@@ -4,8 +4,9 @@ use std::sync::Arc;
 /// Files that are not this machine's, among which the artifacts of an agent are looked for.
 #[async_trait::async_trait]
 pub trait ArtifactPlace: Send + Sync {
-    /// Those of `paths` that are not there, or cannot be looked for.
-    async fn missing(&self, paths: &[String]) -> Vec<String>;
+    /// Those of `paths` that are not there, or cannot be looked for. `Err` says why none of them could be looked
+    /// for: that tells nothing about what is there.
+    async fn missing(&self, paths: &[String]) -> Result<Vec<String>, String>;
 }
 
 /// Where the artifacts are looked for: where the agent's tools write them.
@@ -44,19 +45,20 @@ impl ArtifactBarrierConfig {
     }
 
     /// Checks if all required artifacts are present where the agent's tools write them.
-    /// Returns the list of missing file paths.
-    pub async fn find_missing(&self) -> Vec<String> {
+    /// Returns the list of missing file paths, or why they could not be checked.
+    pub async fn find_missing(&self) -> Result<Vec<String>, String> {
         if !self.enabled || self.expected_artifacts.is_empty() {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         if let ArtifactFiles::Elsewhere(place) = &self.files {
             return place.missing(&self.expected_artifacts).await;
         }
-        self.expected_artifacts
+        Ok(self
+            .expected_artifacts
             .iter()
             .filter(|p| !Path::new(p).exists())
             .cloned()
-            .collect()
+            .collect())
     }
 
     pub fn format_barrier_prompt(missing: &[String]) -> String {

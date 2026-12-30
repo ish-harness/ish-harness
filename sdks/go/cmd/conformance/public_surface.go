@@ -3,6 +3,7 @@ package main
 // public_surface.go: the `public_surface` cases: each `probe` calls one part of the public surface; cases.json says what each observes.
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -31,10 +32,146 @@ func publicSurface(_ *IshClient, testCase map[string]any) (map[string]any, error
 		return modelSettings()
 	case "debug_text_pairs":
 		return debugTextPairs()
+	case "duplicate_function_names":
+		return duplicateFunctionNames()
+	case "storage_without_close":
+		return storageWithoutClose()
+	case "handler_errors":
+		return handlerErrors()
+	case "lone_surrogate": // a Go string holds no surrogate
+		return map[string]any{"request": "no_such_form", "model_answer": "no_such_form", "tool_result": "no_such_form", "handler_message": "no_such_form"}, nil
+	case "failing_storage_close":
+		return failingStorageClose()
 	case "configuration_calls_nothing":
 		return configurationCallsNothing()
 	}
 	return nil, fmt.Errorf("no probe %v", testCase["probe"])
+}
+
+func duplicateFunctionNames() (map[string]any, error) {
+	listing := map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+	run := ish.Tool{Name: "run", Description: "Run.", Parameters: "prompt: string", Function: func(map[string]any, *ish.Cancellation) (any, error) { return "done", nil }}
+	worker := ish.Subagent{Name: "worker", Description: "Works.", Function: func(map[string]any, *ish.Cancellation) (any, error) { return "done", nil }}
+	refusal := func(err error) any {
+		var failure interface{ Code() *string }
+		if errors.As(err, &failure) {
+			return []any{failure.Code(), err.Error()}
+		}
+		return nil
+	}
+	server, err := ish.NewMcpServer(ish.McpServerOptions{})
+	if err != nil {
+		return nil, err
+	}
+	_, mcp := server.Handle(listing, []ish.Tool{run, run})
+	listed, err := server.Handle(listing, []ish.Tool{run})
+	if err != nil {
+		return nil, err
+	}
+	registered, err := json.Marshal(listed)
+	if err != nil {
+		return nil, err
+	}
+	var tools struct {
+		Result struct {
+			Tools []any `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(registered, &tools); err != nil {
+		return nil, err
+	}
+	_, http := ish.NewHttpServer([]ish.Tool{run, run}, ish.HttpServerOptionsInit{})
+	_, fleet := ish.NewFleet([]ish.Subagent{worker, worker}, ish.FleetOptions{})
+	named := worker
+	named.Name = "__ish_cancel"
+	_, reserved := ish.NewFleet([]ish.Subagent{named}, ish.FleetOptions{})
+	router, err := ish.NewA2aRouter(ish.A2aRouterOptions{})
+	if err != nil {
+		return nil, err
+	}
+	_, a2a := router.Send(types.A2aMessageInput{Sender: "client", Recipient: "run", Payload: map[string]any{}}, []ish.Tool{run, run})
+	return map[string]any{"a2a_router": refusal(a2a), "reserved_subagent": refusal(reserved), "http_server": refusal(http), "fleet": refusal(fleet), "mcp_server": refusal(mcp), "registered_after": len(tools.Result.Tools)}, nil
+}
+
+func storageWithoutClose() (map[string]any, error) {
+	store, err := ish.NewPersistence(ish.PersistenceOptions{Storage: func(types.StorageRequest) (any, error) { return map[string]any{}, nil }})
+	if err != nil {
+		return nil, err
+	}
+	if err := store.Close(); err != nil {
+		return nil, err
+	}
+	answer := map[string]any{}
+	var failure interface{ Code() *string }
+	if _, failed := store.Flush(); errors.As(failed, &failure) {
+		answer["after_close"] = failure.Code()
+	}
+	if err := store.Close(); err != nil {
+		return nil, err
+	}
+	answer["closed_again"] = true
+	return answer, nil
+}
+
+func failingStorageClose() (map[string]any, error) {
+	closes := 0
+	store, err := ish.NewPersistence(ish.PersistenceOptions{
+		Storage: func(types.StorageRequest) (any, error) { return map[string]any{}, nil },
+		StorageClose: func() error {
+			closes++
+			return errors.New("disk close failed")
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	answer := map[string]any{}
+	var failure interface{ Code() *string }
+	if failed := store.Close(); errors.As(failed, &failure) {
+		answer["code"], answer["message"] = failure.Code(), failed.Error()
+	}
+	if _, failed := store.Flush(); errors.As(failed, &failure) {
+		answer["after_close"] = failure.Code()
+	}
+	if err := store.Close(); err != nil {
+		return nil, err
+	}
+	answer["closed_again"], answer["close_calls"] = true, closes
+	return answer, nil
+}
+
+type noMessage struct{}
+
+func (noMessage) Error() string { return "" }
+
+// handlerErrors fails the model function of a run with errors of the host's making.
+func handlerErrors() (map[string]any, error) {
+	raising := func(failure error) error {
+		model := func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
+			return types.ModelResponse{}, failure
+		}
+		_, err := ish.Agent{ModelHandler: model}.Run("x")
+		return err
+	}
+	code := "interrupted"
+	var mistyped *iserrors.InterruptedError
+	if err := raising(iserrors.NewError("host refused", &code, map[string]any{"stop_reason": 7, "extra": "x"}, nil)); !errors.As(err, &mistyped) {
+		return nil, fmt.Errorf("the mistyped error: %v", err)
+	}
+	held := a_details(mistyped)
+	kept := []any{}
+	for _, name := range []string{"extra", "stop_reason"} {
+		if _, sent := held[name]; sent {
+			kept = append(kept, name)
+		}
+	}
+	unnamed := raising(noMessage{})
+	return map[string]any{
+		"mistyped": map[string]any{"code": mistyped.Code(), "details": kept},
+		// an error's JSON is read from its own fields: none of the SDK's has a message that cannot be read
+		"unreadable": "no_such_form",
+		"no_message": map[string]any{"named": strings.Contains(unnamed.Error(), "noMessage")},
+	}, nil
 }
 
 func debugTextPairs() (map[string]any, error) {
@@ -82,13 +219,13 @@ func cancelledCalls() (map[string]any, error) {
 		}
 		return nil
 	}
-	stopModel := ish.NewCancellation()
-	timer := time.AfterFunc(500*time.Millisecond, stopModel.Cancel)
+	stopModel := must(ish.NewCancellation())
+	timer := time.AfterFunc(500*time.Millisecond, func() { stopModel.Cancel() })
 	defer timer.Stop()
 	_, err := ish.Model{Model: "openai_chat:gpt-4.1"}.GenerateWith("ish-hang-until-cancelled", types.ModelGenerateRequest{Cancellation: stopModel})
 	model := codeOf(err)
 
-	stopRun := ish.NewCancellation()
+	stopRun := must(ish.NewCancellation())
 	graph, err := ish.NewGraph(ish.GraphOptions{Entry: new("stop")})
 	if err != nil {
 		return nil, err
@@ -159,7 +296,7 @@ func runClaim() (map[string]any, error) {
 	}
 	defer persistence.Close()
 	prepare := func() (*ish.EvalRun, error) {
-		return ish.Evaluation.PrepareRunWith([]types.EvalCase{{ID: new("a"), Input: "x"}}, types.EvalRunPrepareRequest{Persistence: persistence, RunID: "run-1"})
+		return ish.Evaluation.PrepareRunWith([]types.EvalCase{{ID: new("a"), Input: "x"}}, types.EvalRunPrepareRequest{Persistence: persistence, RunID: new("run-1")})
 	}
 	abandoned, err := prepare()
 	if err != nil {
@@ -227,7 +364,7 @@ func pulls() (map[string]any, error) {
 			return nil, fmt.Errorf("the stream ended before its first token: %w", err)
 		}
 	}
-	cancellation := ish.NewCancellation()
+	cancellation := must(ish.NewCancellation())
 	waiting := stream.NextWithAsync(types.AgentStreamAdvanceRequest{Cancellation: cancellation})
 	cancellation.Cancel()
 	_, stopped := waiting.Wait()

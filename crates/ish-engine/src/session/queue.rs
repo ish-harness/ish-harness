@@ -19,8 +19,10 @@
 //! were written for a state that may no longer hold. The hold stops new turns, not the steering of
 //! a running one.
 //!
-//! **A message sent twice.** A client may name its message. An id is known for as long as the
-//! session is: the row of a message stays, without its parts, when the message has left.
+//! **A message sent twice.** A client may name its message. The row of a message stays, without
+//! its parts, when the message has left, for the last [`MAX_LEFT`] that did: the record is for a
+//! send that is repeated, which follows soon on the first. A repeated send whose id was dropped is
+//! taken as a new message, and an edit or removal of it as one of an unknown id.
 
 use ish_data_plane::events::{
     kind, payload, rfc3339, ContentPart, DeliveredAs, QueueChange, QueueChanged, QueueReason,
@@ -31,13 +33,15 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 /// The most messages a queue holds.
 pub(crate) const MAX_MESSAGES: usize = 32;
 /// The most bytes (as stored JSON, images included) the messages of a queue take together.
 pub(crate) const MAX_BYTES: usize = 16 * 1024 * 1024;
+/// The most messages that have left whose ids are known: many times what a queue holds.
+pub(crate) const MAX_LEFT: usize = 1024;
 /// The most characters of an id a client gives.
 const MAX_ID_CHARS: usize = 128;
 
@@ -113,8 +117,8 @@ pub struct QueueState {
     /// (Shared with the copies of the state that every step of a turn makes: they may be large.)
     messages: Vec<Arc<QueuedMessage>>,
     held: Option<HoldReason>,
-    /// Every message that has left, by its id.
-    left: Arc<HashMap<String, Left>>,
+    /// The last messages that have left, by their ids, in the order they left.
+    left: Arc<VecDeque<(String, Left)>>,
     changes: Vec<Change>,
 }
 
@@ -136,7 +140,7 @@ pub(crate) mod held {
 }
 
 /// Make the rows of session `id` those of `queue`. A row whose message no longer waits stays,
-/// without its content, and says what became of it.
+/// without its content, and says what became of it; its position says when it left.
 pub(crate) fn write_rows(conn: &Connection, id: &str, queue: &QueueState) -> rusqlite::Result<()> {
     type Row = (i64, String, String, Option<String>);
     let mut stored = conn.prepare_cached(
@@ -148,18 +152,33 @@ pub(crate) fn write_rows(conn: &Connection, id: &str, queue: &QueueState) -> rus
             Ok((id, (row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)))
         })?
         .collect::<Result<HashMap<String, Row>, _>>()?;
-    for gone in stored.keys() {
-        if !queue.messages.iter().any(|message| &message.id == gone) {
+    let left = |gone: &String| !queue.messages.iter().any(|message| &message.id == gone);
+    let mut gone: Vec<&String> = stored.keys().filter(|id| left(id)).collect();
+    if !gone.is_empty() {
+        gone.sort_by_key(|id| queue.left.iter().position(|(left, _)| left == *id));
+        let mut at: i64 = conn.query_row(
+            "SELECT COALESCE(MAX(position), 0) FROM ui_queue WHERE session_id=?1 AND state<>'waiting'",
+            [id],
+            |row| row.get(0),
+        )?;
+        for gone in gone {
             let state = match queue.gone(gone) {
                 Some(Gone::Delivered(_)) => "delivered",
                 Some(Gone::Blocked) => "blocked",
                 _ => "removed",
             };
+            at += 1;
             conn.execute(
-                "UPDATE ui_queue SET state=?3, parts_json='[]' WHERE session_id=?1 AND message_id=?2",
-                params![id, gone, state],
+                "UPDATE ui_queue SET state=?3, parts_json='[]', position=?4 WHERE session_id=?1 AND message_id=?2",
+                params![id, gone, state, at],
             )?;
         }
+        // (Bookkeeping only: what a message said is in the conversation's own rows.)
+        conn.execute(
+            "DELETE FROM ui_queue WHERE session_id=?1 AND message_id IN (SELECT message_id FROM ui_queue \
+             WHERE session_id=?1 AND state<>'waiting' ORDER BY position DESC LIMIT -1 OFFSET ?2)",
+            params![id, MAX_LEFT as i64],
+        )?;
     }
     let mut write = conn.prepare_cached(
         "INSERT INTO ui_queue(session_id, message_id, position, delivery, parts_json, content_hash, state, created_ms, origin_json) VALUES (?1,?2,?3,?4,?5,?6,'waiting',?7,?8) ON CONFLICT(session_id, message_id) DO UPDATE SET position=?3, delivery=?4, parts_json=?5, content_hash=?6, origin_json=?8",
@@ -214,7 +233,7 @@ pub(crate) fn read_rows(
         "SELECT message_id, content_hash, state, delivery, parts_json, created_ms, origin_json FROM ui_queue WHERE session_id=?1 ORDER BY position",
     )?;
     let mut rows = rows.query([id])?;
-    let mut left = HashMap::new();
+    let mut left = VecDeque::new();
     while let Some(row) = rows.next()? {
         let id: String = row.get(0)?;
         let hashes: String = row.get(1)?;
@@ -241,7 +260,7 @@ pub(crate) fn read_rows(
             "blocked" => Gone::Blocked,
             _ => Gone::Removed,
         };
-        left.insert(id, Left { sent_hash, how });
+        left.push_back((id, Left { sent_hash, how }));
     }
     queue.left = Arc::new(left);
     queue.released_if_empty();
@@ -390,7 +409,11 @@ impl QueueState {
             Gone::Blocked => (QueueChange::Removed, Some(QueueReason::Blocked)),
         };
         let sent_hash = message.sent_hash.clone();
-        Arc::make_mut(&mut self.left).insert(id.clone(), Left { sent_hash, how });
+        let left = Arc::make_mut(&mut self.left);
+        left.push_back((id.clone(), Left { sent_hash, how }));
+        if left.len() > MAX_LEFT {
+            left.pop_front();
+        }
         self.changes.push(Change {
             what,
             message: None,
@@ -402,9 +425,14 @@ impl QueueState {
         true
     }
 
+    fn left_of(&self, id: &str) -> Option<&Left> {
+        let mut left = self.left.iter();
+        left.find(|(known, _)| known == id).map(|(_, left)| left)
+    }
+
     /// What became of the message `id`, when it has left.
     pub(crate) fn gone(&self, id: &str) -> Option<&Gone> {
-        self.left.get(id).map(|left| &left.how)
+        self.left_of(id).map(|left| &left.how)
     }
 
     #[cfg(test)]
@@ -443,7 +471,7 @@ impl QueueState {
                 }
                 let waits = self.messages.iter().find(|m| m.id == id);
                 let known = waits.map(|m| &m.sent_hash);
-                let known = known.or(self.left.get(&id).map(|left| &left.sent_hash));
+                let known = known.or(self.left_of(&id).map(|left| &left.sent_hash));
                 match known {
                     None => id,
                     Some(known) if *known == hash => return Err(QueueError::Repeated(id)),
@@ -584,7 +612,11 @@ impl QueueState {
             .map(|change| {
                 let delivered = change.what == QueueChange::Delivered;
                 let id = change.message_id.as_deref().filter(|_| delivered);
-                if let Some(left) = id.and_then(|id| Arc::make_mut(&mut self.left).get_mut(id)) {
+                let left = id.and_then(|id| {
+                    let mut left = Arc::make_mut(&mut self.left).iter_mut();
+                    left.find(|(known, _)| known == id)
+                });
+                if let Some((_, left)) = left {
                     left.how = Gone::Delivered(turn.map(str::to_string));
                 }
                 let event = QueueChanged {

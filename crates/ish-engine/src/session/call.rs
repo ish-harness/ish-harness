@@ -3,24 +3,33 @@
 
 use super::permissions::trust_refusal;
 use super::{Session, SessionHost};
-use ish_data_plane::events::UiError;
+use crate::request_members::{fields_of, only_declared, unknown_option};
+use ish_data_plane::events::{ContentPart, UiError};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
 
 /// The members of a request. Each is taken once; what is left over is refused.
-struct Members(Map<String, Value>);
+struct Members {
+    left: Map<String, Value>,
+    /// The names asked for so far: what the operation declares beside the fields of [`Self::rest`].
+    taken: Vec<&'static str>,
+}
 
 impl Members {
     /// A null member is one that was left out.
     fn new(mut members: Map<String, Value>) -> Self {
         members.retain(|_, value| !value.is_null());
-        Self(members)
+        Self {
+            left: members,
+            taken: Vec::new(),
+        }
     }
 
-    fn optional<T: DeserializeOwned>(&mut self, name: &str) -> Result<Option<T>, UiError> {
-        let Some(value) = self.0.remove(name) else {
+    fn optional<T: DeserializeOwned>(&mut self, name: &'static str) -> Result<Option<T>, UiError> {
+        self.taken.push(name);
+        let Some(value) = self.left.remove(name) else {
             return Ok(None);
         };
         let read = serde_json::from_value(value);
@@ -28,33 +37,87 @@ impl Members {
             .map_err(|error| UiError::invalid_argument(format!("'{name}': {error}")))
     }
 
-    fn required<T: DeserializeOwned>(&mut self, name: &str) -> Result<T, UiError> {
+    fn required<T: DeserializeOwned>(&mut self, name: &'static str) -> Result<T, UiError> {
         self.optional(name)?
             .ok_or_else(|| UiError::invalid_request(format!("'{name}' is missing")))
     }
 
     /// Everything that was not taken, as one request.
     fn rest<T: DeserializeOwned>(self) -> Result<T, UiError> {
-        serde_json::from_value(Value::Object(self.0)).map_err(|error| bad_member(&error))
+        let mut declared = self.taken;
+        declared.extend_from_slice(fields_of::<T>());
+        only_declared(&self.left, &declared)?;
+        serde_json::from_value(Value::Object(self.left)).map_err(|error| bad_member(&error))
+    }
+
+    /// The member `parts`, where it is a list, holds prompt parts ([`prompt_parts`]).
+    fn check_parts(&self) -> Result<(), UiError> {
+        match self.left.get("parts") {
+            Some(parts) if parts.is_array() => prompt_parts(parts).map(drop),
+            _ => Ok(()),
+        }
     }
 
     fn end(self) -> Result<(), UiError> {
-        match self.0.keys().next() {
-            None => Ok(()),
-            Some(name) => Err(UiError::invalid_request(format!("unknown member '{name}'"))),
-        }
+        only_declared(&self.left, &self.taken)
     }
 }
 
-/// A member that is missing or that nobody knows makes the request invalid; a value that is not one
-/// of its member's makes the argument invalid.
+/// A member that is missing makes the request invalid; a value that is not one of its member's makes
+/// the argument invalid. A member nothing declares is refused in [`Members::rest`] before it is read; one of
+/// a nested object is refused by serde, whose words become the same ones here.
 fn bad_member(error: &serde_json::Error) -> UiError {
     let text = error.to_string();
-    if text.starts_with("missing field") || text.starts_with("unknown field") {
+    if text.starts_with("missing field") {
         UiError::invalid_request(text)
     } else {
-        UiError::invalid_argument(text)
+        UiError::invalid_argument(undeclared_words(&text).unwrap_or(text))
     }
+}
+
+/// serde's refusal of a member a `deny_unknown_fields` type does not have (``unknown field `x`, expected ..``), in
+/// the words of every such refusal; `None` for any other text.
+fn undeclared_words(text: &str) -> Option<String> {
+    let rest = text.strip_prefix("unknown field `")?;
+    let (name, listed) = rest.rsplit_once("`, expected ").or_else(|| {
+        rest.strip_suffix("`, there are no fields")
+            .map(|name| (name, ""))
+    })?;
+    // every other piece between backticks is a name
+    let options: Vec<&str> = listed.split('`').skip(1).step_by(2).collect();
+    Some(unknown_option(name, &options))
+}
+
+/// The members a part of `kind` has, as a caller writes them.
+fn part_members(kind: &str) -> &'static [&'static str] {
+    match kind {
+        "text" => &["type", "text"],
+        "image" => &["type", "data", "media_type", "uri"],
+        "resource_link" => &["type", "uri", "name", "mime_type", "description"],
+        _ => &["type", "uri", "text", "blob", "mime_type"],
+    }
+}
+
+/// The parts of a prompt a caller sends, however it sends them: the shape a session tells them in.
+/// A kind that is none, and a member its kind does not have, are refused: nothing is dropped.
+pub fn prompt_parts(parts: &Value) -> Result<Vec<ContentPart>, UiError> {
+    let refused = |what: String| UiError::invalid_request(format!("invalid content part: {what}"));
+    let read: Vec<ContentPart> =
+        serde_json::from_value(parts.clone()).map_err(|error| refused(error.to_string()))?;
+    for (given, part) in parts.as_array().into_iter().flatten().zip(&read) {
+        let held = serde_json::to_value(part).map_err(|error| refused(error.to_string()))?;
+        let mut members = given.as_object().into_iter().flatten();
+        // a null member is one that was left out
+        if let Some((name, _)) = members.find(|(name, v)| !v.is_null() && held.get(name).is_none())
+        {
+            let kind = held["type"].as_str().unwrap_or_default();
+            return Err(UiError::invalid_argument(format!(
+                "invalid content part: {}",
+                unknown_option(name, part_members(kind))
+            )));
+        }
+    }
+    Ok(read)
 }
 
 fn answer(value: impl Serialize) -> Result<Value, UiError> {
@@ -146,13 +209,17 @@ async fn call_open(
     may_trust: bool,
 ) -> Result<Value, UiError> {
     match operation {
-        "session.enqueue" => answer(session.enqueue(members.rest()?).await?),
+        "session.enqueue" => {
+            members.check_parts()?;
+            answer(session.enqueue(members.rest()?).await?)
+        }
         "session.queue" => {
             members.end()?;
             answer(session.queue()?)
         }
         "session.update_queued" => {
             let id: String = members.required("message_id")?;
+            members.check_parts()?;
             answer(session.update_queued(&id, members.rest()?).await?)
         }
         "session.remove_queued" => {
@@ -244,4 +311,120 @@ async fn call_open(
 
 fn unknown(operation: &str) -> UiError {
     UiError::invalid_request(format!("no session operation '{operation}'"))
+}
+
+#[cfg(test)]
+mod declared_tests {
+    use super::*;
+    use ish_data_plane::events as ops;
+
+    /// Every request read whole says the names it declares; one that named none would refuse every member.
+    #[test]
+    fn every_request_of_an_operation_names_its_members() {
+        for names in [
+            fields_of::<ops::ListRequest>(),
+            fields_of::<ops::SearchRequest>(),
+            fields_of::<ops::HistoryRequest>(),
+            fields_of::<ops::EnqueueRequest>(),
+            fields_of::<ops::QueuedChange>(),
+            fields_of::<ops::QuestionAnswer>(),
+            fields_of::<ops::PlanAnswer>(),
+            fields_of::<ops::SetTrust>(),
+            fields_of::<ops::PreviewRequest>(),
+            fields_of::<ops::RestoreRequest>(),
+            fields_of::<ops::ChangesRequest>(),
+            fields_of::<ops::JobOutputRequest>(),
+            fields_of::<ops::McpServerSpec>(),
+            fields_of::<ops::NameValue>(),
+        ] {
+            assert!(!names.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_nested_member_nothing_declares_is_refused_in_the_same_words() {
+        #[derive(Debug, serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        #[allow(dead_code)]
+        struct One {
+            a: Option<u8>,
+        }
+        #[derive(Debug, serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        #[allow(dead_code)]
+        struct Three {
+            a: Option<u8>,
+            c: Option<u8>,
+            b: Option<u8>,
+        }
+        #[derive(Debug, serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Empty {}
+        #[derive(Debug, serde::Deserialize)]
+        #[allow(dead_code)]
+        struct Outer {
+            #[serde(default)]
+            one: Vec<One>,
+            three: Option<Three>,
+            none: Option<Empty>,
+        }
+        for (given, words) in [
+            (
+                json!({"one": [{"zz": 1}]}),
+                "unknown option 'zz'; options are [a]",
+            ),
+            (
+                json!({"three": {"z`z": 1}}),
+                "unknown option 'z`z'; options are [a, b, c]",
+            ),
+            (
+                json!({"none": {"zz": 1}}),
+                "unknown option 'zz'; options are []",
+            ),
+        ] {
+            let error = bad_member(&serde_json::from_value::<Outer>(given).unwrap_err());
+            assert_eq!(
+                error.code,
+                ish_data_plane::events::UiErrorCode::InvalidArgument
+            );
+            assert_eq!(error.message, words);
+        }
+    }
+
+    #[test]
+    fn a_part_has_the_members_listed_for_its_kind() {
+        let parts = [
+            ContentPart::Text { text: "a".into() },
+            ContentPart::Image {
+                data: "d".into(),
+                mime_type: "m".into(),
+                uri: Some("u".into()),
+            },
+            ContentPart::ResourceLink {
+                uri: "u".into(),
+                name: "n".into(),
+                mime_type: Some("m".into()),
+                description: Some("d".into()),
+            },
+            ContentPart::Resource {
+                uri: "u".into(),
+                text: Some("t".into()),
+                blob: Some("b".into()),
+                mime_type: Some("m".into()),
+            },
+        ];
+        for part in parts {
+            let held = serde_json::to_value(&part).unwrap();
+            let mut names: Vec<&str> = held
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect();
+            let mut listed = part_members(held["type"].as_str().unwrap()).to_vec();
+            names.sort_unstable();
+            listed.sort_unstable();
+            assert_eq!(names, listed);
+        }
+    }
 }

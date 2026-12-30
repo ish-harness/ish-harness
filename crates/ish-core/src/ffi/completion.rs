@@ -45,6 +45,33 @@ pub const COMPLETION_FAILURE_ANSWERED: i32 = 4;
 /// `ish_ffi_spawn_completion` and `ish_ffi_pump_spawn`: the host was quiesced, nothing was started.
 pub const SPAWN_HOSTS_QUIESCED: i32 = 6;
 
+/// Whether the host may proceed after a completion-bridge status.
+pub(super) fn host_status(kind: &str, value: Value) -> Result<Value, String> {
+    let status = value
+        .as_i64()
+        .and_then(|n| i32::try_from(n).ok())
+        .ok_or("invalid status")?;
+    let accepted = match kind {
+        "on_loop" => super::c_api::host_completion_start(status),
+        "placed" | "await" | "failure" | "spawn" | "chunk" => {
+            super::c_api::host_completion_accepted(status)
+        }
+        _ => return Err("unknown completion status".into()),
+    };
+    let mut answer = json!({"accepted": accepted});
+    // A refused chunk or start is the call's own error: Rust names it, the host raises it.
+    let code = match kind {
+        "chunk" => Some("chunk_refused"),
+        "spawn" => Some("spawn_failed"),
+        _ => None,
+    };
+    if let Some(code) = code.filter(|_| !accepted) {
+        answer["failure"] =
+            super::host_failure::checked_host_code_envelope(code, json!({"status": status}))?;
+    }
+    Ok(answer)
+}
+
 pub(crate) const CANCELLED: &str = "operation cancelled";
 /// The error of a tool request whose run was cancelled before its function started.
 pub(crate) const CANCELLED_BEFORE_START: &str = crate::engine::batch::CANCELLED_BEFORE_START;
@@ -797,6 +824,7 @@ impl CompletionHost {
                 host: (self.notify as usize, self.user_data),
                 awaited: through_cancel || awaited,
                 token: self.token.clone(),
+                holds: super::loops::held(),
             }),
             keeps_from_starting,
             ..Slot::default()
@@ -970,8 +998,10 @@ impl HostCall for CompletionHost {
         let text = self
             .request_text(name, args)
             .map_err(|error| super::host_failure::record("handler", Some(name), error))?;
-        super::parse_host_json(&text)
-            .map_err(|error| format!("host handler '{name}' returned invalid JSON: {error}"))
+        super::parse_host_json(&text).map_err(|error| {
+            let reason = super::json_reason(&error);
+            format!("host handler '{name}' returned invalid JSON: {reason}")
+        })
     }
 
     fn cancelled(&self) -> bool {
@@ -998,8 +1028,10 @@ pub(crate) struct FleetCompletionHost(pub(crate) CompletionHost);
 
 impl FleetCompletionHost {
     fn parse(name: &str, text: String) -> Result<Value, String> {
-        super::parse_host_json(&text)
-            .map_err(|error| format!("host handler '{name}' returned invalid JSON: {error}"))
+        super::parse_host_json(&text).map_err(|error| {
+            let reason = super::json_reason(&error);
+            format!("host handler '{name}' returned invalid JSON: {reason}")
+        })
     }
 }
 
@@ -1152,7 +1184,9 @@ pub(super) fn handler_kinds(handlers: u32) -> Result<u32, String> {
         | HANDLER_EVENT
         | HANDLER_ASYNC_MODEL;
     if handlers & !known != 0 {
-        return Err(format!("unknown completion handler bits in {handlers:#x}"));
+        return Err(super::invalid_argument(format!(
+            "unknown completion handler bits in {handlers:#x}"
+        )));
     }
     if handlers & HANDLER_MODEL != 0 && handlers & HANDLER_ASYNC_MODEL != 0 {
         return Err(super::invalid_argument(
@@ -1327,10 +1361,13 @@ unsafe fn model_forward(
 }
 
 /// Reserved name of storage-connector requests of `ish_ffi_persistence_open_connector_completion`.
-pub(crate) const STORAGE_HANDLER: &str = "__ish_storage";
-/// Reserved name (id 0) sent once when such a connector is closed and dropped, so the host can
-/// release its handler and `notify`.
-pub(crate) const STORAGE_CLOSED_NOTICE: &str = "__ish_storage_closed";
+pub(crate) const STORAGE_HANDLER: &str = super::host_storage::STORAGE;
+/// Reserved name of the request sent once when such a connector is closed and dropped: the host
+/// closes its store and completes it, or fails it with what went wrong.
+pub(crate) const STORAGE_CLOSE_HANDLER: &str = super::host_storage::CLOSE;
+/// Reserved name (id 0) sent once after that request was answered, so the host can release its
+/// handlers and `notify`.
+pub(crate) const STORAGE_CLOSED_NOTICE: &str = super::host_storage::CLOSED;
 
 pub(super) unsafe extern "C" fn storage_trampoline(
     request: *const c_char,
@@ -1363,12 +1400,49 @@ fn storage_failure_json(text: String) -> String {
     }
 }
 
-/// Drops the leaked [`CompletionHost`] of a storage connector once its last reference is gone.
+/// Drops the leaked [`CompletionHost`] of a storage connector once its last reference is gone. The
+/// host answers the close when it can, so only a `handle.close` waits for it: for any other drop the
+/// request is made on a thread of its own, since the dropping thread may be the one that answers.
 pub(super) unsafe extern "C" fn storage_close(user_data: *mut c_void) {
+    drop_connector_host(user_data, true);
+}
+
+/// [`storage_close`] for a connector opened with `close_function: false`: its host has nothing to do at the close, so
+/// no request is sent, the close is done at once and only the closed notice follows.
+pub(super) unsafe extern "C" fn storage_close_unasked(user_data: *mut c_void) {
+    drop_connector_host(user_data, false);
+}
+
+unsafe fn drop_connector_host(user_data: *mut c_void, asks: bool) {
     if user_data.is_null() {
         return;
     }
-    let host = Box::from_raw(user_data as *mut CompletionHost);
+    let mut host = Box::from_raw(user_data as *mut CompletionHost);
+    if super::host_storage::nobody_waits() {
+        host.answers_failures = true;
+        super::handles::close_off_thread(move || close_storage(&host, asks));
+    } else {
+        close_storage(&host, asks);
+    }
+}
+
+fn close_storage(host: &CompletionHost, asks: bool) {
+    let answer = asks.then(|| host.request_text(STORAGE_CLOSE_HANDLER, &json!({})));
+    // A quiesced host is not asked: its request is cancelled on purpose, and the store is closed.
+    let not_asked =
+        |text: &str| hosts_quiesced() && (text == CANCELLED || text == CANCELLED_BEFORE_START);
+    if let Some(Err(text)) = answer.filter(|answer| !matches!(answer, Err(text) if not_asked(text)))
+    {
+        let error = super::host_failure::record("storage_close", None, failure_report(text));
+        // A host that is shutting down was told to expect no request: the store is closed.
+        if hosts_quiesced() || host.answers_failures {
+            super::host_storage::warn_close_failure(&error);
+        } else {
+            super::host_storage::keep_close_failure(error);
+        }
+    }
+    // First: once the notice is out the host may use `user_data` for another session.
+    super::uses::served((host.notify as usize, host.user_data));
     let _ = host.send(0, STORAGE_CLOSED_NOTICE, "{}");
 }
 
@@ -1444,6 +1518,38 @@ mod tests {
         assert_eq!(chunk(id, "ignored".into()), COMPLETION_OK);
         assert_eq!(finish(id, Ok("null".into())), COMPLETION_OK);
         assert_eq!(plain.join().unwrap().unwrap(), "null");
+    }
+
+    /// A notification Rust cannot route (`HostNotify`) fails its request; one for a request that is
+    /// over, or for nobody's, changes nothing.
+    #[test]
+    fn an_unroutable_request_ends_its_waiting_call_once_with_that_error() {
+        let _serial = SERIAL.lock();
+        NOTICES.lock().clear();
+        let host = Arc::new(host(None, None));
+        let ask = |name: &'static str| {
+            let host = host.clone();
+            std::thread::spawn(move || host.request_text(name, &json!({})))
+        };
+        let unroutable =
+            |id: u64| crate::ffi::host_notify::command(json!({"id": id, "closed": []}));
+
+        let waiter = ask("unroutable");
+        let id = id_of("unroutable");
+        let refused = unroutable(id).unwrap_err();
+        let error = waiter.join().unwrap().unwrap_err();
+        assert!(error.contains(&refused), "{error}");
+        assert!(unroutable(id).is_err());
+        assert_eq!(fail(id, "again".into()), COMPLETION_ALREADY_COMPLETED);
+
+        let waiter = ask("answered");
+        let id = id_of("answered");
+        assert_eq!(finish(id, Ok("\"done\"".into())), COMPLETION_OK);
+        assert!(unroutable(id).is_err());
+        assert_eq!(waiter.join().unwrap().unwrap(), "\"done\"");
+
+        assert!(unroutable(u64::MAX).is_err());
+        assert_eq!(fail(u64::MAX, "nobody".into()), COMPLETION_UNKNOWN_ID);
     }
 
     /// The id of the request notice for `name` that already arrived.
@@ -2339,5 +2445,51 @@ mod tests {
         assert_eq!(closed, sent);
         assert!(closed.iter().all(|name| name.ends_with("_closed")));
         assert_eq!(notices["done"]["names"], serde_json::json!(["__ish_done"]));
+    }
+}
+
+#[cfg(test)]
+mod host_status_tests {
+    use super::*;
+
+    #[test]
+    fn completion_statuses_only_accept_success() {
+        for kind in ["on_loop", "await", "failure", "spawn", "chunk"] {
+            for status in [
+                COMPLETION_OK,
+                COMPLETION_UNKNOWN_ID,
+                COMPLETION_ALREADY_COMPLETED,
+                COMPLETION_INVALID_ARGUMENT,
+                COMPLETION_FAILURE_ANSWERED,
+                SPAWN_HOSTS_QUIESCED,
+            ] {
+                assert_eq!(
+                    host_status(kind, json!(status)).unwrap()["accepted"],
+                    if kind == "on_loop" {
+                        status != COMPLETION_ALREADY_COMPLETED
+                    } else {
+                        status == COMPLETION_OK
+                    }
+                );
+            }
+        }
+        assert_eq!(
+            host_status("on_loop", json!(COMPLETION_UNKNOWN_ID)).unwrap()["accepted"],
+            true
+        );
+        assert_eq!(
+            host_status("placed", json!(COMPLETION_UNKNOWN_ID)).unwrap()["accepted"],
+            false
+        );
+        // Rust names a refused chunk and a refused start; every other refusal is the host's own to act on.
+        for (kind, code) in [("chunk", "chunk_refused"), ("spawn", "spawn_failed")] {
+            let answer = host_status(kind, json!(SPAWN_HOSTS_QUIESCED)).unwrap();
+            assert_eq!(answer["failure"]["code"], code, "{answer}");
+            assert_eq!(answer["failure"]["details"]["status"], SPAWN_HOSTS_QUIESCED);
+            assert!(host_status(kind, json!(COMPLETION_OK)).unwrap()["failure"].is_null());
+        }
+        assert!(host_status("await", json!(COMPLETION_UNKNOWN_ID)).unwrap()["failure"].is_null());
+        assert!(host_status("unknown", json!(0)).is_err());
+        assert!(host_status("await", json!(null)).is_err());
     }
 }

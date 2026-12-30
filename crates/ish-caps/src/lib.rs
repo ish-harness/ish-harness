@@ -1,3 +1,7 @@
+#[cfg(test)]
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 pub(crate) use ish_data_plane::abi;
 
 pub mod backend;

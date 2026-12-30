@@ -1,5 +1,8 @@
 //! What a project brings into a session, as it is on the disk now: its settings file, the files that file starts, and
-//! the instructions and skills in its folder. Trust is an answer about all of it, by one hash.
+//! the instructions and skills in its folder.
+//!
+//! Trust is an answer about the settings file and its programs, by one hash. Instructions and skills need no trust and
+//! are not hashed: editing them asks nothing again.
 //!
 //! The hash covers the files the settings name that lie in the project's folder. Not covered: a file elsewhere, what is
 //! in a folder that is named (`node ./server`), and what a program loads by itself (its imports, scripts it calls). The
@@ -252,7 +255,7 @@ pub fn main_repository(folder: &Folder) -> Option<PathBuf> {
     }
     let first_line = |path: &Path| -> Option<String> {
         let mut text = String::new();
-        std::fs::File::open(path)
+        ish_data_plane::folder_file::open_regular(path)
             .ok()?
             .take(16 * 1024)
             .read_to_string(&mut text)
@@ -454,6 +457,28 @@ mod tests {
             );
         }
         assert_eq!(takes_a_credential(&file("DOCS_TOKEN"), &secrets), None);
+    }
+
+    /// The entry a `.git` file names may hold anything. The read of a pipe fails the test after a minute instead
+    /// of holding it.
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_in_the_place_of_a_worktrees_entry_is_not_waited_for() {
+        let work = work();
+        std::fs::create_dir_all(work.root.join("p/own/.git/worktrees/w")).unwrap();
+        work.write("p/.git", "gitdir: own/.git/worktrees/w\n");
+        let status = std::process::Command::new("mkfifo")
+            .arg(work.root.join("p/own/.git/worktrees/w/gitdir"))
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let folder = Folder::open(&work.root.join("p")).unwrap();
+        let (done, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || done.send(main_repository(&folder)));
+        let found = result
+            .recv_timeout(std::time::Duration::from_secs(60))
+            .expect("no pipe is waited for");
+        assert_eq!(found, None);
     }
 
     #[test]

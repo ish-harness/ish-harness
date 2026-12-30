@@ -78,3 +78,28 @@ func sendSessionRequests(t *testing.T) {
 		t.Fatal("a session that was never stored was loaded")
 	}
 }
+
+// A session object made by a call keeps what Rust answered when it made it: its ID is the session's, however it was made.
+func TestASessionMadeByACallHasItsID(t *testing.T) {
+	agent := ish.Agent{}
+	id := func(session *ish.AgentSession, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = session.Close() })
+		made, err := session.ID()
+		if err != nil || made == "" {
+			t.Fatalf("the session's ID is %q (%v)", made, err)
+		}
+		return made
+	}
+	session, err := agent.StartSession()
+	started := id(session, err)
+	if forked := id(session.Fork()); forked == started {
+		t.Fatalf("the fork has the ID of the session it was made from, %q", forked)
+	}
+	if loaded := id(agent.LoadSession(started)); loaded != started {
+		t.Fatalf("loading %q answered the session %q", started, loaded)
+	}
+}

@@ -3,6 +3,9 @@
 //! (`ish-caps/tests/support/stand_in_engine.rs`), found through `PATH` as a real one is. It isolates nothing: that a
 //! place is not reachable is shown by what is mounted.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 #[path = "../../ish-caps/tests/support/stand_in_engine.rs"]
 mod engine;
 
@@ -151,6 +154,18 @@ fn mounted(run: &[String]) -> Vec<PathBuf> {
     mounts.filter_map(|pair| source(&pair[1])).collect()
 }
 
+/// A `run` is given the project folder to write in, and its `.ish`, which was not there, only to read.
+fn assert_mounts(place: &Place, run: &[String]) {
+    let protected = place.work().join(".ish");
+    assert_eq!(mounted(run), [place.work(), protected.clone()]);
+    let mounts = run.windows(2).filter(|pair| pair[0] == "--mount");
+    let read_only: Vec<_> = mounts
+        .map(|pair| pair[1].split(',').any(|part| part == "readonly"))
+        .collect();
+    assert_eq!(read_only, [false, true], "{run:?}");
+    assert!(!protected.exists(), "the folder made for it goes with it");
+}
+
 async fn a_run_works_in_one_container(place: Place) {
     let (command, made) = place.telltale();
     let (code, result) = place
@@ -163,9 +178,9 @@ async fn a_run_works_in_one_container(place: Place) {
     assert!(runs[0].contains(&ish_code::container::DEFAULT_IMAGE.to_string()));
     let network = runs[0].windows(2).any(|pair| pair == ["--network", "none"]);
     assert!(network, "{:?}", runs[0]);
-    assert_eq!(mounted(&runs[0]), [place.work()]);
     assert!(!place.calls("exec").is_empty());
     assert_eq!(place.containers(), 0, "it goes with the run");
+    assert_mounts(&place, &runs[0]);
 
     let network = [
         "--sandbox",
@@ -213,6 +228,20 @@ async fn without_an_engine_nothing_runs(place: Place) {
     }
     assert!(!made.exists());
     assert!(place.calls("exec").is_empty() && place.calls("run").is_empty());
+}
+
+async fn a_run_that_cannot_begin_its_trajectory_removes_its_container(place: Place) {
+    // A folder is where the file is to be written.
+    let trajectory = place.at("taken");
+    std::fs::create_dir(&trajectory).unwrap();
+    let (command, made) = place.telltale();
+    let args = ["--sandbox", "container", "--trajectory", &trajectory];
+    let (code, result) = place.run(&args, "bash", command).await;
+    assert_eq!(code, ish_code::headless::EXIT_CONFIG, "{result}");
+    assert!(result.to_string().contains("trajectory"), "{result}");
+    assert_eq!(place.calls("run").len(), 1, "it had started");
+    assert_eq!(place.containers(), 0, "it goes with the run");
+    assert!(!made.exists());
 }
 
 /// Where `ish code` keeps the user's sessions, logins, logs and outputs is never mounted: neither it, nor a folder
@@ -367,9 +396,9 @@ async fn a_served_session_works_in_its_container(place: Place) {
     );
     let runs = place.calls("run");
     assert_eq!(runs.len(), 1);
-    assert_eq!(mounted(&runs[0]), [place.work()]);
     assert!(made.exists() && !place.calls("exec").is_empty());
     assert_eq!(place.containers(), 0, "it goes with its session");
+    assert_mounts(&place, &runs[0]);
 }
 
 async fn the_users_settings_file_asks_for_a_container(place: Place) {
@@ -452,6 +481,7 @@ fn main() {
     for (name, test) in tests!(
         bin,
         a_run_works_in_one_container,
+        a_run_that_cannot_begin_its_trajectory_removes_its_container,
         without_an_engine_nothing_runs,
         the_private_folders_are_not_reachable,
         the_users_keys_are_not_reachable,

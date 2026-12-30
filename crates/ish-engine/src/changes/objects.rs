@@ -86,6 +86,7 @@ pub(crate) struct Objects {
     slow_said: AtomicBool,
     /// That files are read again before every command was said in this session.
     again_said: AtomicBool,
+    stopped_said: AtomicBool,
     notices: Mutex<Vec<Notice>>,
 }
 
@@ -145,6 +146,7 @@ impl Objects {
             full_said: AtomicBool::new(false),
             slow_said: AtomicBool::new(false),
             again_said: AtomicBool::new(false),
+            stopped_said: AtomicBool::new(false),
             notices: Mutex::new(Vec::new()),
         }
     }
@@ -190,6 +192,17 @@ impl Objects {
             self.notices.lock().push(Notice {
                 code: NoticeCode::CheckpointFilesPartial,
                 message: "copying the workspace's files before a command takes long: the rest is copied before the next commands; until then, what a command changes in a file not copied yet is listed and cannot be restored".into(),
+                path: None,
+            });
+        }
+    }
+
+    /// Said once: a scan was stopped.
+    pub(crate) fn stopped(&self) {
+        if !self.stopped_said.swap(true, Ordering::Relaxed) {
+            self.notices.lock().push(Notice {
+                code: NoticeCode::CheckpointFilesPartial,
+                message: "listing the workspace was stopped with a cancelled turn: what a command running then changed is not known and cannot be restored".into(),
                 path: None,
             });
         }
@@ -250,8 +263,13 @@ impl Objects {
         std::mem::take(&mut *self.notices.lock())
     }
 
-    fn path(&self, hash: &str) -> PathBuf {
-        self.folder.join(&hash[..2]).join(&hash[2..])
+    /// Where the copy named `hash` is. A name is read from the records, and one that is no hash
+    /// is damage of the record.
+    fn path(&self, hash: &str) -> Result<PathBuf, Why> {
+        if hash.len() != 64 || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(Why::known(RecordReason::Damaged, "its record is damaged"));
+        }
+        Ok(self.folder.join(&hash[..2]).join(&hash[2..]))
     }
 
     /// Keep `bytes` under `hash`. The error says why there is no copy. `flushed`: it is
@@ -268,7 +286,7 @@ impl Objects {
 
     /// Whether the copy is there already, and on the disk when `flushed`.
     fn there(&self, hash: &str, size: u64, flushed: bool) -> Result<bool, Why> {
-        let path = self.path(hash);
+        let path = self.path(hash)?;
         let there = std::fs::metadata(&path).is_ok_and(|found| found.len() == size);
         if !there || !flushed {
             return Ok(there);
@@ -389,7 +407,7 @@ impl Objects {
 
     /// The bytes named `hash`, checked against it.
     pub(crate) fn get(&self, hash: &str) -> Result<Vec<u8>, Why> {
-        let bytes = std::fs::read(self.path(hash)).map_err(|error| {
+        let bytes = std::fs::read(self.path(hash)?).map_err(|error| {
             if error.kind() == std::io::ErrorKind::NotFound {
                 NOT_KEPT
             } else {
@@ -407,8 +425,8 @@ impl Objects {
         }
     }
 
-    pub(crate) fn has(&self, hash: &str) -> bool {
-        self.path(hash).is_file()
+    pub(crate) fn has(&self, hash: &str) -> Result<bool, Why> {
+        Ok(self.path(hash)?.is_file())
     }
 
     /// Every copy but those named in `kept`, with its size.
@@ -484,7 +502,7 @@ impl Part<'_> {
 
     fn place(mut self, hash: &str, size: u64, flushed: bool) -> Result<(), Why> {
         let objects = self.objects;
-        let to = objects.path(hash);
+        let to = objects.path(hash)?;
         let there = std::fs::metadata(&to).map_or(0, |found| found.len());
         let place = |file: Option<std::fs::File>| {
             if let Some(file) = file.filter(|_| flushed) {

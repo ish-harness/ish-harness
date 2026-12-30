@@ -1,6 +1,9 @@
 //! A `bash` call's result is built from its output file without holding the file in memory: a command that
 //! prints far more than the result shows costs the host the cap, not the output.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_caps::LocalSandbox;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};

@@ -655,10 +655,12 @@ pub(crate) fn remove_call_folders(output: &Path) -> std::io::Result<()> {
         return Ok(());
     }
     let mut result = Ok(());
+    // As the folders were entered when commands got them.
+    let resolved = ish_data_plane::paths::canonicalize(output)?;
     for name in CALL_FOLDERS {
         match std::fs::remove_dir_all(output.join(name)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => result = Err(e),
-            _ => {}
+            _ => crate::own_program::removed(&resolved.join(name)),
         }
     }
     result
@@ -769,6 +771,7 @@ fn home_folder(env: &BTreeMap<String, String>) -> Option<PathBuf> {
     // Without the variable, the home folder the system names (a service may be started so).
     let home = env
         .get("HOME")
+        .filter(|home| !home.is_empty())
         .map(PathBuf::from)
         .or_else(std::env::home_dir);
     home.filter(|home| home.is_absolute())

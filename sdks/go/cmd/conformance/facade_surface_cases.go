@@ -6,6 +6,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
 	"os"
 	"path/filepath"
 	"sort"
@@ -570,7 +571,7 @@ func fsSideEffect(client *IshClient) (map[string]any, error) {
 		return nil, err
 	}
 	defer storeObject.Close()
-	store, err := storeObject.PersistenceHandle()
+	store, err := core.HandleOf(storeObject)
 	if err != nil {
 		return nil, err
 	}

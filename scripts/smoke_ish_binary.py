@@ -79,8 +79,8 @@ def smoke(ish: pathlib.Path, version: str, root: pathlib.Path) -> None:
     (root / "stdout.json").write_text(done.stdout, encoding="utf-8")
     run([sys.executable, str(SCRIPTS / "check_headless_run.py"), "--stdout", str(root / "stdout.json"),
          "--log-dir", str(root / "logs"), "--trajectory", str(root / "logs/trajectory.json"), "--answer", "stub answer",
-         "--tool", "bash", "--tool-output", "hi", "--exit-code", "0"], env, work)
-    # Without a supervisor that starts, the call runs under plain process control: it prints `hi` all the same, and the result
+         "--tool", "bash", "--tool-output", "ish-headless-7f3a9c-ran", "--exit-code", "0"], env, work)
+    # Without a supervisor that starts, the call runs under plain process control: it prints its line all the same, and the result
     # carries a warning that says so. The supervisor's file in the cache folder proves nothing: it is written before any start.
     warnings = json.loads(done.stdout).get("warnings")
     if warnings != []:
@@ -104,7 +104,7 @@ def stub_run(ish: pathlib.Path, root: pathlib.Path, env: dict[str, str], work: p
                     "--base-url", f"http://127.0.0.1:{match.group(1)}/v1", "--api-key-env", "SMOKE_STUB_KEY",
                     "--provider-api", "chat-completions", "--output-format", "json", "--config-dir", str(root / "config"),
                     "--log-dir", str(root / logs), "--trajectory", str(root / logs / "trajectory.json"), "--mode", "auto", *options],
-                   dict(env, SMOKE_STUB_KEY="stub-key"), work, "Run echo hi, then report.\n")
+                   dict(env, SMOKE_STUB_KEY="stub-key"), work, "Run the command, then report.\n")
     finally:
         server.kill()
         server.wait()

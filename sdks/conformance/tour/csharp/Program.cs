@@ -164,7 +164,7 @@ if (!paused.Status.Equals(GraphRunStatus.PendingApproval) || paused.SnapshotId i
 workflow.Approve(paused.SnapshotId);
 persistence.SaveSnapshot("snapshot-1", new { snapshot_id = "snapshot-1", status = "pending_approval",
     pending_actions = new[] { new { id = "call-1", name = "delete_files", arguments = new { path = "/tmp/demo" } } } });
-Render(new ApprovalSession(persistence, "snapshot-1").Inspect().Blocked);
+Render(new ApprovalSession(persistence, "snapshot-1", true).Inspect().Blocked);
 new SideEffect(persistence).Execute("intent-1", "step-1", "send_email", "stable_idempotency", (args, c) => new { sent = true });
 var fleet = new Fleet([new Subagent("researcher", "Researches a topic.", Research)]);
 Render(fleet.Launch("researcher", "Rust FFI"));
@@ -192,9 +192,9 @@ Render(Trace.Parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"));
 var serve = new Tool("run", "Run the agent on a prompt.", "prompt: string", (JsonObject args, Cancellation c) => (object)agent.Run((string)args["prompt"]!).Content);
 Render(new HttpServer([serve]).Start());
 Render(new ControlPlaneServer(port: 8787).Status());
-Render(Evaluation.EvaluateCase(new { input = "2+2", expected_output_contains = "4" }, "4"));
+Render(Evaluation.EvaluateCase(new { input = "2+2", expected_output_contains = "4" }, new { content = "4" }));
 EvalRun run = Evaluation.PrepareRun([new() { Input = "2+2", ExpectedOutputContains = "4" }]);
-run.RecordCase("4");
+run.RecordCase(new { content = "4" });
 Render(run.Finish());
 Render(Decisions.Decide("I want a refund.",
     [new() { Type = "choice", Name = "intent", Instructions = "Pick the intent.", Choices = ["refund", "question"] }]));
@@ -209,7 +209,10 @@ try
 }
 catch (ApprovalRequiredError error)
 {
-    Render($"needs approval: {error.Details.Reason}");
+    if (error.Details is { } details)
+    {
+        Render($"needs approval: {details.Reason}");
+    }
 }
 finally
 {

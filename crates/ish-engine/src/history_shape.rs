@@ -111,6 +111,8 @@ pub(crate) fn check_tool_pairing(history: &[ChatMessage]) -> Result<(), String> 
     Ok(())
 }
 
+pub(crate) use ish_data_plane::types::object_arguments;
+
 /// Give every call of the history a result: the results a reply has keep their text and move into
 /// the order of its calls, and a call with none gets [`UNFINISHED_CALL_RESULT`]. Other messages
 /// stay after them. Every exit of a run passes through here, and every stored history that is

@@ -393,62 +393,8 @@ impl DecisionsClient {
             .and_then(Value::as_u64)
             .unwrap_or(0);
 
-        let answers = (|| -> Result<Vec<DecisionAnswer>, String> {
-            let mut answers = Vec::new();
-            if let Some(arr) = resp_val.get("answers").and_then(Value::as_array) {
-                for item in arr {
-                    let name = item
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string();
-                    let answer = item
-                        .get("probability")
-                        .or_else(|| item.get("choice"))
-                        .or_else(|| item.get("score"))
-                        .cloned()
-                        .or_else(|| {
-                            (item.get("type").and_then(Value::as_str) == Some("refusal"))
-                                .then(|| json!({"type":"refusal"}))
-                        })
-                        .unwrap_or(Value::Null);
-                    let confidence = item.get("confidence").and_then(Value::as_f64);
-                    let probabilities =
-                        item.get("probabilities")
-                            .and_then(Value::as_array)
-                            .map(|values| {
-                                values
-                                    .iter()
-                                    .filter_map(|value| {
-                                        let key = value
-                                            .get("value")
-                                            .or_else(|| value.get("label"))?
-                                            .to_string();
-                                        let key = key.trim_matches('"').to_string();
-                                        Some((key, value.get("probability")?.as_f64()?))
-                                    })
-                                    .collect()
-                            });
-                    answers.push(DecisionAnswer {
-                        name,
-                        answer,
-                        confidence,
-                        probabilities,
-                    });
-                }
-            }
-
-            if answers.len() != questions.len() {
-                return Err(format!(
-                    "OpenAI Decisions API returned {} answers for {} questions",
-                    answers.len(),
-                    questions.len()
-                ));
-            }
-            validate_answer_names(questions, &answers, "OpenAI")?;
-            Ok(answers)
-        })()
-        .map_err(|error| self.billed_reply_error(error, input_tokens, output_tokens))?;
+        let answers = openai_answers(&resp_val, questions)
+            .map_err(|error| self.billed_reply_error(error, input_tokens, output_tokens))?;
         Ok(DecisionResponse {
             model: self.model.clone(),
             provider: "openai".to_string(),
@@ -1130,6 +1076,66 @@ impl DecisionsClient {
     }
 }
 
+/// The answers of an OpenAI Decisions reply, one per question.
+fn openai_answers(
+    resp_val: &Value,
+    questions: &[DecisionQuestion],
+) -> Result<Vec<DecisionAnswer>, String> {
+    let mut answers = Vec::new();
+    if let Some(arr) = resp_val.get("answers").and_then(Value::as_array) {
+        for item in arr {
+            let name = item
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let answer = item
+                .get("probability")
+                .or_else(|| item.get("choice"))
+                .or_else(|| item.get("score"))
+                .cloned()
+                .or_else(|| {
+                    (item.get("type").and_then(Value::as_str) == Some("refusal"))
+                        .then(|| json!({"type":"refusal"}))
+                })
+                .unwrap_or(Value::Null);
+            let confidence = item.get("confidence").and_then(Value::as_f64);
+            let probabilities = item
+                .get("probabilities")
+                .and_then(Value::as_array)
+                .map(|values| {
+                    values
+                        .iter()
+                        .filter_map(|value| {
+                            let key = value
+                                .get("value")
+                                .or_else(|| value.get("label"))?
+                                .to_string();
+                            let key = key.trim_matches('"').to_string();
+                            Some((key, value.get("probability")?.as_f64()?))
+                        })
+                        .collect()
+                });
+            answers.push(DecisionAnswer {
+                name,
+                answer,
+                confidence,
+                probabilities,
+            });
+        }
+    }
+
+    if answers.len() != questions.len() {
+        return Err(format!(
+            "OpenAI Decisions API returned {} answers for {} questions",
+            answers.len(),
+            questions.len()
+        ));
+    }
+    validate_answer_names(questions, &answers, "OpenAI")?;
+    Ok(answers)
+}
+
 fn validate_questions(questions: &[DecisionQuestion]) -> Result<(), String> {
     if questions.is_empty() || questions.len() > 400 {
         return Err("Decision requests must contain between 1 and 400 questions".into());
@@ -1245,6 +1251,30 @@ pub fn decide_from_args(args: &Value) -> Result<Value, DecisionFailure> {
     })
 }
 
+/// The members of a `model.decide` request: what [`decide_from_args`] reads. A host that takes the
+/// request from a client refuses any other (`ish-server`'s `POST /api/decide`).
+pub const MODEL_DECIDE_MEMBERS: &[&str] = &[
+    "provider",
+    "model",
+    "base_url",
+    "api_key",
+    "text",
+    "questions",
+    "timeout",
+    "connect_timeout",
+    "headers_timeout",
+    "idle_timeout",
+    "retry_attempts",
+    "retry_backoff_base",
+    "retry_backoff_max",
+    "max_tokens",
+    "temperature",
+    "preserve_thinking",
+    "images",
+    "anthropic_version",
+    "extra_headers",
+];
+
 /// The `model.decide` operation: build a [`DecisionsClient`] from the request
 /// object, run the decision call and return the serialized [`DecisionResponse`].
 /// It creates no runtime, so ish-core runs it on its shared one; [`decide_from_args`] is the
@@ -1257,14 +1287,20 @@ pub async fn decide_from_args_async(args: &Value) -> Result<Value, String> {
 
 /// [`decide_from_args_async`] for a host that reports what a failed call was billed.
 pub async fn decide_from_args_reporting(args: &Value) -> Result<Value, DecisionFailure> {
-    let provider = args
-        .get("provider")
-        .and_then(Value::as_str)
-        .unwrap_or("openai");
-    let model = args
-        .get("model")
-        .and_then(Value::as_str)
-        .unwrap_or("gpt-4o-mini");
+    // Anything but an object reads as every member unset, which would name the default provider and model.
+    if !args.is_object() {
+        return Err("model.decide requires an object of arguments"
+            .to_string()
+            .into());
+    }
+    let text = |name: &str| match args.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) => Ok(Some(value.as_str())),
+        Some(_) => Err(format!("model.decide: {name} must be a string")),
+    };
+    let provider = text("provider")?.unwrap_or("openai");
+    let model = text("model")?.unwrap_or("gpt-4o-mini");
+    let (given_url, given_key) = (text("base_url")?, text("api_key")?);
     // An unset base_url or api_key is the provider's environment value, resolved as `model.generate` does.
     let (base_url, api_key) = match provider {
         "openai" | "gemini" | "anthropic" | "claude" => {
@@ -1273,21 +1309,13 @@ pub async fn decide_from_args_reporting(args: &Value) -> Result<Value, DecisionF
             } else {
                 provider
             };
-            let (base_url, api_key) = crate::config::resolve_endpoint(
-                canonical,
-                args.get("base_url").and_then(Value::as_str),
-                args.get("api_key").and_then(Value::as_str),
-            );
+            let (base_url, api_key) =
+                crate::config::resolve_endpoint(canonical, given_url, given_key);
             (Some(base_url), api_key)
         }
         _ => (
-            args.get("base_url")
-                .and_then(Value::as_str)
-                .map(str::to_string),
-            args.get("api_key")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string(),
+            given_url.map(str::to_string),
+            given_key.unwrap_or("").to_string(),
         ),
     };
     let input = args
@@ -1388,17 +1416,12 @@ mod validation_tests {
 
     #[test]
     fn openai_refusal_answer_is_preserved_as_a_non_null_marker() {
-        let item = json!({"name":"safe","type":"refusal"});
-        let answer = item
-            .get("probability")
-            .or_else(|| item.get("choice"))
-            .or_else(|| item.get("score"))
-            .cloned()
-            .or_else(|| {
-                (item.get("type").and_then(Value::as_str) == Some("refusal"))
-                    .then(|| json!({"type":"refusal"}))
-            })
-            .unwrap_or(Value::Null);
-        assert_eq!(answer, json!({"type":"refusal"}));
+        let questions = [DecisionQuestion::Predicate {
+            name: "safe".into(),
+            instructions: "classify".into(),
+        }];
+        let reply = json!({"answers": [{"name":"safe","type":"refusal"}]});
+        let answers = openai_answers(&reply, &questions).unwrap();
+        assert_eq!(answers[0].answer, json!({"type":"refusal"}));
     }
 }

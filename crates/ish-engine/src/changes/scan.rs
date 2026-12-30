@@ -14,9 +14,12 @@ use super::{paths, ContentId, Limits, State};
 use ish_data_plane::events::RecordReason;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio_util::sync::CancellationToken;
 
 /// The most repositories one scan lists.
 const MOST_REPOSITORIES: usize = 64;
@@ -28,6 +31,7 @@ const WRITTEN_WITHIN: Duration = Duration::from_secs(2);
 /// Dependency and cache folders a folder without git (and so without ignore rules) is watched
 /// without. One with a `CACHEDIR.TAG` file is left out as well.
 const UNWATCHED: &[&str] = &["node_modules", ".venv", "venv", "__pycache__"];
+const CACHE_FOLDER: &str = "a dependency or cache folder";
 
 fn nanos(time: std::io::Result<SystemTime>) -> i64 {
     time.ok()
@@ -35,6 +39,64 @@ fn nanos(time: std::io::Result<SystemTime>) -> i64 {
         .map_or(0, |since| {
             i64::try_from(since.as_nanos()).unwrap_or(i64::MAX)
         })
+}
+
+/// How long a scan goes on once it is told to stop: an ordinary workspace is listed well within
+/// this, so what a cancelled command did is still recorded there.
+const STOP_GRACE: Duration = Duration::from_millis(250);
+
+/// Ends a scan once what it is for was cancelled, or its session closes.
+#[derive(Debug, Default)]
+pub(crate) struct Stop {
+    tokens: Vec<CancellationToken>,
+    grace: Duration,
+    /// When a scan first saw that one of them was cancelled.
+    seen: OnceLock<Instant>,
+    stopped: AtomicBool,
+}
+
+/// What ends a repository's commands is no part of which repository it is.
+impl PartialEq for Stop {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Stop {}
+
+impl Stop {
+    pub(crate) fn when(tokens: Vec<CancellationToken>) -> Arc<Self> {
+        let grace = STOP_GRACE;
+        #[cfg(test)]
+        let grace = match super::hooks::STOP_AT_ONCE.get() {
+            true => Duration::ZERO,
+            // (however slow the machine: still nothing of no grace)
+            false => grace * super::hooks::GRACE_TIMES.get(),
+        };
+        Arc::new(Self {
+            tokens,
+            grace,
+            ..Self::default()
+        })
+    }
+
+    /// Whether the scan ends here. Once it has, it has for all who ask.
+    pub(crate) fn now(&self) -> bool {
+        if self.stopped.load(Ordering::Relaxed) {
+            return true;
+        }
+        let due = self.tokens.iter().any(CancellationToken::is_cancelled)
+            && self.seen.get_or_init(Instant::now).elapsed() >= self.grace;
+        if due {
+            self.stopped.store(true, Ordering::Relaxed);
+        }
+        due
+    }
+
+    /// Whether something was left out because of this.
+    fn stopped(&self) -> bool {
+        self.stopped.load(Ordering::Relaxed)
+    }
 }
 
 /// What tells that a file is still the one that was read.
@@ -540,10 +602,12 @@ struct Scanner<'a> {
     more: bool,
     /// The folders given up on: what was known of them stays as it was.
     left: Vec<Vec<u8>>,
+    stop: Arc<Stop>,
 }
 
 /// Lists `folders` (canonical, none inside another). `before` is what the last scan found.
 /// `more`: files that scan had no time to copy are copied now, as far as the time goes.
+/// `None`: it was told to `stop`, and nothing can be said of what it did not get to.
 pub(crate) fn scan(
     folders: &[PathBuf],
     before: &View,
@@ -551,7 +615,8 @@ pub(crate) fn scan(
     objects: &Objects,
     store: &[u8],
     more: bool,
-) -> Scan {
+    stop: Arc<Stop>,
+) -> Option<Scan> {
     let mut scanner = Scanner {
         before,
         limits,
@@ -568,8 +633,12 @@ pub(crate) fn scan(
         },
         more,
         left: Vec::new(),
+        stop,
     };
     for folder in folders {
+        if scanner.stop.now() {
+            return None;
+        }
         if !folder.is_dir() {
             scanner.leave(
                 folder,
@@ -587,6 +656,9 @@ pub(crate) fn scan(
         }
     }
     scanner.rest();
+    if scanner.stop.stopped() {
+        return None;
+    }
     for (path, entry) in &scanner.scan.view {
         if path.ends_with(b"/.gitignore") {
             let rule = match &entry.state {
@@ -614,7 +686,7 @@ pub(crate) fn scan(
     }
     let rules: Vec<&str> = scanner.rules.iter().map(String::as_str).collect();
     scanner.scan.rules = hash(rules.join("\n").as_bytes());
-    scanner.scan
+    Some(scanner.scan)
 }
 
 /// Runs `work` for each item on a few threads, in order.
@@ -680,6 +752,7 @@ impl Scanner<'_> {
 
     fn repository(&mut self, mut repo: Repository, folder: &Path) {
         repo.until = Some(self.budget.began + self.limits.scan_time);
+        repo.stop = self.stop.clone();
         #[cfg(test)]
         {
             repo.limit = super::hooks::GIT_LIMIT.get();
@@ -806,9 +879,43 @@ impl Scanner<'_> {
         let mut nested = Vec::new();
         let mut unwatched = Vec::new();
         let mut bytes = 0u64;
+        let mut folders = 0usize;
+        let began = Instant::now();
         let mut todo = vec![folder.to_path_buf()];
         while let Some(next) = todo.pop() {
-            let entries = match std::fs::read_dir(&next) {
+            super::hooks::at("listing", &next);
+            if self.stop.now() {
+                return;
+            }
+            // (the folder itself is always listed: its files have limits of their own)
+            if next != folder && began.elapsed() > self.limits.scan_time {
+                let seconds = self.limits.scan_time.as_secs();
+                let most = format!("folders that take more than {seconds} s to list");
+                self.too_much(folder, RecordReason::TooSlow, &most);
+                return;
+            }
+            let entries =
+                std::fs::read_dir(&next).map(|entries| entries.flatten().collect::<Vec<_>>());
+            // A cache folder says so with a file, and a repository has a `.git`: they are asked
+            // for where the listing has such a name (or there is none), not of every folder.
+            let may_hold = |marker: &str| {
+                entries.as_ref().map_or(true, |entries| {
+                    entries
+                        .iter()
+                        .any(|entry| entry.file_name().eq_ignore_ascii_case(marker))
+                })
+            };
+            if next != folder {
+                if may_hold("CACHEDIR.TAG") && next.join("CACHEDIR.TAG").is_file() {
+                    unwatched.push((next, Why::known(RecordReason::Ignored, CACHE_FOLDER)));
+                    continue;
+                }
+                if may_hold(".git") && next.join(".git").exists() {
+                    nested.push(next);
+                    continue;
+                }
+            }
+            let entries = match entries {
                 Ok(entries) => entries,
                 Err(error) => {
                     let why = Why::io(
@@ -820,7 +927,10 @@ impl Scanner<'_> {
                     continue;
                 }
             };
-            for entry in entries.flatten() {
+            for entry in entries {
+                if self.stop.now() {
+                    return;
+                }
                 let path = entry.path();
                 let Ok(kind) = entry.file_type() else {
                     continue;
@@ -832,13 +942,14 @@ impl Scanner<'_> {
                     if own || name.eq_ignore_ascii_case(".git") {
                         continue;
                     }
-                    if UNWATCHED.iter().any(|skipped| name == *skipped)
-                        || path.join("CACHEDIR.TAG").is_file()
-                    {
-                        let why = "a dependency or cache folder";
-                        unwatched.push((path, Why::known(RecordReason::Ignored, why)));
-                    } else if path.join(".git").exists() {
-                        nested.push(path);
+                    folders += 1;
+                    if folders > self.limits.plain_folders {
+                        let most = format!("more than {} folders", self.limits.plain_folders);
+                        self.too_much(folder, RecordReason::TooManyFiles, &most);
+                        return;
+                    }
+                    if UNWATCHED.iter().any(|skipped| name == *skipped) {
+                        unwatched.push((path, Why::known(RecordReason::Ignored, CACHE_FOLDER)));
                     } else {
                         todo.push(path);
                     }
@@ -863,18 +974,17 @@ impl Scanner<'_> {
                 let (word, most) = if candidates.len() > self.limits.plain_files {
                     (
                         RecordReason::TooManyFiles,
-                        format!("{} files", self.limits.plain_files),
+                        format!("more than {} files", self.limits.plain_files),
                     )
                 } else if bytes > self.limits.plain_bytes {
                     (
                         RecordReason::TooLarge,
-                        format!("{} MiB", self.limits.plain_bytes / (1024 * 1024)),
+                        format!("more than {} MiB", self.limits.plain_bytes / (1024 * 1024)),
                     )
                 } else {
                     continue;
                 };
-                let why = format!("it is not in a git repository and holds more than {most}");
-                self.leave(folder, Why::new(word, why));
+                self.too_much(folder, word, &most);
                 return;
             }
         }
@@ -887,6 +997,12 @@ impl Scanner<'_> {
         }
     }
 
+    /// A folder without git that holds `most` is not watched.
+    fn too_much(&mut self, folder: &Path, word: RecordReason, most: &str) {
+        let why = format!("it is not in a git repository and holds {most}");
+        self.leave(folder, Why::new(word, why));
+    }
+
     fn look_at(
         &mut self,
         mut candidates: Vec<Candidate>,
@@ -895,7 +1011,7 @@ impl Scanner<'_> {
         candidates.retain(|candidate| {
             !paths::is_temporary(&candidate.path) && !paths::of_store(&candidate.path, self.store)
         });
-        let parents = parents(&candidates);
+        let parents = parents(&candidates, &self.stop);
         for candidate in &mut candidates {
             // the index may spell a folder as it was called once: the file has one path
             let at = parent(&candidate.path);
@@ -907,10 +1023,15 @@ impl Scanner<'_> {
         candidates.sort_by(|a, b| a.path.cmp(&b.path).then(b.tracked.cmp(&a.tracked)));
         candidates.dedup_by(|next, first| next.path == first.path);
         let (before, limits, objects) = (self.before, self.limits, self.objects);
-        let (budget, more) = (&self.budget, self.more);
+        let (budget, more, stop) = (&self.budget, self.more, &*self.stop);
         let first = each(&candidates, |candidate| {
+            // (the scan is given up: what is said here is thrown away)
+            if stop.now() {
+                return First::Absent;
+            }
             let parent = parent(&candidate.path);
-            // What lies behind a link that took a folder's place is not the workspace's.
+            // What lies behind a link that took a folder's place is not the workspace's, nor what a
+            // crafted index names above its top with `..`, which git lists.
             if matches!(parents.get(parent), Some(Reached::ThroughLink)) {
                 return First::Absent;
             }
@@ -949,6 +1070,9 @@ impl Scanner<'_> {
         };
         let pairs: Vec<(&Candidate, First)> = candidates.iter().zip(first).collect();
         let entries = each(&pairs, |(candidate, first)| {
+            if stop.now() {
+                return None;
+            }
             let path = paths::from_stored(&candidate.path);
             let seen = match first {
                 First::Absent => return None,
@@ -1035,7 +1159,15 @@ pub(super) fn rule_of(file: &Path) -> String {
     if seen.len > PIECE as u64 {
         return unlike_any();
     }
-    std::fs::read(file).map_or_else(|_| unlike_any(), |bytes| hash(&bytes))
+    // opened without a wait and only as a regular file: an ignore file may be a pipe, or a link to a device
+    let mut bytes = Vec::new();
+    let read = ish_data_plane::folder_file::open_regular(file)
+        .ok()
+        .and_then(|file| file.take(PIECE as u64 + 1).read_to_end(&mut bytes).ok());
+    match read {
+        Some(_) if bytes.len() <= PIECE => hash(&bytes),
+        _ => unlike_any(),
+    }
 }
 
 /// Stands for rules nobody can compare.
@@ -1052,8 +1184,11 @@ fn ignore_files(repo: &Repository) -> Vec<PathBuf> {
     if let Some(git) = repo.exclude.parent().and_then(Path::parent) {
         files.push(git.join("config"));
     }
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
-    let home = home.map(PathBuf::from);
+    let folder = |name: &str| {
+        let value = std::env::var_os(name).filter(|value| !value.is_empty());
+        value.map(PathBuf::from)
+    };
+    let home = folder("HOME").or_else(|| folder("USERPROFILE"));
     #[cfg(test)]
     let home = Some(super::hooks::home(&repo.top)).or(home);
     if let Some(home) = home {
@@ -1061,11 +1196,11 @@ fn ignore_files(repo: &Repository) -> Vec<PathBuf> {
         files.push(home.join(".config/git/config"));
         files.push(home.join(".config/git/ignore"));
     }
-    if let Some(config) = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from) {
+    if let Some(config) = folder("XDG_CONFIG_HOME") {
         files.push(config.join("git/config"));
         files.push(config.join("git/ignore"));
     }
-    files.extend(std::env::var_os("GIT_CONFIG_GLOBAL").map(|file| repo.top.join(file)));
+    files.extend(folder("GIT_CONFIG_GLOBAL").map(|file| repo.top.join(file)));
     files
 }
 
@@ -1075,9 +1210,12 @@ fn parent(path: &[u8]) -> &[u8] {
 }
 
 /// How each folder that holds a candidate is reached.
-fn parents(candidates: &[Candidate]) -> HashMap<Vec<u8>, Reached> {
+fn parents(candidates: &[Candidate], stop: &Stop) -> HashMap<Vec<u8>, Reached> {
     let mut parents: HashMap<Vec<u8>, Reached> = HashMap::new();
     for candidate in candidates {
+        if stop.now() {
+            break;
+        }
         let folder = parent(&candidate.path);
         if !parents.contains_key(folder) {
             parents.insert(folder.to_vec(), paths::reached(&paths::from_stored(folder)));

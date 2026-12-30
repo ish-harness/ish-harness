@@ -279,7 +279,10 @@ def tool(name: str, path: str | None = None) -> str:
 
 def sh(command: list[str], cwd: Path, env: dict[str, str], timeout: int = BUILD_TIMEOUT) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run([tool(command[0], env.get("PATH")), *command[1:]], cwd=cwd, env=env, text=True, capture_output=True, timeout=timeout)
+        with own_home.fresh(env) as isolated:  # never the caller's user folder, for a build or a program
+            # no input: a program that serves stdin (the tour's MCP server) reads its end, not the caller's terminal or pipe
+            return subprocess.run([tool(command[0], isolated.get("PATH")), *command[1:]], cwd=cwd, env=isolated, text=True,
+                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         return subprocess.CompletedProcess(command, 124, "", f"timeout after {timeout}s: {exc}")
     except FileNotFoundError as exc:
@@ -393,7 +396,6 @@ def build_and_run(language: str, work: Path, urls: dict[str, str], env: dict[str
         command = [str(Path(env["CARGO_TARGET_DIR"]) / "debug" / ("ish-tour.exe" if sys.platform == "win32" else "ish-tour"))]
 
     # the program alone has a user's folder of its own: the tools that built it have their caches in the one of this process
-    env.update(own_home.variables(work / "home"))
     done = sh(command, cwd, {**env, **TRIPWIRE.environment()} if TRIPWIRE else env, RUN_TIMEOUT)
     external = [TRIPWIRE.hits.pop() for _ in range(len(TRIPWIRE.hits))] if TRIPWIRE else []
     if external:

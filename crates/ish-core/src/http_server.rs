@@ -40,6 +40,7 @@ pub fn response_plan(outcome: &str, args: &Value) -> Result<Value, String> {
                 serde_json::json!({"error":format!("Path '{path}' not found")}),
             )
         }
+        "method_not_allowed" => (405, serde_json::json!({"error":"Method not allowed"})),
         "lookup_error" => (404, serde_json::json!({"error":error()})),
         "not_configured" => (501, serde_json::json!({"error":error()})),
         "server_error" | "resume_error" => (500, serde_json::json!({"error":error()})),
@@ -61,6 +62,7 @@ pub fn response_plan(outcome: &str, args: &Value) -> Result<Value, String> {
         400 => "Bad Request",
         401 => "Unauthorized",
         404 => "Not Found",
+        405 => "Method Not Allowed",
         408 => "Request Timeout",
         413 => "Payload Too Large",
         500 => "Internal Server Error",
@@ -70,14 +72,18 @@ pub fn response_plan(outcome: &str, args: &Value) -> Result<Value, String> {
         _ => "Error",
     };
     let body = format_json_response_body(&data)?;
-    Ok(serde_json::json!({
+    let mut plan = serde_json::json!({
         "status": status,
         "reason_phrase": reason_phrase,
         "data": data,
         "body": body,
         "content_type": "application/json; charset=utf-8",
         "connection": "close"
-    }))
+    });
+    if let Some(allow) = args.get("allow").filter(|_| status == 405) {
+        plan["allow"] = allow.clone();
+    }
+    Ok(plan)
 }
 
 /// Convert an HTTP status and payload into the shared response plan.
@@ -253,7 +259,9 @@ pub fn stream_event_sse(event: &Value) -> Result<(String, Value), String> {
 /// Encode an SSE comment record, used as a connection keepalive.
 pub fn format_sse_comment(comment: &str) -> String {
     let mut frame = String::new();
-    for line in comment.lines() {
+    // A client ends a line at CRLF, CR and LF alike, so each of them starts a comment line of its own.
+    let comment = comment.replace("\r\n", "\n");
+    for line in comment.split_terminator(['\r', '\n']) {
         frame.push_str(": ");
         frame.push_str(line);
         frame.push('\n');
@@ -354,8 +362,8 @@ pub(crate) fn encode_path_segment(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        format_stream_record, response_plan, response_plan_for_status, stream_plan,
-        webhook_approval_base,
+        format_sse_comment, format_stream_record, response_plan, response_plan_for_status,
+        stream_plan, webhook_approval_base,
     };
     use serde_json::json;
 
@@ -512,5 +520,23 @@ mod tests {
             .unwrap(),
             "event: inventory.updated\ndata: {\"topic\":\"inventory.updated\"}\n\n"
         );
+    }
+
+    #[test]
+    fn every_line_end_of_a_comment_starts_a_comment_line() {
+        for comment in [
+            "a\nevent: x",
+            "a\revent: x",
+            "a\r\nevent: x",
+            "a\revent: x\r",
+        ] {
+            assert_eq!(
+                format_sse_comment(comment),
+                ": a\n: event: x\n\n",
+                "{comment:?}"
+            );
+        }
+        assert_eq!(format_sse_comment("a\r\rb"), ": a\n: \n: b\n\n");
+        assert_eq!(format_sse_comment(""), ":\n\n");
     }
 }

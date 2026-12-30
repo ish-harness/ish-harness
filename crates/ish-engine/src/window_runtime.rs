@@ -1,5 +1,5 @@
 //! The loop's per-run window state: the token ledger, the trigger, the reply
-//! limit and compaction, tied together (plan A.4, A.8). Pure apart from the
+//! limit and compaction, tied together. Pure apart from the
 //! summarizer passed to [`WindowRuntime::compact`].
 
 use crate::compaction::{self, CompactionError, CompactionInput, CompactionOutcome, Summarizer};
@@ -125,6 +125,47 @@ impl WindowRuntime {
             })
             .sum();
         text >= MIN_REQUEST_BYTES
+    }
+
+    /// A hook put `new` in the place of `old`. Messages added after the old ones leave the ledger
+    /// as it is; anything else moves what its positions name, so the task is found again and the
+    /// ledger is built from `new`.
+    pub(crate) fn history_replaced(&mut self, old: &[ChatMessage], new: &[ChatMessage]) {
+        let Some(layout) = self.layout else {
+            return;
+        };
+        if new.starts_with(old) {
+            return;
+        }
+        // What the provider counted, scaled to the new size and a quarter on top (bytes are not
+        // spread evenly over tokens), never above the byte bound.
+        let reported = self.ledger.has_reported().then(|| {
+            let bound = |history: &[ChatMessage]| {
+                crate::counting::messages_upper_bound(history, self.ledger.framing())
+                    + self.tools_bytes
+            };
+            let new_bound = bound(new);
+            let share = new_bound as f64 / bound(old).max(1) as f64;
+            let estimate = (self.count(old).tokens as f64 * share * 1.25).ceil() as i64;
+            estimate.min(new_bound).max(1) as u64
+        });
+        let system_len = usize::from(new.first().is_some_and(|m| m.role == "system"));
+        let task_index = old
+            .get(layout.task_index)
+            .and_then(|task| new.iter().rposition(|message| message == task))
+            .or_else(|| compaction::last_user_message(new))
+            .or_else(|| new.iter().rposition(|m| m.role == "user"))
+            .filter(|index| *index >= system_len);
+        self.layout = task_index.map(|task_index| Layout {
+            system_len,
+            task_index,
+        });
+        match self.layout {
+            Some(layout) if self.ledger.has_reported() || !self.ledger.entries().is_empty() => {
+                self.ledger.begin_with(new, layout, reported);
+            }
+            _ => {}
+        }
     }
 
     pub fn set_tools_bytes(&mut self, bytes: i64) {
@@ -384,6 +425,10 @@ impl WindowRuntime {
         let Some(&(start, end, _)) = ranges.get(1) else {
             return false;
         };
+        let end = end.min(history.len());
+        if start >= end {
+            return false;
+        }
         history.drain(start..end);
         let framing = *self.ledger.framing();
         let mut entries = self.ledger.entries().to_vec();
@@ -579,6 +624,122 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_next_requests_do_not_trigger_another_compaction() {
+        let cfg = config(32_768, 1_024, None);
+        let mut w = WindowRuntime::new(&cfg);
+        let mut h = vec![m("system", "S"), m("user", "task")];
+        w.start(&h, &crate::prompt_parts("task"));
+        w.observe(&h, 1_000);
+        let mut total = 1_000;
+        for i in 0..27 {
+            h.push(m("assistant", &format!("a{i}")));
+            h.push(m("tool", &"z".repeat(4_000)));
+            total += 1_000;
+            w.observe(&h, total);
+        }
+        let (mut h, outcome, _) = w.compact(h.clone(), &Ok1, None, false).await.unwrap();
+        // the run goes on: each request adds a turn and the provider counts it
+        let mut reported = outcome.first_request_count;
+        let mut requests = 0;
+        while !w.due(&h) {
+            w.observe(&h, reported as u64);
+            h.push(m("assistant", &format!("b{requests}")));
+            h.push(m("tool", &"y".repeat(4_000)));
+            reported += 1_000;
+            requests += 1;
+            assert!(requests < 100, "never due again");
+        }
+        // due again only when the new turns have filled the room the compaction made
+        assert!(requests > 5, "{requests} requests");
+        assert!(w.count(&h).tokens >= w.trigger().unwrap());
+    }
+
+    /// Answers with as many tokens as the call allows, four bytes each, and records the call.
+    #[derive(Default)]
+    struct Longest(std::sync::Mutex<Vec<(i64, i64)>>);
+    #[async_trait]
+    impl Summarizer for Longest {
+        async fn summarize(&self, call: SummaryCall) -> SummaryReply {
+            self.0.lock().unwrap().push((call.text_budget, call.limit));
+            SummaryReply {
+                text: Ok("sum ".repeat(call.limit as usize)),
+                usage: None,
+                failed_attempts: Vec::new(),
+            }
+        }
+    }
+
+    /// The largest summary a window allows, on a 32k and on a 128k window: the request after the
+    /// compaction does not compact again, and neither does the one after its turn.
+    #[tokio::test]
+    async fn the_largest_summary_does_not_start_another_compaction() {
+        for (window, reply_limit, summary) in [(32_768, 8_192, 1_725), (131_072, 1_024, 4_096)] {
+            let cfg = config(window, reply_limit, None);
+            let mut w = WindowRuntime::new(&cfg);
+            // The mandatory part: 7,500 tokens of system prompt and task.
+            let mut h = vec![m("system", &"s".repeat(30_000)), m("user", "task")];
+            w.start(&h, &crate::prompt_parts("task"));
+            let mut total = 7_500;
+            w.observe(&h, total);
+            let mut turns = 0;
+            while !w.due(&h) {
+                h.push(m("assistant", &format!("a{turns}")));
+                h.push(m("tool", &"z".repeat(4_000)));
+                total += 1_000;
+                w.observe(&h, total);
+                turns += 1;
+                assert!(turns < 200, "never due");
+            }
+            let longest = Longest::default();
+            let (mut h, outcome, _) = w.compact(h, &longest, None, false).await.unwrap();
+            assert_eq!(*longest.0.lock().unwrap(), [(summary, summary)], "{window}");
+            let written = "sum ".repeat(summary as usize);
+            assert!(
+                h.iter()
+                    .any(|message| message.text().contains(written.trim())),
+                "{window}: the summary is kept whole"
+            );
+            assert_eq!(w.count(&h).tokens, outcome.first_request_count);
+            assert!(!w.due(&h), "{window}: {}", outcome.first_request_count);
+            // The provider counts that request, and the run adds a turn.
+            w.observe(&h, outcome.first_request_count as u64);
+            h.push(m("assistant", "b"));
+            h.push(m("tool", &"y".repeat(400)));
+            assert!(!w.due(&h), "{window}: {}", w.count(&h).tokens);
+        }
+    }
+
+    /// A caller sees whether a size is a bound or an estimate, also in the error that names it.
+    #[test]
+    fn count_kind_is_visible_to_callers() {
+        for (framing, kind, word) in [
+            (
+                crate::counting::Framing::verified(4, 1_600),
+                CountKind::UpperBound,
+                "at most",
+            ),
+            (
+                crate::counting::Framing::ESTIMATE,
+                CountKind::Estimate,
+                "about",
+            ),
+        ] {
+            let mut cfg = config(32_768, 1_024, None);
+            cfg.model_limits.framing = framing;
+            let mut w = WindowRuntime::new(&cfg);
+            let mut h = vec![m("system", "S"), m("user", "task")];
+            w.start(&h, &crate::prompt_parts("task"));
+            w.observe(&h, 1_000);
+            h.push(m("assistant", "a"));
+            let count = w.count(&h);
+            assert_eq!(count.kind, kind);
+            let error = w.overflow(&h, "full").to_string();
+            let named = format!("the request is {word} {} tokens", count.tokens);
+            assert!(error.contains(&named), "{error}");
+        }
+    }
+
+    #[tokio::test]
     async fn a_compaction_before_any_reported_count_still_counts_the_mandatory_part() {
         // The first request failed, so the provider never counted the system prompt, the
         // tools and the task: after the compaction they are counted by their bytes, as the
@@ -689,5 +850,50 @@ mod tests {
             w.observe(&h, merged_count(&h, TOOLS) as u64);
         }
         panic!("only {compactions} compactions in 200 turns");
+    }
+
+    /// The plan of a compaction reserves the thinking budget the provider adds to its summary
+    /// calls: the number of `resolved_limits`, which the request is sent with too.
+    #[tokio::test]
+    async fn a_compaction_plans_with_the_thinking_budget_its_summary_request_is_sent_with() {
+        struct Sizes(parking_lot::Mutex<Vec<(i64, i64, i64)>>);
+        #[async_trait]
+        impl Summarizer for Sizes {
+            async fn summarize(&self, call: SummaryCall) -> SummaryReply {
+                let sizes = (call.text_budget, call.thinking_budget, call.limit);
+                self.0.lock().push(sizes);
+                Ok1.summarize(call).await
+            }
+        }
+        let model = crate::models::ProviderModel::new(
+            "openai_chat".into(),
+            "gpt-4o".into(),
+            "http://127.0.0.1:9/v1".into(),
+            "test-key".into(),
+            None,
+        )
+        .with_reasoning_effort(Some("high".into()));
+        let resolved = crate::models::ModelBackend::resolved_limits(&model);
+        assert_eq!(resolved.summary_thinking_budget, 4_096);
+
+        let config = config(128_000, 4_096, None);
+        let (window, reply_limit, limits) =
+            crate::model_adapter::resolve_limits(&config, &resolved);
+        let mut runtime =
+            WindowRuntime::with_limits(&config, window, reply_limit.map(u64::from), limits);
+        let mut history = vec![m("system", "S"), m("user", "task")];
+        runtime.start(&history, &crate::prompt_parts("task"));
+        for _ in 0..8 {
+            history.push(m("assistant", &"a".repeat(8_000)));
+            history.push(m("user", &"b".repeat(8_000)));
+        }
+        let sizes = Sizes(Default::default());
+        runtime.compact(history, &sizes, None, false).await.unwrap();
+        let calls = sizes.0.lock().clone();
+        assert!(!calls.is_empty());
+        for (text, thinking, limit) in calls {
+            assert_eq!(thinking, 4_096);
+            assert_eq!(limit, text + 4_096);
+        }
     }
 }

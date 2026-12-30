@@ -14,9 +14,9 @@ from rust_util import debug_field, BANNER, FUNCTIONS, doc, ident, snake_words
 
 SKIP = {
     "String": "String::is_empty",
-    "bool": "crate::runtime::is_false",
-    "i64": "crate::runtime::is_zero",
-    "f64": "crate::runtime::is_zero_f64",
+    "bool": "ish_core::ffi::c_api::wire_is_false",
+    "i64": "ish_core::ffi::c_api::wire_is_zero",
+    "f64": "ish_core::ffi::c_api::wire_is_zero_float",
     "Json": "Json::is_null",
     "Bytes": "Vec::is_empty",
     "Map": "serde_json::Map::is_empty",
@@ -108,14 +108,8 @@ class TypesMixin:
         return True
 
     def has_no_default(self, struct: dict, f: dict) -> bool:
-        """A required member that no value may stand for, so the caller gives it to `new`: a union value has no default, and a request's yes or
-        no that the schema gives no default must not be sent as false because it was left unset."""
-        if not self.is_required_value(struct, f):
-            return False
-        t = f["type"]
-        if t["k"] == "type":
-            return self.T[t["name"]]["kind"] == "union"
-        return t["k"] == "boolean" and struct["direction"] == "request" and f.get("default") is None
+        """The core's description names members the caller must supply to the constructor."""
+        return bool(f.get("constructor_required"))
 
     def shape(self, struct: dict, f: dict) -> dict:
         """How a member is declared: Rust type, serde attributes and the setter that sets it."""
@@ -150,7 +144,7 @@ class TypesMixin:
             elif k == "map":
                 kind, skip = "Dict", "BTreeMap::is_empty"
             elif k == "type":
-                kind, skip = "Type", "crate::runtime::is_default"
+                kind, skip = "Type", "ish_core::ffi::c_api::wire_is_default"
             else:
                 raise SystemExit(f"{struct['name']}.{f['key']}: a {k} member is not plain")
             if skip and not required:
@@ -202,7 +196,7 @@ class TypesMixin:
         if kind in ("function", "callback"):
             sig = host["signature"]
             return {"ty": f"Option<{FUNCTIONS[sig]['handler']}>", "attrs": ["skip"], "optional": True, "kind": "function",
-                    "boxed": False, "host": True, "signature": sig, "asynchronous": f["name"].startswith("async_")}
+                    "boxed": False, "host": True, "signature": sig, "asynchronous": bool(host.get("async_function"))}
         if kind == "functions_by_name":
             sig = host["signature"]
             return {"ty": f"Option<BTreeMap<String, {FUNCTIONS[sig]['handler']}>>", "attrs": ["skip"], "optional": True, "kind": "functions_by_name",
@@ -327,7 +321,7 @@ class TypesMixin:
             else:
                 inits.append(f"{name}: {zero[f['type']['k']]}")
         if t["open"] and not t.get("union_member"):
-            inits.append("extra: BTreeMap::new()")
+            inits.append("extra: BTreeMap::new()" + (", unknown: BTreeMap::new()" if t.get("extra") == "send" else ""))
         inits.append("nulls: crate::runtime::Nulls::none()")
         return (f"    /// A {t['name']} with its required members; the others are unset.\n    pub fn new({', '.join(params)}) -> Self {{\n"
                 f"        {t['name']} {{ {', '.join(inits)} }}\n    }}\n\n")
@@ -368,21 +362,25 @@ class TypesMixin:
             lines.append("    /// Members this SDK version does not know: kept as given (never a declared member of the value).\n    pub(crate) extra: BTreeMap<String, Json>,\n" if keeps else "    /// Members this SDK version does not know, kept as given.\n    pub extra: BTreeMap<String, Json>,\n")
             if t.get("extra") == "send":
                 # the request's `extra` goes to Rust as given (Rust writes its keys beside the known members)
-                mirror.append('    #[serde(rename = "extra", default, skip_serializing_if = "BTreeMap::is_empty")]\n    extra: BTreeMap<String, Json>,\n')
+                # `unknown`: the names the type lacks, read from JSON and written back beside the members, where Rust refuses them
+                mirror.append('    #[serde(rename = "extra")]\n    extra: BTreeMap<String, Json>,\n    #[serde(flatten)]\n    unknown: BTreeMap<String, Json>,\n')
+                lines.append("    pub(crate) unknown: BTreeMap<String, Json>,\n")
                 known.append('"extra"')
             else:
                 mirror.append("    #[serde(flatten)]\n    extra: BTreeMap<String, Json>,\n")
         lines.append("    /// Members Rust sent as an explicit null (written back as one).\n    pub(crate) nulls: crate::runtime::Nulls,\n")
         mirror.append("    #[serde(skip)]\n    nulls: crate::runtime::Nulls,\n")
-        # a request that sends `extra`: the keys of a flat value that no member knows are its extra (they are sent as the `extra` member)
-        unknown = (f"        // disjoint: struct-keys\n        value.extra.extend(raw.as_object().into_iter().flatten().filter(|(key, _)| ![{', '.join(known)}].contains(&key.as_str())).map(|(key, member)| (key.clone(), member.clone())));\n"
-                   if t["open"] and not t.get("union_member") and t.get("extra") == "send" else "")
+        omit_extra = "        ish_core::ffi::host_wire::omit_empty_extra(&mut value);\n" if t["open"] and not t.get("union_member") and t.get("extra") == "send" else ""
+        decode_raw = "ish_core::ffi::host_wire::prepare_extra(&raw)" if omit_extra else "raw"
+        # a bytes member that may be left out has no null in its host type: Rust reads one as left out
+        unset = [json.dumps(f["key"]) for f in t["fields"] if f["type"]["k"] == "bytes" and self.shape(t, f)["kind"] == "Bytes" and json.dumps(f["key"]) in known and not f.get("required")]
+        nulled = f"        ish_core::ffi::host_wire::unset_nulls(&mut raw, &[{', '.join(unset)}]);\n" if unset else ""
         codec = (f"impl Serialize for {n} {{\n    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {{\n"
                  f"        let mut value = {n}Wire::serialize(self, serde_json::value::Serializer).map_err(serde::ser::Error::custom)?;\n"
-                 f"        self.nulls.write(&mut value);\n        value.serialize(serializer)\n    }}\n}}\n\n"
+                 f"        self.nulls.write(&mut value);\n{omit_extra}        value.serialize(serializer)\n    }}\n}}\n\n"
                  f"impl<'de> Deserialize<'de> for {n} {{\n    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {{\n"
-                 f"        let raw = Json::deserialize(deserializer)?;\n        let nulls = crate::runtime::Nulls::of(&raw, &[{', '.join(known)}]);\n"
-                 f"        let mut value = {n}Wire::deserialize(raw.clone()).map_err(serde::de::Error::custom)?;\n        value.nulls = nulls;\n{unknown}        Ok(value)\n    }}\n}}\n\n")
+                 f"        let {'mut ' if unset else ''}raw = Json::deserialize(deserializer)?;\n        let nulls = crate::runtime::Nulls::of(&raw, &[{', '.join(known)}]);\n{nulled}"
+                 f"        let mut value = {n}Wire::deserialize({decode_raw}).map_err(serde::de::Error::custom)?;\n        value.nulls = nulls;\n        Ok(value)\n    }}\n}}\n\n")
         lines.append("}\n\n")
         if hidden:
             shown = "".join(debug_field(self.fident(f), f) for f in t["fields"] if f.get("render") != "filled")
@@ -471,9 +469,9 @@ class TypesMixin:
         return self.type_body(name) + self.json_from(name)
 
     def json_from(self, name: str) -> str:
-        """A type is a JSON value where a member takes any JSON (`model_config(ModelConfig::new()...)`)."""
-        return (f"impl From<{name}> for Json {{\n    fn from(value: {name}) -> Json {{\n        serde_json::to_value(&value).unwrap_or(Json::Null)\n    }}\n}}\n\n"
-                f"impl From<&{name}> for Json {{\n    fn from(value: &{name}) -> Json {{\n        serde_json::to_value(value).unwrap_or(Json::Null)\n    }}\n}}\n\n")
+        """A type is a JSON value where a member takes any JSON (`model_config(ModelConfig::new()...)`); one that cannot be written fails the call."""
+        return (f"impl From<{name}> for Json {{\n    fn from(value: {name}) -> Json {{\n        ish_core::ffi::host_wire::wire_value_or_refused(&value)\n    }}\n}}\n\n"
+                f"impl From<&{name}> for Json {{\n    fn from(value: &{name}) -> Json {{\n        ish_core::ffi::host_wire::wire_value_or_refused(value)\n    }}\n}}\n\n")
 
     def type_body(self, name: str) -> str:
         t = self.T[name]
@@ -507,17 +505,17 @@ class TypesMixin:
     def error_rs(self) -> str:
         e = self.d["errors"]
         classes = e["classes"]
-        kinds = {"string": ("String", "String::is_empty"), "integer": ("i64", "crate::runtime::is_zero"), "number": ("f64", "crate::runtime::is_zero_f64"),
-                 "boolean": ("bool", "crate::runtime::is_false"), "object": ("BTreeMap<String, Json>", "BTreeMap::is_empty"), "array": ("Vec<Json>", "Vec::is_empty")}
+        kinds = {"string": ("String", "String::is_empty"), "integer": ("i64", "ish_core::ffi::c_api::wire_is_zero"), "number": ("f64", "ish_core::ffi::c_api::wire_is_zero_float"),
+                 "boolean": ("bool", "ish_core::ffi::c_api::wire_is_false"), "object": ("BTreeMap<String, Json>", "BTreeMap::is_empty"), "array": ("Vec<Json>", "Vec::is_empty")}
         base = e["base"].removesuffix("Error")
         names = [(c, f"{c}Error") for c in classes]
         blocks, variants, ctor_rows, dispatch, wraps = [], [f"    {base}(Box<{base}Error>),\n"], [], [], {}
         for c, v in [(base, {"doc": "An error whose code no class names, or none.", "codes": [], "details": {}})] + list(classes.items()):
             name = f"{c}Error"
-            code = v["codes"][0] if v["codes"] else None
+            code = v.get("default_code")
             if c != base:
                 variants.append(f"    {c}(Box<{name}>),\n")
-            block = [doc(v["doc"]), f"#[derive(Debug, Clone)]\npub struct {name} {{\n    /// The details members of the error.\n    pub details: {c + 'Details' if v['details'] else 'serde_json::Map<String, Json>'},\n    failure: Failure,\n}}\n\n"]
+            block = [doc(v["doc"]), f"#[derive(Debug, Clone)]\npub struct {name} {{\n{f'    /// The details members of the error.{chr(10)}    pub details: Option<{c}Details>,{chr(10)}' if v['details'] else ''}    failure: Failure,\n}}\n\n"]
             if v["details"]:
                 fields = []
                 for member, spec in v["details"].items():
@@ -533,9 +531,9 @@ class TypesMixin:
                         attrs = []
                     else:
                         ty, skip, attrs = "Json", "Json::is_null", []
-                    parts = [f"rename = {json.dumps(member)}", "default"]
-                    if skip:
-                        parts.append(f"skip_serializing_if = {json.dumps(skip)}")
+                    parts = [f"rename = {json.dumps(member)}"]
+                    if skip and member not in v["required"]:  # a required member is always sent and read, zero included
+                        parts += ["default", f"skip_serializing_if = {json.dumps(skip)}"]
                     if ty == "f64":
                         parts.append('with = "crate::runtime::serde_f64"')
                     fields.append(f"    #[serde({', '.join(parts)})]\n    pub {ident(snake_words(member))}: {ty},\n")
@@ -544,36 +542,32 @@ class TypesMixin:
             else:
                 blocks_details = ""
             block.insert(0, blocks_details)
+            written = "crate::runtime::decode_envelope(Some(ish_core::ffi::c_api::record_details(&self.failure.details, self.details.as_ref()))).and_then(crate::runtime::decode)"
             block.append(f"impl {name} {{\n    /// The stable machine code Rust sent; None when it sent none.\n    pub fn code(&self) -> Option<&str> {{\n        self.failure.code()\n    }}\n\n"
                          f"    /// Rust's message, verbatim.\n    pub fn message(&self) -> &str {{\n        self.failure.message()\n    }}\n\n"
-                         f"    /// The details object as Rust sent it ({{}} when it sent none).\n    pub fn raw_details(&self) -> &serde_json::Map<String, Json> {{\n        self.failure.raw_details()\n    }}\n\n"
+                         f"    /// The details object: what Rust sent, or for a typed error the caller made, its record as written now.\n    pub fn raw_details(&self) -> Result<serde_json::Map<String, Json>, Error> {{\n        {written if v['details'] else 'Ok(self.failure.details.clone())'}\n    }}\n\n"
                          f"    /// The host error that caused this one, when a host callback failed.\n    pub fn cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)> {{\n        self.failure.cause()\n    }}\n}}\n\n")
             block.append(f"impl fmt::Display for {name} {{\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {{\n        self.failure.fmt(f)\n    }}\n}}\n\n")
             block.append(f"impl std::error::Error for {name} {{\n    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {{\n        std::error::Error::source(&self.failure)\n    }}\n}}\n\n")
             block.append(f"impl From<{name}> for Error {{\n    fn from(error: {name}) -> Error {{\n        Error::{c}(Box::new(error))\n    }}\n}}\n\n")
             if v["details"]:
-                wrap = (f"fn wrap(failure: Failure) -> Result<Error, Error> {{\n        let details = serde_json::from_value(Json::Object(failure.details.clone())).map_err(|_| host_error(\"envelope_malformed\", None, None))?;\n"
+                wrap = (f"fn wrap(failure: Failure) -> Result<Error, Error> {{\n        let details = crate::runtime::decode(ish_core::ffi::c_api::typed_error_details(failure.code(), &Json::Object(failure.details.clone())))?;\n"
                         f"        Ok(Error::{c}(Box::new({name} {{ details, failure }})))\n    }}")
             else:
-                wrap = (f"fn wrap(failure: Failure) -> Result<Error, Error> {{\n        Ok(Error::{c}(Box::new({name} {{ details: failure.details.clone(), failure }})))\n    }}")
+                wrap = (f"fn wrap(failure: Failure) -> Result<Error, Error> {{\n        Ok(Error::{c}(Box::new({name} {{ failure }})))\n    }}")
             wraps[c] = f"{name}::wrap"
             if v["details"]:
                 new_args = f"message: impl Into<String>, details: {c}Details"
-                new_body = (f"let members = match serde_json::to_value(&details) {{\n            Ok(Json::Object(members)) => members,\n            _ => serde_json::Map::new(),\n        }};\n"
-                            f"        {name} {{ details, failure: Failure::of(Some(code_of({json.dumps(c)})), message.into(), members) }}")
+                new_body = f"{name} {{ details: Some(details), failure: Failure::of(Some(code_of({json.dumps(c)})), message.into(), serde_json::Map::new()) }}"
             elif code:
                 new_args = "message: impl Into<String>"
-                new_body = f"{name} {{ details: serde_json::Map::new(), failure: Failure::of(Some(code_of({json.dumps(c)})), message.into(), serde_json::Map::new()) }}"
+                new_body = f"{name} {{ failure: Failure::of(Some(code_of({json.dumps(c)})), message.into(), serde_json::Map::new()) }}"
             else:
                 new_args = "message: impl Into<String>, code: Option<&str>, details: serde_json::Map<String, Json>, cause: Option<Cause>"
                 new_body = (f"let failure = Error::new(message, code, details, cause).failure().clone();\n"
-                            f"        {name} {{ details: failure.details.clone(), failure }}")
+                            f"        {name} {{ failure }}")
             block.append(f"impl {name} {{\n    /// {'An' if c[0] in 'AEIOU' else 'A'} {c} error{f' (code {code})' if code else ''}.\n    pub fn new({new_args}) -> {name} {{\n        {new_body}\n    }}\n\n    {wrap}\n}}\n\n")
             blocks.append("".join(block))
-        callback = self.d["errors"]["callback_details"]
-        callback_fields = "".join(
-            f"    {ident(name)}: Option<{'u64' if (spec['type'] if isinstance(spec['type'], str) else [x for x in spec['type'] if x != 'null'][0]) == 'integer' else 'String'}>,\n"
-            for name, spec in callback.items())
         code_rows = "".join(f'    ({json.dumps(code)}, {json.dumps(cls)}, {wraps[cls]}),\n' for code, cls in e["codes"].items())
         each_arms = "".join(f"            Error::{c}($class) => {{\n                let $name = {json.dumps(c)};\n                $body\n            }}\n" for c in [base] + list(classes))
         named_uses = sorted({spec["x-ish-type"] for v in classes.values() for spec in v["details"].values() if spec.get("x-ish-type")})
@@ -585,11 +579,6 @@ use crate::runtime::{{Json, Session}};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
-
-/// The members a failed host callback adds to the details of its error (the description's `callback_details`).
-#[derive(Deserialize)]
-struct CallbackDetails {{
-{callback_fields}}}
 
 /// Builds the class's error from a failure (an error whose typed details do not decode is the catalogue's `envelope_malformed`).
 type Wrap = fn(Failure) -> Result<Error, Error>;
@@ -603,12 +592,10 @@ fn code_of(class: &str) -> &str {{
     CLASSES.iter().find(|row| row.1 == class).map_or(class, |row| row.0)
 }}
 
-/// The function making the error of a code's class; None for a code outside the catalogue. An absent code is the base error's.
-fn class_of(sent: Option<&str>) -> Option<Wrap> {{
-    match sent {{
-        None => Some({base}Error::wrap),
-        Some(name) => CLASSES.iter().find(|row| row.0 == name).map(|row| row.2),
-    }}
+/// The function making the class selected by the core.
+fn class_of(sent: Option<&str>) -> Wrap {{
+    let name = ish_core::ffi::error_type_for(sent);
+    CLASSES.iter().find(|row| row.1 == name).map_or({base}Error::wrap, |row| row.2)
 }}
 
 /// Runs `body` over the failure-carrying value of whichever class `error` is, with the class's name: the one list of the classes.
@@ -628,16 +615,13 @@ fn host_answer(code: &str, details: Option<&serde_json::Map<String, Json>>) -> O
 }}
 
 /// The error of a failure envelope, with the host error that caused it.
-fn caused(answer: Result<Json, Error>, cause: Option<Cause>) -> Error {{
-    match answer {{
-        Err(error) => Error::with_failure(error, |failure| failure.cause = cause.map(Arc::from)),
-        // a success where a failure was asked for is not the envelope Rust promises
-        Ok(_) => host_error("envelope_malformed", None, cause),
-    }}
+fn caused(envelope: Option<String>, cause: Option<Cause>) -> Error {{
+    let error = crate::runtime::decode_envelope(Some(ish_core::ffi::failure_envelope(envelope.as_deref()))).unwrap_err();
+    Error::with_failure(error, |failure| failure.cause = cause.map(Arc::from))
 }}
 
 pub(crate) fn host_error(code: &str, details: Option<serde_json::Map<String, Json>>, cause: Option<Cause>) -> Error {{
-    caused(crate::runtime::decode_envelope(host_answer(code, details.as_ref())), cause)
+    caused(host_answer(code, details.as_ref()), cause)
 }}
 
 /// What caused an SDK-raised error: the native or codec error as it came.
@@ -653,12 +637,12 @@ pub(crate) fn decode_failed(cause: impl Into<Cause>) -> Error {{
     host_error("decode_failed", None, Some(cause.into()))
 }}
 
-/// What every error carries: Rust's message verbatim, its stable code, its details (a JSON object) and its cause.
+/// What every error carries: Rust's message verbatim, its stable code, its raw details (a JSON object) and its cause.
 #[derive(Debug, Clone)]
 pub(crate) struct Failure {{
     code: Option<String>,
     message: String,
-    details: serde_json::Map<String, Json>,
+    pub(crate) details: serde_json::Map<String, Json>,
     cause: Option<Arc<dyn std::error::Error + Send + Sync>>,
 }}
 
@@ -690,11 +674,6 @@ impl Failure {{
         &self.message
     }}
 
-    /// The details object as Rust sent it ({{}} when it sent none).
-    pub fn raw_details(&self) -> &serde_json::Map<String, Json> {{
-        &self.details
-    }}
-
     /// The host error that caused this one, when a host callback failed.
     pub fn cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)> {{
         self.cause.as_deref()
@@ -722,11 +701,7 @@ impl std::error::Error for Error {{
 /// (a value of the wrong shape, malformed text) is `decode_failed`, with the JSON error as its cause.
 impl From<serde_json::Error> for Error {{
     fn from(error: serde_json::Error) -> Error {{
-        if error.classify() == serde_json::error::Category::Io {{
-            encode_failed(error)
-        }} else {{
-            decode_failed(error)
-        }}
+        host_error(ish_core::ffi::json_error_code(&error), None, Some(Box::new(error)))
     }}
 }}
 
@@ -735,9 +710,7 @@ impl Error {{
     /// An error: its message, stable code (none for an error no class names), details object and the error that caused it.
     pub fn new(message: impl Into<String>, code: Option<&str>, details: serde_json::Map<String, Json>, cause: Option<Cause>) -> Error {{
         let failure = Failure {{ cause: cause.map(Arc::from), ..Failure::of(code, message.into(), details) }};
-        let Some(wrap) = class_of(code) else {{
-            return host_error("envelope_malformed", None, None);
-        }};
+        let wrap = class_of(code);
         let (Ok(error) | Err(error)) = wrap(failure);
         error
     }}
@@ -747,7 +720,7 @@ impl Error {{
         each_error!(self, _error, name => name)
     }}
 
-    fn failure(&self) -> &Failure {{
+    pub(crate) fn failure(&self) -> &Failure {{
         each_error!(self, error, _name => &error.failure)
     }}
 
@@ -761,9 +734,9 @@ impl Error {{
         self.failure().message()
     }}
 
-    /// The details object as Rust sent it ({{}} when it sent none); each class also has them typed in its `details` member.
-    pub fn raw_details(&self) -> &serde_json::Map<String, Json> {{
-        self.failure().raw_details()
+    /// The details object as Rust sent it ({{}} when it sent none); a class with documented members also has them typed in its `details` member.
+    pub fn raw_details(&self) -> Result<serde_json::Map<String, Json>, Error> {{
+        each_error!(self, error, _name => error.raw_details())
     }}
 
     /// The host error that caused this one, when a host callback failed.
@@ -772,7 +745,7 @@ impl Error {{
     }}
 
     pub(crate) fn with_cause(self, session: &Session) -> Error {{
-        let id = serde_json::from_value::<CallbackDetails>(Json::Object(self.raw_details().clone())).ok().and_then(|named| named.callback_id);
+        let id = ish_core::ffi::c_api::wire_selected_id(&Json::Object(self.failure().details.clone()), "callback_id");
         match (id, session) {{
             (Some(id), session) => {{
                 let cause = session.failure(id).map(|failure| Arc::new(failure) as Arc<dyn std::error::Error + Send + Sync>);

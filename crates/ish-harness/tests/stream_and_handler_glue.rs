@@ -1,6 +1,9 @@
 //! The language's own cleanup, cancel and thread hooks of the Rust SDK: each calls one core operation (a stream's cancellation,
 //! a handler's failure, a fleet's close).
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_harness::errors::Error;
 use ish_harness::types::{AgentRunRequest, ModelResponse, ToolCall};
 use ish_harness::*;

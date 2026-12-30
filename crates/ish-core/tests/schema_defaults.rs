@@ -1,6 +1,9 @@
 //! Every default the schemas state (they are the SDKs' documentation) is the one Rust applies: the settings of a run
 //! are compared with `agent.configuration` of an agent that sets nothing, those of `model.decide` with a new client.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_core::ffi::ish_invoke_json;
 use serde_json::{json, Map, Value};
 

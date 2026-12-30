@@ -74,10 +74,13 @@ def test_a_collision_inside_a_nested_typed_member_is_refused():
 
 
 @needs_rust
-def test_layers_keep_a_present_null():
-    first, nulled = {"model": "first"}, {"model": None}
-    assert not same("agent.request.layer", {"layers": [first, nulled]}, {"layers": [first]})
-    assert same("agent.request.layer", {"layers": [first, nulled]}, {"layers": [{}, nulled]})
+def test_layers_are_merged_as_the_entry_reads_them():
+    first = {"model": "first", "max_turns": 5}
+    # a null member is unset, and Rust leaves it out at the entry: it replaces nothing
+    assert same("agent.request.layer", {"layers": [first, {"model": None, "max_turns": None}]}, {"layers": [first]})
+    # a member the request does not declare is kept as written, and the zero of a member that is not plain is a value
+    assert not same("agent.request.layer", {"layers": [{"temperature": 0.5}, {"temperature": None}]}, {"layers": [{"temperature": 0.5}]})
+    assert not same("agent.request.layer", {"layers": [first, {"max_turns": 0}]}, {"layers": [first]})
     assert same("agent.request.layer", {"layers": [{"name": "a"}, {"instructions": "i"}]}, {"layers": [{"name": "a", "instructions": "i"}]})
     assert same("agent.request.layer", {"layers": [None, {"name": "a"}]}, {"layers": [{"name": "a"}]})
     assert not same("agent.request.layer", {"layers": [{"name": "a"}, {"name": "b"}]}, {"layers": [{"name": "a"}]})

@@ -112,8 +112,13 @@ be applied.
 
 Copies of changed files lie beside the session store, by content and private to the user, and go with the session.
 `files_bytes` tells their size. In a git repository the files git tracks or does not ignore are watched during commands.
-A folder without git is watched up to 20,000 files and 256 MiB. Nested repositories and several session folders are watched
+A folder without git is watched up to 20,000 files, 20,000 folders and 256 MiB, and while it is listed within 10 s. Nested repositories and several session folders are watched
 each by itself.
+
+The workspace is listed before and after each command. Cancelling the turn, closing the session or
+disconnecting stops a listing that takes longer than a quarter of a second more. What the command then changed is not
+known: `files` is `partial` with the reason `interrupted`, a `checkpoint_files_partial` warning says so, none of it is
+restored, and a restore names it in `notes`.
 
 `files` is `available`, `partial` or `unavailable`, with a `reason`, and `not_recorded` names what is missing. Not kept
 are:

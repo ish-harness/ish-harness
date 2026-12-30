@@ -93,4 +93,6 @@ ish-storage = { version = "0.2.1", path = "../ish-storage" }
 [dev-dependencies]
 # The crate itself with its test hooks, for the integration tests.
 ish-caps = { path = ".", default-features = false, features = ["test-hooks"] }
+# The paused clock of timer tests.
+tokio = { workspace = true, features = ["test-util"] }
 tempfile = "3.10"

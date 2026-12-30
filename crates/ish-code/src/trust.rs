@@ -92,7 +92,8 @@ pub(crate) fn run(
     input: &mut impl BufRead,
     out: &mut impl Write,
 ) -> Result<(), String> {
-    let host = acp::host(options, env, acp::open_store(options)?, None, None)?;
+    let store = acp::open_store(options, &*env)?;
+    let host = acp::host(options, env, store, None, None)?;
     let folder = &options.workspace;
     let mut say = |text: String| writeln!(out, "{text}").map_err(|error| error.to_string());
     if options.remove {
@@ -186,7 +187,7 @@ mod tests {
         }
         fn state(&self) -> TrustState {
             let options = self.options(&[]);
-            let store = acp::open_store(&options).unwrap();
+            let store = acp::open_store(&options, &|_| None).unwrap();
             let host = acp::host(&options, Arc::new(|_| None), store, None, None).unwrap();
             host.folder_trust(Path::new(&self.project())).unwrap().state
         }

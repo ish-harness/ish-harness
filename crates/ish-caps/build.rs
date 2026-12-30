@@ -14,7 +14,12 @@ fn main() {
     println!("cargo:rerun-if-changed=supervisor/main.rs");
     // Modules of the supervisor on Windows.
     println!("cargo:rerun-if-changed=src/jobs/job_object.rs");
+    println!("cargo:rerun-if-changed=src/jobs/live_thread.rs"); // on Linux
     println!("cargo:rerun-if-changed=src/jobs/runtime_hold.rs");
+    println!("cargo:rerun-if-changed=src/jobs/end_limits.rs");
+    println!("cargo:rerun-if-changed=supervisor/cmdline.rs");
+    println!("cargo:rerun-if-changed=supervisor/lineage.rs");
+    println!("cargo:rerun-if-changed=supervisor/wait.rs");
     println!("cargo:rerun-if-changed=src/confine/apply.rs"); // a module of the supervisor too
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=ISH_PORTABLE_SUPERVISOR");

@@ -8,6 +8,36 @@ namespace Ish.Harness.Tests;
 /// <summary>Behaviour of the generated C# SDK against the in-process core (the same facts as crates/ish-harness/tests/sdk.rs).</summary>
 public static class SdkTests
 {
+    [Test]
+    public static void ABadMemberOfAnOpenAnswerIsDecodeFailedWhenItIsReadAndTheObjectCloses()
+    {
+        var handle = Core.Call<JsonElement>("cycle_detector.create", new { }).GetProperty("handle").GetString()!;
+        var cell = new HandleCell(handle, true, "Fleet", new { warnings = 5 });
+        var error = Check.Throws<IshException>(() => cell.Member<IReadOnlyList<Warning>?>("warnings"), "a bad member");
+        Check.Equal("decode_failed", error.Code, "code");
+        cell.Close();
+    }
+
+    [Test]
+    public static void AnAsyncLambdaOnACallbackThatReturnsNothingIsRefused()
+    {
+        var calls = new int[1];
+        var error = Check.Throws<IshException>(() => new Agent(modelHandler: HostModel(calls)).Run("hello", onEvent: async _ => await Task.Yield()), "async void event handler");
+        Check.That(error.Code == "invalid_argument" && error.Message.Contains("await foreach"), error.Message);
+        Action callback = async () => await Task.Yield();
+        var listener = Check.Throws<IshException>(() => new Cancellation().OnCancel(callback), "async void cancel callback");
+        Check.That(listener.Message.Contains("not async"), listener.Message);
+        Check.Equal(0, calls[0], "the model was not called");
+    }
+
+    [Test]
+    public static void AnUnencodableAgentRequestNeverCallsTheModel()
+    {
+        var calls = new int[1];
+        Check.Throws<Exception>(() => new Agent(modelHandler: HostModel(calls)).Run("hello", modelConfig: (Action)(() => { })), "unencodable request");
+        Check.Equal(0, calls[0], "the model was not called");
+    }
+
     private static T Host<T>(string json) => JsonSerializer.Deserialize<T>(json)!;
 
     private static Func<HostModelRequest, ModelChunks, ModelResponse> HostModel(int[] calls) => (request, _) =>
@@ -299,12 +329,10 @@ public static class SdkTests
     }
 
     [Test]
-    public static void ACodeOutsideTheCatalogueIsTheCataloguesMalformedEnvelope()
+    public static void AnUnknownNativeErrorCodeIsUnclassified()
     {
-        var unknown = Check.Throws<NativeCallError>(() => ErrorTable.Raise<int>(ErrorTable.FromEnvelope(new Envelope { Error = "x", Code = "not_in_the_catalogue" }, null)), "unknown code");
-        Check.Equal("envelope_malformed", unknown.Code, "the catalogue's code");
-        var known = ErrorTable.FromEnvelope(new Envelope { Error = "x", Code = "invalid_argument" }, null);
-        Check.That(known.Code == "invalid_argument" && known.Message == "x", "a known code keeps its text");
+        var unknown = Check.Throws<IshException>(() => Ish.Harness.Runtime.OpenEnvelope("""{"ok":false,"error":"x","code":"not_in_the_catalogue"}"""), "unknown code");
+        Check.That(unknown.Code == "unclassified_error" && unknown.Message == "x", "normalized error");
     }
 
     [Test]
@@ -329,11 +357,12 @@ public static class SdkTests
     [Test]
     public static void ARequestsExtraIsSentAsTheExtraMemberAndRustRefusesACollision()
     {
-        var request = new Ish.Harness.Types.ScratchpadSetRequest { Key = "k", Extra = new() { ["value"] = Codec.Parse("2") } };
-        Check.That(Codec.Encode(request).Contains("\"extra\":{\"value\":2}"), "extra is one member, exactly as given");
-        using var pad = new Scratchpad();
-        var error = Check.Throws<InvalidArgumentError>(() => Core.Call<object>("scratchpad.set", new Dictionary<string, object?> { ["handle"] = pad.Handle(), ["key"] = "k", ["value"] = 1, ["extra"] = new Dictionary<string, object?> { ["value"] = 2 } }), "collision");
-        Check.That(error.Message.Contains("value"), "Rust names the key");
+        var step = new Ish.Harness.Types.PlanStepUpdate { Id = "s1", Title = "t", Extra = new() { ["caller_member"] = Codec.Parse("2") } };
+        Check.That(Codec.Encode(step).Contains("\"extra\":{\"caller_member\":2}"), "extra is one member, exactly as given");
+        using var plan = new Plan();
+        plan.UpdateSteps(new[] { step });
+        var error = Check.Throws<InvalidArgumentError>(() => plan.UpdateSteps(new[] { step with { Extra = new() { ["title"] = Codec.Parse("2") } } }), "collision");
+        Check.That(error.Message.Contains("title"), "Rust names the key");
     }
 
     [Test]
@@ -385,5 +414,14 @@ public static class SdkTests
         using var blobs = new BlobTable();
         var reference = blobs.Store("", data: [1, 2, 3, 255]).Reference;
         Check.That(blobs.Get(reference!).Data!.SequenceEqual(new byte[] { 1, 2, 3, 255 }), "the bytes round-trip as byte[]");
+    }
+
+    [Test]
+    public static void NulInLoadedNativeArgumentUsesCatalogueError()
+    {
+        Ish.Harness.Native.Library.Load();
+        var error = Check.Throws<IshException>(() => Ish.Harness.Runtime.NativeCall("bad\0name", "{}"), "NUL");
+        Check.Equal("nul_byte", error.Code, "code");
+        Check.Equal(Ish.Harness.Errors.HostErrors.Make("nul_byte", null).Message, error.Message, "message");
     }
 }

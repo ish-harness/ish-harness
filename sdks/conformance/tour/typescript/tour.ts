@@ -134,7 +134,7 @@ if (paused.status !== "pending_approval" || paused.snapshot_id === undefined) th
 workflow.approve(paused.snapshot_id);
 persistence.saveSnapshot("snapshot-1", { snapshot_id: "snapshot-1", status: "pending_approval",
   pending_actions: [{ id: "call-1", name: "delete_files", arguments: { path: "/tmp/demo" } }] });
-render(new ApprovalSession(persistence, "snapshot-1").inspect().blocked);
+render(new ApprovalSession(persistence, "snapshot-1", true).inspect().blocked);
 new SideEffect(persistence).execute("intent-1", "step-1", "send_email", "stable_idempotency", () => ({ sent: true }));
 const fleet = new Fleet([new Subagent("researcher", "Researches a topic.", research)]);
 render(fleet.launch("researcher", "Rust FFI"));
@@ -162,9 +162,9 @@ render(Trace.parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"));
 const serve = new Tool("run", "Run the agent on a prompt.", "prompt: string", (args: Record<string, unknown>) => agent.run(String(args.prompt)).content);
 render(new HttpServer([serve]).start());
 render(new ControlPlaneServer({ port: 8787 }).status());
-render(Evaluation.evaluateCase({ input: "2+2", expected_output_contains: "4" }, "4"));
+render(Evaluation.evaluateCase({ input: "2+2", expected_output_contains: "4" }, { content: "4" }));
 const run: EvalRun = Evaluation.prepareRun([{ input: "2+2", expected_output_contains: "4" }]);
-run.recordCase("4");
+run.recordCase({ content: "4" });
 render(run.finish());
 const question: types.DecisionQuestion = { type: "choice", name: "intent", instructions: "Pick the intent.", choices: ["refund", "question"] };
 render(Decisions.decide("I want a refund.", [question]));
@@ -176,7 +176,7 @@ const deleteFiles = new Tool("delete_files", "Delete files.", "path: string", ()
 try {
   new Agent({ model: "openai:gpt-4o", tools: [deleteFiles] }).run("Delete the files in /tmp/demo.");
 } catch (error) {
-  if (error instanceof errors.ApprovalRequiredError) render(`needs approval: ${error.details.reason}`);
+  if (error instanceof errors.ApprovalRequiredError && error.details) render(`needs approval: ${error.details.reason}`);
 } finally {
   cancellation.cancel();
 }

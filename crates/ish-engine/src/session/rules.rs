@@ -18,6 +18,7 @@
 
 mod wire;
 
+use crate::request_members::unknown_option;
 use crate::settings::file::looks_like_a_credential;
 use ish_caps::command_rule::{self, shown, CommandRule, CommandScope, Match};
 use ish_caps::workspace::{FolderSet, Located, Removal};
@@ -151,11 +152,12 @@ impl Rule {
             RuleSource::Session => {}
         }
         known.extend(["kind", "effect"]);
-        if map.keys().any(|key| !known.contains(&key.as_str())) {
-            return Err(format!(
-                "unknown key; a rule of this kind has {}",
-                known.join(", ")
-            ));
+        if let Some(unknown) = map.keys().find(|key| !known.contains(&key.as_str())) {
+            // a session's rules are a request; a settings file keeps the words of a file
+            return Err(match source {
+                RuleSource::Session => unknown_option(unknown, &known),
+                _ => format!("unknown key; a rule of this kind has {}", known.join(", ")),
+            });
         }
         let effect = match map.get("effect").and_then(Value::as_str) {
             Some("allow") => Effect::Allow,
@@ -497,8 +499,8 @@ impl Call {
             "glob" => {
                 let path = argument_path(arguments).unwrap_or_else(|| ".".into());
                 let pattern = argument_pattern(arguments).unwrap_or_default();
-                let folder = ish_data_plane::permissions::glob_folder(&pattern);
-                Target::Path(Path::new(&path).join(folder).to_string_lossy().into_owned())
+                let split = ish_data_plane::permissions::split_glob(&pattern);
+                Target::Path(split.judged(&path))
             }
             _ => Target::Other,
         };
@@ -665,6 +667,43 @@ pub(crate) fn restricts_by_name(rule: &Rule, call: &Call) -> Option<Match> {
     })
 }
 
+/// What an asking or rejecting rule's path stands for: itself, and elsewhere than on Windows, where `\` is a
+/// character of a name, also the `/` form of one written with it (on Windows, say), so that the rule does not lose
+/// its effect. An allowing rule holds for the name only.
+fn restricted_paths(path: &str, windows: bool) -> Vec<String> {
+    let mut readings = vec![path.to_string()];
+    if !windows && path.contains('\\') {
+        readings.push(path.replace('\\', "/"));
+    }
+    readings
+}
+
+/// Whether `target`, a full path of Windows on any drive, is what `path` names: a path of an asking or rejecting
+/// rule written from the root with no drive, which is about every drive (resolved from the session's folders it
+/// would only be about theirs). `removes`: what is removed takes all in it along.
+fn on_any_drive(target: &str, path: &str, removes: bool) -> bool {
+    fn names(path: &str) -> Vec<String> {
+        path.split('/')
+            .filter(|name| !matches!(*name, "" | "."))
+            .map(str::to_lowercase)
+            .collect()
+    }
+    let (target, path) = (target.replace('\\', "/"), path.replace('\\', "/"));
+    let target = target.strip_prefix("//?/").unwrap_or(&target);
+    let drive = target
+        .as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_alphabetic);
+    let Some(rest) = target.get(2..).filter(|_| drive && &target[1..2] == ":") else {
+        return false;
+    };
+    if !path.starts_with('/') || path.starts_with("//") {
+        return false;
+    }
+    let (target, wanted) = (names(rest), names(&path));
+    target.starts_with(&wanted) || removes && wanted.starts_with(&target)
+}
+
 /// Whether an asking or rejecting rule is about the call, in whatever folder it is made.
 pub(crate) fn restricts(rule: &Rule, call: &Call, place: &Place<'_>) -> Match {
     if let Some(found) = restricts_by_name(rule, call) {
@@ -704,9 +743,25 @@ pub(crate) fn restricts(rule: &Rule, call: &Call, place: &Place<'_>) -> Match {
                 Some(folder) => vec![folder],
                 None => place.folders.iter().map(|folder| folder.path()).collect(),
             };
+            // A folder written with `\` is read both ways too, where the other one is a folder's full path.
+            let bases = bases.into_iter().flat_map(|base| {
+                restricted_paths(&base.to_string_lossy(), cfg!(windows))
+                    .into_iter()
+                    .skip(1)
+                    .map(PathBuf::from)
+                    .filter(|other| other.is_absolute())
+                    .chain([base.to_path_buf()])
+            });
+            let paths = restricted_paths(path, cfg!(windows));
+            let elsewhere =
+                |target: &PathBuf| on_any_drive(&target.to_string_lossy(), path, removes);
+            if cfg!(windows) && targets.iter().any(elsewhere) {
+                return Match::Yes;
+            }
             let mut found = Match::No;
-            for base in bases {
-                match place.folders.resolve(base, path) {
+            for (base, path) in bases.flat_map(|base| paths.iter().map(move |p| (base.clone(), p)))
+            {
+                match place.folders.resolve(&base, path) {
                     Ok(wanted) if about(&wanted) => return Match::Yes,
                     Ok(_) => {}
                     Err(_) => found = Match::Unknown,
@@ -925,6 +980,35 @@ pub(crate) fn offer(rules: &[Rule], call: &Call, place: &Place<'_>) -> Option<Of
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_rejecting_path_from_the_root_is_about_every_drive_of_windows() {
+        for target in [
+            r"C:\etc\hosts",
+            r"d:\ETC\hosts",
+            r"\\?\E:\etc",
+            "C:/etc/a/b",
+        ] {
+            assert!(super::on_any_drive(target, "/etc", false), "{target}");
+            assert!(super::on_any_drive(target, r"\etc", false), "{target}");
+            assert!(super::on_any_drive(target, "/", false), "{target}");
+        }
+        for target in [
+            r"C:\etcetera",
+            r"C:\work\etc",
+            r"\\server\share\etc",
+            "/etc",
+            "",
+        ] {
+            assert!(!super::on_any_drive(target, "/etc", false), "{target}");
+        }
+        for path in ["etc", "C:/etc", r"\\server\share"] {
+            assert!(!super::on_any_drive(r"C:\etc", path, false), "{path}");
+        }
+        // What is removed takes what it holds along.
+        assert!(super::on_any_drive(r"D:\etc", "/etc/hosts", true));
+        assert!(!super::on_any_drive(r"D:\etc", "/etc/hosts", false));
+    }
+
     use super::*;
 
     #[test]
@@ -1017,10 +1101,34 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_restricting_path_with_a_backslash_has_both_readings() {
+        assert_eq!(
+            restricted_paths(r"src\a", false),
+            [r"src\a".to_string(), "src/a".to_string()]
+        );
+        assert_eq!(restricted_paths(r"src\a", true), [r"src\a"]);
+        assert_eq!(restricted_paths("src/a", false), ["src/a"]);
+    }
+
     /// An absolute path of this system.
     fn absolute(name: &str) -> String {
         let root = if cfg!(windows) { r"C:\" } else { "/" };
         format!("{root}{name}")
+    }
+
+    /// A session's rule is a request: its stray member is named as any other. A file's keeps the file's words.
+    #[test]
+    fn a_member_a_rule_does_not_have_is_named_for_a_session_and_not_for_a_file() {
+        let value = json!({"kind": "tool", "tool": "fetch_page", "effect": "ask", "efect": "ask"});
+        assert_eq!(
+            Rule::from_json(&value, RuleSource::Session).unwrap_err(),
+            "unknown option 'efect'; options are [effect, kind, tool]"
+        );
+        assert_eq!(
+            Rule::from_json(&value, RuleSource::User).unwrap_err(),
+            "unknown key; a rule of this kind has tool, kind, effect"
+        );
     }
 
     #[test]

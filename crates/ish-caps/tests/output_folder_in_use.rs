@@ -1,6 +1,9 @@
 //! Output folders left behind are removed by a later process, and one a background job still writes to is not:
 //! each step runs in a process of its own (this test program again), with a temporary folder of the test's own.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_caps::{LocalSandbox, ToolSelection};
 use serde_json::json;
 use std::path::{Path, PathBuf};

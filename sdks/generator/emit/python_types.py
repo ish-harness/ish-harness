@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import keyword
 
-from python_util import comment, constant_name, docstring, ident
+from python_util import comment, constant_name, docstring, ident, snake_words
 
 FUNCTIONS = {
     "tool": "Callable[[dict[str, Any], Cancellation], Any]",
@@ -41,32 +41,27 @@ def plain_key(key: str) -> bool:
 REDACTED = '''import dataclasses as _dataclasses
 
 
-def _redacted(value: object, pairs: bool) -> object:
-    """A secret member as debug text shows it: Rust's answer (`ish_ffi_union_variant`). Only a member that is a list of name-value pairs
-    (`pairs`) shows their names."""
+def _redacted_repr(value: object, secret: tuple[str, ...], pairs: tuple[str, ...] = ()) -> str:
     from . import _kernel, _ops
 
-    try:
-        return _kernel.native_union_answer("DebugText" if pairs else "DebugValues", value)["shown"]
-    except Exception:  # debug text never fails: a value that cannot be sent is hidden whole
-        return _ops.DEBUG_PLACEHOLDER
+    def fact(field: Any) -> dict[str, Any]:
+        if field.name not in secret: return {"key": field.name, "repr": repr(getattr(value, field.name))}
+        try: return {"key": field.name, "value": _kernel.wire(getattr(value, field.name))}
+        except Exception: return {"key": field.name, "unavailable": True}
 
-
-def _redacted_member(value: object, name: str, secret: tuple[str, ...], pairs: tuple[str, ...]) -> str:
-    item = getattr(value, name)
-    return f"{name}={(_redacted(item, name in pairs) if name in secret else item)!r}"
-
-
-def _redacted_repr(value: object, secret: tuple[str, ...], pairs: tuple[str, ...] = ()) -> str:
-    members = ", ".join(_redacted_member(value, field.name, secret, pairs) for field in _dataclasses.fields(value))
-    return f"{type(value).__qualname__}({members})"
+    with _kernel.unheard():
+        plan = _kernel.native_union_answer("DebugObject", {"class": type(value).__qualname__,
+            "members": [fact(field) for field in _dataclasses.fields(value)],
+            "secret": secret, "pairs": pairs, "dropped": [], "nested": []})
+        return plan["text"]
+    return _ops.DEBUG_PLACEHOLDER
 
 
 '''
 
 OPEN = '''
 class _Open:
-    """The answers that keep the members this SDK version does not know (hidden: they are written back as Rust sent them)."""'''
+    """The types that keep the names they lack (hidden: they are written back beside the members)."""'''
 
 
 class TypesMixin:
@@ -289,7 +284,7 @@ class TypesMixin:
     # ---- dataclasses (answers) ----
     def record_py(self, t: dict, base: str | None, guard: dict | None = None) -> str:
         n = t["name"]
-        opens = t.get("extra") == "keep"
+        opens = t.get("extra") in ("keep", "send")
         bases = ", ".join((["_Open"] if opens else []) + ([base] if base else []))
         lines = [f"\n\n@dataclass(kw_only=True)\nclass {n}{f'({bases})' if bases else ''}:\n", docstring(t["doc"] or f"The {n} value.", "    "), "\n"]
         ordered = sorted((f for f in t["fields"] if not f.get("filled")), key=lambda f: not f["required"])
@@ -318,5 +313,5 @@ class TypesMixin:
             lines.append("    pass\n")
         if t.get("string_shorthand"):
             member = t["string_shorthand"]
-            lines.append(f"\n    @classmethod\n    def from_{member}(cls, value: str) -> {n}:\n        \"\"\"The {n} that the string {member} stands for.\"\"\"\n        return cls({member}=value)\n")
+            lines.append(f"    #: The options the constructor takes, asked of Rust when it is given another.\n    _options_kind: ClassVar[str] = {json.dumps(snake_words(n))}\n\n    @classmethod\n    def from_{member}(cls, value: str) -> {n}:\n        \"\"\"The {n} that the string {member} stands for.\"\"\"\n        return cls({member}=value)\n")
         return "".join(lines)

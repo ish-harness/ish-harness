@@ -522,6 +522,10 @@ async fn two_senders_at_the_same_instant_each_get_their_own_turn() {
     for _ in 0..20 {
         let model = Script::play(vec![says("one"), says("two")]);
         let world = World::new(&model, RunnerConfig::default());
+        world
+            .factory
+            .name_sender
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         let session = world.session().await;
         let start = Arc::new(tokio::sync::Barrier::new(2));
         let send = |who: &'static str| {
@@ -543,13 +547,24 @@ async fn two_senders_at_the_same_instant_each_get_their_own_turn() {
             .map(|e| e.payload["message_id"].as_str().unwrap())
             .collect();
         assert!(ran == ["ann", "bob"] || ran == ["bob", "ann"], "{ran:?}");
-        // (A sender not seen before is built for once more, to know what to hide.)
-        let mut built = world.factory.origins.lock().clone();
-        built.dedup();
-        let last = json!({"who": ran[1]});
-        assert_eq!(built.last().unwrap().as_ref(), Some(&last));
-        for (who, start) in ran.iter().zip(&starts) {
-            assert!(start.payload.to_string().contains(who));
+        // the request of each turn is from the agent built for its own sender, in the order of the turns
+        let requests = model.histories();
+        assert_eq!(requests.len(), 2);
+        let told: Vec<Vec<String>> = model
+            .tool_lists()
+            .into_iter()
+            .map(|tools| {
+                tools
+                    .iter()
+                    .filter_map(|tool| tool.strip_prefix("sent_by_").map(String::from))
+                    .collect()
+            })
+            .collect();
+        assert_eq!(told, [[ran[0]], [ran[1]]], "{ran:?}");
+        // the conversation keeps the system prompt it began with
+        for request in &requests {
+            let prompt = format!("You are here, sent by {}.", ran[0]);
+            assert!(request.contains(&prompt), "{request}");
         }
         assert_eq!(shape(&session.history()).len(), 4);
     }

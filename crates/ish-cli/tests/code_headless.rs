@@ -8,6 +8,9 @@ use std::io::Write;
 use std::process::Stdio;
 use support::*;
 
+/// A one-pixel PNG.
+const PIXEL_PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89\0\0\0\rIDATx\xdac\xfc\xcf\xc0P\x0f\0\x04\x85\x01\x80\x84\xa9\x8c!\0\0\0\0IEND\xaeB`\x82";
+
 fn base_args<'a>(stub: &'a Stub, workspace: &'a Scratch) -> Vec<String> {
     vec![
         "code".into(),
@@ -58,6 +61,35 @@ fn normal_run_exits_0_and_prints_one_json_line() {
         requests[0].header("authorization"),
         Some("Bearer stub-secret")
     );
+}
+
+/// A run has no turn limit unless one is asked for: one of 60 turns ends like any other.
+#[test]
+fn a_run_of_60_turns_ends_normally() {
+    let mut replies: Vec<Reply> = (0..59)
+        .map(|turn| Reply::Tool {
+            name: "bash".into(),
+            args: json!({"command": format!("echo turn-{turn}")}),
+        })
+        .collect();
+    replies.push(Reply::Text("done after all of them".into()));
+    let stub = Stub::start(replies);
+    let dir = Scratch::new("long");
+    let mut args = base_args(&stub, &dir);
+    args.extend(["--output-format".into(), "json".into()]);
+    let output = ish(&dir.0).args(args).output().unwrap();
+    assert_eq!(status(&output), 0, "{}", text(&output.stderr));
+    let result: Value = serde_json::from_str(text(&output.stdout).trim()).unwrap();
+    assert_eq!(result["answer"], "done after all of them", "{result}");
+    assert_eq!(result["stop_reason"], "end_turn", "{result}");
+    assert_eq!(result["turns"], 60, "{result}");
+    assert_eq!(result["tool_calls"], 59, "{result}");
+    let requests = stub.requests();
+    assert_eq!(requests.len(), 60);
+    // The last request holds what the last command printed.
+    assert!(requests[59].body["messages"]
+        .to_string()
+        .contains("turn-58"));
 }
 
 #[test]
@@ -205,30 +237,60 @@ fn task_file_dash_reads_the_task_from_stdin_and_mentions_are_not_expanded() {
 #[test]
 fn flags_and_variables_reach_the_request_bytes_and_the_flag_wins() {
     let dir = Scratch::new("config");
-    // Variables only.
-    let stub = Stub::start(vec![Reply::Text("ok".into())]);
-    let output = ish(&dir.0)
-        .args([
-            "code",
-            "run",
-            "x",
-            "--workspace",
-            &dir.path("ws").to_string_lossy(),
-            "--output-format",
-            "json",
+    // Variables only. The model reads an image, so that the request after it shows what `ISH_IMAGES` does: a model ish
+    // does not know is sent none unless that says so.
+    std::fs::create_dir_all(dir.path("ws")).unwrap();
+    std::fs::write(dir.path("ws/dot.png"), PIXEL_PNG).unwrap();
+    let looks = || {
+        Stub::start(vec![
+            Reply::Tool {
+                name: "read".into(),
+                args: json!({"path": "dot.png"}),
+            },
+            Reply::Text("ok".into()),
         ])
-        .env("ISH_MODEL", "env-model")
-        .env("ISH_BASE_URL", &stub.base_url)
-        .env("ISH_API_KEY_ENV", "OTHER_KEY")
-        .env("OTHER_KEY", "other-secret")
-        .env("ISH_PROVIDER_API", "chat-completions")
-        .env("ISH_EFFORT", "high")
-        .env("ISH_MAX_OUTPUT_TOKENS", "777")
-        .env("ISH_CONTEXT_WINDOW", "50000")
-        .env("ISH_IMAGES", "off")
+    };
+    let variables = |stub: &Stub| {
+        let mut command = ish(&dir.0);
+        command
+            .args([
+                "code",
+                "run",
+                "x",
+                "--workspace",
+                &dir.path("ws").to_string_lossy(),
+                "--output-format",
+                "json",
+            ])
+            .env("ISH_MODEL", "env-model")
+            .env("ISH_BASE_URL", &stub.base_url)
+            .env("ISH_API_KEY_ENV", "OTHER_KEY")
+            .env("OTHER_KEY", "other-secret")
+            .env("ISH_PROVIDER_API", "chat-completions")
+            .env("ISH_EFFORT", "high")
+            .env("ISH_MAX_OUTPUT_TOKENS", "777");
+        command
+    };
+    let stub = looks();
+    let output = variables(&stub)
+        .env("ISH_CONTEXT_WINDOW", "8000")
+        .env("ISH_IMAGES", "on")
         .output()
         .unwrap();
     assert_eq!(status(&output), 0, "{}", text(&output.stderr));
+    let shown = stub.requests()[1].body["messages"].to_string();
+    assert!(shown.contains("image_url"), "{shown}");
+    // `ISH_CONTEXT_WINDOW`: the run works by that window, and says that it is a small one.
+    let warnings = |output: &std::process::Output| {
+        let result: Value = serde_json::from_str(text(&output.stdout).trim()).unwrap();
+        result["warnings"].clone()
+    };
+    let said = warnings(&output);
+    assert_eq!(said[0]["code"], "small_window", "{said}");
+    assert!(
+        said[0]["message"].as_str().unwrap().contains("8000 tokens"),
+        "{said}"
+    );
     let request = &stub.requests()[0];
     assert_eq!(request.body["model"], "env-model");
     assert_eq!(request.header("authorization"), Some("Bearer other-secret"));
@@ -238,6 +300,17 @@ fn flags_and_variables_reach_the_request_bytes_and_the_flag_wins() {
         .get("max_completion_tokens")
         .or_else(|| request.body.get("max_tokens"));
     assert_eq!(limit, Some(&json!(777)), "{}", request.body);
+    // Without `ISH_IMAGES` the model is told that there is an image it was not shown.
+    let stub = looks();
+    let output = variables(&stub).output().unwrap();
+    assert_eq!(status(&output), 0, "{}", text(&output.stderr));
+    let shown = stub.requests()[1].body["messages"].to_string();
+    assert!(
+        shown.contains("[image not shown: this model takes no images"),
+        "{shown}"
+    );
+    assert!(!shown.contains("image_url"), "{shown}");
+    assert_eq!(warnings(&output), json!([]));
     // Flags over variables.
     let stub = Stub::start(vec![Reply::Text("ok".into())]);
     let output = ish(&dir.0)
@@ -269,6 +342,119 @@ fn flags_and_variables_reach_the_request_bytes_and_the_flag_wins() {
     assert_eq!(request.body["model"], "flag-model");
     assert_eq!(request.body["reasoning_effort"], "low");
     assert_eq!(request.header("authorization"), Some("Bearer stub-secret"));
+}
+
+/// The reply limit of a Chat Completions request.
+fn reply_limit(body: &Value) -> Option<&Value> {
+    body.get("max_completion_tokens")
+        .or_else(|| body.get("max_tokens"))
+}
+
+#[test]
+fn each_provider_api_reaches_its_endpoint_by_flag_and_by_variable() {
+    let dir = Scratch::new("wire");
+    std::fs::create_dir_all(dir.path("ws")).unwrap();
+    for (api, endpoint, limit_at) in [
+        ("responses", "/responses", "/max_output_tokens"),
+        (
+            "gemini",
+            "GenerateContent",
+            "/generationConfig/maxOutputTokens",
+        ),
+    ] {
+        for by_flag in [true, false] {
+            // The stub speaks Chat Completions only: it refuses the request, which it has recorded.
+            let stub = Stub::start(vec![Reply::Status(400, "{}".into())]);
+            let mut args = base_args(&stub, &dir);
+            args.extend(["--max-output-tokens".into(), "321".into()]);
+            let mut command = ish(&dir.0);
+            if by_flag {
+                args.extend(["--provider-api".into(), api.into()]);
+                command.env("ISH_PROVIDER_API", "chat-completions");
+            } else {
+                command.env("ISH_PROVIDER_API", api);
+            }
+            let output = command.args(args).output().unwrap();
+            assert_ne!(status(&output), 0, "{api}");
+            let requests = stub.requests();
+            let request = &requests[0];
+            assert!(
+                request.path.contains(endpoint),
+                "{api}, by flag {by_flag}: {}",
+                request.path
+            );
+            assert_eq!(
+                request.body.pointer(limit_at),
+                Some(&json!(321)),
+                "{api}: {}",
+                request.body
+            );
+            assert!(
+                request.body.get("messages").is_none(),
+                "{api}: {}",
+                request.body
+            );
+        }
+    }
+}
+
+#[test]
+fn the_limit_window_and_image_flags_of_a_run_reach_the_request_over_their_variables() {
+    let dir = Scratch::new("limits");
+    std::fs::create_dir_all(dir.path("ws")).unwrap();
+    std::fs::write(dir.path("ws/dot.png"), PIXEL_PNG).unwrap();
+    let run = |flags: &[&str], variables: &[(&str, &str)]| {
+        let stub = Stub::start(vec![
+            Reply::Tool {
+                name: "read".into(),
+                args: json!({"path": "dot.png"}),
+            },
+            Reply::Text("ok".into()),
+        ]);
+        let mut args = base_args(&stub, &dir);
+        args.extend(flags.iter().map(|flag| flag.to_string()));
+        let output = ish(&dir.0)
+            .envs(variables.iter().copied())
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(status(&output), 0, "{}", text(&output.stderr));
+        stub.requests()
+    };
+    let requests = run(
+        &["--max-output-tokens", "555", "--images", "on"],
+        &[("ISH_MAX_OUTPUT_TOKENS", "777"), ("ISH_IMAGES", "off")],
+    );
+    assert_eq!(reply_limit(&requests[0].body), Some(&json!(555)));
+    let shown = requests[1].body["messages"].to_string();
+    assert!(shown.contains("image_url"), "{shown}");
+    // A first request asks for a quarter of the window at most.
+    let requests = run(
+        &[
+            "--max-output-tokens",
+            "5000",
+            "--context-window",
+            "8000",
+            "--images",
+            "off",
+        ],
+        &[("ISH_CONTEXT_WINDOW", "64000"), ("ISH_IMAGES", "on")],
+    );
+    assert_eq!(reply_limit(&requests[0].body), Some(&json!(2000)));
+    let shown = requests[1].body["messages"].to_string();
+    assert!(!shown.contains("image_url"), "{shown}");
+}
+
+#[test]
+fn a_context_window_with_no_room_for_a_reply_is_a_configuration_error() {
+    let (output, stub, _dir) = json_run(&["--context-window", "3"]);
+    assert_eq!(status(&output), 2, "{}", text(&output.stderr));
+    let said = text(&output.stderr) + &text(&output.stdout);
+    assert!(
+        said.contains("--context-window must be at least 4"),
+        "{said}"
+    );
+    assert!(stub.requests().is_empty());
 }
 
 #[test]
@@ -325,6 +511,27 @@ fn config_dir_set_reads_nothing_from_home() {
         .to_string()
         .contains("HOME-INSTRUCTIONS-MARKER"));
     assert!(config.exists());
+}
+
+/// A secret reference that ish never gave out is not turned into anything: the run stops at the call, and the failure is
+/// neither the configuration's nor the provider's.
+#[test]
+fn exit_1_when_the_run_fails_on_a_call_it_refuses_to_make() {
+    let stub = Stub::start(vec![Reply::Tool {
+        name: "bash".into(),
+        args: json!({"command": "echo [SECRET:0a1b2c] > ran"}),
+    }]);
+    let dir = Scratch::new("run-failed");
+    let mut args = base_args(&stub, &dir);
+    args.extend(["--output-format".into(), "json".into()]);
+    let output = ish(&dir.0).args(args).output().unwrap();
+    assert_eq!(status(&output), 1, "{}", text(&output.stderr));
+    let result: Value = serde_json::from_str(text(&output.stdout).trim()).unwrap();
+    assert_eq!(result["error"]["code"], "tool_error", "{result}");
+    assert_eq!(result["stop_reason"], "tool_error");
+    assert_eq!(result["exit_status"], 1);
+    assert_eq!(stub.requests().len(), 1);
+    assert!(!dir.path("ws/ran").exists());
 }
 
 #[test]
@@ -550,10 +757,6 @@ fn a_second_signal_exits_at_once_with_130() {
 }
 
 #[test]
-// NOT RUN ON THIS BRANCH: it needs the core to stop the command of a cancelled `bash` call,
-// which the base of this branch does not do (the command runs on until its timeout). The
-// run no longer stops it itself. Remove this attribute when the core change is merged:
-// the test must pass unchanged.
 fn an_interrupt_ends_the_command_the_run_was_waiting_for() {
     // The command appends a line every tenth of a second for as long as it lives.
     let stub = Stub::start(vec![Reply::Tool {
@@ -617,6 +820,70 @@ fn trajectory_flag_and_variable_write_an_atif_file_with_the_calls() {
             .contains("a\u{2028}b"));
         assert_eq!(steps.last().unwrap()["message"], "finished");
         assert_eq!(doc["final_metrics"]["total_steps"], steps.len());
+    }
+}
+
+/// Output that is not UTF-8 is read as text with U+FFFD, and the file the step names keeps the bytes the command
+/// printed.
+#[test]
+fn a_tool_output_that_is_not_utf_8_is_text_in_the_trajectory_and_bytes_in_its_file() {
+    let stub = Stub::start(vec![
+        Reply::Tool {
+            name: "bash".into(),
+            args: json!({"command": "printf 'a\\377b\\342\\202c'"}),
+        },
+        Reply::Text("finished".into()),
+    ]);
+    let dir = Scratch::new("atif-bytes");
+    let path = dir.path("t.json");
+    let mut args = base_args(&stub, &dir);
+    args.extend(["--trajectory".into(), path.to_string_lossy().into_owned()]);
+    let output = ish(&dir.0).args(args).output().unwrap();
+    assert_eq!(status(&output), 0, "{}", text(&output.stderr));
+    let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let call_step = doc["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s.get("tool_calls").is_some())
+        .expect("a step with the call");
+    assert_eq!(
+        call_step["observation"]["results"][0]["content"],
+        "a\u{fffd}b\u{fffd}c"
+    );
+    let stored = call_step["extra"]["raw_output_path"].as_str().unwrap();
+    assert_eq!(std::fs::read(stored).unwrap(), b"a\xffb\xe2\x82c");
+}
+
+#[test]
+fn log_dir_and_trajectory_come_from_their_variables_and_the_flags_win() {
+    for flags_too in [false, true] {
+        let stub = Stub::start(vec![Reply::Text("all done".into())]);
+        let dir = Scratch::new("variables");
+        let (env_logs, env_file) = (dir.path("env-logs"), dir.path("env.json"));
+        let (flag_logs, flag_file) = (dir.path("flag-logs"), dir.path("flag.json"));
+        let mut args = base_args(&stub, &dir);
+        if flags_too {
+            for (flag, path) in [("--log-dir", &flag_logs), ("--trajectory", &flag_file)] {
+                args.extend([flag.to_string(), path.to_string_lossy().into_owned()]);
+            }
+        }
+        let output = ish(&dir.0)
+            .env("ISH_LOG_DIR", &env_logs)
+            .env("ISH_TRAJECTORY", &env_file)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(status(&output), 0, "{}", text(&output.stderr));
+        let (logs, file, other_logs, other_file) = match flags_too {
+            false => (&env_logs, &env_file, &flag_logs, &flag_file),
+            true => (&flag_logs, &flag_file, &env_logs, &env_file),
+        };
+        assert!(logs.join("result.json").exists(), "flags: {flags_too}");
+        assert!(logs.join("ish-code.log").exists(), "flags: {flags_too}");
+        assert!(file.exists(), "flags: {flags_too}");
+        assert!(!other_logs.exists(), "flags: {flags_too}");
+        assert!(!other_file.exists(), "flags: {flags_too}");
     }
 }
 
@@ -699,7 +966,7 @@ fn settings_record_matches_the_request_and_cites_file_and_line() {
             "--effort".into(),
             "medium".into(),
             "--max-output-tokens".into(),
-            "999".into(),
+            "20000".into(),
             "--context-window".into(),
             "64000".into(),
         ]);
@@ -737,8 +1004,11 @@ fn settings_record_matches_the_request_and_cites_file_and_line() {
     );
     assert_eq!(request.tool_names(), ["bash", "edit", "read", "write"]);
     assert_eq!(get("effort")["value"], request.body["reasoning_effort"]);
-    assert_eq!(get("max_output_tokens")["value"]["value"], 999);
-    assert_eq!(get("context_window")["value"]["value"], 64000);
+    // A first request asks for the limit, but for a quarter of the window at most.
+    let limit = get("max_output_tokens")["value"]["value"].as_u64().unwrap();
+    let window = get("context_window")["value"]["value"].as_u64().unwrap();
+    assert!(window / 4 < limit, "{limit} of {window}");
+    assert_eq!(reply_limit(&request.body), Some(&json!(window / 4)));
     assert_eq!(get("wire_api")["value"], "chat-completions");
     assert_eq!(get("model")["value"]["id"], request.body["model"]);
     let system = request.body["messages"][0]["content"].as_str().unwrap();
@@ -790,6 +1060,35 @@ fn settings_record_matches_the_request_and_cites_file_and_line() {
         unresolved.is_empty(),
         "entries without a source: {unresolved:?}"
     );
+}
+
+/// A container is part of the record, asked for by the flag or by the variable: settings starts none, so it needs no
+/// engine.
+#[test]
+fn settings_record_shows_the_container_that_was_asked_for() {
+    let dir = Scratch::new("settings-container");
+    let ws = dir.path("ws").to_string_lossy().into_owned();
+    for mode in ["container", "container_network"] {
+        for (by_flag, image) in [(true, "node:22"), (false, "python:3.13")] {
+            let mut cmd = ish(&dir.0);
+            cmd.env("PATH", "")
+                .args(["code", "settings", "--workspace", &ws]);
+            if by_flag {
+                cmd.args(["--sandbox", mode, "--sandbox-image", image]);
+            } else {
+                cmd.env("ISH_SANDBOX", mode).env("ISH_SANDBOX_IMAGE", image);
+            }
+            let output = cmd.output().unwrap();
+            assert_eq!(status(&output), 0, "{}", text(&output.stderr));
+            let record: Value = serde_json::from_slice(&output.stdout).unwrap();
+            let settings = record["settings"].as_array().unwrap();
+            let sandbox = settings.iter().find(|e| e["name"] == "sandbox").unwrap();
+            assert_eq!(
+                sandbox["value"],
+                json!({"mode": mode, "image": image, "enforced": true})
+            );
+        }
+    }
 }
 
 #[test]
@@ -880,15 +1179,12 @@ fn trajectory_nests_a_subagent_and_keeps_a_one_megabyte_result_whole() {
     let content = bash_step["observation"]["results"][0]["content"]
         .as_str()
         .unwrap();
-    assert!(
-        content.len() >= 1_000_000,
-        "result is {} bytes",
-        content.len()
-    );
+    let printed = "x".repeat(1_000_000);
+    assert!(content.contains(&printed), "{} bytes", content.len());
     let raw = bash_step["extra"]["raw_output_path"]
         .as_str()
         .expect("raw_output_path");
-    assert!(std::path::Path::new(raw).exists(), "{raw}");
+    assert!(std::fs::read(raw).unwrap() == printed.as_bytes(), "{raw}");
     assert_eq!(steps.last().unwrap()["message"], "parent finished");
 }
 
@@ -1217,4 +1513,164 @@ fn a_service_answers_after_its_run_and_the_trajectories_of_finished_and_killed_r
     assert_eq!(steps[1]["tool_calls"][0]["function_name"], "bash", "{doc}");
     let result = steps[1]["observation"]["results"][0]["content"].to_string();
     assert!(result.contains("first step"), "{doc}");
+}
+
+/// `ish code serve-mcp` in the middle of a `run` call whose command never ends: the server, its input, the lines it
+/// writes and the file the command appends to.
+#[cfg(unix)]
+struct BusyMcp {
+    server: Ended,
+    stdin: Option<std::process::ChildStdin>,
+    replies: std::sync::mpsc::Receiver<Value>,
+    ticks: std::path::PathBuf,
+    _stub: Stub,
+    _dir: Scratch,
+}
+
+#[cfg(unix)]
+impl BusyMcp {
+    fn start(name: &str) -> BusyMcp {
+        use std::io::BufRead;
+        let stub = Stub::start(vec![Reply::Tool {
+            name: "bash".into(),
+            args: json!({"command": "while :; do echo tick >> ticks; sleep 0.1; done"}),
+        }]);
+        let dir = Scratch::new(name);
+        std::fs::create_dir_all(dir.path("ws")).unwrap();
+        let mut args = base_args(&stub, &dir);
+        args.drain(1..3);
+        args.insert(1, "serve-mcp".into());
+        let mut server = Ended(
+            interruptible(ish(&dir.0).args(args))
+                .stdin(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        let stdin = server.0.stdin.take();
+        let stdout = server.0.stdout.take().unwrap();
+        let (send, replies) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                let _ = send.send(serde_json::from_str(&line).unwrap());
+            }
+        });
+        let ticks = dir.path("ws").join("ticks");
+        let mut busy = BusyMcp {
+            server,
+            stdin,
+            replies,
+            ticks,
+            _stub: stub,
+            _dir: dir,
+        };
+        busy.send(json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+            "params":{"name":"run","arguments":{"prompt":"go"}}}));
+        wait_until("the command started", || busy.ticks.exists());
+        busy
+    }
+
+    fn send(&mut self, message: Value) {
+        writeln!(self.stdin.as_mut().unwrap(), "{message}").unwrap();
+    }
+
+    fn reply(&self) -> Value {
+        let wait = std::time::Duration::from_secs(60);
+        self.replies.recv_timeout(wait).expect("a reply")
+    }
+
+    fn exit_status(&mut self) -> Option<i32> {
+        let mut exit = None;
+        wait_until("the server ended", || {
+            exit = self.server.0.try_wait().unwrap();
+            exit.is_some()
+        });
+        exit.unwrap().code()
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn serve_mcp_ends_a_call_the_client_takes_back_and_goes_on() {
+    let mut busy = BusyMcp::start("mcp-cancel");
+    busy.send(json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}));
+    busy.send(json!({"jsonrpc":"2.0","id":2,"method":"ping"}));
+    // The call that was taken back is not answered.
+    assert_eq!(busy.reply()["id"], 2);
+    wait_until_it_stops_growing(&busy.ticks);
+    busy.stdin = None;
+    assert_eq!(busy.exit_status(), Some(0));
+}
+
+#[cfg(unix)]
+#[test]
+fn serve_mcp_finishes_a_call_after_its_input_ended() {
+    // Longer than the 5 seconds after which the call was once cancelled.
+    let stub = Stub::start(vec![
+        Reply::Tool {
+            name: "bash".into(),
+            args: json!({"command": "sleep 7"}),
+        },
+        Reply::Text("finished".into()),
+    ]);
+    let dir = Scratch::new("mcp-end");
+    std::fs::create_dir_all(dir.path("ws")).unwrap();
+    let mut args = base_args(&stub, &dir);
+    args.drain(1..3);
+    args.insert(1, "serve-mcp".into());
+    let mut server = ish(&dir.0)
+        .args(args)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let call = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+        "params":{"name":"run","arguments":{"prompt":"go"}}});
+    writeln!(server.stdin.take().unwrap(), "{call}").unwrap();
+    let output = server.wait_with_output().unwrap();
+    assert_eq!(status(&output), 0, "{}", text(&output.stderr));
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(reply["result"]["isError"], false, "{reply}");
+    assert_eq!(reply["result"]["content"][0]["text"], "finished");
+}
+
+#[cfg(unix)]
+#[test]
+fn serve_mcp_ends_a_running_call_and_itself_on_sigterm() {
+    let mut busy = BusyMcp::start("mcp-signal");
+    interrupt(&busy.server.0);
+    assert_eq!(busy.reply()["result"]["isError"], true);
+    assert_eq!(busy.exit_status(), Some(130));
+    wait_until_it_stops_growing(&busy.ticks);
+}
+
+/// `ISH_CONFIG_DIR` is where the commands with sessions keep them, as `--config-dir` is: nothing goes to the user's
+/// data folder.
+#[test]
+fn the_session_store_follows_the_config_folder_variable() {
+    let stub = Stub::start(Vec::new());
+    for (command, typed) in [("trust", "y\n"), ("code", "/exit\n"), ("serve-acp", "")] {
+        let dir = Scratch::new("config-variable");
+        let (home, config) = (dir.path("home"), dir.path("config"));
+        std::fs::create_dir_all(dir.path("ws/.ish")).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(dir.path("ws/.ish/settings.json"), r#"{"model": "other"}"#).unwrap();
+        let mut args = base_args(&stub, &dir);
+        args.drain(1..3);
+        args.insert(1, command.into());
+        let mut child = ish(&home)
+            .args(args)
+            .env("ISH_CONFIG_DIR", &config)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(typed.as_bytes()).unwrap();
+        drop(stdin);
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(status(&output), 0, "{command}: {}", text(&output.stderr));
+        assert!(config.join("sessions.db").is_file(), "{command}");
+        let kept: Vec<_> = std::fs::read_dir(&home).unwrap().collect();
+        assert!(kept.is_empty(), "{command}: {kept:?}");
+    }
 }

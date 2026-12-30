@@ -1,6 +1,9 @@
 //! A trajectory named without a folder (`--trajectory t.json`) keeps the run's stored tool
 //! outputs beside it, in the current folder. Its own test binary: it changes the current folder.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_code::cli::parse_options_from;
 use ish_code::headless::run_with_model;
 use ish_data_plane::types::{ModelResponse, ToolCall};

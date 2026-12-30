@@ -2,11 +2,16 @@
 //! folders beside it. What runs "in" one runs in `sh` on this machine with the paths of the container turned into
 //! paths of its folder. It shows what ish asks of an engine and how ish deals with the answers; it isolates nothing.
 //!
-//! All it keeps lies in the folder it was copied to: `log` (one line of JSON for each call), `images/`, `containers/`.
+//! All it keeps lies in the folder it was copied to: `log` (one line of JSON for each call), `images/`, `containers/`,
+//! `held/`. Everything that runs "in" a container holds that container's file in `held/` open, whatever process group or
+//! session it went to: `stop` and `rm` end all of it, as the end of a real container does, and `left` prints what is
+//! still running.
 //! A test changes its behaviour with files there: `down` (the engine does not answer), `fail-SUBCOMMAND` (that call
 //! fails with the file's text), `other-run` (another caller's `run` was faster: it made the container and has not started
 //! it), `warn-run` (the text `run` says beside starting), `info`, `image-user`, `slow-exec`
-//! (milliseconds before an `exec` begins), `closed-root` (the container's user may make no folder at its top), `shell` (the
+//! (milliseconds before an `exec` begins), `slow-run` (milliseconds before a `run` makes its container; as with an
+//! engine's daemon, it is made also when the caller of `run` was ended meanwhile, and a `run` that answers then notes
+//! `run-answered`), `closed-root` (the container's user may make no folder at its top), `shell` (the
 //! shell that stands for `sh`).
 
 use std::fs;
@@ -114,13 +119,20 @@ impl Container {
             .stderr(Stdio::null());
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        hold(&mut command, &self.held());
         match command.spawn() {
             Ok(child) => fs::write(self.folder.join("pid"), child.id().to_string()).unwrap(),
             Err(e) => die(&format!("no sh: {e}"), 125),
         }
     }
 
-    /// Ends what this stand-in started for the container: its waiting process and the calls it notes.
+    /// The file that every process of this container holds open.
+    fn held(&self) -> PathBuf {
+        let home = self.folder.parent().unwrap().parent().unwrap();
+        home.join("held").join(self.folder.file_name().unwrap())
+    }
+
+    /// Ends every process of the container.
     fn stop(&self) {
         let mut groups = vec![self.read("pid")];
         let state = self.folder.join("root").join("tmp").join(".ish");
@@ -134,6 +146,7 @@ impl Container {
                 end_group(pid);
             }
         }
+        end_holders(&self.held());
         let _ = fs::remove_file(self.folder.join("pid"));
     }
 }
@@ -187,6 +200,84 @@ fn end_group(pid: i32) {
         .status();
 }
 
+/// Makes what `command` starts hold `file` open, on a descriptor a shell's own redirections do not reach.
+#[cfg(unix)]
+fn hold(command: &mut Command, file: &Path) {
+    use std::os::unix::process::CommandExt;
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(file)
+        .unwrap();
+    let path = std::ffi::CString::new(file.as_os_str().as_encoded_bytes()).unwrap();
+    // SAFETY: between `fork` and `exec` only `open`, `fcntl` and `close`, on a path made before.
+    unsafe {
+        command.pre_exec(move || {
+            let low = libc::open(path.as_ptr(), libc::O_RDONLY);
+            if low < 0 || libc::fcntl(low, libc::F_DUPFD, 200) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            libc::close(low);
+            Ok(())
+        });
+    }
+}
+
+#[cfg(not(unix))]
+fn hold(_command: &mut Command, _file: &Path) {}
+
+/// The processes that hold `file` open.
+#[cfg(target_os = "linux")]
+fn holders(file: &Path) -> Vec<i32> {
+    let Ok(file) = file.canonicalize() else {
+        return Vec::new();
+    };
+    let processes = fs::read_dir("/proc").unwrap().flatten();
+    processes
+        .filter_map(|entry| {
+            let pid: i32 = entry.file_name().to_str()?.parse().ok()?;
+            let mut open = fs::read_dir(entry.path().join("fd")).ok()?.flatten();
+            open.any(|fd| fs::read_link(fd.path()).is_ok_and(|to| to == file))
+                .then_some(pid)
+        })
+        .collect()
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn holders(file: &Path) -> Vec<i32> {
+    if !file.exists() {
+        return Vec::new();
+    }
+    let found = Command::new("lsof").arg("-t").arg("--").arg(file).output();
+    let found = found.expect("lsof");
+    String::from_utf8_lossy(&found.stdout)
+        .lines()
+        .filter_map(|line| line.trim().parse().ok())
+        .collect()
+}
+
+#[cfg(not(unix))]
+fn holders(_file: &Path) -> Vec<i32> {
+    Vec::new()
+}
+
+/// Ends every process that holds `file`, also one that started while the others were ended.
+fn end_holders(file: &Path) {
+    for _ in 0..500 {
+        let found = holders(file);
+        if found.is_empty() {
+            return;
+        }
+        #[cfg(unix)]
+        for pid in found {
+            // SAFETY: a plain system call on a process that holds a file of this stand-in's own folder.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
 fn shell_of(home: &Path) -> Command {
     let named = fs::read_to_string(home.join("shell")).unwrap_or("sh".into());
     let mut words = named.split_whitespace();
@@ -223,6 +314,21 @@ fn copy(home: &Path, target: &str) {
     );
     fs::create_dir_all(root.join(inside.trim_start_matches('/'))).unwrap();
     writable(&root, false);
+}
+
+/// Removes the folder of a container that was stopped. Two removals of one container may run at once, as with an
+/// engine: the one that moves the folder away removes it, and the other has nothing left to do.
+fn remove(home: &Path, container: &Container) {
+    let gone = home.join(format!("removed-{}", std::process::id()));
+    if fs::rename(&container.folder, &gone).is_err() {
+        return;
+    }
+    let root = gone.join("root");
+    // A removal can meet a container whose `run` has not made its root yet.
+    if root.exists() {
+        writable(&root, true);
+    }
+    fs::remove_dir_all(&gone).unwrap();
 }
 
 fn taken(name: &str) -> ! {
@@ -303,7 +409,9 @@ fn exec(home: &Path, arguments: &[String]) {
             .outside(&String::from_utf8(input).expect("a text"))
             .into_bytes();
     }
-    let mut child = shell_of(home)
+    let mut command = shell_of(home);
+    hold(&mut command, &container.held());
+    let mut child = command
         .args(inner.iter().map(|text| container.outside(text)))
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
@@ -322,6 +430,24 @@ fn exec(home: &Path, arguments: &[String]) {
     let _ = std::io::stderr().write_all(&container.inside(done.stderr));
     let _ = std::io::stdout().write_all(&container.inside(done.stdout));
     exit(done.status.code().unwrap_or(137));
+}
+
+fn run_slowly(home: &Path, arguments: &[String], wait: u64) {
+    let mut daemon = Command::new(std::env::current_exe().unwrap());
+    daemon
+        .arg("daemon-run")
+        .args(arguments)
+        .arg(wait.to_string())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut daemon, 0);
+    let done = daemon
+        .status()
+        .unwrap_or_else(|e| die(&format!("no daemon: {e}"), 125));
+    assert!(done.success(), "{home:?}: the container could not be made");
+    println!("0123456789ab");
 }
 
 pub fn main() {
@@ -365,7 +491,23 @@ pub fn main() {
             fs::create_dir_all(home.join("images")).unwrap();
             fs::write(home.join("images").join(last.replace(['/', ':'], "_")), "").unwrap();
         }
-        "run" => run(&home, &arguments),
+        "run" => match fs::read_to_string(home.join("slow-run")) {
+            Ok(wait) => {
+                run_slowly(&home, &arguments, wait.trim().parse().unwrap());
+                let answered = b"[\"run-answered\"]\n";
+                fs::OpenOptions::new()
+                    .append(true)
+                    .open(home.join("log"))
+                    .and_then(|mut log| log.write_all(answered))
+                    .unwrap();
+            }
+            Err(_) => run(&home, &arguments),
+        },
+        // The part of a slow `run` that goes on without its caller.
+        "daemon-run" => {
+            std::thread::sleep(std::time::Duration::from_millis(last.parse().unwrap()));
+            run(&home, &arguments[1..arguments.len() - 1]);
+        }
         "exec" => exec(&home, &arguments),
         "cp" => copy(&home, &last),
         "container" => {
@@ -390,8 +532,14 @@ pub fn main() {
             let container = Container::named(&home, &last);
             if container.folder.exists() {
                 container.stop();
-                writable(&container.folder.join("root"), true);
-                fs::remove_dir_all(&container.folder).unwrap();
+                remove(&home, &container);
+            }
+        }
+        "left" => {
+            for entry in fs::read_dir(home.join("held")).into_iter().flatten() {
+                for pid in holders(&entry.unwrap().path()) {
+                    println!("{pid}");
+                }
             }
         }
         "ps" => {

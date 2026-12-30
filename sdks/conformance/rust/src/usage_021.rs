@@ -46,7 +46,7 @@ fn usage_reply(
 
 fn usage_error(error: &Error) -> Value {
     json!({"ok": false, "code": error.code(),
-        "total_tokens": error.raw_details().get("total_tokens").cloned().unwrap_or(Value::Null)})
+        "total_tokens": host::raw_details(error).get("total_tokens").cloned().unwrap_or(Value::Null)})
 }
 
 /// A one-shot event: `wait` returns once it is set or after the cap.
@@ -403,7 +403,7 @@ pub fn chunk_refused(_case: &Value) -> Result<Value, InvokeError> {
         .ok_or_else(|| InvokeError::new("the model function was not called"))?;
     Ok(match chunks.send("too late") {
         Err(error) => {
-            let details = error.raw_details();
+            let details = host::raw_details(&error);
             let member = |key: &str| details.get(key).cloned().unwrap_or(Value::Null);
             json!({"content": result.content, "code": error.code(),
                 "details": {"status": member("status"), "reason": member("reason")}})

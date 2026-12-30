@@ -120,18 +120,27 @@ impl LocalSandbox {
             let held = current.map_or(0, crate::hidden_text::marks);
             crate::hidden_text::refuse_write(path, content, held)?;
         }
-        let current = match current {
-            None => Current::Missing,
-            Some(text) if text.len() as u64 > PREVIEW_MAX_FILE_BYTES => {
-                Current::Large(text.len() as u64)
-            }
-            Some(text) => Current::Bytes(text.as_bytes().to_vec()),
-        };
+        let current = current.map_or(Current::Missing, held);
         preview(&call, resolved, current).map(Some)
     }
 }
 
+/// The text an editor holds, as a file read for a preview.
+fn held(text: &str) -> Current {
+    match text.len() as u64 {
+        size if size > PREVIEW_MAX_FILE_BYTES => Current::Large(size),
+        _ => Current::Bytes(text.as_bytes().to_vec()),
+    }
+}
+
 impl ChangePreview {
+    /// [`Self::is_current`] for a preview made of the text an editor holds, which is `current` now.
+    pub fn is_current_of(&self, sandbox: &LocalSandbox, name: &str, current: &str) -> bool {
+        sandbox
+            .tool_path(name)
+            .is_ok_and(|path| path == self.path && before_of(&held(current)) == self.before)
+    }
+
     /// Whether the file still holds what it held when this was made, and `name` still leads to it. `false` when that
     /// cannot be told.
     pub fn is_current(&self, sandbox: &LocalSandbox, name: &str) -> bool {

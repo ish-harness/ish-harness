@@ -42,6 +42,17 @@ class OwnHome(unittest.TestCase):
         self.assertEqual(folder("linux", HOME="/h", XDG_DATA_HOME="/x"), PurePosixPath("/x/ish"))
         self.assertEqual(folder("linux", HOME="/h", XDG_DATA_HOME=""), PurePosixPath("/h/.local/share/ish"))
 
+    def test_the_cache_folder_is_not_in_the_place_of_the_data_folder(self) -> None:
+        # where the job supervisor is extracted: ish_caps::jobs::embedded::cache_root
+        caches = {"win32": lambda env: Path(env["LOCALAPPDATA"]), "darwin": lambda env: Path(env["HOME"]) / "Library" / "Caches",
+                  "linux": lambda env: Path(env["XDG_CACHE_HOME"])}
+        for platform, cache in caches.items():
+            env = own_home.variables("/h", platform)
+            data = own_home.ish_folder(env, platform)
+            extracted = cache(env) / "ish"
+            self.assertNotEqual(extracted, data, platform)
+            self.assertNotIn(data, extracted.parents, platform)
+
     def test_a_command_that_uses_the_store_fails_the_check(self) -> None:
         done = run(*program(USES_THE_STORE))
         self.assertEqual(done.returncode, 1, done)

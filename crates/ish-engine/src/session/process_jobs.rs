@@ -392,7 +392,7 @@ struct TerminateOptions<'a> {
 /// recorded process). Reports success only once the process (and its group) has really ended; a signal
 /// that is refused or a process that outlives SIGKILL is an error and the job stays listed.
 ///
-/// Identity (B.0): on Linux a pidfd is opened first and the start time read through the same pid, so every
+/// Identity: on Linux a pidfd is opened first and the start time read through the same pid, so every
 /// signal to the leader goes to the process that was checked. Members of its group are found by scanning
 /// for the group id and held through pidfds; they are not tied to the start time. That is sound because a
 /// group id is not given to another process while the group has members, and the scan stops at once when

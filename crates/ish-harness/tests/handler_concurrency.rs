@@ -1,6 +1,9 @@
 //! Handlers of a call: a blocking call serves one at a time (Rust decides), an asynchronous call is not bounded by Rust,
 //! and an asynchronous handler is refused before it is invoked when the call is blocking.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_harness::errors::Error;
 use ish_harness::types::{A2aMessageInput, NodeKind, WorkflowGraphAddNodeRequest};
 use ish_harness::*;

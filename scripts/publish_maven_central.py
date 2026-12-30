@@ -2,6 +2,7 @@
 """Publish the Java release to Maven Central without ever uploading a coordinate twice (standard library only).
 
     publish_maven_central.py decide --manifest M --prepared DIR --state FILE [--deployment-id ID]
+    publish_maven_central.py record --manifest M --source-sha SHA --state FILE
     publish_maven_central.py upload --bundle ZIP --state FILE
     publish_maven_central.py wait --state FILE
 
@@ -12,18 +13,29 @@ instead of uploading again. `decide` writes `upload=true|false` and `wait=true|f
   * every file visible with this release's sha1: nothing to do (another file under the version fails the job);
   * a saved (or given) deployment ID: PUBLISHED is done, FAILED published nothing and is uploaded again, any other state is
     waited for;
-  * no ID, and Central says the version is published: the mirror is still indexing it; verify-registries waits;
-  * no ID, some files visible, and Central does not say published: the publication is incomplete. The job fails: it cannot be
-    uploaded again, so look at the deployment in the Central Portal;
-  * no ID, nothing visible, not published: upload.
+  * no ID, but an earlier upload may exist: it may still be on its way (its answer was lost), and Central's Publisher API lists
+    no deployments. So before anything else, for 30 minutes (as long as `wait` gives a deployment), ask whether Central has
+    published the version and whether the mirror serves it; either ends the job with nothing uploaded;
+  * no ID and Central says the version is published: the mirror is still indexing it; verify-registries waits;
+  * then, some files visible: the publication is incomplete. The job fails: it cannot be uploaded again, so look at the
+    deployment in the Central Portal;
+  * then, nothing visible: upload.
 
-Environment: MAVEN_CENTRAL_USERNAME, MAVEN_CENTRAL_PASSWORD (a Central Portal user token).
+Before the upload request, `record` writes `upload-started` (commit, version, time) beside FILE, and the workflow keeps it as
+the artifact `ish-maven-upload-started-<version>` before it sends anything. So an earlier upload may exist when this run has
+that record, when this is a re-run of the workflow run (its record may be lost), or when the repository holds that artifact of
+any run; if GitHub cannot be asked, it may too.
+
+Environment: MAVEN_CENTRAL_USERNAME, MAVEN_CENTRAL_PASSWORD (a Central Portal user token). `decide` also reads GH_TOKEN (with
+`actions: read`) and the runner's GITHUB_REPOSITORY, GITHUB_RUN_ATTEMPT and GITHUB_API_URL.
 """
 
 from __future__ import annotations
 
 import argparse
 import base64
+import datetime
+import http.client
 import json
 import os
 import sys
@@ -80,14 +92,56 @@ def saved(state: Path) -> str:
     return state.read_text(encoding="utf-8").strip() if state.is_file() else ""
 
 
-def decide(manifest: dict, prepared: Path, state: Path, given: str, get: registries.Fetch, post: Send) -> tuple[bool, bool]:
+def record_path(state: Path) -> Path:
+    return state.with_name("upload-started")
+
+
+def record(manifest: dict, source_sha: str, state: Path) -> None:
+    """That an upload is about to start, written before the request: whatever becomes of it, later attempts know."""
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    path = record_path(state)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"commit": source_sha, "version": manifest["version"], "time": now}) + "\n", encoding="utf-8")
+
+
+def earlier_upload(version: str, state: Path, send_request: Send) -> str:
+    """Why an upload of `version` may have been sent before, or "" when it clearly has not."""
+    if record_path(state).is_file():
+        return "this run recorded that an upload was about to start"
+    if os.environ.get("GITHUB_RUN_ATTEMPT") != "1":
+        return "this is a re-run, and an earlier attempt may have uploaded without its record being kept"
+    repository, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GH_TOKEN")
+    if not repository or not token:
+        return "GitHub cannot be asked about other release runs"
+    api = os.environ.get("GITHUB_API_URL") or "https://api.github.com"
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
+    try:
+        status, body = send_request("GET", f"{api}/repos/{repository}/actions/artifacts?name=ish-maven-upload-started-{version}&per_page=1",
+                                    headers, None)
+        count = json.loads(body)["total_count"] if status == 200 else None
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
+        count = None
+    if count == 0:
+        return ""
+    if count is None:
+        return "GitHub did not say whether another release run started an upload"
+    return "another release run recorded that an upload of this version was about to start"
+
+
+def decide(manifest: dict, prepared: Path, state: Path, given: str, get: registries.Fetch, post: Send,
+           attempts: int = 30, seconds: float = 60) -> tuple[bool, bool]:
     """(upload, wait)."""
     version = manifest["version"]
-    visible = registries.maven(manifest, prepared, get, "")
-    if visible.different:
-        raise SystemExit("\n".join(visible.different) + f"\nMaven Central already holds {version} built from something else; release a new version.")
+
+    def served() -> registries.State:
+        visible = registries.maven(manifest, prepared, get, "")
+        if visible.different:
+            raise SystemExit("\n".join(visible.different) + "\nMaven Central holds another build of this version; release a new version.")
+        return visible
+
+    visible = served()
     if not visible.missing:
-        print(f"Maven Central serves {version} as this release built it.")
+        print(f"Maven Central already serves this release's {version}.")
         return False, False
     identifier = given or saved(state)
     if identifier:
@@ -103,6 +157,19 @@ def decide(manifest: dict, prepared: Path, state: Path, given: str, get: registr
             raise SystemExit(f"Maven Central deployment {identifier} is {found} and {visible.missing} are not served; "
                              "look at it in the Central Portal. Nothing is uploaded.")
         state.unlink()
+    elif reason := earlier_upload(version, state, post):
+        # No ID, but maybe an upload all the same: give it the time to show before sending the coordinate again.
+        print(f"An earlier upload of {version} may exist: {reason}.")
+        for attempt in range(1, attempts + 1):
+            if is_published(version, post):
+                break
+            print(f"No deployment ID is known and Central has not published {version}; waiting before an upload "
+                  f"({attempt}/{attempts}).", flush=True)
+            time.sleep(seconds)
+            visible = served()
+            if not visible.missing:
+                print(f"Maven Central serves this release's {version}: an earlier upload arrived.")
+                return False, False
     if is_published(version, post):
         print(f"Central has published {version}; its mirror still lacks {visible.missing}.")
         return False, False
@@ -147,17 +214,22 @@ def wait(state: Path, post: Send, attempts: int = 120, seconds: float = 15) -> N
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    for command in ("decide", "upload", "wait"):
+    for command in ("decide", "record", "upload", "wait"):
         sub = commands.add_parser(command)
         sub.add_argument("--state", type=Path, required=True)
-        if command == "decide":
+        if command in ("decide", "record"):
             sub.add_argument("--manifest", type=Path, required=True)
+        if command == "record":
+            sub.add_argument("--source-sha", required=True)
+        if command == "decide":
             sub.add_argument("--prepared", type=Path, required=True)
             sub.add_argument("--deployment-id", default="")
         if command == "upload":
             sub.add_argument("--bundle", type=Path, required=True)
     args = parser.parse_args(argv)
-    if args.command == "upload":
+    if args.command == "record":
+        record(json.loads(args.manifest.read_text(encoding="utf-8")), args.source_sha, args.state)
+    elif args.command == "upload":
         upload(args.bundle, args.state, send)
     elif args.command == "wait":
         wait(args.state, send)

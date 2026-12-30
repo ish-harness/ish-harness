@@ -4,9 +4,12 @@ use crate::agent::{create_coding_agent, visible, CodingAgent, CodingAgentOptions
 use crate::config::{IsolatedFlag, RawFlags, RunSettings};
 use crate::headless;
 use ish_caps::confine::SandboxMode;
+use ish_data_plane::types::StopReason;
 use serde_json::{json, Value};
+use std::collections::VecDeque;
 use std::io::{self, BufRead, Read, Write};
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio_util::sync::CancellationToken;
@@ -82,6 +85,19 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
         remove: false,
     };
     while let Some(arg) = args.next() {
+        // What follows `--` is the operand, also when it begins with `-`.
+        if arg == "--" && takes_operand {
+            for operand in args.by_ref() {
+                if task_file {
+                    return Err("provide either a run prompt or --task-file, not both".into());
+                }
+                if prompt.is_some() {
+                    return Err(format!("unexpected argument: {operand}"));
+                }
+                prompt = Some(operand);
+            }
+            break;
+        }
         let (flag, inline) = split_flag(&arg);
         let mut value = |name: &str| -> Result<String, String> {
             match inline {
@@ -121,11 +137,12 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
             "--sandbox-image" => out.flags.sandbox_image = Some(value("--sandbox-image")?),
             // Only a session has a plan to decide on.
             "--mode" => {
+                let session = ["code", "serve-acp"].contains(&&*out.command);
                 out.mode = match value("--mode")? {
-                    mode if mode == "plan" && ["code", "serve-acp"].contains(&&*out.command) => {
-                        mode
-                    }
-                    mode => crate::agent::permission_mode(&mode)?.to_string(),
+                    mode if session && mode == "plan" => mode,
+                    mode => crate::agent::permission_mode(&mode)
+                        .map_err(|_| crate::agent::unsupported_mode(&mode, session))?
+                        .to_string(),
                 };
                 out.mode_given = true;
             }
@@ -351,26 +368,57 @@ pub(crate) fn trace_id() -> String {
     format!("ish-code-{}-{now}", std::process::id())
 }
 
+/// Why `ish code` ends with an error, and the status it exits with: the same as `run`'s.
+#[derive(Debug)]
+pub(crate) struct Failed {
+    pub(crate) exit: i32,
+    pub(crate) message: String,
+}
+
+impl Failed {
+    /// The configuration or the usage is at fault.
+    pub(crate) fn config(message: impl Into<String>) -> Self {
+        let exit = headless::EXIT_CONFIG;
+        let message = message.into();
+        Failed { exit, message }
+    }
+
+    /// Anything that is neither the provider's nor the configuration's.
+    pub(crate) fn other(message: impl Into<String>) -> Self {
+        let exit = headless::EXIT_RUN_FAILED;
+        let message = message.into();
+        Failed { exit, message }
+    }
+}
+
 /// Runs one prompt on its own and prints the result.
-async fn run_prompt(agent: &CodingAgent, prompt: &str) -> Result<(), String> {
+async fn run_prompt(agent: &CodingAgent, prompt: &str) -> Result<(), Failed> {
+    let mut on_event = |event: ish_data_plane::types::StreamEvent| {
+        if let Some(note) = retry_note(&event.event_type, &event.data) {
+            eprintln!("{note}");
+        }
+    };
     let result = agent
         .runner()
-        .run_with_history_streaming_cancellable(
+        .run_with_history_events_typed(
             trace_id(),
             Some(agent.system_prompt().to_string()),
             prompt.to_string(),
             None,
-            &mut |event| {
-                if let Some(note) = retry_note(&event.event_type, &event.data) {
-                    eprintln!("{note}");
-                }
-            },
-            CancellationToken::new(),
+            None,
+            Some(&mut on_event),
+            Some(CancellationToken::new()),
+            None,
+            None,
         )
-        .await?;
+        .await
+        .map_err(|error| Failed {
+            exit: headless::exit_status_of(&error),
+            message: error.to_string(),
+        })?;
     println!(
         "{}",
-        serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?
+        serde_json::to_string_pretty(&result).map_err(|e| Failed::other(e.to_string()))?
     );
     Ok(())
 }
@@ -446,18 +494,19 @@ pub(crate) fn failed_turn(error: &str) -> String {
     )
 }
 
-async fn eval_jsonl(agent: &CodingAgent, path: &str) -> Result<(), String> {
-    let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+async fn eval_jsonl(agent: &CodingAgent, path: &str) -> Result<(), Failed> {
+    let content = std::fs::read_to_string(path).map_err(|e| Failed::config(e.to_string()))?;
     for (i, line) in content.lines().enumerate() {
         let l = line.trim();
         if l.is_empty() || l.starts_with('#') {
             continue;
         }
-        let case: Value = serde_json::from_str(l).map_err(|e| format!("line {}: {e}", i + 1))?;
+        let case: Value =
+            serde_json::from_str(l).map_err(|e| Failed::config(format!("line {}: {e}", i + 1)))?;
         let prompt = case
             .get("input")
             .and_then(Value::as_str)
-            .ok_or_else(|| format!("line {}: missing string input", i + 1))?;
+            .ok_or_else(|| Failed::config(format!("line {}: missing string input", i + 1)))?;
         run_prompt(agent, prompt).await?;
     }
     Ok(())
@@ -469,9 +518,11 @@ fn write_rpc(output: &mut impl Write, value: &Value) -> Result<(), String> {
     output.flush().map_err(|e| e.to_string())
 }
 
-/// `ish code serve-mcp`: one tool, `run`, over line-delimited JSON-RPC on stdin and stdout.
-async fn serve_mcp(agent: &CodingAgent) -> Result<(), String> {
-    serve_mcp_on(agent, io::stdin().lock(), io::stdout().lock()).await
+/// `ish code serve-mcp`: one tool, `run`, over line-delimited JSON-RPC on stdin and stdout. A signal ends it with
+/// status 130, after the running call was cancelled and answered; a second signal ends ish without waiting for that.
+async fn serve_mcp(agent: &CodingAgent, stop: &CancellationToken) -> Result<(), String> {
+    let input = io::BufReader::new(io::stdin());
+    serve_mcp_on(agent, input, io::stdout(), stop).await
 }
 
 /// The JSON-RPC error response to the request `id`.
@@ -479,17 +530,222 @@ fn rpc_error(id: &Value, code: i64, message: &str) -> Value {
     json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
 }
 
-/// [`serve_mcp`] reading requests from `input` and writing responses to `output`. A request that
-/// cannot be served is answered with an error and the server keeps serving; a failed run is a
-/// tool result with `isError`; a notification (no `id`) is never answered. Only a failure to read
-/// the input or write a response ends it.
+/// The longest line a client may send, in bytes without its end.
+const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
+
+/// How many requests may wait while a call runs.
+const MAX_WAITING: usize = 256;
+
+/// One line of the input.
+enum Line {
+    Text(String),
+    TooLong,
+}
+
+/// The next line of `input`; `None` at its end. Of a line that is too long nothing is kept.
+fn read_line(input: &mut impl BufRead) -> io::Result<Option<Line>> {
+    let mut line = Vec::new();
+    let most = MAX_LINE_BYTES as u64 + 2;
+    if io::Read::take(&mut *input, most).read_until(b'\n', &mut line)? == 0 {
+        return Ok(None);
+    }
+    let ended = line.pop_if(|byte| *byte == b'\n').is_some();
+    line.pop_if(|byte| ended && *byte == b'\r');
+    if line.len() > MAX_LINE_BYTES {
+        if !ended {
+            input.skip_until(b'\n')?;
+        }
+        return Ok(Some(Line::TooLong));
+    }
+    String::from_utf8(line)
+        .map(|text| Some(Line::Text(text)))
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "the input is not UTF-8"))
+}
+
+/// The reply to a line that is too long: what it asked, and with which id, is not read.
+fn too_long() -> Value {
+    rpc_error(
+        &Value::Null,
+        -32600,
+        &format!("a line must be at most {MAX_LINE_BYTES} bytes"),
+    )
+}
+
+/// The reply to a request that is not run; `None` for a line that asks for none.
+fn not_run(line: &str, why: &str) -> Option<Value> {
+    let message: Value = serde_json::from_str(line).ok()?;
+    message.get("method")?;
+    Some(rpc_error(message.get("id")?, -32000, why))
+}
+
+/// The lines a client sends, read on a thread of their own so that they are heard while a call runs.
+struct McpInput {
+    lines: tokio::sync::mpsc::Receiver<Result<Line, String>>,
+    /// Requests that came while a call ran, in their order.
+    waiting: VecDeque<String>,
+    /// Cancelled: the running call ends and no more are taken.
+    stop: CancellationToken,
+    open: bool,
+    /// Why the input could not be read.
+    failed: Option<String>,
+}
+
+impl McpInput {
+    fn new(input: impl BufRead + Send + 'static, stop: &CancellationToken) -> Self {
+        let (send, lines) = tokio::sync::mpsc::channel(16);
+        std::thread::spawn(move || {
+            let mut input = input;
+            while let Some(line) = read_line(&mut input).transpose() {
+                let failed = line.is_err();
+                if send.blocking_send(line.map_err(|e| e.to_string())).is_err() || failed {
+                    return;
+                }
+            }
+        });
+        McpInput {
+            lines,
+            waiting: VecDeque::new(),
+            stop: stop.clone(),
+            open: true,
+            failed: None,
+        }
+    }
+
+    /// The next line to serve; `None` when there is none left, or the server is to stop.
+    async fn next(&mut self) -> Option<Line> {
+        if self.stop.is_cancelled() {
+            return None;
+        }
+        if let Some(line) = self.waiting.pop_front() {
+            return Some(Line::Text(line));
+        }
+        if !self.open {
+            return None;
+        }
+        tokio::select! {
+            _ = self.stop.cancelled() => None,
+            line = self.lines.recv() => match line? {
+                Ok(line) => Some(line),
+                Err(error) => {
+                    self.failed = Some(error);
+                    None
+                }
+            },
+        }
+    }
+
+    /// Answers what was read and will not be run, after the server was told to stop.
+    fn refuse_the_rest(&mut self, output: &mut impl Write) -> Result<(), String> {
+        let read = std::iter::from_fn(|| match self.lines.try_recv() {
+            Ok(Ok(Line::Text(line))) => Some(line),
+            _ => None,
+        });
+        let why = "ish is ending; the request was not run";
+        for line in std::mem::take(&mut self.waiting).into_iter().chain(read) {
+            if let Some(reply) = not_run(&line, why) {
+                write_rpc(output, &reply)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Runs `prompt` for the request `id` while the client is still heard. The run is cancelled when the client takes
+    /// the request back (`None`: it is then not answered) and when the server is to stop; a client that closed its
+    /// input still gets its answers, each run within its own limits.
+    async fn run(
+        &mut self,
+        agent: &CodingAgent,
+        id: &Value,
+        prompt: &str,
+        output: &mut impl Write,
+    ) -> Result<Option<Value>, String> {
+        let cancel = self.stop.child_token();
+        let run = agent.runner().run_with_session_history_cancellable(
+            trace_id(),
+            Some(agent.system_prompt().to_string()),
+            prompt.to_string(),
+            None,
+            None,
+            Some(cancel.clone()),
+        );
+        tokio::pin!(run);
+        let mut taken_back = false;
+        let outcome = loop {
+            tokio::select! {
+                outcome = &mut run => break outcome,
+                line = self.lines.recv(), if self.open => match line {
+                    Some(Ok(Line::Text(line))) => match taken_back_request(&line) {
+                        Some(request) if request == *id => {
+                            taken_back = true;
+                            cancel.cancel();
+                        }
+                        // One that waits for its turn is not run at all.
+                        Some(request) => self.waiting.retain(|line| !is_call(line, &request)),
+                        None if self.waiting.len() < MAX_WAITING => self.waiting.push_back(line),
+                        None => {
+                            let why = format!("{MAX_WAITING} requests are waiting already");
+                            if let Some(reply) = not_run(&line, &why) {
+                                write_rpc(output, &reply)?;
+                            }
+                        }
+                    },
+                    Some(Ok(Line::TooLong)) => write_rpc(output, &too_long())?,
+                    Some(Err(error)) => {
+                        self.failed = Some(error);
+                        self.open = false;
+                        cancel.cancel();
+                    }
+                    None => self.open = false,
+                },
+            }
+        };
+        if taken_back {
+            return Ok(None);
+        }
+        let (text, failed) = match outcome {
+            Ok(r) if matches!(r.stop_reason, StopReason::Cancelled) => {
+                ("the run was cancelled before it finished".to_string(), true)
+            }
+            Ok(r) => (r.content, false),
+            Err(error) => (error, true),
+        };
+        Ok(Some(
+            json!({"content":[{"type":"text","text":text}],"isError":failed}),
+        ))
+    }
+}
+
+/// The request a `notifications/cancelled` line takes back.
+fn taken_back_request(line: &str) -> Option<Value> {
+    let message: Value = serde_json::from_str(line).ok()?;
+    let cancels = message.get("id").is_none() && message["method"] == "notifications/cancelled";
+    cancels
+        .then(|| message.pointer("/params/requestId").cloned())
+        .flatten()
+}
+
+/// Whether `line` is the tool call with the id `id`.
+fn is_call(line: &str, id: &Value) -> bool {
+    serde_json::from_str::<Value>(line)
+        .is_ok_and(|message| message["method"] == "tools/call" && message.get("id") == Some(id))
+}
+
+/// [`serve_mcp`] reading requests from `input` and writing responses to `output`, until the input ends or `stop` is
+/// cancelled. A request that cannot be served is answered with an error and the server keeps serving; a failed run is a
+/// tool result with `isError`; a notification (no `id`) is never answered. Only a failure to read the input or write a
+/// response ends it early.
 async fn serve_mcp_on(
     agent: &CodingAgent,
-    input: impl BufRead,
+    input: impl BufRead + Send + 'static,
     mut output: impl Write,
+    stop: &CancellationToken,
 ) -> Result<(), String> {
-    for line in input.lines() {
-        let line = line.map_err(|e| e.to_string())?;
+    let mut input = McpInput::new(input, stop);
+    while let Some(line) = input.next().await {
+        let Line::Text(line) = line else {
+            write_rpc(&mut output, &too_long())?;
+            continue;
+        };
         if line.trim().is_empty() {
             continue;
         }
@@ -526,10 +782,12 @@ async fn serve_mcp_on(
                 params.get("name").and_then(Value::as_str),
                 params.pointer("/arguments/prompt").and_then(Value::as_str),
             ) {
-                (Some("run"), Some(prompt)) => Ok(match agent.run(prompt).await {
-                    Ok(r) => json!({"content":[{"type":"text","text":r.content}],"isError":false}),
-                    Err(error) => json!({"content":[{"type":"text","text":error}],"isError":true}),
-                }),
+                (Some("run"), Some(prompt)) => {
+                    match input.run(agent, &id, prompt, &mut output).await? {
+                        Some(result) => Ok(result),
+                        None => continue,
+                    }
+                }
                 (Some("run"), None) => Err((
                     -32602,
                     "tools/call of run requires arguments.prompt (a string)".to_string(),
@@ -545,16 +803,21 @@ async fn serve_mcp_on(
         };
         write_rpc(&mut output, &reply)?;
     }
-    Ok(())
+    if stop.is_cancelled() {
+        input.refuse_the_rest(&mut output)?;
+    }
+    input.failed.map_or(Ok(()), Err)
 }
 
 /// Entry point of `ish code`: `args` are the arguments after `code`.
 /// Returns the process exit code.
 pub async fn main_with_args(args: Vec<String>) -> i32 {
-    let wants_json = args
+    // (what follows `--` is the prompt, whatever it spells)
+    let flags = args.split(|arg| arg == "--").next().unwrap_or_default();
+    let wants_json = flags
         .windows(2)
         .any(|pair| pair[0] == "--output-format" && pair[1] == "json")
-        || args.iter().any(|arg| arg == "--output-format=json");
+        || flags.iter().any(|arg| arg == "--output-format=json");
     let is_run = args.first().is_some_and(|arg| arg == "run");
     let options = match parse_options_from(args.into_iter()) {
         Ok(options) => options,
@@ -603,7 +866,8 @@ pub async fn main_with_args(args: Vec<String>) -> i32 {
         "serve-acp" if options.login => return crate::login::run(&options),
         "serve-acp" => {
             return match crate::acp::serve_stdio(&options).await {
-                Ok(()) => 0,
+                Ok(false) => 0,
+                Ok(true) => headless::EXIT_INTERRUPTED,
                 Err(error) => {
                     eprintln!("ish code: {error}");
                     1
@@ -636,24 +900,40 @@ pub async fn run_with_model(
             let left = crate::terminal::interactive(&options, model, env, input).await?;
             return Ok(if left { headless::EXIT_INTERRUPTED } else { 0 });
         }
-        let agent = make_agent(&options, model, &*env)?;
-        agent
-            .start_container()
-            .await
-            .map_err(|error| format!("{}: {error}", ish_caps::backend::SANDBOX_UNAVAILABLE))?;
-        let result = match options.command.as_str() {
-            "eval" => eval_jsonl(
-                &agent,
-                options
-                    .prompt
-                    .as_deref()
-                    .ok_or("eval requires a JSONL path")?,
-            )
-            .await
-            .map(|()| 0),
-            "serve-mcp" => serve_mcp(&agent).await.map(|()| 0),
-            other => Err(format!("unknown command: {other}")),
+        let agent = make_agent(&options, model, &*env).map_err(Failed::config)?;
+        // Listening before there is a container: a signal from here on ends the command, which removes it.
+        let stop = CancellationToken::new();
+        let interrupted = headless::stop_on_signal(stop.clone());
+        let work = async {
+            match options.command.as_str() {
+                "eval" => {
+                    let path = options.prompt.as_deref();
+                    let path = path.ok_or_else(|| Failed::config("eval requires a JSONL path"))?;
+                    let done = headless::until_stopped(&stop, eval_jsonl(&agent, path)).await;
+                    done.unwrap_or(Ok(())).map(|()| 0)
+                }
+                // (It hears `stop` itself: a running call is cancelled and answered.)
+                "serve-mcp" => serve_mcp(&agent, &stop)
+                    .await
+                    .map(|()| 0)
+                    .map_err(Failed::other),
+                other => Err(Failed::config(format!("unknown command: {other}"))),
+            }
         };
+        let starting = headless::until_stopped(&stop, agent.start_container()).await;
+        let result = match starting {
+            None => Ok(0),
+            // A start that failed may have made one all the same: it is closed below like any other.
+            Some(Err(error)) => Err(Failed::config(format!(
+                "{}: {error}",
+                ish_caps::backend::SANDBOX_UNAVAILABLE
+            ))),
+            Some(Ok(())) => work.await,
+        };
+        let result = result.map(|code| match interrupted.load(Ordering::SeqCst) {
+            true => headless::EXIT_INTERRUPTED,
+            false => code,
+        });
         for warning in agent.close().await {
             eprintln!("ish code: warning: {warning}");
         }
@@ -662,9 +942,9 @@ pub async fn run_with_model(
     .await;
     match result {
         Ok(code) => code,
-        Err(e) => {
-            eprintln!("ish code: {e}");
-            1
+        Err(failed) => {
+            eprintln!("ish code: {}", failed.message);
+            failed.exit
         }
     }
 }
@@ -685,6 +965,7 @@ Headless task run (no prompts, all tools auto-run, task text passed as written):
   ish code run --task-file TASK.md --workspace DIR --model MODEL --output-format json
   cat TASK.md | ish code run --task-file - --workspace DIR --model MODEL --output-format json
   ish code settings --format json [same options as run]
+  A prompt that begins with `-` goes last, after `--`: ish code run [options] -- \"- fix the list\"
 
 Options (each has an ISH_* variable of the same meaning; the flag wins):
   --model MODEL                 ISH_MODEL (passed as given)
@@ -709,7 +990,7 @@ Other: --workspace, -w PATH; --mode auto|ask|readonly|plan (plan: a session's); 
   --planner, --subagents, --skills, --context-tools (off by default); --db PATH; --format json (settings);
   --resume ID (go on with a stored session); --version, -V; --help, -h
 Exit status: 0 finished (any stop reason), 1 the run failed for another reason (a tool, the --db store), 2 bad configuration
-  or usage, 3 provider failure, 4 context overflow, 130 interrupted (a second signal ends ish at once).";
+  or usage, 3 provider failure, 4 context overflow, 130 interrupted (a second signal ends ish without waiting, once containers are removed).";
 
 #[cfg(test)]
 mod tests {
@@ -837,6 +1118,20 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_mode_names_plan_where_a_command_takes_it() {
+        let refused = |command: &str| {
+            let args = [command, "--mode", "other"];
+            parse_options_from(args.iter().map(|a| a.to_string())).unwrap_err()
+        };
+        for command in ["code", "serve-acp"] {
+            let error = refused(command);
+            assert!(error.contains("'readonly', 'plan'."), "{command}: {error}");
+        }
+        let error = refused("run");
+        assert!(error.ends_with("'readonly'."), "{error}");
+    }
+
+    #[test]
     fn the_run_prompt_may_stand_among_the_options_and_must_not_be_empty() {
         let parse = |args: &[&str]| parse_options_from(args.iter().map(|a| a.to_string()));
         let options = parse(&["run", "--model", "m", "the task", "--max-turns", "3"]).unwrap();
@@ -857,6 +1152,32 @@ mod tests {
             .contains("unknown command: frobnicate"));
         // There are no `--no-*` spellings: every toggle is off unless named.
         assert!(parse(&["run", "t", "--no-subagents"]).is_err());
+    }
+
+    #[test]
+    fn what_follows_two_dashes_is_the_prompt_even_when_it_begins_with_a_dash() {
+        let parse = |args: &[&str]| parse_options_from(args.iter().map(|a| a.to_string()));
+        for text in ["- fix the list", "--model", "--help", "--"] {
+            let options = parse(&["run", "--model", "m", "--", text]).unwrap();
+            assert_eq!(options.command, "run");
+            assert_eq!(options.prompt.as_deref(), Some(text));
+            assert_eq!(options.flags.model.as_deref(), Some("m"));
+        }
+        assert_eq!(
+            parse(&["eval", "--", "-cases.jsonl"]).unwrap().prompt,
+            Some("-cases.jsonl".into())
+        );
+        assert!(parse(&["run", "--"])
+            .unwrap_err()
+            .contains("run requires a prompt"));
+        assert!(parse(&["run", "one", "--", "-two"])
+            .unwrap_err()
+            .contains("unexpected argument: -two"));
+        assert!(parse(&["run", "--", "-one", "--max-turns"])
+            .unwrap_err()
+            .contains("unexpected argument: --max-turns"));
+        assert!(parse(&["serve-mcp", "--", "x"]).is_err());
+        assert!(HELP.contains("after `--`"));
     }
 
     #[test]
@@ -960,10 +1281,6 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    // NOT RUN ON THIS BRANCH: it needs the core to stop the command of a cancelled `bash` call,
-    // which the base of this branch does not do (the command runs on until its timeout). The
-    // session no longer stops it itself. Remove this attribute when the core change is merged:
-    // the test must pass unchanged.
     async fn ctrl_c_ends_the_running_command_and_the_session_takes_the_next_prompt() {
         let folder = Folder(std::env::temp_dir().join(format!("ish-code-ctrl-c-{}", trace_id())));
         std::fs::create_dir_all(&folder.0).unwrap();
@@ -1094,7 +1411,8 @@ mod tests {
         ];
         let input: String = requests.iter().map(|r| format!("{r}\n")).collect();
         let mut output = Vec::new();
-        serve_mcp_on(&agent, io::Cursor::new(input.into_bytes()), &mut output)
+        let input = io::Cursor::new(input.into_bytes());
+        serve_mcp_on(&agent, input, &mut output, &CancellationToken::new())
             .await
             .unwrap();
         let replies: Vec<Value> = String::from_utf8(output)
@@ -1119,6 +1437,132 @@ mod tests {
         assert_eq!(replies[3]["result"]["content"][0]["text"], "ok");
         assert_eq!(replies[4]["error"]["code"], -32601);
         assert_eq!(replies[5]["result"], json!({}));
+    }
+
+    /// A model that answers "ok" after `delay`; `stop`, when given, is cancelled while it works.
+    struct Slow {
+        delay: std::time::Duration,
+        /// Only its first answer takes that long.
+        only_first: bool,
+        answers: std::sync::atomic::AtomicUsize,
+        stop: Option<CancellationToken>,
+    }
+
+    #[async_trait::async_trait]
+    impl ish_models::ModelBackend for Slow {
+        async fn generate(
+            &self,
+            _history: &[ChatMessage],
+        ) -> Result<ish_data_plane::types::ModelResponse, String> {
+            if let Some(stop) = &self.stop {
+                // (The lines after this call's are read by then.)
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                stop.cancel();
+            }
+            let answered = self
+                .answers
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if answered == 0 || !self.only_first {
+                tokio::time::sleep(self.delay).await;
+            }
+            let mut reply = ish_models::MockModel::new(Vec::new()).generate(&[]).await?;
+            reply.content = Some("ok".into());
+            Ok(reply)
+        }
+    }
+
+    /// What `serve-mcp` answers to `input` with a [`Slow`] model.
+    async fn served(
+        input: String,
+        delay_secs: u64,
+        only_first: bool,
+        stop: Option<CancellationToken>,
+    ) -> Vec<Value> {
+        let folder = Folder(std::env::temp_dir().join(format!("ish-code-mcp-{}", trace_id())));
+        std::fs::create_dir_all(&folder.0).unwrap();
+        let token = stop.clone().unwrap_or_default();
+        let model = Arc::new(Slow {
+            delay: std::time::Duration::from_secs(delay_secs),
+            only_first,
+            answers: 0.into(),
+            stop,
+        });
+        let agent = create_coding_agent(model, &folder.0, CodingAgentOptions::default()).unwrap();
+        let mut output = Vec::new();
+        serve_mcp_on(
+            &agent,
+            io::Cursor::new(input.into_bytes()),
+            &mut output,
+            &token,
+        )
+        .await
+        .unwrap();
+        let output = String::from_utf8(output).unwrap();
+        let replies = output.lines().map(serde_json::from_str);
+        replies.map(Result::unwrap).collect()
+    }
+
+    fn call(id: u64) -> String {
+        format!(
+            "{}\n",
+            json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":"run","arguments":{"prompt":"x"}}})
+        )
+    }
+
+    #[tokio::test]
+    async fn serve_mcp_finishes_what_it_read_after_its_input_ended() {
+        let replies = served(format!("{}{}", call(1), call(2)), 3, false, None).await;
+        assert_eq!(replies.len(), 2, "{replies:?}");
+        for (reply, id) in replies.iter().zip(1..) {
+            assert_eq!(reply["id"], id);
+            assert_eq!(reply["result"]["isError"], false, "{reply}");
+        }
+    }
+
+    #[tokio::test]
+    async fn serve_mcp_told_to_stop_answers_the_requests_it_will_not_run() {
+        let stop = CancellationToken::new();
+        let replies = served(
+            format!("{}{}{}", call(1), call(2), call(3)),
+            30,
+            false,
+            Some(stop),
+        )
+        .await;
+        let ids: Vec<_> = replies.iter().map(|reply| reply["id"].clone()).collect();
+        assert_eq!(ids, [1, 2, 3].map(|id| json!(id)), "{replies:?}");
+        assert_eq!(replies[0]["result"]["isError"], true);
+        assert_eq!(replies[2]["error"]["code"], -32000);
+    }
+
+    #[tokio::test]
+    async fn serve_mcp_refuses_a_line_that_is_too_long_and_serves_the_next() {
+        let long = "x".repeat(MAX_LINE_BYTES + 1);
+        let ping = json!({"jsonrpc":"2.0","id":1,"method":"ping"});
+        let replies = served(format!("{long}\n{ping}\n"), 0, false, None).await;
+        assert_eq!(replies.len(), 2, "{replies:?}");
+        assert_eq!(replies[0]["error"]["code"], -32600);
+        let said = replies[0]["error"]["message"].as_str().unwrap();
+        assert!(said.contains("at most"), "{said}");
+        assert_eq!(replies[1]["id"], 1);
+    }
+
+    #[tokio::test]
+    async fn serve_mcp_keeps_only_so_many_requests_waiting() {
+        let calls = MAX_WAITING as u64 + 3;
+        let input: String = (1..=calls).map(call).collect();
+        let replies = served(input, 1, true, None).await;
+        assert_eq!(replies.len() as u64, calls);
+        let refused: Vec<_> = replies
+            .iter()
+            .filter(|reply| reply["error"]["code"] == -32000)
+            .map(|reply| reply["id"].clone())
+            .collect();
+        assert_eq!(
+            refused,
+            [calls - 1, calls].map(|id| json!(id)),
+            "{replies:?}"
+        );
     }
 
     #[test]

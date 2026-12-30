@@ -121,7 +121,7 @@ print(stream.result().content)
 
 ## Errors and cancellation
 
-Every error is generated from Rust's error-code catalogue and lives in `ish.errors`. A failed call raises `errors.IshError` or the class of its code (`errors.BudgetExceededError`, `errors.ApprovalRequiredError`, ...), with Rust's message verbatim, its stable `code`, its `details` object and the host exception that caused it as `cause`.
+Every error is generated from Rust's error-code catalogue and lives in `ish.errors`. A failed call raises `errors.IshError` or the class of its code (`errors.BudgetExceededError`, `errors.ApprovalRequiredError`, ...), with Rust's message verbatim, its stable `code`, its `raw_details` object (a class whose code documents members also has them typed, in `details`) and the host exception that caused it as `cause`.
 
 ```python
 from ish import Agent, Tool, errors
@@ -131,23 +131,26 @@ delete_files = Tool("delete_files", "Delete files.", "path: string", lambda argu
 try:
     Agent(model="openai:gpt-4o", tools=[delete_files]).run("Delete the files in /tmp/demo.")
 except errors.ApprovalRequiredError as error:
-    print("needs approval:", error.details.reason)
+    if error.details:  # None when a member the class requires was not sent
+        print("needs approval:", error.details.reason)
 ```
 
-A `Cancellation` token ends a call from any thread; Rust ends the call with `stream_cancelled`. It is a named option of `run`, `stream` and the other long calls. Cancelling the task awaiting an `_async` call cancels the call the same way.
+A `Cancellation` token ends a call from any thread. A cancelled agent run returns a result whose `stop_reason` is `cancelled`; other cancelled calls raise `stream_cancelled`. It is a named option of `run`, `stream` and the other long calls. Cancelling the task awaiting an `_async` call cancels the call the same way.
 
 ```python
-from ish import Agent, Cancellation, errors
+from ish import Agent, Cancellation
 
 token = Cancellation()
 token.cancel()
-try:
-    Agent(model="openai:gpt-4o").run("never runs", cancellation=token)
-except errors.IshError as error:
-    print(type(error).__name__, error.code)
+result = Agent(model="openai:gpt-4o").run("never runs", cancellation=token)
+print(result.stop_reason)  # cancelled
 ```
 
 JSON numbers cross exactly, including integers beyond 2^53. `NaN` and `Infinity` are sent as written and Rust refuses them with `invalid_argument`.
+
+## Sessions
+
+`Agent.start_session()` keeps a conversation with permissions, modes, background jobs, undo and an event log. `Agent.serve_acp()` serves sessions to editors and `Agent.serve_http()` to HTTP clients. See [Sessions while a turn runs](https://github.com/ish-harness/ish-harness/blob/main/docs/session-turns.md).
 
 ## State, policy and servers
 

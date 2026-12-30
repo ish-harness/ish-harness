@@ -96,6 +96,10 @@ fn main() -> Result<(), Error> {
 }
 ```
 
+## Sessions
+
+`Agent::start_session()` keeps a conversation with permissions, modes, background jobs, undo and an event log. `Agent::serve_acp()` serves sessions to editors and `Agent::serve_http()` to HTTP clients. See [Sessions while a turn runs](https://github.com/ish-harness/ish-harness/blob/main/docs/session-turns.md).
+
 ## State, policy and servers
 
 ```rust
@@ -127,9 +131,13 @@ fn main() -> Result<(), Error> {
 }
 ```
 
+## Unset and empty values
+
+An empty `String`, a zero number or `false` on a plain member (not an `Option`) is not sent and means "not set", so Rust applies its default: `.model("")` runs the configured default model. This holds in every SDK for an empty text. A value read from the environment that must be present is checked before the configuration is built: an empty one is left out, not refused. A member whose empty, zero or false value differs from leaving it unset is an `Option`; giving it sends it.
+
 ## Errors
 
-Every failure is an `Error` variant of the catalogue (`Error::ApprovalRequired`, `Error::BudgetExceeded`, ...). `message()` is Rust's message verbatim, `code()` the stable code (`None` when Rust sent none), `details()` the details object (an empty map when none) and `cause()` the host error that caused a failed callback (an `Option`). `Error::new(message, code, details, cause)` builds one. A `serde_json::Error` converts into `Error` (`From<serde_json::Error>`), so `?` works on JSON results: malformed or mistyped JSON is `decode_failed`, a failed write `encode_failed`, with the JSON error as the cause.
+Every failure is an `Error` variant of the catalogue (`Error::ApprovalRequired`, `Error::BudgetExceeded`, ...). `message()` is Rust's message verbatim, `code()` the stable code (`None` when Rust sent none), `raw_details()` the raw details object (an empty map when none) and `cause()` the host error that caused a failed callback (an `Option`). `Error::new(message, code, details, cause)` builds one. A `serde_json::Error` converts into `Error` (`From<serde_json::Error>`), so `?` works on JSON results: malformed or mistyped JSON is `decode_failed`, a failed write `encode_failed`, with the JSON error as the cause.
 
 ```rust
 use ish_harness::errors::Error;
@@ -141,12 +149,14 @@ fn main() {
         .requires_approval(true);
     let outcome = Agent::new().model("openai:gpt-4o").tools([&delete_files]).run("Delete the files in /tmp/demo.");
     if let Err(Error::ApprovalRequired(error)) = outcome {
-        println!("needs approval: {}", error.details.reason);
+        if let Some(details) = &error.details {
+            println!("needs approval: {}", details.reason);
+        }
     }
 }
 ```
 
-The error classes that carry details have a typed `details` member of their `*Details` type; Rust decides which members a code has.
+The error classes whose code documents members have a typed `details` member, an `Option` of their `*Details` type (`None` when a required member was not sent); Rust decides which members a code has.
 
 ## Generated code
 

@@ -23,13 +23,11 @@ fn retries(events: &[ModelEvent]) -> Vec<(u32, String)> {
 }
 
 #[tokio::test]
-async fn the_defaults_have_no_total_deadline_connect_30_headers_300_idle_30_minutes() {
+async fn the_defaults_are_connect_30_headers_300_idle_30_minutes_and_5_retries() {
     let defaults = ish_models::TransportOptions::default();
     assert_eq!(defaults.connect_timeout(), 30.0);
     assert_eq!(defaults.headers_timeout(), Duration::from_secs(300));
     assert_eq!(defaults.idle_timeout(), Duration::from_secs(1800));
-    let config = json!({"model": "gpt-4.1", "api_key": "k"});
-    ish_models::model_backend_from_config(&config, None).unwrap();
     let server = StubServer::start(vec![]).await;
     let model = model("openai_chat", "gpt-4.1", &server);
     assert_eq!(model.retry_attempts, 5);
@@ -92,6 +90,21 @@ async fn a_sixth_failure_ends_the_call_and_other_statuses_are_not_retried() {
         })
     ));
     assert_eq!(server.request_count(), 1);
+
+    // the server will not serve the request at all
+    for status in [501, 505] {
+        let server = StubServer::start(vec![Reply::text(status, "no"), chat_stop("x")]).await;
+        let m = with_clock(
+            model("openai_chat", "gpt-4.1", &server),
+            &FakeClock::new(0.0),
+        );
+        let (result, _) = run(&m, &[user("hi")], &[], &opts()).await;
+        assert!(
+            matches!(result, Err(ModelError::ProviderResponse { status: Some(got), .. }) if got == status),
+            "status {status}"
+        );
+        assert_eq!(server.request_count(), 1, "status {status}");
+    }
 }
 
 #[tokio::test]
@@ -116,7 +129,7 @@ async fn retry_after_seconds_and_http_date_are_honoured() {
     let m = with_clock(model("openai_chat", "gpt-4.1", &server), &clock);
     run(&m, &[user("hi")], &[], &opts()).await.0.unwrap();
     assert_eq!(clock.recorded(), vec![3.0]);
-    // one above the 60 s maximum: provider_failures.rs
+    // one above the 60 s longest backoff, waited for up to 600 s without a timeout: provider_failures.rs
     // HTTP date, 10 s after the injected clock's now
     let when = httpdate::fmt_http_date(FakeClock::new(0.0).now + Duration::from_secs(10));
     let server = StubServer::start(vec![
@@ -177,13 +190,13 @@ async fn a_real_time_retry_after_of_2_seconds_waits_about_2_seconds() {
 #[tokio::test]
 async fn a_response_whose_headers_take_longer_than_headers_timeout_is_retried() {
     let server = StubServer::start(vec![
-        chat_stop("late").with_delay_headers(Duration::from_millis(1500)),
+        chat_stop("late").with_delay_headers(Duration::from_secs(30)),
         chat_stop("on time"),
     ])
     .await;
     let clock = FakeClock::new(0.0);
     let transport = ish_models::TransportOptions {
-        headers_timeout: Some(0.4),
+        headers_timeout: Some(3.0),
         ..Default::default()
     }
     .with_clock(clock.clone());
@@ -193,26 +206,41 @@ async fn a_response_whose_headers_take_longer_than_headers_timeout_is_retried() 
     assert_eq!(retries(&events).len(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_configured_deadline_ends_the_call_with_one_error_and_no_retry() {
     // the deadline is a single limit: whichever part of the request is slow, the call ends with
-    // the same error, once, and nothing is sent again
-    for round in 0..20 {
+    // the same error, once, and nothing is sent again. The reply never comes within the test, and
+    // the deadline is long enough for a slow machine to send the request before it ends.
+    const DEADLINE: f64 = 1.5;
+    let rounds = (0..20).map(|round| async move {
         let server = StubServer::start(vec![
-            chat_stop("late").with_delay_headers(Duration::from_millis(1500)),
+            chat_stop("late").with_delay_headers(Duration::from_secs(600)),
             chat_stop("never asked for"),
         ])
         .await;
-        let m = model("openai_chat", "gpt-4.1", &server).with_timeout_seconds(0.1);
+        let m = model("openai_chat", "gpt-4.1", &server).with_timeout_seconds(DEADLINE);
         let (result, events) = run(&m, &[user("hi")], &[], &opts()).await;
         match result {
             Err(ModelError::RequestTransport(text)) => assert_eq!(
-                text, "request exceeded the configured deadline of 0.1 s",
+                text, "request exceeded the configured deadline of 1.5 s",
                 "round {round}"
             ),
             other => panic!("round {round}: {other:?}"),
         }
         assert!(retries(&events).is_empty(), "round {round}");
+        server
+    });
+    let servers = futures::future::join_all(rounds).await;
+    // the stub may read a request after the call that sent it has ended: wait for each one, then
+    // a little longer for any other that was sent
+    let waiting = std::time::Instant::now();
+    while servers.iter().any(|server| server.request_count() == 0)
+        && waiting.elapsed() < Duration::from_secs(30)
+    {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    for (round, server) in servers.iter().enumerate() {
         assert_eq!(server.request_count(), 1, "round {round}");
     }
 }
@@ -888,6 +916,10 @@ async fn model_decide_sends_no_temperature_unless_set_on_each_path() {
     for provider in ["anthropic", "gemini", "openai", "jev"] {
         for set in [None, Some(0.3)] {
             let reply = match provider {
+                "openai" => Reply::json(
+                    200,
+                    &json!({"answers":[{"name":"q","type":"predicate","probability":0.9}],"usage":{"input_tokens":1,"output_tokens":1}}),
+                ),
                 "anthropic" => Reply::json(
                     200,
                     &json!({"content":[{"type":"tool_use","name":"submit_decisions","input":{"q":true}}],"usage":{"input_tokens":1,"output_tokens":1}}),
@@ -898,7 +930,7 @@ async fn model_decide_sends_no_temperature_unless_set_on_each_path() {
                 ),
                 _ => Reply::json(
                     200,
-                    &json!({"answers":{"q":{"answer":true}},"results":{"q":{"answer":true}},"usage":{"input_tokens":1,"output_tokens":1}}),
+                    &json!({"answers":{"q":{"answer":true}},"usage":{"input_tokens":1,"output_tokens":1}}),
                 ),
             };
             let server = StubServer::start(vec![reply]).await;
@@ -909,15 +941,16 @@ async fn model_decide_sends_no_temperature_unless_set_on_each_path() {
                 name: "q".into(),
                 instructions: "is it".into(),
             }];
-            let _ = client.decide("text", &questions).await;
-            let body = String::from_utf8(server.requests()[0].body.clone()).unwrap();
-            match set {
-                None => assert!(!body.contains("temperature"), "{provider}: {body}"),
-                Some(_) => assert!(
-                    body.contains("\"temperature\":0.3") || body.contains("0.3"),
-                    "{provider}: {body}"
-                ),
-            }
+            client
+                .decide("text", &questions)
+                .await
+                .unwrap_or_else(|error| panic!("{provider}: {error}"));
+            let body: Value = serde_json::from_slice(&server.requests()[0].body).unwrap();
+            let sent = match provider {
+                "gemini" => body.pointer("/generationConfig/temperature"),
+                _ => body.get("temperature"),
+            };
+            assert_eq!(sent.and_then(Value::as_f64), set, "{provider}: {body}");
         }
     }
 }

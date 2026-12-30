@@ -13,10 +13,11 @@
         "properties": {
           "operation": {
             "type": "string",
-            "description": "Return only the named operation schema; omit to return the full catalog."
+            "description": "Return only the named operation schema; omit to return the full catalog.",
+            "x-ish-empty-is-refused": "absent answers the public catalog, which names nothing secret"
           }
         },
-        "additionalProperties": true
+        "additionalProperties": false
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -52,6 +53,29 @@
           "operations": {
             "type": "object",
             "x-ish-type": "json"
+          },
+          "events": {
+            "type": "object",
+            "x-ish-type": "json",
+            "description": "The schema of the payload of each event kind of a session, by `CoreEvent.kind`."
+          },
+          "events_description": {
+            "type": "string",
+            "description": "What `events` holds."
+          },
+          "extra_members": {
+            "type": "string",
+            "description": "How the `extra` object of a request is read."
+          },
+          "json_depth": {
+            "type": "object",
+            "x-ish-type": "json",
+            "description": "How deep the lists and objects of one JSON text may nest: `read`, `written` and a `description`."
+          },
+          "stream_events": {
+            "type": "object",
+            "x-ish-type": "json",
+            "description": "The schema of the payload of each stream event, by its name."
           }
         },
         "additionalProperties": true
@@ -163,7 +187,8 @@
               "type": "object",
               "properties": {
                 "role": {
-                  "type": "string"
+                  "type": "string",
+                  "minLength": 1
                 },
                 "content": {
                   "type": [
@@ -362,11 +387,13 @@
               },
               "media_type": {
                 "type": "string",
-                "description": "The image's media type, for example image/png."
+                "description": "The image's media type, for example image/png.",
+                "minLength": 1
               },
               "data": {
                 "type": "string",
-                "description": "The image bytes, base64."
+                "description": "The image bytes, base64.",
+                "minLength": 1
               }
             },
             "additionalProperties": false
@@ -419,7 +446,7 @@
               "null"
             ],
             "minimum": 1,
-            "description": "Identical consecutive tool calls that trip the circuit breaker; omitted/null keeps the Rust default (3).",
+            "description": "How many times in a row a model makes the same tool call with the same result before that result carries a note asking for a different approach; the call runs all the same. Omitted/null keeps the Rust default (3).",
             "default": 3
           },
           "lifecycle_observers": {
@@ -442,7 +469,7 @@
               "string",
               "null"
             ],
-            "description": "A model string: `provider:name` (provider one of openai, openai_chat, openai_responses, anthropic, gemini) or a bare model name whose provider Rust infers from the name and the endpoint (model.provider.resolve). Refused beside model_config."
+            "description": "A model string: `provider:name` (provider one of openai, openai_chat, openai_responses, anthropic, gemini) or a bare model name whose provider Rust infers from the name and the endpoint (model.provider.resolve). Refused beside model_config. Absent or `\"\"`: the configured default model."
           },
           "model_config": {
             "anyOf": [
@@ -486,21 +513,22 @@
               "null"
             ],
             "minimum": 1,
-            "maximum": 256,
             "default": 20,
             "description": "Most model turns; omitted keeps the Rust default (20), and null with preset `coding` means no cap. When set, the last allowed turn tells the model to stop using tools and summarise."
           },
           "preset": {
             "type": "string",
-            "description": "`coding` (the coding prompt, the workspace's AGENTS.md, CLAUDE.md and .agents/AGENTS.md, the tools bash, read, edit and write on the agent's sandbox or the current folder, no turn cap) or `nano` (max_turns of at most 10 with compaction on). Omitted: the generic default. Any other name is refused."
+            "description": "`coding` (the coding prompt, the workspace's AGENTS.md, CLAUDE.md and .agents/AGENTS.md, the tools bash, read, edit and write on the agent's sandbox or the current folder, no turn cap) or `nano` (max_turns of at most 10 with compaction on). Omitted: the generic default. Any other name is refused.",
+            "x-ish-empty-is-refused": "absent is the generic preset"
           },
           "sovereign": {
             "type": "boolean",
             "default": false,
-            "description": "Use local in-memory persistence and default secret masking when explicit handles are not supplied."
+            "description": "Use local in-memory persistence and default secret masking when explicit handles are not supplied.",
+            "x-ish-empty-is-a-value": true
           },
           "speculative_draft_model": {
-            "description": "Optional provider-backed model configuration for one speculative read-only tool prefetch. `{\"host\": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2). A string is a model name: the shorthand of {\"name\": <string>}, resolved by agent.run.",
+            "description": "Optional provider-backed model configuration for one speculative read-only tool prefetch. `{\"host\": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2). A string is a model string, `provider:name` or a name alone, read as `model` is.",
             "anyOf": [
               {
                 "type": "string",
@@ -551,8 +579,7 @@
                 },
                 "max_turns": {
                   "type": "integer",
-                  "minimum": 1,
-                  "maximum": 256
+                  "minimum": 1
                 },
                 "max_depth": {
                   "type": "integer",
@@ -606,7 +633,8 @@
               "type": "object",
               "properties": {
                 "role": {
-                  "type": "string"
+                  "type": "string",
+                  "minLength": 1
                 },
                 "content": {
                   "type": [
@@ -750,7 +778,8 @@
               "properties": {
                 "name": {
                   "type": "string",
-                  "minLength": 1
+                  "minLength": 1,
+                  "x-ish-judged-by-reader": true
                 },
                 "arguments": {
                   "type": "object",
@@ -1115,7 +1144,8 @@
               "traceparent": {
                 "type": "string",
                 "minLength": 55,
-                "maxLength": 55
+                "maxLength": 55,
+                "x-ish-judged-by-reader": true
               },
               "tracestate": {
                 "type": [
@@ -1355,13 +1385,15 @@
               "string",
               "null"
             ],
-            "description": "Optional override. Omit it: Rust resolves the directory from context_handle."
+            "description": "Optional override. Omit it: Rust resolves the directory from context_handle.",
+            "x-ish-empty-is-a-value": true
           },
           "context_default_key": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-empty-is-a-value": true
           },
           "max_active_skills": {
             "type": [
@@ -1382,7 +1414,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-empty-is-refused": "absent is the standard format"
           },
           "stream_handle": {
             "type": [
@@ -1390,7 +1423,8 @@
               "null"
             ],
             "description": "An agent stream handle (agent.stream.open): the run delivers its stream events into that stream, starts at the first agent.stream.advance (agent.stream.result and agent.stream.close before it never start it), blocks while the stream is full and marks it done when it ends; agent.stream.close cancels it. Works with every agent run entry point.",
-            "x-ish-per-run": true
+            "x-ish-per-run": true,
+            "x-ish-empty-is-refused": "absent is a run that is not streamed"
           },
           "context_tools": {
             "type": "array",
@@ -1418,7 +1452,8 @@
               ],
               "properties": {
                 "key": {
-                  "type": "string"
+                  "type": "string",
+                  "minLength": 1
                 },
                 "value": {
                   "type": "string"
@@ -1563,7 +1598,7 @@
             "description": "Host member, never sent. Host persistence hooks by name (start_trace, get_session_history, log_span, end_trace, save_session_message)."
           }
         },
-        "additionalProperties": true,
+        "additionalProperties": false,
         "$defs": {
           "LifecycleObserver": {
             "type": "object",
@@ -1578,7 +1613,8 @@
                 "title": "ObserverKind"
               },
               "handle": {
-                "type": "string"
+                "type": "string",
+                "minLength": 1
               },
               "events": {
                 "type": [
@@ -1625,7 +1661,7 @@
           },
           "ModelConfig": {
             "type": "object",
-            "description": "An agent.run model configuration: provider, model name (name), endpoint, key and provider options; members a caller leaves out keep Rust's defaults, applied when the model runs. model.config builds one for a provider. agent.run takes it as model_config; model is the string form.",
+            "description": "An agent.run model configuration: provider, model name (name), endpoint, key and provider options; members a caller leaves out keep Rust's defaults, applied when the model runs. model.config builds one for a provider. agent.run takes it as model_config; model is the string form. A member that is not listed here is refused (invalid_argument) wherever Rust reads the configuration, except `model`, read as `name`; the options of a host model provider are its own. `extra` holds further members; a key of `extra` that names a member listed here, or `model`, is refused.",
             "properties": {
               "connect_timeout": {
                 "type": [
@@ -1888,7 +1924,8 @@
                     },
                     "model": {
                       "type": "string",
-                      "minLength": 1
+                      "minLength": 1,
+                      "x-ish-judged-by-reader": true
                     },
                     "base_url": {
                       "type": "string"
@@ -1930,6 +1967,14 @@
                   "title": "ModelProvider"
                 },
                 "x-ish-secret": true
+              },
+              "context_window_tokens": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 4,
+                "description": "Context window of the model in tokens, in place of the one Rust knows for it. An agent's own context_window_tokens counts before this one."
               },
               "max_output_tokens": {
                 "type": [
@@ -2012,7 +2057,8 @@
                   "string",
                   "null"
                 ],
-                "description": "For an `operation` tool: a dotted path (for example `params.arguments`) at which the model's arguments are placed, as one object, inside a copy of base_payload instead of being merged with it (mcp.transport.agent_tools descriptors use it)."
+                "description": "For an `operation` tool: a dotted path (for example `params.arguments`) at which the model's arguments are placed, as one object, inside a copy of base_payload instead of being merged with it (mcp.transport.agent_tools descriptors use it).",
+                "x-ish-empty-is-a-value": true
               },
               "requires_approval": {
                 "type": "boolean",
@@ -2064,7 +2110,8 @@
               "unfoldable": {
                 "type": "boolean",
                 "description": "Allow the Rust runner to fan array-valued arguments into multiple tool calls.",
-                "default": false
+                "default": false,
+                "x-ish-empty-is-a-value": true
               },
               "unfold_strategy": {
                 "type": "string",
@@ -2079,9 +2126,11 @@
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-ish-empty-is-a-value": true
               },
               "skill_catalog_handle": {
+                "x-ish-handle": "skills",
                 "type": [
                   "string",
                   "null"
@@ -2092,7 +2141,8 @@
                   "string",
                   "null"
                 ],
-                "description": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted."
+                "description": "For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted.",
+                "x-ish-empty-is-a-value": true
               },
               "result_parts_field": {
                 "type": [
@@ -2162,11 +2212,13 @@
               },
               "media_type": {
                 "type": "string",
-                "description": "The image's media type, for example image/png."
+                "description": "The image's media type, for example image/png.",
+                "minLength": 1
               },
               "data": {
                 "type": "string",
-                "description": "The image bytes, base64."
+                "description": "The image bytes, base64.",
+                "minLength": 1
               }
             },
             "additionalProperties": false
@@ -2234,7 +2286,8 @@
               "type": "object",
               "properties": {
                 "role": {
-                  "type": "string"
+                  "type": "string",
+                  "minLength": 1
                 },
                 "content": {
                   "type": [
@@ -2644,11 +2697,13 @@
               },
               "media_type": {
                 "type": "string",
-                "description": "The image's media type, for example image/png."
+                "description": "The image's media type, for example image/png.",
+                "minLength": 1
               },
               "data": {
                 "type": "string",
-                "description": "The image bytes, base64."
+                "description": "The image bytes, base64.",
+                "minLength": 1
               }
             },
             "additionalProperties": false
@@ -2922,11 +2977,13 @@
               "string",
               "null"
             ],
-            "description": "SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default."
+            "description": "SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.",
+            "x-ish-empty-is-refused": "absent uses the default setting"
           },
           "db_path": {
             "type": "string",
-            "description": "File path for durable SQLite state; omitted for in-memory storage."
+            "description": "File path for durable SQLite state; omitted for in-memory storage.",
+            "x-ish-empty-is-refused": "absent keeps the jobs in memory"
           }
         },
         "additionalProperties": false
@@ -3409,10 +3466,12 @@
             "minLength": 1
           },
           "agent_name": {
-            "type": "string"
+            "type": "string",
+            "x-ish-empty-is-a-value": true
           },
           "default_key": {
-            "type": "string"
+            "type": "string",
+            "x-ish-empty-is-a-value": true
           },
           "blackboard_only": {
             "type": "boolean",
@@ -3420,7 +3479,8 @@
           },
           "storage_dir": {
             "type": "string",
-            "description": "Defaults to the directory the handle was created with."
+            "description": "Defaults to the directory the handle was created with.",
+            "x-ish-empty-is-a-value": true
           },
           "specs_only_with_artifacts": {
             "type": [
@@ -3576,6 +3636,11 @@
                 "type": "object",
                 "description": "The MCP name of parameters: mcp.client.tools returns the tool's input schema under it.",
                 "x-ish-type": "json"
+              },
+              "annotations": {
+                "type": "object",
+                "x-ish-type": "json",
+                "description": "The MCP annotations the server gave the tool."
               }
             },
             "additionalProperties": true,
@@ -3601,7 +3666,8 @@
             "minLength": 1
           },
           "agent_name": {
-            "type": "string"
+            "type": "string",
+            "x-ish-empty-is-a-value": true
           },
           "action": {
             "type": "string",
@@ -3624,9 +3690,129 @@
               "delete"
             ],
             "title": "BlackboardAction"
+          },
+          "default_key": {
+            "type": "string",
+            "description": "The key the tool list was made with (`context.agent_tools`), as its descriptors carry it.",
+            "x-ish-empty-is-a-value": true
+          },
+          "key": {
+            "type": "string",
+            "description": "The entry of the shared context.",
+            "x-ish-empty-is-a-value": true
+          },
+          "query": {
+            "type": "string",
+            "description": "`search`: the words to look for.",
+            "x-ish-empty-is-a-value": true
+          },
+          "queries": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "title": "BlackboardQuery",
+              "description": "One labelled query of a `compare`.",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "maxLength": 80,
+                  "minLength": 1
+                },
+                "query": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "query"
+              ],
+              "additionalProperties": false
+            },
+            "description": "`compare`, and `search` without a `query`: the labelled queries."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12,
+            "description": "`search`: the most results."
+          },
+          "limit_each": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3,
+            "description": "`compare`: the most results of each query."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "`grep`: the literal or regular expression.",
+            "x-ish-empty-is-a-value": true
+          },
+          "context_lines": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "`grep`: lines around a match."
+          },
+          "max_matches": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "`grep`: the most matches."
+          },
+          "start_line": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "`read` and `replace_lines`: the first line."
+          },
+          "end_line": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "`read` and `replace_lines`: the last line."
+          },
+          "path": {
+            "type": "string",
+            "description": "`project`, `patch` and `read`: the JSON or YAML path.",
+            "x-ish-empty-is-a-value": true
+          },
+          "heading": {
+            "type": "string",
+            "description": "`section`: the heading.",
+            "x-ish-empty-is-a-value": true
+          },
+          "max_depth": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "`section`: how deep its subsections go."
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "`section`: which of the headings of that name."
+          },
+          "full": {
+            "type": "boolean",
+            "description": "`read`: the whole document."
+          },
+          "content": {
+            "type": "string",
+            "description": "`write`, `append`, `replace_lines` and `patch`: the text.",
+            "x-ish-empty-is-a-value": true
+          },
+          "expected_rev": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Change only when the entry still has this revision."
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1200,
+            "description": "`remember`: an evidence note with its source location.",
+            "x-ish-empty-is-a-value": true
           }
         },
-        "additionalProperties": true
+        "additionalProperties": false
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3697,13 +3883,16 @@
             "default": 10240
           },
           "directory": {
-            "type": "string"
+            "type": "string",
+            "x-ish-empty-is-a-value": true
           },
           "entity_name": {
-            "type": "string"
+            "type": "string",
+            "x-ish-empty-is-a-value": true
           },
           "span_id": {
-            "type": "string"
+            "type": "string",
+            "x-ish-empty-is-a-value": true
           },
           "preview_chars": {
             "type": "integer",
@@ -3894,10 +4083,57 @@
             "title": "ContextToolName"
           },
           "agent_name": {
-            "type": "string"
+            "type": "string",
+            "x-ish-empty-is-a-value": true
+          },
+          "default_key": {
+            "type": "string",
+            "description": "The key the tool list was made with (`context.agent_tools`), as its descriptors carry it.",
+            "x-ish-empty-is-a-value": true
+          },
+          "key": {
+            "type": "string",
+            "description": "The entry of the shared context.",
+            "x-ish-empty-is-a-value": true
+          },
+          "value": {
+            "type": "string",
+            "description": "`write_context`: the text to store.",
+            "x-ish-empty-is-a-value": true
+          },
+          "description": {
+            "type": "string",
+            "description": "`write_context`: what the entry is.",
+            "x-ish-empty-is-a-value": true
+          },
+          "expected_rev": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "`write_context`: write only when the entry still has this revision."
+          },
+          "pattern": {
+            "type": "string",
+            "description": "`grep_context`: the regular expression.",
+            "x-ish-empty-is-a-value": true
+          },
+          "context_lines": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "`grep_context`: lines around a match."
+          },
+          "start_line": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "`read_context_slice`: the first line."
+          },
+          "end_line": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "`read_context_slice`: the last line."
           }
         },
-        "additionalProperties": true
+        "additionalProperties": false
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3934,7 +4170,7 @@
             "description": "Echoed in the response"
           }
         },
-        "additionalProperties": true
+        "additionalProperties": false
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3984,7 +4220,8 @@
             "type": "string",
             "contentEncoding": "base64",
             "description": "Raw bytes to hash (standard base64). When present, text is ignored and backend details are returned.",
-            "x-ish-type": "bytes"
+            "x-ish-type": "bytes",
+            "x-ish-empty-is-a-value": true
           },
           "forced_backend": {
             "type": "string",
@@ -3997,7 +4234,7 @@
             "title": "CryptoBackend"
           }
         },
-        "additionalProperties": true
+        "additionalProperties": false
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4049,7 +4286,7 @@
             }
           }
         },
-        "additionalProperties": true,
+        "additionalProperties": false,
         "required": [
           "results"
         ]
@@ -4429,7 +4666,8 @@
               "properties": {
                 "name": {
                   "type": "string",
-                  "minLength": 1
+                  "minLength": 1,
+                  "x-ish-judged-by-reader": true
                 },
                 "arguments": {
                   "type": "object",
@@ -4496,7 +4734,7 @@
             "minimum": 0
           }
         },
-        "additionalProperties": true,
+        "additionalProperties": false,
         "required": [
           "content"
         ]
@@ -4538,15 +4776,18 @@
             "x-ish-type": "json"
           },
           "content": {
-            "type": "string"
+            "type": "string",
+            "x-ish-empty-is-a-value": true
           },
           "case_id": {
             "type": "string",
-            "description": "Optional case ID included in execution-failure results."
+            "description": "Optional case ID included in execution-failure results.",
+            "x-ish-empty-is-a-value": true
           },
           "execution_error": {
             "type": "string",
-            "description": "When present, construct a standardized failed result for an agent execution exception."
+            "description": "When present, construct a standardized failed result for an agent execution exception.",
+            "x-ish-empty-is-a-value": true
           },
           "cancelled": {
             "type": "boolean",
@@ -4559,7 +4800,8 @@
               "type": "object",
               "properties": {
                 "role": {
-                  "type": "string"
+                  "type": "string",
+                  "minLength": 1
                 },
                 "content": {
                   "type": [
@@ -4622,7 +4864,8 @@
           "duration_ms": {
             "type": "number",
             "minimum": 0,
-            "default": 0
+            "default": 0,
+            "x-ish-empty-is-a-value": true
           },
           "total_tokens": {
             "type": "integer",
@@ -4659,7 +4902,8 @@
               "properties": {
                 "name": {
                   "type": "string",
-                  "minLength": 1
+                  "minLength": 1,
+                  "x-ish-judged-by-reader": true
                 },
                 "arguments": {
                   "type": "object",
@@ -4706,7 +4950,7 @@
             "x-ish-type": "json"
           }
         },
-        "additionalProperties": true,
+        "additionalProperties": false,
         "anyOf": [
           {
             "required": [
@@ -4769,11 +5013,13 @@
               },
               "media_type": {
                 "type": "string",
-                "description": "The image's media type, for example image/png."
+                "description": "The image's media type, for example image/png.",
+                "minLength": 1
               },
               "data": {
                 "type": "string",
-                "description": "The image bytes, base64."
+                "description": "The image bytes, base64.",
+                "minLength": 1
               }
             },
             "additionalProperties": false
@@ -4883,14 +5129,16 @@
         "type": "object",
         "properties": {
           "text": {
-            "type": "string"
+            "type": "string",
+            "x-ish-empty-is-a-value": true
           },
           "id": {
             "type": "string",
-            "description": "An explicit case id; when present and non-empty it is the result, otherwise the id is derived from text."
+            "description": "An explicit case id; when present and non-empty it is the result, otherwise the id is derived from text.",
+            "x-ish-empty-is-a-value": true
           }
         },
-        "additionalProperties": true,
+        "additionalProperties": false,
         "anyOf": [
           {
             "required": [
@@ -7135,13 +7383,14 @@
         "properties": {
           "handle": {
             "type": "string",
+            "x-ish-handle": "persistence",
             "description": "Optional persistence handle; provide together with run_id to store the generated artifact."
           },
           "run_id": {
             "type": "string",
             "minLength": 1,
             "maxLength": 128,
-            "description": "Optional evaluation run ID; requires handle."
+            "description": "Optional evaluation run ID; requires persistence."
           },
           "captures": {
             "type": "array",
@@ -7152,7 +7401,8 @@
               "type": "object",
               "properties": {
                 "id": {
-                  "type": "string"
+                  "type": "string",
+                  "minLength": 1
                 },
                 "observed": {
                   "type": "object",
@@ -7729,37 +7979,118 @@
             "items": {
               "type": "object",
               "required": [
+                "input",
                 "id"
               ],
               "properties": {
-                "id": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 128
-                },
                 "input": {
                   "type": "string"
                 },
-                "observed": {
-                  "type": "object",
-                  "x-ish-type": "json"
+                "id": {
+                  "type": "string",
+                  "description": "The case's id; made from its input when it gives none."
                 },
-                "expected": {
-                  "type": "object",
-                  "x-ish-type": "json"
-                },
-                "tags": {
-                  "type": "array",
+                "expected_tools": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
                   "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 128
+                    "type": "string"
+                  }
+                },
+                "forbidden_tools": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "expected_tool_sequence": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "expected_tool_calls": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "arguments"
+                    ],
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "x-ish-judged-by-reader": true
+                      },
+                      "arguments": {
+                        "type": "object",
+                        "x-ish-type": "json_object"
+                      },
+                      "id": {
+                        "type": "string",
+                        "description": "The model's id of the tool call. Present on the action of an approval pause; ignored when the action is approved."
+                      }
+                    },
+                    "additionalProperties": false,
+                    "title": "ToolInvocation"
                   },
-                  "maxItems": 32
+                  "description": "Exact ordered tool call names and JSON arguments; generated call IDs are ignored."
+                },
+                "expected_output_contains": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "expected_regex": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "max_turns": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "max_tokens": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0
+                },
+                "expected_output_schema": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "x-ish-type": "json"
+                },
+                "safety_assertions": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {}
                 }
               },
-              "additionalProperties": false,
-              "title": "EvalArtifactCase"
+              "additionalProperties": true,
+              "title": "JsonlCase"
             }
           }
         },
@@ -7935,7 +8266,8 @@
           "max_tenant_backlog_bytes": {
             "type": "integer",
             "minimum": 0,
-            "default": 52428800
+            "default": 52428800,
+            "description": "The most bytes queued together in the mailboxes of one tenant_id. Counted are the tenant's mailboxes that this process has open, with the rows of all processes in them; a mailbox that only another process has open is not counted."
           },
           "overflow_policy": {
             "type": "string",
@@ -7950,19 +8282,21 @@
           },
           "tenant_id": {
             "type": "string",
-            "description": "Optional in-process quota aggregation key. Omission isolates this mailbox."
+            "description": "Optional in-process quota aggregation key. Omission isolates this mailbox.",
+            "x-ish-empty-is-a-value": true
           },
           "path": {
             "type": "string",
             "minLength": 1,
-            "description": "Filesystem path of a persistent SQLite mailbox; with it the mailbox is durable (its messages survive restarts, and claim/ack are available). Without it the mailbox is in memory."
+            "description": "Filesystem path of a persistent SQLite mailbox; with it the mailbox is durable (its messages survive restarts, and claim/ack are available). Without it the mailbox is in memory. The store is that file, SQLite's -wal and -shm files beside it and, for a mailbox with a tenant_id, a .send-lock file named after it, which has the access rights of the database."
           },
           "sqlite_synchronous": {
             "type": [
               "string",
               "null"
             ],
-            "description": "SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default. Only with path."
+            "description": "SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default. Only with path.",
+            "x-ish-empty-is-refused": "absent uses the default setting"
           }
         },
         "additionalProperties": false
@@ -8061,7 +8395,7 @@
             "default": 32
           }
         },
-        "additionalProperties": true
+        "additionalProperties": false
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -8110,7 +8444,17 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH mcp.client.catalog response data",
         "type": "object",
-        "additionalProperties": true
+        "additionalProperties": true,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {},
+            "description": "The entries of the catalog, as the server described them."
+          }
+        },
+        "required": [
+          "items"
+        ]
       },
       "required_order": [
         "result",
@@ -8141,7 +8485,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-empty-is-a-value": true
           },
           "seen_cursors": {
             "type": "array",
@@ -8272,13 +8617,15 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-empty-is-a-value": true
           },
           "prompt_description": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-empty-is-a-value": true
           },
           "action": {
             "type": "object",
@@ -8320,13 +8667,15 @@
                 "x-ish-type": "json"
               },
               "uri": {
-                "type": "string"
+                "type": "string",
+                "x-ish-empty-is-a-value": true
               },
               "prompt_description": {
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-ish-empty-is-a-value": true
               }
             },
             "additionalProperties": true,
@@ -8347,7 +8696,8 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH mcp.server.complete_result response data",
         "type": "object",
-        "additionalProperties": true
+        "additionalProperties": true,
+        "x-ish-free-form": "a JSON-RPC message, which the host sends on as it is"
       },
       "required_order": [
         "id",
@@ -8419,7 +8769,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-empty-is-a-value": true
           }
         },
         "additionalProperties": false
@@ -8428,7 +8779,72 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH mcp.server.dispatch response data",
         "type": "object",
-        "additionalProperties": true
+        "additionalProperties": true,
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "What the host does: `ignore`, `respond`, `call_tool`, `read_resource`, `get_prompt` or `complete`."
+          },
+          "response": {
+            "type": "object",
+            "x-ish-type": "json",
+            "description": "`respond`: the JSON-RPC message to send."
+          },
+          "id": {
+            "description": "The id of the JSON-RPC request, to hand back with the result."
+          },
+          "callback_id": {
+            "type": "string",
+            "description": "The handler to run."
+          },
+          "name": {
+            "description": "The name of the tool, prompt or resource, as it was registered."
+          },
+          "arguments": {
+            "type": "object",
+            "x-ish-type": "json",
+            "description": "The arguments to run it with."
+          },
+          "modern": {
+            "type": "boolean",
+            "description": "Whether the request was a modern one, to hand back with the result."
+          },
+          "output_schema": {
+            "description": "`call_tool`: the tool's output schema; null when it has none."
+          },
+          "uri": {
+            "type": "string",
+            "description": "`read_resource`: the URI to read."
+          },
+          "mime_type": {
+            "description": "`read_resource`: the MIME type the resource was registered with; null when it has none."
+          },
+          "template_uri": {
+            "type": "string",
+            "description": "`read_resource` of a template: the template's URI pattern."
+          },
+          "prompt_description": {
+            "description": "`get_prompt`: the description the prompt was registered with; null when it has none."
+          },
+          "reference": {
+            "type": "object",
+            "x-ish-type": "json",
+            "description": "`complete`: what is completed."
+          },
+          "argument": {
+            "type": "object",
+            "x-ish-type": "json",
+            "description": "`complete`: the argument to complete."
+          },
+          "context": {
+            "type": "object",
+            "x-ish-type": "json",
+            "description": "`complete`: the arguments given so far."
+          }
+        },
+        "required": [
+          "action"
+        ]
       },
       "required_order": [
         "request"
@@ -8450,7 +8866,8 @@
             "default": -32603
           },
           "message": {
-            "type": "string"
+            "type": "string",
+            "x-ish-empty-is-a-value": true
           },
           "failure_kind": {
             "type": "string",
@@ -8468,7 +8885,8 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH mcp.server.error response data",
         "type": "object",
-        "additionalProperties": true
+        "additionalProperties": true,
+        "x-ish-free-form": "a JSON-RPC message, which the host sends on as it is"
       },
       "required_order": [
         "id"
@@ -8552,7 +8970,7 @@
             "minimum": 0
           }
         },
-        "additionalProperties": true
+        "additionalProperties": false
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -8615,7 +9033,7 @@
             "description": "How much of a payload the attributes carry: digest, full or none."
           }
         },
-        "additionalProperties": true
+        "additionalProperties": false
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -8649,16 +9067,20 @@
             "type": "object",
             "properties": {
               "intent_id": {
-                "type": "string"
+                "type": "string",
+                "minLength": 1
               },
               "step_id": {
-                "type": "string"
+                "type": "string",
+                "minLength": 1
               },
               "idempotency_key": {
-                "type": "string"
+                "type": "string",
+                "minLength": 1
               },
               "tool_name": {
-                "type": "string"
+                "type": "string",
+                "minLength": 1
               },
               "arguments": {
                 "description": "The arguments the side effect runs with: any JSON value. Rust compares them to refuse a reused idempotency key with different arguments."
@@ -8702,7 +9124,8 @@
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-ish-empty-is-a-value": true
               }
             },
             "required": [
@@ -9052,7 +9475,8 @@
               "string",
               "null"
             ],
-            "description": "Stored verbatim instead of the JSON encoding of payload (non-JSON text and exact formatting survive); mutually exclusive with payload"
+            "description": "Stored verbatim instead of the JSON encoding of payload (non-JSON text and exact formatting survive); mutually exclusive with payload",
+            "x-ish-empty-is-a-value": true
           }
         },
         "additionalProperties": false
@@ -9204,14 +9628,16 @@
             "minLength": 1
           },
           "entity_type": {
-            "type": "string"
+            "type": "string",
+            "x-ish-empty-is-a-value": true
           },
           "parent_span_id": {
             "type": [
               "string",
               "null"
             ],
-            "maxLength": 32
+            "maxLength": 32,
+            "x-ish-empty-is-a-value": true
           },
           "output": {},
           "duration_ms": {
@@ -9224,7 +9650,8 @@
               "string",
               "null"
             ],
-            "description": "Stored verbatim instead of the JSON encoding of output (non-JSON text and exact formatting survive); mutually exclusive with output"
+            "description": "Stored verbatim instead of the JSON encoding of output (non-JSON text and exact formatting survive); mutually exclusive with output",
+            "x-ish-empty-is-a-value": true
           }
         },
         "additionalProperties": false
@@ -9269,7 +9696,8 @@
               ],
               "properties": {
                 "name": {
-                  "type": "string"
+                  "type": "string",
+                  "minLength": 1
                 },
                 "description": {
                   "type": "string"
@@ -9290,7 +9718,8 @@
               ],
               "properties": {
                 "key": {
-                  "type": "string"
+                  "type": "string",
+                  "minLength": 1
                 },
                 "value": {
                   "type": "string"
@@ -9305,7 +9734,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "x-ish-empty-is-a-value": true
           }
         },
         "additionalProperties": false
@@ -9664,9 +10094,17 @@
             ],
             "description": "SSE keepalive interval of the events route; null or 0 selects 15.",
             "default": 15
+          },
+          "webhook_max_redirects": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The most redirects the webhook sender follows."
           }
         },
-        "additionalProperties": true
+        "additionalProperties": false
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -9752,7 +10190,8 @@
               "string",
               "null"
             ],
-            "x-ish-secret": true
+            "x-ish-secret": true,
+            "x-ish-empty-is-a-value": true
           },
           "authorization": {
             "type": "string",
@@ -9780,7 +10219,7 @@
             "default": 1048576
           }
         },
-        "additionalProperties": true
+        "additionalProperties": false
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -9879,7 +10318,8 @@
             "default": false
           },
           "unknown_name": {
-            "type": "string"
+            "type": "string",
+            "x-ish-empty-is-a-value": true
           },
           "host_subagents": {
             "type": "array",
@@ -10006,7 +10446,7 @@
             "default": ""
           }
         },
-        "additionalProperties": true
+        "additionalProperties": false
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -10043,7 +10483,8 @@
               "traceparent": {
                 "type": "string",
                 "minLength": 55,
-                "maxLength": 55
+                "maxLength": 55,
+                "x-ish-judged-by-reader": true
               },
               "tracestate": {
                 "type": [

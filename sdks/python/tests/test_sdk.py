@@ -2,21 +2,85 @@
 
 import _thread
 import asyncio
+import contextlib
+import ctypes
+import decimal
 import gc
 import json
 import math
+import os
+import signal
+import subprocess
 import sys
 import threading
 import time
 import weakref
+from types import SimpleNamespace
 
 import pytest
+
+import typing
 
 import ish
 from ish import Agent, AsyncTool, Cancellation, Context, Mailbox, Sandbox, Security, Tool, errors, types
 from ish import _kernel
 from ish._operations import Operations
 from ish.errors import ApprovalRequiredDetails, ApprovalRequiredError, IshError
+
+
+def test_an_unencodable_agent_request_never_opens_a_host(monkeypatch):
+    calls = []
+    monkeypatch.setattr(_kernel, "open_retained", lambda *args: calls.append("opened"))
+    agent = Agent(model_handler=lambda *args: calls.append(args))
+    with pytest.raises((IshError, TypeError, ValueError)):
+        agent.run("hello", model_config=object())
+    assert calls == []
+
+
+def test_a_stream_whose_cancellation_was_released_still_serves_its_tools():
+    agent = Agent(tools=[Tool("echo", "Echo", "text: string", lambda arguments, cancellation: "echoed")], model_handler=host_model([]))
+    stream = agent.stream("say hi", cancellation=Cancellation())  # nothing keeps the Cancellation
+    gc.collect()
+    seen = []
+    reader = threading.Thread(target=lambda: seen.extend(stream), daemon=True)
+    reader.start()
+    reader.join(30)
+    assert not reader.is_alive(), "the handler request was never answered"
+    assert stream.result().content == "done"
+
+
+def test_a_call_token_inherits_cancellation_without_cancelling_its_parent():
+    from ish._kernel import linked
+
+    parent = Cancellation()
+    child = linked(parent)
+    child.cancel()
+    assert child.is_cancelled() and not parent.is_cancelled()
+    child = linked(parent)
+    parent.cancel()
+    assert child.is_cancelled()
+
+
+def test_an_unexpected_error_while_waiting_for_cancellation_is_raised():
+    from ish._kernel import end_interrupted
+
+    class Stop:
+        def cancel(self):
+            raise ValueError("unexpected")
+
+    with pytest.raises(ValueError, match="unexpected"):
+        end_interrupted(None, Stop())
+
+
+def test_a_callback_failure_preserves_the_original_exception_as_cause():
+    error = RuntimeError("original")
+
+    def model(request, chunks):
+        raise error
+
+    with pytest.raises(IshError) as caught:
+        Agent(model_handler=model).run("x")
+    assert caught.value.__cause__ is error
 
 
 def test_an_operation_returns_its_typed_response():
@@ -65,7 +129,7 @@ def test_releasing_a_handle_after_its_close_is_harmless():
     """A release of a closed handle (the finalizer of an object closed before) answers closed=false, every time, and touches no other
     handle; the closed object stays closed."""
     first = Context()
-    handle = first._cell.handle
+    handle = first._cell.id()
     first.close()
     second = Context()
     second.set("k", 1)
@@ -194,7 +258,7 @@ def test_a_per_run_host_model_replaces_the_agents_and_an_unknown_option_is_refus
     assert agent.run("x", model_handler=other).content == "other"
     with pytest.raises(IshError, match="not_a_member") as caught:
         agent.run("x", not_a_member=1)
-    assert caught.value.code == "state_unexpected"
+    assert caught.value.code == "invalid_argument"
 
 
 def test_a_failing_host_tool_reports_its_own_message():
@@ -302,7 +366,7 @@ def held_model():
 
 def test_a_stream_of_a_dropped_agent_still_runs_with_its_context():
     context = Context()
-    handle = context._cell.handle
+    handle = context._cell.id()
     refs = collected(context, context._cell)
     stream = Agent(context=context, model_handler=host_model([1])).stream("x")
     del context
@@ -315,7 +379,7 @@ def test_a_stream_of_a_dropped_agent_still_runs_with_its_context():
 
 def test_a_session_prompted_after_its_agent_and_context_are_unreachable_still_works(model_config):
     context = Context()
-    handle = context._cell.handle
+    handle = context._cell.id()
     refs = collected(context, context._cell)
     session = Agent(context=context, model_config=model_config).start_session()
     del context  # the agent was a temporary: only the session can reach it now
@@ -358,7 +422,7 @@ def test_a_released_run_claim_lets_the_run_id_be_prepared_again():
 
 def test_closing_a_context_a_session_uses_takes_effect_at_once(model_config):
     context = Context()
-    handle = context._cell.handle
+    handle = context._cell.id()
     session = Agent(context=context, model_config=model_config).start_session()
     assert core_context_is_open(handle)
     context.close()
@@ -720,7 +784,7 @@ def test_an_error_has_one_details_property():
     assert error.details.kind == "tool"
     assert error.details.reason == "check"
     plain = IshError("plain", code=None, details={"a": 1})
-    assert plain.details == {"a": 1}
+    assert plain.raw_details == {"a": 1} and not hasattr(plain, "details")
     assert errors.IshError is IshError
 
 
@@ -791,6 +855,20 @@ def test_http_server_options_are_sent_nested_under_options(monkeypatch):
     assert "port" not in sent[0]
 
 
+def test_an_http_server_with_no_option_set_sends_no_options_object(monkeypatch):
+    sent = []
+    original = _kernel.open_call
+
+    def spy(entry, request, *rest):
+        sent.append(request)
+        return original(entry, request, *rest)
+
+    monkeypatch.setattr(_kernel, "open_call", spy)
+    server = ish.HttpServer([Tool("run", "r", "text: string", lambda arguments, cancellation: "x")])
+    server.close()
+    assert sent == [{"handlers": ["run"]}]
+
+
 def _spy_on_requests(monkeypatch):
     sent = []
     original = _kernel.native_call
@@ -803,12 +881,9 @@ def _spy_on_requests(monkeypatch):
     return sent
 
 
-def test_an_extra_member_of_the_options_reaches_rusts_request_as_given(monkeypatch):
-    sent = _spy_on_requests(monkeypatch)
-    ish.Scratchpad(node_id="n1", extra={"caller_member": 7})._handle()
-    request = next(payload for operation, payload in sent if operation == "scratchpad.create")
-    assert request["node_id"] == "n1"
-    assert request["extra"] == {"caller_member": 7}
+def test_an_option_the_request_does_not_declare_is_refused_by_name():
+    with pytest.raises(ish.errors.InvalidArgumentError, match="unknown option 'extra'"):
+        ish.Scratchpad(node_id="n1", extra={"caller_member": 7})._handle()
 
 
 def test_an_extra_member_of_a_nested_value_reaches_rusts_request_as_given(monkeypatch):
@@ -829,8 +904,11 @@ def test_a_member_rust_resolves_is_a_method_readable_once_the_handle_exists():
     sandbox = ish.Sandbox()
     assert sandbox.root_dir()
     sandbox.close()
+    with pytest.raises(IshError) as caught:
+        sandbox.root_dir()
+    assert caught.value.code == "handle_closed"
     given = ish.Sandbox(root_dir="./work")
-    assert given.root_dir() == _kernel.created_response(given).root_dir
+    assert given.root_dir() == _kernel.host_handle("member", id=given._cell.key, field="root_dir")
     assert given.root_dir() != "./work"
     given.close()
 
@@ -850,10 +928,12 @@ def test_a_member_rust_sent_as_null_is_written_back_as_null_and_an_absent_one_st
     assert json.loads(_kernel.encode(absent)) == {"data": "YWJj"}
 
 
-def test_a_code_outside_the_catalogue_is_the_catalogues_malformed_envelope():
+def test_a_code_outside_the_catalogue_is_unclassified():
+    from ish import _kernel
+
     with pytest.raises(IshError) as caught:
-        IshError._from_envelope({"error": "x", "code": "not_in_the_catalogue", "details": {}})
-    assert caught.value.code == "envelope_malformed"
+        _kernel.open_envelope('{"ok":false,"error":"x","code":"not_in_the_catalogue"}')
+    assert caught.value.code == "unclassified_error" and caught.value.message == "x"
     known = IshError._from_envelope({"error": "x", "code": "invalid_argument", "details": {}})
     assert known.code == "invalid_argument" and known.message == "x"
 
@@ -868,18 +948,36 @@ def test_a_keyword_a_method_does_not_declare_is_refused():
     for call in calls:
         with pytest.raises(IshError, match="bogus") as caught:
             call()
-        assert caught.value.code == "state_unexpected"
+        assert caught.value.code == "invalid_argument"
 
 
-def test_options_a_method_declares_are_not_asked_of_rust_again(monkeypatch):
-    asked = []
-    monkeypatch.setattr("ish._kernel.native_union_answer", lambda *call: asked.append(call))
-    reject_unknown = sys.modules["ish._kernel"].reject_unknown
-    reject_unknown({"a": 1}, ("a", "b"))
-    reject_unknown({}, ())
-    assert not asked
-    reject_unknown({"a": 1, "c": 2}, ("a", "b"))
-    assert asked == [("CallOptions", {"given": ["a", "c"], "allowed": ["a", "b"]})]
+def test_rust_refuses_what_a_class_or_a_call_does_not_declare():
+    model = lambda request, chunks: ish.types.ModelResponse(content="done")  # noqa: E731
+    tool = ish.Tool("a", "A", "x: string", lambda arguments, cancellation: 1, modle=1)
+    calls = {
+        "max_mesages": lambda: ish.A2aRouter(max_mesages=5),
+        "namespac": lambda: ish.Context(namespac="x"),
+        "modle": lambda: ish.Agent(modle="x", model_handler=model).run("p"),
+        "bogus": lambda: ish.Agent(model_handler=model).run("p", bogus=1),
+        "porrt": lambda: ish.HttpServer([], porrt=1),
+        "temprature": lambda: ish.Model("m", temprature=1).generate("x"),
+        "limt": lambda: ish.A2aRouter().history(limt=1),
+    }
+    calls["modle "] = lambda: ish.Agent(model_handler=model, tools=[tool]).run("p")
+    for name, call_it in calls.items():
+        with pytest.raises(IshError) as caught:
+            call_it()
+        name = name.strip()
+        assert (caught.value.code, str(caught.value)) == ("invalid_argument", f"unknown option '{name}'")
+        assert caught.value.raw_details["name"] == name
+
+
+def test_the_refusal_of_an_unknown_option_comes_before_the_refusal_of_the_agent():
+    twice = [ish.Tool("a", "A", "x: string", lambda arguments, cancellation: 1) for _ in range(2)]
+    agent = ish.Agent(model_handler=lambda request, chunks: ish.types.ModelResponse(content="done"), tools=twice)
+    with pytest.raises(IshError) as caught:
+        agent.start_session(bogus=1)
+    assert (caught.value.code, str(caught.value)) == ("invalid_argument", "unknown option 'bogus'")
 
 
 # ---- the language's own cleanup, cancel and iterator hooks: each calls one core operation ----------------------------------------------
@@ -934,8 +1032,53 @@ def test_a_stream_read_to_its_end_is_not_closed_by_the_loop():
     stream.close()
 
 
+def test_a_loop_over_a_closed_stream_is_refused_as_every_other_use_of_it_is():
+    stream = Agent(model_handler=host_model([1])).stream("x")
+    stream.close()
+    for loop in (lambda: list(stream), lambda: next(stream), stream.next):
+        with pytest.raises(IshError) as caught:
+            loop()
+        assert caught.value.code == "stream_closed"
+
+    async def main():
+        async for _event in stream:
+            pass
+
+    with pytest.raises(IshError) as caught:
+        asyncio.run(main())
+    assert caught.value.code == "stream_closed"
+
+
+def test_a_loop_that_closes_its_own_stream_and_leaves_is_not_affected():
+    stream = Agent(model_handler=host_model([1])).stream("x")
+    for _event in stream:
+        stream.close()
+        break
+    assert stream._stream.closed
+
+
+def test_a_pull_is_one_call_of_rust(monkeypatch):
+    """Rust asks for the event behind the last one in the pull itself: the SDK enters its turn, says it got the answer and leaves."""
+    asked = []
+    original = _kernel.native_union_answer
+
+    def spy(union, value):
+        if union == "HostStream":
+            asked.append(value["action"])
+        return original(union, value)
+
+    monkeypatch.setattr(_kernel, "native_union_answer", spy)
+    stream = Agent(model_handler=host_model([1])).stream("x")
+    assert stream.next() is not None
+    assert asyncio.run(stream.next_async()) is not None
+    assert [action for action in asked if action in {"enter", "request", "receive", "leave"}] == ["enter", "receive", "leave", "enter", "receive", "leave"]
+    stream.close()
+
+
 PULL_FAULT_CHILD = """
 import asyncio
+import ctypes
+import decimal
 from ish import Agent, types
 from ish.errors import IshError
 
@@ -955,6 +1098,7 @@ def check(failures, stream):
 
 
 stream = Agent(model_handler=model).stream("x")
+stream._stream.close = lambda: None  # the SDK's own close does nothing: Rust closes the stream of a loop's failed pull
 failures = 0
 try:
     for _event in stream:
@@ -1334,7 +1478,7 @@ def test_a_handlers_wait_and_on_cancel_see_a_call_that_is_already_cancelled():
     call = Cancellation()
     call.cancel()
     request = Cancellation()
-    request._parents = (call._token,)
+    request._bind_parent(call._token)
     began = time.monotonic()
     assert request.wait(10), "wait answered not cancelled although the call was cancelled"
     assert time.monotonic() - began < 5, "wait slept although the call was cancelled"
@@ -1493,7 +1637,7 @@ def test_a_handlers_wait_returns_at_once_when_its_call_is_already_cancelled():
     call = Cancellation()
     call.cancel()
     handler = _kernel.Cancellation()
-    handler._parents = (call._token,)
+    handler._bind_parent(call._token)
     import time
 
     began = time.monotonic()
@@ -1522,36 +1666,6 @@ def test_an_async_model_handler_is_announced_with_its_own_bit(monkeypatch):
 
     assert asyncio.run(Agent(async_model_handler=model).run_async("x")).content == "done"
     assert masks and all(mask & 64 and not mask & 4 for mask in masks)
-
-
-def test_a_retained_session_is_released_once_when_its_open_answer_cannot_be_decoded(monkeypatch):
-    counts = {"retain": 0, "release": 0}
-    retain, release, decode = _kernel.Session.retain, _kernel.Session.release, _kernel.decode
-
-    def counted_retain(self):
-        counts["retain"] += 1
-        retain(self)
-
-    def counted_release(self):
-        counts["release"] += 1
-        if counts["release"] == 1:
-            release(self)
-
-    def failing_decode(hint, data):
-        if hint is types.AsyncJobsOpenFleetResponse:
-            raise ValueError("cannot decode")
-        return decode(hint, data)
-
-    monkeypatch.setattr(_kernel.Session, "retain", counted_retain)
-    monkeypatch.setattr(_kernel.Session, "release", counted_release)
-    monkeypatch.setattr(_kernel, "decode", failing_decode)
-    with pytest.raises(ValueError):
-        ish.Fleet([ish.Subagent("s", "A subagent.", lambda args: "ok")])
-    eventually(lambda: counts["release"] >= counts["retain"], 2)
-    import time
-
-    time.sleep(0.2)  # a second release would come with the closed notice
-    assert counts == {"retain": 1, "release": 1}
 
 
 def test_a_sessions_prompt_stream_and_event_stream_are_read_to_the_end_after_the_session_is_unreachable(model_config):
@@ -1586,7 +1700,7 @@ def test_a_session_released_while_its_turn_runs_stays_open_until_its_prompt_stre
     # A session released by its handle (its object was collected) stays alive until its running turn's prompt stream is read to the
     # end, closed or released. The model holds its reply, so the turn is still running when the session is collected.
     session = Agent(model_config=held_model.config).start_session()
-    handle = session._cell.handle
+    handle = session._cell.id()
     stream = session.prompt("x")
     assert held_model.asked.wait(20), "the turn never reached the model"
     refs = collected(session, session._cell)
@@ -1606,7 +1720,7 @@ def test_an_unread_prompt_stream_keeps_its_unreachable_session_open_until_the_st
     import time
 
     session = Agent(model_config=model_config).start_session()
-    handle = session._cell.handle
+    handle = session._cell.id()
     stream = session.prompt("x")
     refs = collected(session, session._cell)
     del session
@@ -1782,32 +1896,66 @@ def test_a_cancellation_whose_constructor_failed_is_collected_quietly():
     _kernel.Cancellation.__new__(_kernel.Cancellation).__del__()
 
 
-def test_an_open_answer_that_is_not_an_object_raises_its_decode_error_and_releases_the_session():
-    """`adopt` closes the handle an undecodable answer carries; an answer that is no object carries none, so the session is released
-    and the decode error (not an AttributeError of the cleanup) is what the caller sees."""
+def test_a_storage_close_that_raises_reaches_the_caller_of_close():
+    def finish():
+        raise OSError("disk close failed")
 
-    class Released:
-        released = False
-
-        def release(self):
-            self.released = True
-
-    session = Released()
-    with pytest.raises(Exception) as caught:
-        _kernel.adopt(types.AsyncJob, "not an object", session)
-    assert not isinstance(caught.value, AttributeError), caught.value
-    assert session.released
+    store = ish.Persistence(storage=lambda request: {}, storage_close=finish)
+    with pytest.raises(IshError) as caught:
+        store.close()
+    assert str(caught.value) == "disk close failed"
+    assert caught.value.code == "host_callback_failed"
+    store.close()
 
 
-def test_a_closed_notice_runs_the_closed_hook_off_the_notifying_thread():
-    session = _kernel.Session({}, None, None, ("__ish_closed",))
-    session.retain()  # the count the closed notice releases
-    ran = threading.Event()
-    where = []
-    session.on_closed = lambda: (where.append(threading.get_ident()), ran.set())
-    session.other_notice("__ish_closed", "{}")
-    assert ran.wait(10)
-    assert where != [threading.get_ident()], "the closed hook ran on the thread that delivered the notice"
+def test_a_failed_store_close_is_told_once(capfd):
+    """close() raises it and nothing is warned; a store nobody closed is one warning."""
+    closed = threading.Event()
+
+    def finish():
+        closed.set()
+        raise OSError("disk close failed once")
+
+    def store():
+        return ish.Persistence(storage=lambda request: {}, storage_close=finish)
+
+    gc.collect()
+    capfd.readouterr()
+    with pytest.raises(IshError, match="disk close failed once"):
+        store().close()
+    assert "disk close failed once" not in capfd.readouterr().err
+    closed.clear()
+    store()
+    gc.collect()
+    assert closed.wait(10), "the store was never released"
+    time.sleep(1)  # the warning follows the close function
+    warned = capfd.readouterr().err
+    assert warned.count("disk close failed once") == 1, warned
+
+
+def test_a_failed_close_of_a_with_block_is_the_cause_of_what_the_block_raised():
+    def finish():
+        raise OSError("disk close failed")
+
+    def store():
+        return ish.Persistence(storage=lambda request: {}, storage_close=finish)
+
+    with pytest.raises(ValueError, match="the body failed") as caught:
+        with store():
+            raise ValueError("the body failed")
+    assert str(caught.value.__cause__) == "disk close failed"
+
+    async def scoped():
+        async with store():
+            raise ValueError("the body failed")
+
+    with pytest.raises(ValueError, match="the body failed") as caught:
+        asyncio.run(scoped())
+    assert str(caught.value.__cause__) == "disk close failed"
+
+    with pytest.raises(IshError, match="disk close failed"):
+        with store():
+            pass
 
 
 def test_a_chunk_sent_after_the_run_ended_raises_chunk_refused():
@@ -1917,7 +2065,8 @@ from ish import Agent
 
 session = Agent(model_config=json.loads(sys.argv[1])).start_session()
 events = session.events()
-ahead = events._pulls._enter(None)  # the turn of a pull made before: a real one could end at once, with an event of the session's start
+stream = events._stream.id()
+ahead = events._pulls._turn("enter", stream)["ticket"]  # a pull made before this one
 timer = threading.Timer(1.0, _thread.interrupt_main)
 timer.start()
 started = time.monotonic()
@@ -1927,7 +2076,7 @@ except KeyboardInterrupt:
     early = time.monotonic() - started < 30
     for _event in session.prompt("x"):
         pass
-    events._pulls._leave(ahead)
+    events._pulls._turn("leave", stream, ahead)
     fresh = session.events()
     print("interrupted", early, [events.next().sequence, events.next().sequence] == [fresh.next().sequence, fresh.next().sequence])
 """
@@ -1993,15 +2142,19 @@ def test_a_pull_whose_task_was_given_up_takes_no_event(given_up):
 @pytest.mark.parametrize("asynchronous", [False, True])
 def test_an_event_that_cannot_be_decoded_fails_its_pull_only(monkeypatch, asynchronous):
     """The error is raised once, to the caller of that pull; the next pull goes on behind the event."""
-    answered = _kernel.run_operation
+    answered = _kernel.run_entry
 
     def garbled(*args):
-        answer = answered(*args)
-        return answer | {"event": {"data": "b"}} if (answer.get("event") or {}).get("data") == "b" else answer
+        asked = answered(*args)
+        receive = asked.get("receive") if isinstance(asked, dict) else None
+        answer = (receive or {}).get("answer") or {}
+        if (answer.get("event") or {}).get("data") != "b":
+            return asked
+        return asked | {"receive": receive | {"answer": answer | {"event": {"data": "b"}}}}
 
     stream, released = gated_chunks("b", "c")
     released.set()
-    monkeypatch.setattr(_kernel, "run_operation", garbled)
+    monkeypatch.setattr(_kernel, "run_entry", garbled)
     pull = (lambda: asyncio.run(stream.next_async())) if asynchronous else stream.next
     with pytest.raises(Exception) as caught:
         pull()
@@ -2082,8 +2235,17 @@ def test_an_interrupt_as_the_call_starts_does_not_leave_the_run_going(monkeypatc
 
 def test_a_wait_during_which_the_cancelled_call_ends_reports_the_cancel(monkeypatch):
     """The call can end, and its token be released, right after `wait` read it as cancelled: `wait` does not take the answer back."""
-    cancellation, answers = Cancellation(), iter([True])
-    monkeypatch.setattr(cancellation, "is_cancelled", lambda: next(answers, False))
+    cancellation = Cancellation()
+    cancellation.cancel()
+    native = _kernel.native_union_answer
+
+    def release_after_wait(name, value):
+        answer = native(name, value)
+        if name == "HostListeners" and value["action"] == "wait":
+            cancellation._release()
+        return answer
+
+    monkeypatch.setattr(_kernel, "native_union_answer", release_after_wait)
     assert cancellation.wait(0) is True
 
 
@@ -2143,10 +2305,11 @@ def test_a_session_start_a_load_a_server_and_a_validation_layer_the_agents_own_m
     agent = Agent(model_config=model_config, instructions="alone")
     agent.validate()
     session = agent.start_session()
+    session_id = session.id()
     session.close()
-    agent.load_session(session.id()).close()
+    agent.load_session(session_id).close()
     asyncio.run(agent.start_session_async()).close()
-    asyncio.run(agent.load_session_async(session.id())).close()
+    asyncio.run(agent.load_session_async(session_id)).close()
     agent.serve_http(port=0).close()
     agents = [sent for sent in layers if sent[0] is not None and "instructions" in sent[0]]  # a method's own request is layered too
     assert [len(sent) for sent in agents] == [1] * 6, layers
@@ -2272,4 +2435,781 @@ def test_a_persistence_over_a_storage_function_sends_the_members_of_its_request(
     persistence = ish.Persistence(storage=lambda request: None, path="x.db", sqlite_synchronous="FULL", sqlite_busy_timeout_ms=5, capacity=8)
     persistence._handle()
     persistence.close()
-    assert sent == [{"capacity": 8}]
+    assert sent == [{"capacity": 8, "close_function": False}]
+
+
+def test_an_open_that_answers_without_a_handle_is_refused_and_retains_nothing(monkeypatch):
+    monkeypatch.setattr(_kernel.native_library(), "any_entry", lambda *_: None, raising=False)
+    opened = _kernel.open_envelope
+    for data in ({}, {"handle": ""}, {"handle": None}):
+        monkeypatch.setattr(_kernel, "open_envelope", lambda text, *rest, data=data, real=opened: data if text is None else real(text, *rest))
+        session = _kernel.Session({}, None, None)
+        released, release = [], session.release
+        session.release = lambda: released.append(True) or release()
+        with pytest.raises(IshError) as caught:
+            _kernel.open_retained("any_entry", "{}", session)
+        assert caught.value.code == "no_handle"
+        assert released == [True]
+
+
+@pytest.mark.parametrize("answer", ["[1]", "null", "{}", '{"ok": 1}', '{"ok": "yes"}'])
+def test_a_normalized_answer_that_is_no_envelope_is_the_catalogues_malformed_envelope(answer):
+    # Rust's normalize is what says so: the SDK raises its answer.
+    with pytest.raises(IshError) as caught:
+        _kernel._open_envelope(answer, _kernel.native_library())
+    assert caught.value.code == "envelope_malformed"
+
+def test_typed_error_details_follow_the_catalogue():
+
+
+    complete = {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5, "kind": 4}
+    for details in [complete, {"kind": "x"}]:  # without a required member there are no typed details
+        with pytest.raises(errors.BudgetExceededError) as caught:
+            _kernel.open_envelope(json.dumps({"ok": False, "error": "x", "code": "budget_exceeded", "details": details}))
+        typed = caught.value.details
+        if details is complete:
+            assert (typed.reason, typed.total_tokens, typed.total_cost_usd, typed.kind) == ("r", 7, 0.5, None)
+        else:
+            assert typed is None and caught.value.raw_details == details
+
+
+def test_constructed_typed_error_uses_catalogue_details():
+    details = errors.BudgetExceededDetails(reason="r", total_tokens=7, total_cost_usd=0.5, kind=4)
+    error = errors.BudgetExceededError("budget", details)
+    assert error.details is details  # the record as given
+    held = {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5}
+    assert error.raw_details == {**held, "kind": 4}  # kept as given; Rust drops the member of the wrong type when the error is sent
+    assert json.loads(_kernel.failure_report(error))["details"] == held
+
+
+def test_a_date_is_refused_by_the_codec():
+    import datetime
+
+    with pytest.raises(IshError) as caught:
+        _kernel.encode(datetime.date(2026, 1, 1))
+    assert caught.value.code == "encode_failed"
+
+
+@pytest.mark.parametrize("options", [{}, {"status_lookup": lambda arguments, cancellation: None}, {"arguments": {"x": 1}},
+                                     {"status_lookup": lambda arguments, cancellation: None, "arguments": {"x": 1}}])
+def test_a_side_effect_answers_what_its_function_returned(options):
+    from ish import Persistence, SideEffect
+
+    effect = SideEffect(Persistence())
+    intent = "intent-" + "-".join(options)
+    assert effect.execute(intent, "step", "tool", "neither", lambda arguments, cancellation: "done", **options) == "done"
+
+
+def test_the_cause_of_a_failure_envelope_is_the_errors_cause():
+    with pytest.raises(IshError) as caught:
+        _kernel.open_envelope('{"ok": false, "error": "no", "code": "decode_failed", "details": {}, "cause": "why it failed"}')
+    assert str(caught.value.__cause__) == "why it failed"
+
+
+def test_an_interrupt_ends_a_cancellation_wait():
+    script = "from ish import Cancellation\nprint('waiting', flush=True)\ntry:\n    Cancellation().wait()\nexcept KeyboardInterrupt:\n    print('interrupted')\n"
+    with subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, text=True) as child:
+        assert child.stdout.readline() == "waiting\n"
+        time.sleep(0.5)
+        child.send_signal(signal.SIGINT)
+        try:
+            out, _ = child.communicate(timeout=20)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            raise
+    assert out == "interrupted\n"
+
+
+def test_a_failing_tool_keeps_its_code_when_its_details_cannot_be_written():
+    def boom(arguments, cancellation):
+        raise IshError("blocked", "security_policy_violation", {"amount": decimal.Decimal("5")})
+
+    report = json.loads(_kernel.failure_report(IshError("blocked", "security_policy_violation", {"amount": decimal.Decimal("5")})))
+    assert (report["code"], report["message"]) == ("security_policy_violation", "blocked")
+    agent = Agent(tools=[Tool("echo", "Echo", "text: string", boom)], model_handler=host_model([]))
+    with pytest.raises(IshError) as caught:
+        agent.run("x")
+    assert caught.value.code == "security_policy_violation"
+
+
+def test_an_asynchronous_storage_close_runs_when_the_store_closes():
+    closed = threading.Event()
+
+    async def finish():
+        closed.set()
+
+    store = ish.Persistence(storage=lambda request: {}, storage_close=finish)
+    store.close()
+    assert closed.wait(10), "the asynchronous storage_close never ran"
+
+
+def _last_share_of_a_store(finish):
+    """A context that holds the last share of a store with `finish` as its storage_close."""
+    store = ish.Persistence(storage=lambda request: {"get": None, "query": []}.get(request.op, True), storage_close=finish)
+    context = ish.Context(persistence=store, namespace="n")
+    store.close()
+    return context
+
+
+def test_collecting_the_last_share_of_a_store_does_not_wait_for_storage_close():
+    go, closed = threading.Event(), threading.Event()
+
+    def finish():
+        go.wait(20)
+        closed.set()
+
+    context = _last_share_of_a_store(finish)
+    del context
+    gc.collect()
+    assert not closed.is_set(), "the finalizer waited for storage_close"
+    go.set()
+    assert closed.wait(10), "storage_close never ran"
+
+
+def test_an_asynchronous_storage_close_runs_after_a_collection_on_its_event_loop():
+    async def main():
+        closed = asyncio.Event()
+
+        async def finish():
+            closed.set()
+
+        context = _last_share_of_a_store(finish)
+        del context
+        gc.collect()
+        await asyncio.wait_for(closed.wait(), 10)
+
+    asyncio.run(main())
+
+
+def test_a_blocking_close_on_an_event_loop_serves_an_asynchronous_storage_close():
+    async def main():
+        closed = threading.Event()
+
+        async def finish():
+            closed.set()
+
+        store = ish.Persistence(storage=lambda request: None, storage_close=finish)
+        store.close()
+        assert closed.is_set(), "close returned before storage_close ran"
+
+    asyncio.run(main())
+
+
+def test_a_cancellation_kept_after_its_call_sees_later_cancels():
+    outer, kept = ish.Cancellation(), []
+    with ish.Persistence() as persistence:
+        ish.SideEffect(persistence).execute("intent", "step", "keep", "stable_idempotency",
+                                            lambda arguments, cancel: kept.append(cancel), cancellation=outer)
+    assert not kept[0].is_cancelled()
+    outer.cancel()
+    assert kept[0].is_cancelled()
+
+
+# Defined only where a process can fork, so that no platform counts a test it skips.
+if hasattr(os, "fork"):
+
+    def test_a_cancellation_wait_ends_in_a_forked_process():
+        program = """
+import os, ish
+ish.Cancellation().wait(0.01)
+pid = os.fork()
+if pid == 0:
+    os._exit(0 if ish.Cancellation().wait(0.2) is False else 1)
+os._exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+"""
+        assert subprocess.run([sys.executable, "-W", "ignore", "-c", program], timeout=60).returncode == 0
+
+
+def test_a_cancellation_wait_ends_in_a_spawned_process(tmp_path):
+    program = tmp_path / "spawn_wait.py"
+    program.write_text("""
+import multiprocessing, sys, ish
+
+def child():
+    sys.exit(0 if ish.Cancellation().wait(0.2) is False else 1)
+
+if __name__ == "__main__":
+    ish.Cancellation().wait(0.01)
+    process = multiprocessing.get_context("spawn").Process(target=child)
+    process.start()
+    process.join(45)
+    if process.is_alive():
+        process.kill()
+        sys.exit(2)
+    sys.exit(process.exitcode)
+""", encoding="utf-8")
+    assert subprocess.run([sys.executable, str(program)], timeout=60, check=False).returncode == 0
+
+
+def test_reading_an_answer_takes_the_same_native_calls_whatever_its_size(monkeypatch):
+    asked = []
+    answer = _kernel.native_union_answer
+    monkeypatch.setattr(_kernel, "native_union_answer", lambda name, value: (asked.append(name), answer(name, value))[1])
+
+    def read(messages):
+        asked.clear()
+        message = {"sender": "a", "recipient": "b", "action": "x", "payload": {"n": 1}, "message_id": "m", "timestamp": 2}
+        decoded = _kernel.decode(types.A2aHistoryResponse, {"messages": [message] * messages})
+        assert len(decoded.messages) == messages and isinstance(decoded.messages[-1].timestamp, float)
+        return [name for name in asked if name.startswith("Wire")]
+
+    assert read(500) == read(2) == ["WireDecode"]
+
+
+RESERVED_TEXTS = ["1e+9998", "0e+9994", "-1e+900", "NaN", "Infinity", "bytes", '{"m": 1}', "$ish", "\u001fish"]
+
+
+def test_a_text_the_codec_could_mistake_for_a_mark_arrives_as_given():
+    prompts, arguments = [], []
+
+    def model(request, chunks):
+        prompts.extend(m["content"][0]["text"] for m in request.messages or [] if m["role"] == "user")
+        if not any(m["role"] == "tool" for m in request.messages or []):
+            return types.ModelResponse(tool_calls=[{"id": "call_1", "name": "echo", "arguments": {key: key for key in RESERVED_TEXTS}}])
+        return types.ModelResponse(content="done")
+
+    agent = Agent(tools=[Tool("echo", "Echo", {"type": "object"}, lambda given, cancellation: arguments.append(given) or "ok")], model_handler=model)
+    prompt = " ".join(RESERVED_TEXTS)
+    assert agent.run(prompt).content == "done"
+    assert prompts[0] == prompt
+    assert arguments == [{key: key for key in RESERVED_TEXTS}]
+    with ish.Scratchpad() as pad:  # metadata keys and values are members of the request like these
+        pad.set("k", {key: key for key in RESERVED_TEXTS})
+        assert pad.get("k").value == {key: key for key in RESERVED_TEXTS}
+
+
+def test_an_answer_typed_as_a_plain_dict_is_read() -> None:
+    """A `dict[str, typing.Any]` alias has no wire type name of its own."""
+    assert _kernel.decode(dict[str, typing.Any], {"a": [1]}) == {"a": [1]}
+    assert _kernel.decode(list[dict[str, typing.Any]], [{"a": None}]) == [{"a": None}]
+
+
+def test_a_data_type_keeps_a_member_it_does_not_declare_for_rust_to_refuse():
+    unknown = ("invalid_argument", "unknown option 'modle'")
+    done = lambda request, chunks: types.ModelResponse(content="done")
+    # a ModelConfig has options of its own: Rust is asked at construction, as TypeScript's constructor asks it
+    with pytest.raises(IshError) as caught:
+        types.ModelConfig(modle=1)
+    assert caught.value.code == "invalid_argument"
+    assert str(caught.value).startswith("unknown option 'modle'; options are [")
+    with pytest.raises(IshError) as caught:
+        _kernel.native_union_answer("Declared", types.ModelResponse(content="x", modle=1))
+    assert (caught.value.code, str(caught.value)) == unknown
+    answered = Agent(model_handler=lambda request, chunks: types.ModelResponse(content="done", modle=1))
+    with pytest.raises(IshError) as caught:
+        answered.run("p")
+    assert "unknown option 'modle'" in str(caught.value)
+    assert Agent(model_handler=done).run("p").content == "done"
+    # a value whose members are all declared holds nothing beside them
+    assert "_undeclared" not in vars(types.ModelConfig(name="m"))
+
+
+def test_a_property_is_read_from_what_rust_keeps_and_each_read_is_the_callers_own(tmp_path):
+    # A skill too large to load is a warning of the control plane's start on every platform, with no link to make.
+    (tmp_path / "SKILL.md").write_bytes(b"x" * (256 * 1024 + 1))
+    with ish.ControlPlaneServer(port=0, workspace=str(tmp_path), database_path="control.sqlite3") as server:
+        first = server.warnings()
+        first.clear()
+        assert [warning.code for warning in server.warnings()] == ["skill_not_loaded"]
+
+
+_UNHEARD = "ish: warning: an error nobody was waiting for"
+
+
+def _release_behind(handle):
+    """Releases Rust's side of a stream behind the SDK's back: the close the SDK makes of it is then refused."""
+    _kernel.native_call("handle.close", _kernel.encode({"handle": handle}))
+
+
+def _quiet_agent():
+    return Agent(model_handler=lambda request, chunks: types.ModelResponse(content="done"))
+
+
+@pytest.mark.parametrize("close_fails", [False, True])
+def test_a_loop_whose_event_cannot_be_decoded_raises_that_and_closes_its_stream(monkeypatch, capfd, close_fails):
+    decode = _kernel.decode
+    stream = _quiet_agent().stream("x")
+    handle = stream._stream.id()
+
+    def failing(hint, data):
+        if hint is not types.AgentStreamAdvanceResponse:
+            return decode(hint, data)
+        if close_fails:
+            _release_behind(handle)
+        return _kernel.open_envelope('{"ok":false,"error":"no","code":"decode_failed","details":{}}')
+
+    monkeypatch.setattr(_kernel, "decode", failing)
+    with pytest.raises(IshError) as caught:
+        for _event in stream:
+            pass
+    assert caught.value.code == "decode_failed"
+    with pytest.raises(IshError) as closed:
+        stream.result()
+    assert closed.value.code == "stream_closed"
+    # a close that failed has no caller: it is one warning of Rust's, and a close that worked says nothing
+    assert capfd.readouterr().err.count(_UNHEARD) == int(close_fails)
+
+
+def test_an_async_loop_whose_event_cannot_be_decoded_closes_its_stream_and_warns_of_a_failed_close(monkeypatch, capfd):
+    decode = _kernel.decode
+
+    async def main():
+        stream = await _quiet_agent().stream_async("x")
+        handle = stream._stream.id()
+
+        def failing(hint, data):
+            if hint is not types.AgentStreamAdvanceResponse:
+                return decode(hint, data)
+            _release_behind(handle)
+            return _kernel.open_envelope('{"ok":false,"error":"no","code":"decode_failed","details":{}}')
+
+        monkeypatch.setattr(_kernel, "decode", failing)
+        with pytest.raises(IshError) as caught:
+            async for _event in stream:
+                pass
+        assert caught.value.code == "decode_failed"
+
+    asyncio.run(main())
+    assert capfd.readouterr().err.count(_UNHEARD) == 1
+
+
+def test_a_loop_over_a_released_stream_is_rusts_stream_closed_and_nothing_else(capfd):
+    stream = _quiet_agent().stream("x")
+    _release_behind(stream._stream.id())
+    with pytest.raises(IshError) as caught:
+        for _event in stream:
+            pass
+    assert caught.value.code == "stream_closed"
+    assert caught.value.__cause__ is None
+    with pytest.raises(IshError) as closed:
+        stream.result()
+    assert closed.value.code == "stream_closed"
+    with pytest.raises(IshError) as refused:  # closing it says so once, and then nothing
+        stream.close()
+    assert refused.value.code == "stream_closed"
+    stream.close()
+    assert _UNHEARD not in capfd.readouterr().err
+
+
+def test_a_failed_loop_pull_carries_the_closes_failure(monkeypatch, capfd):
+    answered = _kernel.run_entry
+
+    def sent(entry, payload, *rest):
+        request = json.loads(payload)
+        if entry == "ish_ffi_host_stream_wait" and "cell" in request:
+            # an operation Rust does not have, and a cell nobody holds: the pull fails, and so does the close of it
+            payload = _kernel.encode(request | {"operation": "no.such.operation", "cell": 2**52})
+        return answered(entry, payload, *rest)
+
+    stream = _quiet_agent().stream("x")
+    monkeypatch.setattr(_kernel, "run_entry", sent)
+    with pytest.raises(IshError) as caught:
+        for _event in stream:
+            pass
+    assert caught.value.code == "invalid_argument"
+    assert "unknown handle cell" in str(caught.value.__cause__)
+    assert _UNHEARD not in capfd.readouterr().err
+
+
+@pytest.mark.parametrize("argument", ["gpt", 5, ["gpt"]])
+def test_a_positional_argument_of_a_model_configuration_is_rusts_to_refuse(argument):
+    with pytest.raises(IshError):
+        types.ModelConfig(argument)
+
+
+def test_a_closed_skill_catalog_of_a_tool_is_handle_closed():
+    from ish import Skills
+
+    catalog = Skills()
+    catalog.close()
+    tool = Tool("shut", "d", "city: string", lambda _arguments, _cancel: "x", requires_skill="deploy", skills=catalog)
+    with pytest.raises(IshError) as caught:
+        Agent(tools=[tool], model_handler=lambda request, chunks: types.ModelResponse(content="done")).run("x")
+    assert caught.value.code == "handle_closed"
+
+
+def test_a_stream_that_fails_to_start_keeps_its_error_when_the_close_fails_too(monkeypatch, capfd):
+    def refused(*_arguments, **_named):
+        raise IshError("no thread", "spawn_failed", {})
+
+    def unclosable(_handle):
+        raise IshError("no close", "invalid_argument", {})
+
+    monkeypatch.setattr(_kernel.Session, "spawn", refused)
+    monkeypatch.setattr(_kernel, "close_handle", unclosable)
+    with pytest.raises(IshError) as caught:
+        _quiet_agent().stream("x")
+    assert caught.value.code == "spawn_failed"
+    assert _UNHEARD in capfd.readouterr().err
+
+
+def test_a_constructed_error_keeps_the_code_it_was_given():
+    error = IshError("boom", "custom_code", {})
+    assert error.code == "custom_code" and str(error) == "boom"
+
+
+def test_the_agents_closed_handle_is_reported_before_the_runs():
+    from ish import Skills
+
+    context, catalog = Context(), Skills()
+    context.close()
+    catalog.close()
+    agent = Agent(context=context, model_handler=lambda request, chunks: types.ModelResponse(content="done"))
+    with pytest.raises(IshError, match="Context is closed") as caught:
+        agent.run("x", skills=catalog)
+    assert caught.value.code == "handle_closed"
+
+
+def test_a_callback_that_raises_on_a_cancel_notice_is_one_warning_and_the_others_run(capfd):
+    def first():
+        raise RuntimeError("first callback")
+
+    second = threading.Event()
+    session = _kernel.Session({}, None, None)
+    cancel = session.pending[1] = session.handler_cancellation()
+    cancel.on_cancel(first)
+    cancel.on_cancel(second.set)
+    session.abandon("__ish_cancel", '{"id":1}')
+    assert second.wait(10), "the second callback did not run"
+    warned = [line for line in capfd.readouterr().err.splitlines() if "ish: warning: an error nobody was waiting for" in line]
+    assert len(warned) == 1 and "first callback" in warned[0], warned
+
+
+def test_unheard_lets_an_interrupt_and_an_exit_through():
+    for error in (KeyboardInterrupt, SystemExit):
+        with pytest.raises(error), _kernel.unheard():
+            raise error()
+
+
+def test_without_a_library_debug_text_is_the_placeholder_and_the_next_call_raises_the_load_error():
+    source = """
+import ish
+text = repr(ish.types.ModelConfig(api_key="tok-never-printed"))
+assert "tok-never-printed" not in text and "<redacted>" in text, text
+try:
+    ish.Agent().run("x")
+except ish.errors.IshError as error:
+    print(error.code)
+"""
+    child = subprocess.run([sys.executable, "-c", source], env={**os.environ, "ISH_NATIVE_LIBRARY": "/nonexistent/ish"}, capture_output=True, text=True)
+    assert (child.returncode, child.stdout.strip(), child.stderr) == (0, "library_not_found", "")
+
+
+@pytest.mark.parametrize("end", ["reject", "placed"])
+def test_a_callback_that_raises_for_a_handler_that_never_started_is_one_warning_and_the_others_run(capfd, end):
+    def first():
+        raise RuntimeError("first callback")
+
+    async def never():
+        raise AssertionError("not started")
+
+    second = threading.Event()
+    session = _kernel.Session({}, None, None)
+    cancel = session.handler_cancellation()
+    cancel.on_cancel(first)
+    cancel.on_cancel(second.set)
+    with pytest.raises(_kernel._Settled):
+        session.reject(1 << 62, never(), cancel) if end == "reject" else _kernel._placed(1 << 62, never(), None, cancel)
+    assert second.wait(10), "the second callback did not run"
+    warned = [line for line in capfd.readouterr().err.splitlines() if "ish: warning: an error nobody was waiting for" in line]
+    assert len(warned) == 1 and "first callback" in warned[0], warned
+
+
+def test_an_async_cancel_callback_runs_on_the_loop_it_was_registered_in_and_its_failure_is_one_warning(capfd):
+    async def main():
+        cancel, ran = Cancellation(), asyncio.Event()
+
+        async def callback():
+            ran.set()
+            raise RuntimeError("async callback")
+
+        cancel.on_cancel(callback)
+        cancel.cancel()
+        await asyncio.wait_for(ran.wait(), 10)
+        await asyncio.sleep(0.1)
+
+    asyncio.run(main())
+    warned = [line for line in capfd.readouterr().err.splitlines() if "ish: warning: an error nobody was waiting for" in line]
+    assert len(warned) == 1 and "async callback" in warned[0], warned
+
+
+def test_an_async_cancel_callback_without_a_loop_is_refused():
+    async def callback():
+        raise AssertionError("registered")
+
+    cancel = Cancellation()
+    with pytest.raises(IshError) as caught:
+        cancel.on_cancel(callback)
+    assert caught.value.code == "async_handler_in_sync_call"
+    cancel.cancel()
+
+
+def test_an_async_cancel_callback_of_a_loop_that_closed_is_one_warning(capfd):
+    async def callback():
+        raise AssertionError("never run")
+
+    cancel = Cancellation()
+
+    async def register():
+        cancel.on_cancel(callback)
+
+    asyncio.run(register())
+    cancel.cancel()
+    deadline = time.monotonic() + 10
+    seen = ""
+    while _UNHEARD not in seen and time.monotonic() < deadline:
+        time.sleep(0.05)
+        seen += capfd.readouterr().err
+    assert seen.count(_UNHEARD) == 1, seen
+
+
+def test_a_bad_member_of_an_open_answer_is_decode_failed_when_it_is_read_and_the_object_closes(monkeypatch):
+    opened = _kernel.open_retained
+    monkeypatch.setattr(_kernel, "open_retained", lambda *args: {**opened(*args), "warnings": 5})
+    fleet = ish.Fleet([ish.Subagent("s", "A subagent.", lambda arguments, cancellation: "ok")])
+    with pytest.raises(IshError) as caught:
+        fleet.warnings()
+    assert caught.value.code == "decode_failed"
+    fleet.close()
+
+
+def test_the_details_of_a_loader_failure_are_read_without_a_library():
+    child = (
+        "from ish import Agent\n"
+        "try:\n    Agent().validate()\n"
+        "except Exception as error:\n    print(type(error).__name__, error.details.path)\n"
+    )
+    done = subprocess.run([sys.executable, "-c", child], env={**os.environ, "ISH_NATIVE_LIBRARY": "/nonexistent/ish"}, capture_output=True, text=True)
+    assert done.stdout == "NativeLibraryError /nonexistent/ish\n", done.stdout + done.stderr
+
+
+def test_a_configuration_given_null_is_given_nothing_and_still_refuses_an_unknown_option():
+    assert types.ModelConfig(None) == types.ModelConfig()
+    for given in ((None,), ()):
+        with pytest.raises(errors.InvalidArgumentError, match="unknown option 'bogus'"):
+            types.ModelConfig(*given, bogus=1)
+
+
+TYPED_ERROR_CHILD = """
+from ish import errors
+error = errors.BudgetExceededError("spent", errors.BudgetExceededDetails(kind="x"))
+print(error.code, error.message, error.details.kind, error.details.reason)
+"""
+
+
+def test_a_typed_error_is_built_and_read_without_a_library():
+    env = {**os.environ, "ISH_NATIVE_LIBRARY": "/nonexistent/ish"}
+    child = subprocess.run([sys.executable, "-c", TYPED_ERROR_CHILD], env=env, capture_output=True, text=True, timeout=120)
+    assert child.stdout == "budget_exceeded spent x None\n", child.stderr
+
+
+def test_the_record_of_an_error_the_caller_made_is_its_details_as_given():
+    details = errors.BudgetExceededDetails(kind="x")  # no required member
+    error = errors.BudgetExceededError("spent", details)
+    assert error.details is details and error.raw_details == {"kind": "x"}
+    details.reason = "changed after"
+    assert error.details.reason == "changed after" and error.raw_details == {"kind": "x", "reason": "changed after"}
+
+
+def test_a_typed_error_raised_in_a_tool_arrives_with_its_code_message_and_details():
+    def boom(arguments, cancellation):
+        raise errors.BudgetExceededError("spent", errors.BudgetExceededDetails(kind="x"))
+
+    with pytest.raises(errors.BudgetExceededError) as caught:
+        Agent(tools=[Tool("echo", "Echo", "text: string", boom)], model_handler=host_model([]), tool_errors="raise").run("x")
+    error = caught.value
+    assert (error.code, error.message, error.raw_details["kind"], error.details) == ("budget_exceeded", "spent", "x", None)
+
+
+def test_only_a_class_with_documented_members_has_details():
+    for without in (errors.IshError("m", None, {"a": 1}), errors.RunnerClosedError("m")):
+        assert not hasattr(without, "details") and isinstance(without.raw_details, dict)
+
+
+ASKS_AFTER_A_CLOSE = """
+import asyncio, ish
+
+def asked():
+    with open(TRACE, encoding="utf-8") as trace:
+        return sum(line.startswith("StreamDisposition\\t") for line in trace)
+
+def stream():
+    return ish.Agent(model_handler=lambda request, chunks: {"content": "ok"}).stream("x")
+
+stream().close()
+closed = asked()
+for _event in stream():
+    break
+left = asked()
+
+async def main():
+    async with stream():
+        pass
+
+asyncio.run(main())
+block = asked()
+read = stream()
+for _event in read:
+    pass
+read.result()
+assert (closed, left, block, asked()) == (1, 2, 3, 5), (closed, left, block, asked())
+"""
+
+
+def test_every_close_of_a_stream_asks_rust_what_follows(tmp_path):
+    """close(), leaving a loop and leaving a block each ask Rust's disposition: the SDK drops no cause by itself."""
+    trace = str(tmp_path / "unions.txt")
+    done = subprocess.run([sys.executable, "-c", f"TRACE = {trace!r}\n" + ASKS_AFTER_A_CLOSE],
+                          env={**os.environ, "ISH_ABI_UNION_TRACE_FILE": trace}, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
+
+
+FAILED_FOLLOW = """
+import sys, ish
+
+stream = ish.Agent(model_handler=lambda request, chunks: {"content": "ok"}).stream("x")
+if sys.argv[1] == "follow-close":
+    ish._kernel.close_handle(stream._stream.id())  # released behind the SDK's back: the close is then refused
+try:
+    if sys.argv[1] == "follow-pull":
+        for _event in stream:
+            pass
+    else:
+        stream.close()
+except ish.errors.IshError as failed:
+    print(failed.code, failed)
+"""
+
+
+@pytest.mark.parametrize("part, fault, named, warnings", [
+    ("follow", "union.StreamDisposition", "union.StreamDisposition", 0),
+    ("follow-close", "union.StreamDisposition", "stream_closed", 1),
+    ("follow-pull", "agent.stream.advance,union.StreamDisposition", "agent.stream.advance", 1),
+])
+def test_a_failed_follow_is_raised_only_when_nothing_else_failed(part, fault, named, warnings):
+    """A failure to ask what follows is close()'s error when nothing else failed, and a warning beside the error that is on its way."""
+    hooked = os.environ.get("ISH_TEST_HOOK_LIBRARY")
+    assert hooked, "ISH_TEST_HOOK_LIBRARY is not set"
+    env = {**os.environ, "ISH_NATIVE_LIBRARY": hooked, "ISH_ABI_FAULT_INJECT": fault}
+    done = subprocess.run([sys.executable, "-c", FAILED_FOLLOW, part], env=env, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0 and named in done.stdout, (done.stdout, done.stderr)
+    warned = done.stderr.count(_UNHEARD)
+    assert warned >= warnings and (warnings or not warned), done.stderr
+
+
+def _keeping_stream():
+    """A stream whose session keeps one handler's error."""
+    stream = _quiet_agent().stream("x")
+    stream._session.failures["999999"] = RuntimeError("kept by the host")
+    return stream
+
+
+def test_a_failed_loop_pull_keeps_what_the_session_kept_until_the_close(monkeypatch):
+    decode = _kernel.decode
+
+    def failing(hint, data):
+        if hint is not types.AgentStreamAdvanceResponse:
+            return decode(hint, data)
+        return _kernel.open_envelope('{"ok":false,"error":"no","code":"decode_failed","details":{}}')
+
+    stream = _keeping_stream()
+    monkeypatch.setattr(_kernel, "decode", failing)
+    with pytest.raises(IshError):
+        for _event in stream:
+            pass
+    assert "999999" in stream._session.failures
+    with contextlib.suppress(IshError):  # Rust closed the stream with the failed pull
+        stream.close()
+    assert "999999" not in stream._session.failures
+
+
+def test_leaving_a_loop_early_drops_what_the_session_kept():
+    stream = _keeping_stream()
+    for _event in stream:
+        break
+    assert "999999" not in stream._session.failures
+
+
+def test_close_returns_while_a_tool_callback_still_waits():
+    """close() waits for no callback of the run, and the tool's late answer does no harm."""
+    started, release, answered = threading.Event(), threading.Event(), threading.Event()
+
+    def echo(arguments, cancellation):
+        started.set()
+        release.wait(60)
+        answered.set()
+        return "late"
+
+    stream = Agent(tools=[Tool("echo", "Echo", "text: string", echo)], model_handler=host_model([])).stream("x")
+
+    def pull():
+        with contextlib.suppress(IshError):
+            list(stream)
+
+    puller = threading.Thread(target=pull, daemon=True)
+    puller.start()
+    try:
+        assert started.wait(30)
+        closer = threading.Thread(target=stream.close, daemon=True)
+        closer.start()
+        closer.join(10)
+        assert not closer.is_alive(), "close() waits for the tool callback"
+    finally:
+        release.set()
+    assert answered.wait(30)
+    puller.join(30)
+    assert not puller.is_alive()
+    with pytest.raises(IshError) as caught:
+        stream.result()
+    assert caught.value.code == "stream_closed"
+
+
+def test_a_tool_handler_closes_the_stream_its_loop_reads():
+    """The loop ends, cleanly or with stream_closed, and the result is refused as of a closed stream."""
+    held, ready, codes = [], threading.Event(), []
+
+    def echo(arguments, cancellation):
+        ready.wait(30)
+        held[0].close()
+        return "closed"
+
+    stream = Agent(tools=[Tool("echo", "Echo", "text: string", echo)], model_handler=host_model([])).stream("x")
+    held.append(stream)
+
+    def pull():
+        try:
+            list(stream)
+        except IshError as error:
+            codes.append(error.code)
+
+    puller = threading.Thread(target=pull, daemon=True)
+    puller.start()
+    ready.set()
+    puller.join(60)
+    assert not puller.is_alive(), "the loop did not end"
+    assert codes in ([], ["stream_closed"])
+    with pytest.raises(IshError) as caught:
+        stream.result()
+    assert caught.value.code == "stream_closed"
+
+
+def test_a_model_config_copied_from_a_decoded_one_keeps_its_explicit_nulls():
+    decoded = _kernel.decode(types.ModelConfig, {"name": "c", "timeout": None})
+    copy = types.ModelConfig(decoded)
+    assert copy == decoded and json.loads(_kernel.encode(copy)) == {"name": "c", "timeout": None}
+
+
+def test_raw_details_reads_only_the_members_of_the_callers_record():
+    record = errors.BudgetExceededDetails(reason="r", total_tokens=1, total_cost_usd=0.5)
+    record.note = "the caller's own"
+    assert errors.BudgetExceededError("spent", record).raw_details == {"reason": "r", "total_tokens": 1, "total_cost_usd": 0.5}
+
+
+def test_model_config_gives_rust_what_it_was_given():
+    assert types.ModelConfig({"name": "x"}).name == "x"
+    assert types.ModelConfig({}).name is None
+    assert types.ModelConfig(None, name="y").name == "y"
+    assert types.ModelConfig(types.ModelConfig(name="c")).name == "c"
+    for given, named in (((None, 123), {}), (({"name": "x"},), {"name": "y"}), (("x",), {}), (({"zz": 1},), {})):
+        with pytest.raises(errors.InvalidArgumentError):
+            types.ModelConfig(*given, **named)

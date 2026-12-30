@@ -35,7 +35,7 @@
 //! folder): the journal, one SQLite file the sessions share, and a folder of copies for each
 //! session. git is only asked to read: the user's index, HEAD, refs, stash, hooks and
 //! configuration are never written. A folder without git is watched too, up to a number and size
-//! of files ([`Limits`]). What is not copied (a file over the limit, one whose name says it holds
+//! of files, a number of folders and a time to list them ([`Limits`]). What is not copied (a file over the limit, one whose name says it holds
 //! credentials or that holds a known key, any file while the disk is nearly full) is listed with
 //! the reason and cannot be restored. On a volume that does not tell when a file changed (Windows
 //! has such ones: FAT, some network shares) every file is read again around each command, for as
@@ -85,8 +85,10 @@ pub struct Limits {
     pub warn_bytes: u64,
     /// Nothing is copied while the volume that holds the copies has less than this free.
     pub free_bytes: u64,
-    /// A folder without git that holds more files, or more bytes, is not watched across commands.
+    /// A folder without git that holds more files, folders or bytes, or that is not listed within
+    /// `scan_time`, is not watched across commands.
     pub plain_files: usize,
+    pub plain_folders: usize,
     pub plain_bytes: u64,
     /// Listing the workspace reads and copies files for no longer than this, and no more bytes.
     /// A file not reached is compared by size and time, and copied before a later command.
@@ -104,6 +106,7 @@ impl Default for Limits {
             warn_bytes: 1024 * 1024 * 1024,
             free_bytes: 1024 * 1024 * 1024,
             plain_files: 20_000,
+            plain_folders: 20_000,
             plain_bytes: 256 * 1024 * 1024,
             scan_time: Duration::from_secs(10),
             scan_bytes: 512 * 1024 * 1024,
@@ -238,6 +241,10 @@ pub(crate) mod hooks {
 
     thread_local! {
         static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
+        /// A scan this thread starts stops as soon as it is told to, without its grace.
+        pub(crate) static STOP_AT_ONCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        /// The grace of a stopped scan this thread starts is this many times as long.
+        pub(crate) static GRACE_TIMES: std::cell::Cell<u32> = const { std::cell::Cell::new(1) };
         /// Every copy this thread makes finds the disk full.
         pub(crate) static DISK_FULL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// How far the journal's clock is ahead of the system's, on this thread.

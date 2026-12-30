@@ -2,6 +2,9 @@
 //! itself: conformance counts an operation as reached by an SDK only from the first kind. A host call is written under
 //! its own name; a call the core makes while running it, or on its own, is written as `~core:<operation>`.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use std::ffi::{CStr, CString};
 
 fn host_call(operation: &str, payload: &str) -> String {

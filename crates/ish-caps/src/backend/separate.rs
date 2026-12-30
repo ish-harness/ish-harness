@@ -22,6 +22,7 @@ use crate::os_sandbox::{read_capped_line, GREP_LINE_MAX_BYTES};
 use crate::output_cap::{cap_view_with_reader, inline_view, OUTPUT_INLINE_LIMIT};
 use crate::output_cap::{OUTPUT_HEAD_CHARS, OUTPUT_TAIL_CHARS};
 use async_trait::async_trait;
+use ish_data_plane::folder_file::Unread;
 use ish_data_plane::tool_arguments::{
     own_tool_arguments, BYTE_OFFSET_NAMES, CODE_NAMES, PATH_NAMES, PATTERN_NAMES, TIMEOUT_NAMES,
 };
@@ -320,6 +321,25 @@ impl SeparateSandbox {
         self
     }
 
+    /// The first `most` bytes of the regular file `name` stands for, from the working folder, when it lies in that
+    /// folder once every link is resolved: [`ish_data_plane::folder_file::read_in`] for the files of this sandbox.
+    pub async fn file_in_folder(
+        &self,
+        name: &str,
+        most: usize,
+    ) -> Result<std::result::Result<Vec<u8>, Unread>, SeparateError> {
+        let body = script::file_in_folder(&self.settings.working_dir, name, most);
+        let (status, bytes) = Self::capture(self.place().as_ref(), &body, most as u64).await?;
+        Ok(match status {
+            0 => Ok(bytes),
+            script::ABSENT => Err(Unread::Absent),
+            script::NO_TARGET => Err(Unread::NoTarget),
+            script::OUTSIDE => Err(Unread::Outside),
+            script::NOT_REGULAR => Err(Unread::NotRegular),
+            _ => Err(Unread::Failed(std::io::ErrorKind::Other)),
+        })
+    }
+
     /// `path` as an absolute path inside the sandbox.
     pub fn resolve(&self, path: &str) -> Result<String, String> {
         absolute(&self.settings.working_dir, path)
@@ -478,9 +498,28 @@ impl SeparateSandbox {
         most: u64,
     ) -> Result<(i32, Vec<u8>)> {
         let (id, mark) = (short_id(), short_id());
-        let done = Self::run(place, script::capture(&mark, &id, body), FILE_WORK).await?;
+        let ran = Self::run(place, script::capture(&mark, &id, body), FILE_WORK).await;
+        let answered = ran.and_then(|done| {
+            let answer = script::answer(&mark, &done.output);
+            let ended = answer
+                .as_ref()
+                .and_then(|answer| Self::ended(&answer.lines));
+            match ended {
+                Some(ended) => Ok((ended, done)),
+                None => Err(Self::unanswered(&done)),
+            }
+        });
+        let ((status, size), done) = match answered {
+            Ok(answered) => answered,
+            Err(error) => {
+                // Its program may still run and write.
+                let stop = script::end(&short_id(), &id);
+                let _ = Self::run(place, stop, FILE_WORK).await;
+                let _ = Self::run(place, script::discard(&id), FILE_WORK).await;
+                return Err(error);
+            }
+        };
         let answer = script::answer(&mark, &done.output).ok_or_else(|| Self::unanswered(&done))?;
-        let (status, size) = Self::ended(&answer.lines).ok_or_else(|| Self::unanswered(&done))?;
         if size <= script::INLINE_BYTES && !done.truncated {
             return Ok((status, answer.rest.as_bytes().to_vec()));
         }
@@ -649,7 +688,7 @@ else say missing; fi"#,
         if !seconds.is_finite() || seconds <= 0.0 {
             return fail("timeout must be a positive number of seconds");
         }
-        Duration::try_from_secs_f64(seconds)
+        Duration::try_from_secs_f64(seconds.min(crate::shell::MAX_BASH_TIMEOUT_SECONDS))
             .map_err(|e| SeparateError::Call(format!("invalid timeout: {e}")))
     }
 
@@ -673,7 +712,7 @@ else say missing; fi"#,
         timeout: Option<f64>,
     ) -> Result<(String, Option<i32>)> {
         let run = self.command(command, timeout, None).await?;
-        Ok((run.told.text, run.exit_code))
+        Ok((self.warned(run.told.text), run.exit_code))
     }
 
     async fn bash(
@@ -710,6 +749,7 @@ else say missing; fi"#,
         if took >= 30.0 {
             notes.push(format!("[took {} s]", took.round() as u64));
         }
+        run.told.text = self.warned(std::mem::take(&mut run.told.text));
         let text = &mut run.told.text;
         if !notes.is_empty() {
             if !text.is_empty() && !text.ends_with('\n') {
@@ -718,6 +758,17 @@ else say missing; fi"#,
             text.push_str(&notes.join("\n"));
         }
         Ok((run.told, run.exit_code))
+    }
+
+    /// `text` with the warnings the sandbox has for its next answer.
+    fn warned(&self, mut text: String) -> String {
+        for notice in self.place().notices() {
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text.push_str(&notice);
+        }
+        text
     }
 
     /// Runs `command` to its end, its timeout or the drop of this future; the last two end it inside the sandbox.
@@ -779,8 +830,8 @@ else say missing; fi"#,
             }
         };
         drop(work);
-        guard.disarm();
         let Some(done) = done else {
+            guard.disarm();
             // Ended, but what runs commands there did not notice: the output is read from its file.
             let told = self
                 .stored_output(place.as_ref(), &script::output_path(&id))
@@ -794,7 +845,54 @@ else say missing; fi"#,
                 background: None,
             });
         };
-        let done = done?;
+        // Without the end of its answer the command may go on there, listed nowhere: it is ended, as at its timeout.
+        let done = done.and_then(|done| {
+            let complete = script::answer(&mark, &done.output).is_some_and(|answer| {
+                Self::ended(&answer.lines).is_some()
+                    || answer.lines.iter().any(|line| line.starts_with("fail "))
+            });
+            complete
+                .then_some(())
+                .ok_or_else(|| Self::unanswered(&done))?;
+            Ok(done)
+        });
+        let done = match done {
+            Ok(done) => done,
+            // A sandbox that is not there runs nothing, and asking it would make a new one.
+            Err(
+                error
+                @ SeparateError::Backend(BackendError::Gone(_) | BackendError::Unavailable(_)),
+            ) => {
+                guard.disarm();
+                return Err(error);
+            }
+            Err(error) => {
+                if !timed_out {
+                    let ended = end_or_restart(place.as_ref(), &id).await;
+                    // Tried once, whatever came of it.
+                    guard.disarm();
+                    return Err(match (error, ended) {
+                        (SeparateError::Backend(error), Ok((_, true))) => error.after(
+                            "the command could not be ended, so the sandbox was started again (its files are kept, \
+                             its background jobs ended): ",
+                        )
+                        .into(),
+                        (SeparateError::Backend(error), Ok((left, false))) if !left.is_empty() => {
+                            error
+                                .after(&format!("processes {left:?} are still running: "))
+                                .into()
+                        }
+                        (SeparateError::Backend(error), Err(_)) => error
+                            .after("the command may still be running: it could not be ended: ")
+                            .into(),
+                        (error, _) => error,
+                    });
+                }
+                guard.disarm();
+                return Err(error);
+            }
+        };
+        guard.disarm();
         let answer = script::answer(&mark, &done.output).ok_or_else(|| Self::unanswered(&done))?;
         if let Some(why) = answer
             .lines
@@ -873,6 +971,9 @@ else say missing; fi"#,
         let skip = tail.chars().count().saturating_sub(OUTPUT_TAIL_CHARS);
         let tail: String = tail.chars().skip(skip).collect();
         let omitted = size.saturating_sub((head.len() + tail.len()) as u64);
+        // Of all of it, which is not fetched: the sandbox's own checksum.
+        let (_, checksum) = Self::capture(place, &format!("cksum < {}", quote(path)), 256).await?;
+        crate::output_cap::note_stored(path, &checksum);
         Ok(Told {
             text: format!(
                 "{head}\n[… {omitted} bytes omitted; full output: {path} — use grep, sed -n or {} with offset to see more]\n{tail}",
@@ -1295,7 +1396,7 @@ struct EndOnDrop {
 
 #[async_trait::async_trait]
 impl ish_data_plane::barrier::ArtifactPlace for SeparateSandbox {
-    async fn missing(&self, paths: &[String]) -> Vec<String> {
+    async fn missing(&self, paths: &[String]) -> std::result::Result<Vec<String>, String> {
         let mut body = String::new();
         for (at, path) in paths.iter().enumerate() {
             if let Ok(path) = self.resolve(path) {
@@ -1303,13 +1404,18 @@ impl ish_data_plane::barrier::ArtifactPlace for SeparateSandbox {
             }
         }
         let place = self.place();
-        let found = Self::capture(place.as_ref(), &body, READ_FILE_MAX_BYTES).await;
-        let found = found.map(|(_, said)| said).unwrap_or_default();
+        // A look that failed is made once more; no answer says nothing about the files.
+        let look = || Self::capture(place.as_ref(), &body, READ_FILE_MAX_BYTES);
+        let found = match look().await {
+            Ok(found) => Ok(found),
+            Err(_) => look().await,
+        };
+        let (_, found) = found.map_err(|error| error.message().to_string())?;
         let found = String::from_utf8_lossy(&found);
         let there: std::collections::HashSet<&str> = found.lines().collect();
         let missing = |(at, _): &(usize, &String)| !there.contains(at.to_string().as_str());
         let missing = paths.iter().enumerate().filter(missing);
-        missing.map(|(_, path)| path.clone()).collect()
+        Ok(missing.map(|(_, path)| path.clone()).collect())
     }
 }
 
@@ -1459,6 +1565,9 @@ impl SeparateTool {
             }
             other => return fail(format!("Unknown sandbox tool '{other}'")),
         };
+        let mut told = told;
+        // (`bash` has them already: what is left is of the tools that write files.)
+        told.text = sandbox.warned(std::mem::take(&mut told.text));
         Ok((vec![MessagePart::text(told.text.clone())], told))
     }
 
@@ -1475,6 +1584,10 @@ impl SeparateTool {
             // No model can repair a sandbox that is not to be had: the run ends.
             Err(SeparateError::Backend(BackendError::Unavailable(text))) => {
                 Err(ToolCallError::sandbox_unavailable(text))
+            }
+            // A cancelled request ends the run, as a cancelled call of a tool of the application's own does.
+            Err(SeparateError::Backend(BackendError::Cancelled(text))) => {
+                Err(ToolCallError::cancelled(text))
             }
             Err(error) => Err(ToolCallError::Recoverable(error.to_string())),
         }
@@ -1551,5 +1664,199 @@ impl ToolBackend for SeparateTool {
                     .join("\n")
             })
             .map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::super::{FileError, Upload};
+    use super::*;
+
+    /// A sandbox that gives up on a slow text and leaves it running, as an engine does whose command line is ended.
+    #[derive(Debug)]
+    struct GivesUp(std::path::PathBuf, Option<std::path::PathBuf>);
+
+    #[async_trait]
+    impl SandboxBackend for GivesUp {
+        async fn execute(&self, command: BackendCommand) -> Result<BackendOutput, BackendError> {
+            let state = self.0.display().to_string();
+            let mut shell = tokio::process::Command::new("sh");
+            if let Some(programs) = &self.1 {
+                shell = tokio::process::Command::new(programs.join("sh"));
+                shell.env("PATH", programs);
+            }
+            // `/tmp/.ish` is where the shell functions look for what was stored
+            let text = command.command.replace(script::STATE_DIR, &state);
+            let done = shell
+                .args(["-c", &text.replace("/tmp/.ish", &state)])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
+                .output();
+            let done = tokio::time::timeout(Duration::from_secs(3), done)
+                .await
+                .map_err(|_| BackendError::Failed("no answer in time".into()))?
+                .map_err(|e| BackendError::Failed(e.to_string()))?;
+            Ok(BackendOutput {
+                output: String::from_utf8_lossy(&done.stdout).into_owned(),
+                exit_code: done.status.code().unwrap_or(-1),
+                truncated: false,
+            })
+        }
+
+        async fn upload_files(
+            &self,
+            _: Vec<Upload>,
+        ) -> Result<Vec<Result<(), FileError>>, BackendError> {
+            unimplemented!()
+        }
+
+        async fn download_files(
+            &self,
+            _: Vec<String>,
+        ) -> Result<Vec<Result<Vec<u8>, FileError>>, BackendError> {
+            unimplemented!()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_program_that_took_too_long_is_stopped_and_its_output_removed() {
+        stops_what_took_too_long(None).await;
+    }
+
+    /// Where there is neither `setsid` nor `perl` to give the program a session.
+    #[tokio::test]
+    async fn a_program_is_stopped_without_setsid_and_perl() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in script::PROGRAMS.split(' ').chain(["sh", "ps"]) {
+            let found = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+                .map(|folder| folder.join(name))
+                .find(|file| file.is_file());
+            if let Some(file) = found {
+                std::os::unix::fs::symlink(file, dir.path().join(name)).unwrap();
+            }
+        }
+        stops_what_took_too_long(Some(dir.path().into())).await;
+    }
+
+    #[derive(Debug)]
+    struct OnePlace(Arc<dyn SandboxBackend>);
+
+    #[async_trait]
+    impl SandboxPlaces for OnePlace {
+        fn place(&self, _: Option<&str>) -> Arc<dyn SandboxBackend> {
+            self.0.clone()
+        }
+        fn per_session(&self) -> bool {
+            false
+        }
+        async fn close_session(&self, _: &str) -> Vec<String> {
+            Vec::new()
+        }
+        async fn rest_session(&self, _: &str) {}
+        async fn close(&self) -> Vec<String> {
+            Vec::new()
+        }
+    }
+
+    /// The application's function fails before the command's timeout: the command is ended all the same.
+    #[tokio::test]
+    async fn a_command_whose_answer_never_came_is_ended() {
+        let dir = tempfile::tempdir().unwrap();
+        let noted = dir.path().join("program");
+        let place = GivesUp(dir.path().join("state"), None);
+        let settings = SeparateSettings {
+            working_dir: dir.path().display().to_string(),
+            default_timeout: None,
+            folders: Vec::new(),
+        };
+        let sandbox = SeparateSandbox::new(Arc::new(OnePlace(Arc::new(place))), settings).unwrap();
+        let command = format!("sleep 30 & echo $! >'{}'; wait", noted.display());
+        let error = sandbox.execute(&command, Some(60.0)).await.unwrap_err();
+        assert_eq!(error.message(), "no answer in time");
+        assert_ended(&noted);
+    }
+
+    /// Fails as many texts as its number says, then works.
+    #[derive(Debug)]
+    struct Fails(usize, std::sync::atomic::AtomicUsize, GivesUp);
+
+    #[async_trait]
+    impl SandboxBackend for Fails {
+        async fn execute(&self, command: BackendCommand) -> Result<BackendOutput, BackendError> {
+            let asked = self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if asked < self.0 {
+                return Err(BackendError::Failed("the app is away".into()));
+            }
+            self.2.execute(command).await
+        }
+
+        async fn upload_files(
+            &self,
+            files: Vec<Upload>,
+        ) -> Result<Vec<Result<(), FileError>>, BackendError> {
+            self.2.upload_files(files).await
+        }
+
+        async fn download_files(
+            &self,
+            paths: Vec<String>,
+        ) -> Result<Vec<Result<Vec<u8>, FileError>>, BackendError> {
+            self.2.download_files(paths).await
+        }
+    }
+
+    /// A look for artifacts that fails is made once more; when that fails too, none of them counts as missing.
+    #[tokio::test]
+    async fn artifacts_that_could_not_be_looked_for_are_not_missing() {
+        use ish_data_plane::barrier::ArtifactPlace as _;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("there"), "x").unwrap();
+        let paths = ["there".to_string(), "none".to_string()];
+        let look = |failures: usize| {
+            let shell = GivesUp(dir.path().join("state"), None);
+            let place = Fails(failures, Default::default(), shell);
+            let settings = SeparateSettings {
+                working_dir: dir.path().display().to_string(),
+                default_timeout: None,
+                folders: Vec::new(),
+            };
+            SeparateSandbox::new(Arc::new(OnePlace(Arc::new(place))), settings).unwrap()
+        };
+        // The first look, its end and its discard fail; the second look works.
+        assert_eq!(look(3).missing(&paths).await, Ok(vec!["none".to_string()]));
+        assert_eq!(
+            look(usize::MAX).missing(&paths).await,
+            Err("the app is away".to_string())
+        );
+    }
+
+    async fn stops_what_took_too_long(programs: Option<std::path::PathBuf>) {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state");
+        let noted = dir.path().join("program");
+        let body = format!("sleep 30 & echo $! >'{}'; wait", noted.display());
+        let place = GivesUp(state.clone(), programs);
+        let error = SeparateSandbox::capture(&place, &body, 1024).await;
+        assert!(error.is_err());
+        assert_ended(&noted);
+        let left: Vec<_> = std::fs::read_dir(&state)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(left, Vec::<std::ffi::OsString>::new());
+    }
+
+    /// The process whose id `noted` holds has ended.
+    fn assert_ended(noted: &std::path::Path) {
+        let program = std::fs::read_to_string(noted).unwrap();
+        let stat = std::fs::read_to_string(format!("/proc/{}/stat", program.trim()));
+        let ended = match stat {
+            Ok(stat) => stat.rsplit_once(") ").is_some_and(|x| x.1.starts_with('Z')),
+            Err(_) => std::process::Command::new("kill")
+                .args(["-0", program.trim()])
+                .status()
+                .is_ok_and(|status| !status.success()),
+        };
+        assert!(ended, "it still runs");
     }
 }

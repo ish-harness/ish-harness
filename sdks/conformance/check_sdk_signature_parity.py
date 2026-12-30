@@ -209,7 +209,7 @@ HOST_FUNCTION_OPTIONS = {(key(m["request"]), key(h["name"])) for c in DESCRIPTIO
 NAMED_OPTION_SDKS = ("python", "typescript", "csharp")
 ERROR_BASE_FIELDS = {"code", "type", "details", "rawdetails", "message", "cause"}
 PY_TS_CONSTRUCTED = ("python", "typescript")  # keyword arguments / an object literal: a class's members are its constructor's, not separate fields
-# A handle a caller constructs directly is built EAGERLY (0.2.1, plan D.3): the constructor runs the creator and can fail. Its described members are the
+# A handle a caller constructs directly is built EAGERLY (0.2.1): the constructor runs the creator and can fail. Its described members are the
 # constructor's input in every SDK, not separate fields: Python keyword arguments, C# optional named parameters, and in TypeScript, Go, Rust and Java the
 # members of its `<Type>Options` (required members stay positional and first). `check_construction` verifies that; the members are not compared as fields.
 OPTIONS_SDKS = ("typescript", "go", "rust", "java")  # declare `<Type>Options`; Python and C# take the members directly (host-ergonomics table)
@@ -242,7 +242,8 @@ def excused(sdk: str, tkey: str, mk: tuple) -> bool:
     - Python's request TypedDicts are the keyword-only options: members the method takes positionally are not keys;
     - a class's described members are constructor members in Python (keyword arguments) and TypeScript (object literal), and in every SDK for an
       eager handle (C# optional parameters, the `<Type>Options` of TypeScript, Go, Rust and Java): `check_construction` verifies them there;
-    - a class's handle (and the handle ids that reach it) is private state, not a described member;
+    - a class's handle, by the exact names of HANDLE_FIELDS, is private state, not a described member (a lock that declares one is a finding
+      of check_members: a public line is no private state);
     - the members of an error class are the `error-class` rule's (Rust's errors are one enum with typed variants)."""
     kind, _, k = mk
     if kind == "field" and k == "extra" and EXTRA.get(tkey) != "send":
@@ -255,7 +256,7 @@ def excused(sdk: str, tkey: str, mk: tuple) -> bool:
         return True
     if kind == "field" and k == "extra" and EXTRA.get(tkey) == "keep":
         return True  # api.json `extra: "keep"`: a response type keeps its unknown members to round-trip; `extra` is not a signature member
-    if kind == "field" and (k in HANDLE_FIELDS.get(tkey, ()) or k == "handleid" or k.endswith("handle")) and tkey in CLASS_MEMBERS_ALL:
+    if kind == "field" and k in HANDLE_FIELDS.get(tkey, ()) and tkey in CLASS_MEMBERS_ALL:
         return True  # a class's lazily created handle (and the handle ids that reach it) is private state
     if kind == "field" and tkey.startswith("error:") and k in ERROR_BASE_FIELDS:
         return True
@@ -363,6 +364,11 @@ def check_members(models: dict, f: Findings) -> None:
              for k in sorted(common)]
     for tkey, tname, per in modules + types:
         keys = set().union(*(t.members for t in per.values()))
+        if tkey in CLASS_MEMBERS_ALL:
+            for mk in sorted(keys):
+                if mk[0] == "field" and mk[2] in HANDLE_FIELDS.get(tkey, ()) and mk[2] not in CLASS_MEMBERS.get(tkey, ()):
+                    shown = [s for s, t in per.items() if mk in t.members]
+                    f.add("member", f"{tname}.{member_label(mk)}", f"a class's handle is private state: public in {', '.join(shown)}", shown)
         for mk in sorted(keys):
             if tkey in EAGER_OPTIONS and mk[0] != "field":
                 continue  # an options type holds its members as fields; how it is built (Rust's `new`, Java's `with<Member>`) is construction
@@ -749,7 +755,7 @@ def wraps_root(sdk: str, k: str, t, rust_variants: set) -> bool:
 
 
 def check_construction(models: dict, f: Findings, python_options: dict | None = None) -> None:
-    """Eager construction (0.2.1, plan D.3): a handle a caller constructs directly is built by its constructor, which runs the creator and can fail.
+    """Eager construction (0.2.1): a handle a caller constructs directly is built by its constructor, which runs the creator and can fail.
     Required members are positional and first, in api.json order, in every SDK; then the optional members as ONE options value, spelled by the SDK's
     host-ergonomics row: Python `**options`, C# optional named parameters, and in TypeScript (optional parameter), Go, Rust and Java (always passed) the
     `<Type>Options` value (`<Type>OptionsInit` where `<Type>Options` is already a schema type). That options type is declared by TypeScript, Go, Rust
@@ -883,15 +889,18 @@ def check_errors(models: dict, f: Findings, locks: Path | None = None) -> None:
     for s, t in root.items():
         if t is None:
             continue
-        for need in ("code", "details"):  # `message` is the language exception base's own member
-            # Java's root error uses `rawDetails` because covariant override forbids `Map getDetails()` beside `XDetails getDetails()`.
-            alts = ("details", "rawdetails") if need == "details" and s == "java" else (need,)
-            if not any(mk[2] in alts and mk[0] == "field" for mk in t.members):
+        for need in ("code", "rawdetails"):  # `message` is the language exception base's own member
+            if ("field", False, need) not in t.members:
                 f.add("error-class", t.name, f"{s}: root error has no {need}", [s])
-        det_names = ("details", "rawdetails") if s == "java" else ("details",)
-        det = [m for mk, m in t.members.items() if mk[2] in det_names and mk[0] == "field"]
-        if det and det[0].sigs[0].ret not in ("json", "map<string,json>"):  # details is a JSON object
-            f.add("error-class", t.name, f"{s}: details is {det[0].sigs[0].ret}, not JSON", [s])
+        raw = t.members.get(("field", False, "rawdetails"))
+        if raw and raw.sigs[0].ret not in ("json", "map<string,json>"):  # the raw details are a JSON object
+            f.add("error-class", t.name, f"{s}: rawdetails is {raw.sigs[0].ret}, not JSON", [s])
+    # `details` is the typed record: only the classes whose code documents members have it, never the root error
+    undetailed = {"error:ish"} | {"error:" + key(cls) for cls, spec in DESCRIPTION["errors"]["classes"].items() if not spec.get("details")}
+    for s, m in models.items():
+        for k, t in sorted(m.types.items()):
+            if k in undetailed and any(mk[2] == "details" for mk in t.members):
+                f.add("error-class", t.name, f"{s}: has details, but no record to type them (the raw object is rawdetails)", [s])
 
 
 def run(locks: Path | None = None) -> Findings:

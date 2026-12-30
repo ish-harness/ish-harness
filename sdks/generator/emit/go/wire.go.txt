@@ -5,16 +5,18 @@ import (
 	"encoding/base64"
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"math"
+	"maps"
 	"math/big"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
 	"unicode/utf8"
-	"unicode"
+	"unsafe"
+	"time"
 
 	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
 )
@@ -23,18 +25,12 @@ import (
 type Failure struct {
 	Code    string
 	Message string // Rust's text of the failure, when it gave one
+	Details map[string]any
 	Cause   error
+	Library *native.Lib // the library asked, which words a failure that has no message yet
 }
 
-func (f *Failure) Error() string {
-	if f.Message != "" {
-		return f.Code + ": " + f.Message
-	}
-	if f.Cause != nil {
-		return f.Code + ": " + f.Cause.Error()
-	}
-	return f.Code
-}
+func (f *Failure) Error() string { return f.Message }
 
 func (f *Failure) Unwrap() error { return f.Cause }
 
@@ -43,13 +39,6 @@ func Ptr[T any](value T) *T { return &value }
 
 
 // ---- the JSON codec ------------------------------------------------------------------------------------------------
-
-// invalidText is how a string that is not UTF-8 is written: its valid text as it is, and each run of other bytes (which encoding/json would write as
-// U+FFFD) as a lone surrogate escape, which Rust refuses with its own invalid_argument.
-func invalidText(text string) json.RawMessage {
-	parts, _ := EncodePlain(strings.Split(strings.ToValidUTF8(text, "\xff"), "\xff")) // no valid text holds that byte; strings are always written
-	return bytes.ReplaceAll(parts[1:len(parts)-1], []byte(`","`), []byte(`\ud800`))
-}
 
 func EncodePlain(value any) ([]byte, error) {
 	var buffer bytes.Buffer
@@ -64,13 +53,27 @@ func EncodePlain(value any) ([]byte, error) {
 func Encode(value any) (string, error) {
 	out, err := EncodeMarked(value)
 	if err != nil {
-		return "", &Failure{Code: "encode_failed", Cause: err}
+		return "", err
 	}
 	return bareTokens(string(out))
 }
 
 func EncodeMarked(value any) ([]byte, error) {
-	return EncodePlain(Marked(reflect.ValueOf(value)))
+	raw, err := writtenFloats(EncodePlain(Marked(reflect.ValueOf(value))))
+	return raw, codecFailure("encode_failed", err)
+}
+
+// writtenFloats is the text with the recorded floats written by Rust (`WireFloats`).
+func writtenFloats(text []byte, err error) ([]byte, error) {
+	if err != nil {
+		return text, err
+	}
+	raw, err := UnionAnswer(nil, "WireFloats", text)
+	if err != nil {
+		return nil, err
+	}
+	err = json.Unmarshal(raw, (*textBytes)(&raw))
+	return raw, err
 }
 
 // bareTokens is text with the literals of non-finite floats written as bare tokens (`ish_ffi_union_variant("BareTokens", ..)`); a text without one
@@ -90,99 +93,97 @@ func bareTokens(text string) (string, error) {
 	return reply.Text, err
 }
 
-var MarshalerType = reflect.TypeFor[json.Marshaler]()
+// textBytes receives the text of a JSON string as bytes.
+type textBytes []byte
+
+func (b *textBytes) UnmarshalJSON(raw []byte) error {
+	var text string
+	err := json.Unmarshal(raw, &text)
+	*b = textBytes(text)
+	return err
+}
 
 var TextMarshalerType = reflect.TypeFor[encoding.TextMarshaler]()
-
-var NumberType = reflect.TypeFor[json.Number]()
-
-var TimeType = reflect.TypeFor[time.Time]()
-
-var TimePointerType = reflect.TypeFor[*time.Time]()
-
-// RefusedDate stands for a date in a request: writing it fails the call with encode_failed, as in every SDK. The cause is encoding/json's own
-// refusal of a type it does not write.
-type RefusedDate struct{}
-
-func (RefusedDate) MarshalJSON() ([]byte, error) {
-	return nil, &json.UnsupportedTypeError{Type: TimeType}
-}
 
 // marked is value as a tree of plain JSON values in which a non-finite float is a mark (restored to the bare token Rust refuses).
 func Marked(value reflect.Value) any {
 	var refusal error
-	out := walker{refusal: &refusal, members: membersOf}.mark(value)
+	out := walker{refusal: &refusal, memo: &memo{}}.judged(value)
 	if refusal != nil {
 		return refused{refusal}
 	}
 	return out
 }
 
-// maxDepth is how many containers a value may be nested in, and how many pointers in a row may lead to one (runtime.json json_codec): a value
-// that refers to itself ends there.
-const maxDepth = %%MAX_DEPTH%%
-
-// walker is the place of one value in a walk: how many containers hold it, how many pointers in a row lead to it, the walk's refusal of a
-// value past maxDepth, which ends the walk, and the members of a caller's struct type.
+// walker carries the host reflection facts of the current path.
 type walker struct {
-	containers int
-	pointers   int
-	refusal    *error
-	members    func(reflect.Type) []callerMember
+	path    []map[string]any
+	refusal *error
+	memo    *memo
 }
 
-// within is what a value's own walker uses: the walk of a value it holds, and the members of a caller's struct type.
+// memo is what one walk has seen: its count of steps, the members of the caller's types and the members of structs Rust has yet to judge.
+type memo struct {
+	steps   int
+	pending []*goMember
+	fields  map[reflect.Type][]callerMember
+}
+
+// within is what a value's own walker uses.
 type within struct {
 	mark    func(reflect.Value) any
-	members func(reflect.Type) []callerMember
+	pointer func(reflect.Value) any
+	memo    *memo
 }
+
+// pathCheck is after how many steps of a walk Rust judges the path to the value at hand, so a value that refers to itself ends.
+const pathCheck = 4096
 
 // marker is how the values of one type or kind are walked.
 type marker func(reflect.Value, within) any
 
-// containing are the kinds of value that hold other values.
-var containing = map[reflect.Kind]bool{reflect.Map: true, reflect.Slice: true, reflect.Array: true, reflect.Struct: true}
-
-// listing are the kinds of value that hold any number of values of one type.
-var listing = map[reflect.Kind]bool{reflect.Map: true, reflect.Slice: true, reflect.Array: true}
-
 func (w walker) mark(value reflect.Value) any {
-	if !value.IsValid() || *w.refusal != nil {
+ if !value.IsValid() || *w.refusal != nil { return nil }; return w.walk(value)
+}
+
+// judged is value walked and then, unless the walk was refused, its members judged.
+func (w walker) judged(value reflect.Value) any {
+	out := w.mark(value)
+	if *w.refusal != nil {
+		return out
+	}
+	*w.refusal = w.memo.decide()
+	return out
+}
+
+func (w walker) walk(value reflect.Value) any {
+	if err := w.step(value); err != nil {
+		*w.refusal = err
 		return nil
 	}
-	inner := w.inside(value.Type())
-	if inner.tooDeep() {
-		*w.refusal = &json.UnsupportedValueError{Value: value, Str: value.Type().String()}
+	return MarkerOf(value)(value, within{w.mark, w.pointer, w.memo})
+}
+
+// step records the path to a value; every `pathCheck` steps Rust refuses one that is too deep or meets a pointer again (`WireWalkPath`).
+func (w *walker) step(value reflect.Value) error {
+	w.path = append(w.path, pathFact(value))
+	w.memo.steps++
+	if w.memo.steps%pathCheck != 0 {
 		return nil
 	}
-	return MarkerOf(value)(value, within{inner.mark, inner.members})
+	raw, err := json.Marshal(w.path)
+	if err == nil {
+		_, err = UnionAnswer(nil, "WireWalkPath", raw)
+	}
+	return err
 }
 
-func (w walker) tooDeep() bool {
-	return w.containers > maxDepth || w.pointers > maxDepth
-}
-
-// inside is the place of what a value of the type holds.
-func (w walker) inside(t reflect.Type) walker {
-	if containing[t.Kind()] {
-		w.containers, w.pointers = w.containers+1, 0
+func pathFact(value reflect.Value) map[string]any {
+	fact := map[string]any{"kind": value.Kind().String()}
+	if value.Kind() == reflect.Pointer && !value.IsNil() {
+		fact["pointer"] = fmt.Sprintf("%s:%x", value.Type(), value.Pointer())
 	}
-	if t.Kind() == reflect.Pointer {
-		w.pointers++
-	}
-	if listing[t.Kind()] {
-		w.members = readOnce(pointee(t.Elem()), w.members)
-	}
-	return w
-}
-
-type set[K comparable] map[K]bool
-
-// enter adds key, and says whether it was not there yet.
-func (s set[K]) enter(key K) bool {
-	before := len(s)
-	s[key] = true
-	return len(s) > before
+	return fact
 }
 
 // markerOf is the walker of value: its type's when the type has one (a date), the walker that hands it to encoding/json as it is when it
@@ -218,7 +219,15 @@ func itself(t reflect.Type) marker {
 	if sdkStruct(t) {
 		return MarkedOwnWriter
 	}
+	// a pointer to one of them is walked as the record it points to
+	if pointsToOwnWriter(t) {
+		return MarkedIndirect
+	}
 	return MarkedItself
+}
+
+func pointsToOwnWriter(t reflect.Type) bool {
+	return t.Kind() == reflect.Pointer && sdkStruct(t.Elem()) && writesItself(t.Elem())
 }
 
 func sdkStruct(t reflect.Type) bool {
@@ -226,7 +235,7 @@ func sdkStruct(t reflect.Type) bool {
 }
 
 func writesItself(t reflect.Type) bool {
-	return t.Implements(MarshalerType) || t.Implements(TextMarshalerType)
+	return t.Implements(reflect.TypeFor[json.Marshaler]()) || t.Implements(TextMarshalerType)
 }
 
 func MarkedAddress(value reflect.Value, _ within) any {
@@ -236,6 +245,9 @@ func MarkedAddress(value reflect.Value, _ within) any {
 // MarkedOwnWriter is one of the SDK's own types that writes itself. Its MarshalJSON starts a walk of its own, so its members are walked
 // here too (the unknown members it was given included): a value that refers to itself through them is found before it writes.
 func MarkedOwnWriter(value reflect.Value, w within) any {
+	if members, found := openMembers(value); found {
+		return markedOpen(value, members, w)
+	}
 	for index := range value.NumField() {
 		if value.Type().Field(index).IsExported() {
 			w.mark(value.Field(index))
@@ -244,15 +256,55 @@ func MarkedOwnWriter(value reflect.Value, w within) any {
 	return value.Interface()
 }
 
+// openMembers is the map of the names one of the SDK's records holds that its type lacks.
+func openMembers(value reflect.Value) (reflect.Value, bool) {
+	if field, ok := value.Type().FieldByName("extra"); ok && field.Tag.Get("json") == "-" {
+		source := addressed(value).FieldByIndex(field.Index)
+		return reflect.NewAt(field.Type, unsafe.Pointer(source.UnsafeAddr())).Elem(), true
+	}
+	return reflect.Value{}, false
+}
+
+// markedOpen writes such a record in the walk that holds it, as its `MarshalJSON` does, so a record inside a request takes no walk of its own.
+func markedOpen(value, members reflect.Value, w within) any {
+	out := markedOwn(value, w)
+	if members.IsNil() {
+		return out
+	}
+	return openRecord{out, w.mark(members)}
+}
+
+// openRecord is written once Rust has judged the members of the record.
+type openRecord struct {
+	own, members any
+}
+
+func (r openRecord) MarshalJSON() ([]byte, error) {
+	return withMembers(r.own, r.members)
+}
+
+// withMembers is the text of a record with its unknown members beside its own.
+func withMembers(own, members any) ([]byte, error) {
+	base, err := EncodePlain(own)
+	if err != nil {
+		return nil, err
+	}
+	extra, err := EncodePlain(members)
+	if err != nil {
+		return nil, err
+	}
+	return joined(base, extra)
+}
+
 // markedTypes are the types that are not sent as encoding/json would write them: only JSON values are sent, so a date is refused (it goes as the
 // text the caller chose, runtime.json json_codec); a nil pointer to one is null like every nil pointer.
 var MarkedTypes = map[reflect.Type]marker{
-	TimeType:        MarkedDate,
-	TimePointerType: MarkedIndirect,
+	reflect.TypeFor[time.Time](): MarkedDate,
+	reflect.TypeFor[*time.Time](): MarkedIndirect,
 }
 
 func MarkedDate(reflect.Value, within) any {
-	return RefusedDate{}
+	return wireText("WireDate", nil)
 }
 
 func MarkedItself(value reflect.Value, _ within) any {
@@ -276,29 +328,39 @@ func MarkedNumber(value reflect.Value, _ within) any {
 	return MarkedFloat(value.Float())
 }
 
-// MarkedSingle writes a single-precision float in the shortest form of its own width (0.1 is 0.1), a non-finite one as every float.
+// MarkedSingle preserves the host's single-precision spelling.
 func MarkedSingle(value reflect.Value, _ within) any {
-	if nonFinite(value) {
-		return MarkedFloat(value.Float())
+    return json.Number(strconv.FormatUint(uint64(math.Float32bits(float32(value.Float()))), 10) + "e+9994")
+}
+
+// wireString asks Rust about a string that is not Unicode (it refuses it); any other is sent as it is.
+func wireString(text string) (string, error) {
+	if utf8.ValidString(text) {
+		return text, nil
 	}
-	return JsonSingle(value.Float())
+    units := make([]int, len(text))
+    for index := range units { units[index] = int(text[index]) }
+    result, err := Ask[struct { Text string `json:"text"` }]("WireUtf8", units)
+    return result.Text, err
 }
 
 func MarkedText(value reflect.Value, _ within) any {
-	if value.Type() == NumberType {
-		return value.Interface()
-	}
-	if !utf8.ValidString(value.String()) {
-		return invalidText(value.String())
-	}
-	return value.String()
+    if value.Type() == reflect.TypeFor[json.Number]() { return value.Interface() }
+    text, err := wireString(value.String())
+    if err != nil { return refused{err} }
+    return text
 }
 
 func MarkedIndirect(value reflect.Value, w within) any {
 	if value.IsNil() {
 		return nil
 	}
+	if value.Kind() == reflect.Pointer { return w.pointer(value) }
 	return w.mark(value.Elem())
+}
+
+func (w walker) pointer(value reflect.Value) any {
+    return w.mark(value.Elem())
 }
 
 func MarkedMap(value reflect.Value, w within) any {
@@ -318,9 +380,8 @@ func markedEntries(value reflect.Value, w within) any {
 		if err != nil {
 			return refused{err}
 		}
-		if !utf8.ValidString(name) {
-			return invalidText("\xff") // the whole object: a member name cannot be written as anything else
-		}
+        name, err = wireString(name)
+        if err != nil { return refused{err} }
 		out[name] = w.mark(iterator.Value())
 	}
 	return out
@@ -358,6 +419,9 @@ func marshalledKey(key reflect.Value, named encoding.TextMarshaler) (string, err
 }
 
 // refused stands for a value that could not be written: writing it fails the call with its error.
+// Refused carries a failed host preparation through the JSON encoder.
+func Refused(err error) any { return refused{err} }
+
 type refused struct{ err error }
 
 func (r refused) MarshalJSON() ([]byte, error) {
@@ -368,16 +432,22 @@ func MarkedList(value reflect.Value, w within) any {
 	if value.Kind() == reflect.Slice && value.IsNil() {
 		return nil
 	}
-	if heldBytes(value.Type()) {
-		return base64.StdEncoding.EncodeToString(value.Bytes())
-	}
+	if heldBytes(value.Type()) { return markedBytes(value) }
 	return markedItems(value, w)
 }
 
-// heldBytes is whether a value of the type is bytes, which travel as base64 text: as encoding/json decides it, a slice of a byte-sized type
-// that does not write itself. An array of bytes is a list of numbers.
 func heldBytes(t reflect.Type) bool {
-	return t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Uint8 && !writesItself(reflect.PointerTo(t.Elem()))
+    return t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Uint8 && !writesItself(reflect.PointerTo(t.Elem()))
+}
+
+func markedBytes(value reflect.Value) any {
+	return base64.StdEncoding.EncodeToString(value.Bytes())
+}
+
+func wireText(name string, question any) any {
+    text, err := Ask[string](name, question)
+    if err != nil { return refused{err} }
+    return text
 }
 
 func markedItems(value reflect.Value, w within) []any {
@@ -400,86 +470,83 @@ func ownType(path string) bool {
 	return strings.HasPrefix(path, GeneratedTypes) || strings.HasPrefix(path, InternalTypes)
 }
 
-func markedOwn(value reflect.Value, w within) any {
-	generated := strings.HasPrefix(value.Type().PkgPath(), GeneratedTypes)
+// goMember is one member of a struct of the walk: its value, the facts of it (what Rust reads of it), and what Rust answers to do with it.
+type goMember struct {
+	name   string
+	held   reflect.Value
+	marked any
+	facts  map[string]any
+	answer goAnswer
+}
+
+type goAnswer struct {
+	Action string `json:"action"`
+	Quote  bool   `json:"quote"`
+}
+
+func (m *goMember) MarshalJSON() ([]byte, error) {
+	return json.Marshal(m.facts)
+}
+
+// goStruct is a struct as it is written: the members Rust keeps.
+type goStruct []*goMember
+
+func (s goStruct) MarshalJSON() ([]byte, error) {
 	out := map[string]any{}
-	nulls := value.FieldByName("nulls")
+	for _, member := range s {
+		switch member.answer.Action {
+		case "value": out[member.name] = member.written()
+		case "null": out[member.name] = nil
+		}
+	}
+	return EncodePlain(out)
+}
+
+func (m *goMember) written() any {
+	if !m.answer.Quote { return m.marked }
+	return quotedField(behindPointer(m.held), m.marked)
+}
+
+// member records a member for Rust to judge, and walks its value: a refusal inside it counts only if the member is written.
+func (w within) member(name string, held reflect.Value, options string, zeroed bool) *goMember {
+	m := &goMember{name: name, held: held, facts: fieldFacts(options, held, zeroed), marked: w.mark(held)}
+	w.memo.pending = append(w.memo.pending, m)
+	return m
+}
+
+// decide asks Rust once about every member of every struct of the walk.
+func (m *memo) decide() error {
+	if len(m.pending) == 0 {
+		return nil
+	}
+	answers, err := Ask[[]goAnswer]("HostWireShape", map[string]any{"direction": "go_members", "members": m.pending})
+	if err != nil {
+		return err
+	}
+	for index, answer := range answers {
+		m.pending[index].answer = answer
+	}
+	return nil
+}
+
+func markedOwn(value reflect.Value, w within) any {
+	generated := strings.HasPrefix(value.Type().PkgPath(), GeneratedTypes); nulls := value.FieldByName("nulls")
+	out := goStruct{}
 	for index := range value.NumField() {
-		if name, set := setMember(value, index, generated); set {
-			out[name] = w.mark(value.Field(index))
-		} else if sentNull(value, nulls, name, index) {
-			out[name] = nil // a member Rust sent as null and the host left unset goes back as null; an absent one stays absent
-		}
+		field := value.Type().Field(index)
+		name, options, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if !field.IsExported() || name == "-" { continue }
+		held := value.Field(index)
+		member := w.member(name, held, options, zero(held))
+		member.facts["presence"] = map[string]bool{"generated": generated, "typed_nil": unsetTyped(held), "null": sentNull(value, nulls, name, index)}
+		out = append(out, member)
 	}
 	return out
 }
 
-// setMember is the JSON name of field index and whether the field is written: a member encoding/json keeps and, in a generated type, one that is set.
-func setMember(value reflect.Value, index int, generated bool) (string, bool) {
-	name, kept := JsonMember(value, index)
-	return name, kept && !(generated && unsetTyped(value.Field(index)))
-}
-
-// sentNull is whether field index (JSON name `name`) is exported and recorded in the struct's nulls map as sent null.
 func sentNull(value, nulls reflect.Value, name string, index int) bool {
-	if !nulls.IsValid() || nulls.Kind() != reflect.Map {
-		return false
-	}
+	if !nulls.IsValid() || nulls.Kind() != reflect.Map { return false }
 	return nulls.MapIndex(reflect.ValueOf(name)).IsValid() && value.Type().Field(index).IsExported()
-}
-
-// CanonicalBytes refuses a bytes member whose text is not the base64 text of its bytes (standard alphabet, its padding, nothing else) with
-// decode_failed, as every SDK refuses it: encoding/json alone reads past a line break and past unused bits that are not zero.
-func CanonicalBytes(raw []byte, key string, value *[]byte) error {
-	text := MemberText(raw, key)
-	if value == nil || text == nil || *text == base64.StdEncoding.EncodeToString(*value) {
-		return nil
-	}
-	return &Failure{Code: "decode_failed"}
-}
-
-// memberText is the text the JSON object raw holds under key; nil when it holds no text there.
-func MemberText(raw []byte, key string) *string {
-	var members map[string]json.RawMessage
-	var text *string
-	_ = json.Unmarshal(raw, &members)
-	_ = json.Unmarshal(members[key], &text)
-	return text
-}
-
-// NullMembers is the members among keys that raw holds as an explicit null (the third state of an optional member: absent, null, set).
-func NullMembers(raw []byte, keys []string) map[string]bool {
-	var members map[string]json.RawMessage
-	if json.Unmarshal(raw, &members) != nil {
-		return nil
-	}
-	var out map[string]bool
-	for _, key := range keys {
-		if heldNull(members, key) {
-			out = withKey(out, key)
-		}
-	}
-	return out
-}
-
-func heldNull(members map[string]json.RawMessage, key string) bool {
-	value, ok := members[key]
-	return ok && bytes.Equal(bytes.TrimSpace(value), []byte("null"))
-}
-
-func withKey(out map[string]bool, key string) map[string]bool {
-	if out == nil {
-		out = map[string]bool{}
-	}
-	out[key] = true
-	return out
-}
-
-// jsonMember is the JSON name of field index of a struct, and whether the field is written (exported, not "-", not an omitzero zero).
-func JsonMember(value reflect.Value, index int) (string, bool) {
-	field := value.Type().Field(index)
-	name, options, _ := strings.Cut(field.Tag.Get("json"), ",")
-	return name, field.IsExported() && name != "-" && !OmittedZero(options, value.Field(index))
 }
 
 // GeneratedTypes is the package path prefix of the SDK's own types: their members follow the codec's rules, a caller's types do not.
@@ -491,223 +558,123 @@ const InternalTypes = "github.com/ish-harness/ish-harness/sdks/go/internal"
 // markedCaller is a caller's own struct with the members encoding/json writes for it (names, "-", omitempty, omitzero, string, the
 // fields of embedded structs), its values walked by the codec.
 func markedCaller(value reflect.Value, w within) any {
-	out := map[string]any{}
-	for _, member := range w.members(value.Type()) {
-		if held, sent := memberValue(value, member.index, member.options); sent {
-			out[member.name] = written(held, member.options, w.mark(held))
-		}
+	members, err := w.memo.membersOf(value.Type()); if err != nil { return refused{err} }
+	return callerFields(value, w, members)
+}
+
+func callerFields(value reflect.Value, w within, members []callerMember) any {
+	out := goStruct{}
+	for _, member := range members {
+		held, err := value.FieldByIndexErr(member.Index)
+		if err != nil { continue }
+		out = append(out, w.member(member.Name, held, member.Options, member.Zero && zero(held)))
 	}
 	return out
 }
 
 // callerMember is one member of a caller's struct: its JSON name, the path to its field, its tag's options and whether the tag gives the name.
 type callerMember struct {
-	name    string
-	index   []int
-	options string
-	tagged  bool
+    Name string `json:"name"`
+    Index []int `json:"index"`
+    Options string `json:"options"`
+    Tagged bool `json:"tagged"`
+    Zero bool `json:"zero"`
 }
 
-// rank orders the fields that share a name: the shallowest first, then the one its tag names.
-func (m callerMember) rank() int {
-	if m.tagged {
-		return 2 * len(m.index)
+// A reflected type graph contains host facts only. Rust selects the JSON fields.
+type hostTypes struct { types []reflect.Type }
+
+func (g *hostTypes) index(t reflect.Type) int {
+    if id := slices.Index(g.types, t); id >= 0 { return id }
+    id := len(g.types)
+    g.types = append(g.types, t)
+    return id
+}
+
+func (g *hostTypes) field(f reflect.StructField) map[string]any {
+    facts := map[string]any{"name": f.Name, "tag": f.Tag.Get("json"), "exported": f.IsExported(), "anonymous": f.Anonymous}
+    if child := pointee(f.Type); f.Anonymous && child.Kind() == reflect.Struct {
+        facts["child"] = g.index(child)
+    }
+    return facts
+}
+
+func reflectedTypes(t reflect.Type) [][]map[string]any {
+    graph := hostTypes{types: []reflect.Type{t}}
+    fields := make([][]map[string]any, 0)
+    for pos := 0; pos < len(graph.types); pos++ {
+        owner := graph.types[pos]
+        members := make([]map[string]any, 0, owner.NumField())
+        for index := 0; index < owner.NumField(); index++ {
+            members = append(members, graph.field(owner.Field(index)))
+        }
+        fields = append(fields, members)
+    }
+    return fields
+}
+
+func (m *memo) membersOf(t reflect.Type) ([]callerMember, error) {
+	if held, ok := m.fields[t]; ok {
+		return held, nil
 	}
-	return 2*len(m.index) + 1
-}
-
-func membersOf(t reflect.Type) []callerMember {
-	return dominantMembers(fieldsByDepth(t))
-}
-
-// readOnce is members with the ones of the type `held` read once, when they are first needed: the values of one list or map share them.
-func readOnce(held reflect.Type, members func(reflect.Type) []callerMember) func(reflect.Type) []callerMember {
-	shared := sync.OnceValue(func() []callerMember { return members(held) })
-	return func(t reflect.Type) []callerMember {
-		if t == held {
-			return shared()
-		}
-		return members(t)
+	fields, err := askMembers(t)
+	if err == nil {
+		m.keepMembers(t, fields)
 	}
+	return fields, err
 }
 
-// choice is the field of the lowest rank met for one name, and whether another field shares that rank.
-type choice struct {
-	field  callerMember
-	shared bool
-}
-
-// dominantMembers is, of each name, the one field of the lowest rank; a name two fields of that rank share is no member.
-func dominantMembers(fields []callerMember) []callerMember {
-	best := map[string]choice{}
-	for _, field := range fields {
-		best[field.name] = chosen(best[field.name], field)
+func (m *memo) keepMembers(t reflect.Type, fields []callerMember) {
+	if m.fields == nil {
+		m.fields = map[reflect.Type][]callerMember{}
 	}
-	return unshared(best)
+	m.fields[t] = fields
 }
 
-func chosen(held choice, field callerMember) choice {
-	if held.field.index == nil || field.rank() < held.field.rank() {
-		return choice{field: field}
+func askMembers(t reflect.Type) ([]callerMember, error) {
+	return Ask[[]callerMember]("HostWireShape", map[string]any{"direction": "go_fields", "types": reflectedTypes(t)})
+}
+
+// Ask puts `question` to the Rust union operation `name` and reads its answer.
+func Ask[T any](name string, question any) (answer T, err error) {
+	raw, err := json.Marshal(question)
+	if err != nil {
+		return answer, codecFailure("encode_failed", err)
 	}
-	held.shared = held.shared || field.rank() == held.field.rank()
-	return held
-}
-
-func unshared(best map[string]choice) []callerMember {
-	out := []callerMember{}
-	for _, held := range best {
-		if !held.shared {
-			out = append(out, held.field)
-		}
+	data, err := UnionAnswer(nil, name, raw)
+	if err != nil {
+		return answer, err
 	}
-	return out
-}
-
-// embeddedDepth is the embedded structs of one depth: each type once, with the path to its first occurrence and how often it occurs.
-type embeddedDepth struct {
-	types []reflect.Type
-	paths map[reflect.Type][]int
-	count map[reflect.Type]int
-}
-
-func newDepth() *embeddedDepth {
-	return &embeddedDepth{paths: map[reflect.Type][]int{}, count: map[reflect.Type]int{}}
-}
-
-func (d *embeddedDepth) add(t reflect.Type, path []int) {
-	d.count[t]++
-	if d.count[t] == 1 {
-		d.types, d.paths[t] = append(d.types, t), path
-	}
-}
-
-// fieldsByDepth is every field that can be a member, read depth by depth as encoding/json reads them: a type already read at a shallower
-// depth is not read again.
-func fieldsByDepth(t reflect.Type) []callerMember {
-	found, visited := []callerMember{}, set[reflect.Type]{}
-	current := newDepth()
-	current.add(t, nil)
-	for len(current.types) > 0 {
-		next := newDepth()
-		for _, owner := range current.types {
-			if visited.enter(owner) {
-				found = readFields(owner, current.paths[owner], current.count[owner] > 1, next, found)
-			}
-		}
-		current = next
-	}
-	return found
-}
-
-// readFields adds the fields of one struct to `found` and its embedded structs to the next depth. A struct embedded twice at one depth
-// gives each of its fields twice, so that neither is a member.
-func readFields(owner reflect.Type, path []int, twice bool, next *embeddedDepth, found []callerMember) []callerMember {
-	for index := range owner.NumField() {
-		if field := owner.Field(index); supplies(field) {
-			found = readField(field, append(slices.Clone(path), index), twice, next, found)
-		}
-	}
-	return found
-}
-
-func readField(field reflect.StructField, at []int, twice bool, next *embeddedDepth, found []callerMember) []callerMember {
-	tag, options, _ := strings.Cut(field.Tag.Get("json"), ",")
-	name := takenName(tag)
-	if inside := embedded(field, name != ""); inside != nil {
-		next.add(inside, at)
-		return found
-	}
-	found = append(found, memberOf(field, name, options, at))
-	if twice {
-		found = append(found, found[len(found)-1])
-	}
-	return found
-}
-
-// supplies is whether the field can give a member: not "-", and exported or an embedded struct (whose exported fields count).
-func supplies(field reflect.StructField) bool {
-	readable := field.IsExported() || field.Anonymous && pointee(field.Type).Kind() == reflect.Struct
-	return readable && field.Tag.Get("json") != "-"
-}
-
-// embedded is the struct whose fields stand for this field (an embedded one, by value or by pointer, that its tag does not name), else nil.
-func embedded(field reflect.StructField, named bool) reflect.Type {
-	t := pointee(field.Type)
-	if field.Anonymous && !named && t.Kind() == reflect.Struct {
-		return t
-	}
-	return nil
-}
-
-func memberOf(field reflect.StructField, name, options string, index []int) callerMember {
-	if name != "" {
-		return callerMember{name: name, index: index, options: options, tagged: true}
-	}
-	return callerMember{name: field.Name, index: index, options: options}
-}
-
-// takenName is the name a tag gives as encoding/json takes it: none when it holds a character no name may.
-func takenName(name string) string {
-	if strings.ContainsFunc(name, notInName) {
-		return ""
-	}
-	return name
-}
-
-func notInName(r rune) bool {
-	return !strings.ContainsRune("!#$%&()*+-./:;<=>?@[]^_{|}~ ", r) && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	return answer, codecFailure("decode_failed", json.Unmarshal(data, &answer))
 }
 
 func pointee(t reflect.Type) reflect.Type {
-	if t.Kind() == reflect.Pointer {
-		return t.Elem()
-	}
-	return t
+    if t.Kind() == reflect.Pointer { return t.Elem() }
+    return t
 }
 
-// memberValue is the field's value and whether it is sent: not behind a nil embedded pointer, not left out by its tag.
-func memberValue(value reflect.Value, index []int, options string) (reflect.Value, bool) {
-	held, err := value.FieldByIndexErr(index)
-	return held, err == nil && !omitted(held, options)
-}
-
-func omitted(value reflect.Value, options string) bool {
-	return hasOption(options, "omitempty") && empty(value) || hasOption(options, "omitzero") && zero(value)
-}
-
-func hasOption(options, option string) bool {
-	return slices.Contains(strings.Split(options, ","), option)
-}
-
-// empty is what omitempty leaves out: false, 0, a nil pointer or interface, an empty array, slice, map or string. A nil function or channel is
-// not left out, as in encoding/json, so it is refused like any other value with no JSON form.
-func empty(value reflect.Value) bool {
-	switch value.Kind() {
-	case reflect.Array, reflect.Map, reflect.Slice, reflect.String:
-		return value.Len() == 0
-	case reflect.Struct, reflect.Func, reflect.Chan, reflect.Complex64, reflect.Complex128, reflect.UnsafePointer:
-		return false
-	}
-	return value.IsZero()
+// fieldFacts are the facts of a member Rust decides its tag's options by.
+func fieldFacts(options string, value reflect.Value, zero bool) map[string]any {
+    length := 0
+    switch value.Kind() {
+    case reflect.Array, reflect.Map, reflect.Slice, reflect.String: length = value.Len()
+    }
+    held := behindPointer(value)
+    _, own := selfWriter(held)
+    return map[string]any{"options": options, "kind": value.Kind().String(), "empty": length == 0, "is_zero": value.IsZero(),
+        "zero": zero, "quote_kind": held.Kind().String(), "own_writer": own, "float_source": nonFinite(held)}
 }
 
 var zeroerType = reflect.TypeFor[interface{ IsZero() bool }]()
 
-// zero is what omitzero leaves out, as encoding/json decides it from the field's declared type: what the IsZero method of the type or of
-// its pointer says, else the zero value (an interface without that method is zero only when it is nil).
 func zero(value reflect.Value) bool {
 	if value.Type().Implements(zeroerType) {
-		return nilHeld(value) || saysZero(value)
+		return nilHeld(value) || value.Interface().(interface{ IsZero() bool }).IsZero()
 	}
 	if reflect.PointerTo(value.Type()).Implements(zeroerType) {
-		return saysZero(addressed(value).Addr())
+		return addressed(value).Addr().Interface().(interface{ IsZero() bool }).IsZero()
 	}
 	return value.IsZero()
-}
-
-func saysZero(value reflect.Value) bool {
-	return value.Interface().(interface{ IsZero() bool }).IsZero()
 }
 
 var nilable = map[reflect.Kind]bool{reflect.Pointer: true, reflect.Interface: true}
@@ -720,7 +687,6 @@ func nilHeld(value reflect.Value) bool {
 	return nilable[value.Kind()] && value.IsNil()
 }
 
-// addressed is value where its address can be taken: itself, else a copy.
 func addressed(value reflect.Value) reflect.Value {
 	if value.CanAddr() {
 		return value
@@ -730,19 +696,6 @@ func addressed(value reflect.Value) reflect.Value {
 	return held
 }
 
-// quotedKinds are the kinds the "string" tag option writes inside a string.
-var quotedKinds = map[reflect.Kind]bool{reflect.Bool: true, reflect.Int: true, reflect.Int8: true, reflect.Int16: true, reflect.Int32: true,
-	reflect.Int64: true, reflect.Uint: true, reflect.Uint8: true, reflect.Uint16: true, reflect.Uint32: true, reflect.Uint64: true,
-	reflect.Uintptr: true, reflect.Float32: true, reflect.Float64: true, reflect.String: true}
-
-// quotable is whether the value, or what one unnamed pointer to it holds, is of those kinds and does not write itself; a non-finite float
-// stays the bare token Rust refuses.
-func quotable(value reflect.Value) bool {
-	held := behindPointer(value)
-	_, own := selfWriter(held)
-	return quotedKinds[held.Kind()] && !own && !nonFinite(held)
-}
-
 func behindPointer(value reflect.Value) reflect.Value {
 	if value.Kind() == reflect.Pointer && value.Type().Name() == "" && !value.IsNil() {
 		return value.Elem()
@@ -750,29 +703,20 @@ func behindPointer(value reflect.Value) reflect.Value {
 	return value
 }
 
-func nonFinite(value reflect.Value) bool {
-	return value.CanFloat() && (math.IsNaN(value.Float()) || math.IsInf(value.Float(), 0))
+func quotedField(held reflect.Value, marked any) any {
+	text, err := EncodePlain(marked)
+	if err != nil { return refused{err} }
+	float, err := floatWireText(held)
+	if err != nil { return refused{err} }
+	return wireText("WireQuote", map[string]any{"marked": string(text), "float": float})
 }
 
-// written is the member value, inside a string when the tag says so.
-func written(value reflect.Value, options string, marked any) any {
-	if !hasOption(options, "string") || !quotable(value) {
-		return marked
-	}
-	text, err := EncodePlain(quotedValue(behindPointer(value), marked))
-	if err != nil {
-		return refused{err}
-	}
-	return string(text)
-}
-
-// quotedValue is what is written inside the string: a float as encoding/json writes it (150), for the text is no JSON number whose kind Rust
-// reads; any other value as the codec marked it.
-func quotedValue(held reflect.Value, marked any) any {
-	if held.CanFloat() {
-		return held.Interface()
-	}
-	return marked
+func floatWireText(held reflect.Value) (*string, error) {
+	if !held.CanFloat() { return nil, nil }
+	text, err := EncodePlain(held.Interface())
+	if err != nil { return nil, err }
+	result := string(text)
+	return &result, nil
 }
 
 // unsetTyped is whether a member holds the nil of a typed value (a pointer, list, map or union): it is left out, never sent as null. Only a
@@ -787,255 +731,330 @@ func unsetTyped(member reflect.Value) bool {
 	return false
 }
 
-func OmittedZero(options string, member reflect.Value) bool {
-	return strings.Contains(options, "omitzero") && member.IsZero()
+
+// nonFinite is the text of a float that is not finite (the only one that decides anything about a member), nil otherwise.
+func nonFinite(value reflect.Value) any {
+	if !value.CanFloat() || !(math.IsNaN(value.Float()) || math.IsInf(value.Float(), 0)) {
+		return nil
+	}
+	return strconv.FormatFloat(value.Float(), 'g', -1, 64)
 }
 
-// MarkedFloat holds a non-finite float as a number literal no float is written as (beyond every float), which Rust writes as the bare token (bareTokens).
+// MarkedFloat records a float as its bits under a mark no float is written as; Rust writes its text (`WireFloats`).
 func MarkedFloat(value float64) any {
-	switch {
-	case math.IsNaN(value):
-		return json.Number("1e+9001")
-	case math.IsInf(value, 1):
-		return json.Number("1e+9002")
-	case math.IsInf(value, -1):
-		return json.Number("1e+9003")
-	}
-	return JsonFloat(value)
+	return json.Number(strconv.FormatUint(math.Float64bits(value), 10) + "e+9998")
 }
 
-// jsonFloat is a finite float written as encoding/json writes it, with the fraction part a whole float keeps (150.0): a whole float
-// reaches Rust as a float, never as the integer encoding/json would write.
-type JsonFloat float64
 
-func (f JsonFloat) MarshalJSON() ([]byte, error) {
-	return withFraction(json.Marshal(float64(f)))
-}
+// ---- reading: Rust judges a whole value once and plans what to build (`WireDecode`) --------------------------------
 
-// JsonSingle is JsonFloat for a single-precision float.
-type JsonSingle float32
-
-func (f JsonSingle) MarshalJSON() ([]byte, error) {
-	return withFraction(json.Marshal(float32(f)))
-}
-
-func withFraction(text []byte, err error) ([]byte, error) {
-	if bytes.IndexAny(text, ".e") >= 0 {
-		return text, err
-	}
-	return append(text, ".0"...), err
-}
-
-// decodeInto decodes JSON keeping every number of an untyped member exactly: Rust names the kind of each (`ish_ffi_union_variant("JsonNumber", ..)`),
-// an integer fitting in signed 64-bit is an int64, a wider integer is a *big.Int, any other number a float64. Typed members keep their declared types.
+// DecodeInto reads JSON as the type of target, a pointer: one native call whatever the number of its values. An integer of an untyped
+// member fitting in signed 64-bit is an int64, a wider one a *big.Int, any other number a float64.
 func DecodeInto(raw []byte, target any) error {
 	return DecodeOn(nil, raw, target)
 }
 
-// DecodeOn is DecodeInto asking `library` for the kind of each number: the library an answer came from, which is not the process's yet
-// while it is being adopted (its ABI check). With no library named, the process's is asked (`Library`).
-func DecodeOn(library *native.Lib, raw []byte, target any) error {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if err := decoder.Decode(target); err != nil {
+// DecodeOn is DecodeInto asking `library`: the library an answer came from, which is not the process's yet while it is being adopted
+// (its ABI check). With no library named, the process's is asked (`Library`).
+func DecodeOn(library *native.Lib, raw []byte, target any) (failed error) {
+	defer func() { failed = codecFailure("decode_failed", failed); if f, ok := failed.(*Failure); ok && f.Library == nil { f.Library = library } }() // the library asked words it
+	value := reflect.ValueOf(target).Elem()
+	input, err := json.Marshal(map[string]any{"type": reference(value.Type()), "value": json.RawMessage(raw), "numbers": true, "optional": value.Kind() != reflect.Struct})
+	if err != nil {
 		return err
 	}
-	return ExactWalk(ExactKinds(library), reflect.ValueOf(target))
-}
-
-// exactNumber is the value of the JSON number text, of the kind Rust names for it.
-func ExactNumber(library *native.Lib, number json.Number) (any, error) {
-	kind, err := UnionVariant(library, "JsonNumber", []byte(number.String()))
+	data, err := UnionAnswer(library, "WireDecode", input)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	exactNumberKind := map[string]func(json.Number) (any, error){
-		"Integer53":   func(n json.Number) (any, error) { return n.Int64() },
-		"Integer64":   func(n json.Number) (any, error) { return n.Int64() },
-		"WideInteger": func(n json.Number) (any, error) { whole, _ := new(big.Int).SetString(n.String(), 10); return whole, nil },
-		"Float":       func(n json.Number) (any, error) { return n.Float64() },
+	var answer struct {
+		Value json.RawMessage
+		Plan  *plan
 	}
-	if decode, ok := exactNumberKind[kind]; ok {
-		return decode(number)
+	if err := json.Unmarshal(data, &answer); err != nil {
+		return err
 	}
-	return number.Float64()
+	return build(value, answer.Value, answer.Plan)
 }
 
-// exactWalk walks value through the kinds of the table.
-func ExactWalk(table map[reflect.Kind]func(reflect.Value, func(reflect.Value) error) error, value reflect.Value) error {
-	walk, known := table[value.Kind()]
-	if !known {
-		return nil
+// reference is how Rust is told of a type: a data type by its name, a list or a map by its items, anything else as untyped JSON.
+func reference(t reflect.Type) map[string]any {
+	of, ok := map[reflect.Kind]func(reflect.Type) map[string]any{reflect.Pointer: pointerReference, reflect.Slice: sliceReference,
+		reflect.Map: mapReference, reflect.Struct: structReference}[t.Kind()]
+	if ok {
+		return of(t)
 	}
-	return walk(value, func(inner reflect.Value) error { return ExactWalk(table, inner) })
+	return map[string]any{"k": "json"}
 }
 
-// exactKinds are the kinds of value that can hold an untyped member, with the walker of each: together they replace every json.Number an
-// untyped member holds, anywhere inside a value, with its exact value (`library` names the kind of each).
-func ExactKinds(library *native.Lib) map[reflect.Kind]func(reflect.Value, func(reflect.Value) error) error {
-	return map[reflect.Kind]func(reflect.Value, func(reflect.Value) error) error{
-		reflect.Pointer: ExactPointer,
-		reflect.Interface: func(value reflect.Value, walk func(reflect.Value) error) error {
-			return ExactInterface(library, value, walk)
-		},
-		reflect.Struct:    ExactStruct,
-		reflect.Slice:     ExactSlice,
-		reflect.Map:       ExactMap,
+func pointerReference(t reflect.Type) map[string]any { return reference(t.Elem()) }
+
+func mapReference(t reflect.Type) map[string]any { return map[string]any{"k": "map", "of": reference(t.Elem())} }
+
+// sliceReference is a list by its items; bytes (a raw JSON text, too) read themselves.
+func sliceReference(t reflect.Type) map[string]any {
+	if t.Elem().Kind() == reflect.Uint8 {
+		return map[string]any{"k": "json"}
+	}
+	return map[string]any{"k": "list", "of": reference(t.Elem())}
+}
+
+func structReference(t reflect.Type) map[string]any {
+	if t.PkgPath() == GeneratedTypes+"/types" || t.PkgPath() == GeneratedTypes+"/errors" {
+		return map[string]any{"k": "type", "name": t.Name()}
+	}
+	return map[string]any{"k": "json"}
+}
+
+// Variants are the types of the variants of unions, by the name Rust gives them.
+var Variants = map[string]reflect.Type{}
+
+// plan is Rust's plan of a value: what to build and, inside it, the plans of its items or members.
+type plan struct {
+	T    string
+	X, N []string
+	I       []*plan
+	M, F    map[string]*plan
+	V       string
+}
+
+// builder makes value from raw as Rust's plan says.
+type builder func(reflect.Value, []byte, *plan) error
+
+func build(value reflect.Value, raw []byte, p *plan) error {
+	if p == nil {
+		return buildPlain(value, raw, p)
+	}
+	if value.Kind() == reflect.Pointer {
+		if value.IsNil() {
+			value.Set(reflect.New(value.Type().Elem()))
+		}
+		return build(value.Elem(), raw, p)
+	}
+	return map[string]builder{"record": buildRecord, "list": buildList, "map": buildMap, "bytes": buildPlain,
+		"int": exact(readInt), "big": exact(readBig), "float": exact(readFloat)}[p.T](value, raw, p)
+}
+
+func readInt(text string) (any, error) { return json.Number(text).Int64() }
+
+func readBig(text string) (any, error) {
+	whole := new(big.Int)
+	return whole, whole.UnmarshalText([]byte(text))
+}
+
+func readFloat(text string) (any, error) { return json.Number(text).Float64() }
+
+// buildPlain reads a value Rust found nothing to build in.
+func buildPlain(value reflect.Value, raw []byte, _ *plan) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	return decoder.Decode(value.Addr().Interface())
+}
+
+// exact sets the number of an untyped member as the kind Rust named; a typed member reads its own.
+func exact(read func(string) (any, error)) builder {
+	return func(value reflect.Value, raw []byte, p *plan) error {
+		if value.Kind() != reflect.Interface {
+			return buildPlain(value, raw, p)
+		}
+		number, err := read(string(raw))
+		if err == nil {
+			value.Set(reflect.ValueOf(number))
+		}
+		return err
 	}
 }
 
-// exactHeld are the kinds an interface can hold that are walked in place.
-var ExactHeld = map[reflect.Kind]bool{reflect.Map: true, reflect.Slice: true, reflect.Pointer: true}
-
-func ExactPointer(value reflect.Value, walk func(reflect.Value) error) error {
-	if value.IsNil() {
-		return nil
-	}
-	return walk(value.Elem())
-}
-
-func ExactInterface(library *native.Lib, value reflect.Value, walk func(reflect.Value) error) error {
-	if value.IsNil() {
-		return nil
-	}
-	inner := value.Elem()
-	if number, ok := inner.Interface().(json.Number); ok {
-		return SetExact(library, value, number)
-	}
-	return WalkHeld(inner, walk)
-}
-
-// setExact replaces the json.Number an interface holds with its exact value.
-func SetExact(library *native.Lib, value reflect.Value, number json.Number) error {
-	exact, err := ExactNumber(library, number)
+// buildHeld builds what an interface holds as an untyped list or object.
+func buildHeld(value reflect.Value, held reflect.Type, raw []byte, p *plan) error {
+	out := reflect.New(held).Elem()
+	err := build(out, raw, p)
 	if err == nil {
-		value.Set(reflect.ValueOf(exact))
+		value.Set(out)
 	}
 	return err
 }
 
-// walkHeld walks what an interface holds when it can hold an untyped member.
-func WalkHeld(inner reflect.Value, walk func(reflect.Value) error) error {
-	if !ExactHeld[inner.Kind()] {
+// buildInto fills a value of the kind the plan is for; an untyped one holds a `held`, any other type reads itself.
+func buildInto(value reflect.Value, kind reflect.Kind, held reflect.Type, raw []byte, p *plan, fill builder) error {
+	if value.Kind() == reflect.Interface {
+		return buildHeld(value, held, raw, p)
+	}
+	if value.Kind() != kind {
+		return buildPlain(value, raw, p)
+	}
+	return fill(value, raw, p)
+}
+
+func buildList(value reflect.Value, raw []byte, p *plan) error {
+	return buildInto(value, reflect.Slice, reflect.TypeFor[[]any](), raw, p, fillList)
+}
+
+func fillList(value reflect.Value, raw []byte, p *plan) error {
+	if value.Type().Elem().Kind() == reflect.Uint8 {
+		return buildPlain(value, raw, p)
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return err
+	}
+	value.Set(reflect.MakeSlice(value.Type(), len(items), len(items)))
+	return fillItems(value, items, p.I)
+}
+
+func fillItems(value reflect.Value, items []json.RawMessage, plans []*plan) error {
+	for index, item := range items {
+		if err := build(value.Index(index), item, plans[index]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func buildMap(value reflect.Value, raw []byte, p *plan) error {
+	return buildInto(value, reflect.Map, reflect.TypeFor[map[string]any](), raw, p, fillMap)
+}
+
+func fillMap(value reflect.Value, raw []byte, p *plan) error {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &members); err != nil {
+		return err
+	}
+	value.Set(reflect.MakeMapWithSize(value.Type(), len(members)))
+	return fillEntries(value, slices.Collect(maps.Keys(members)), members, p.M)
+}
+
+// fillEntries sets the entry of each name from its member.
+func fillEntries(out reflect.Value, names []string, members map[string]json.RawMessage, plans map[string]*plan) error {
+	for _, name := range names {
+		item := reflect.New(out.Type().Elem()).Elem()
+		if err := build(item, members[name], plans[name]); err != nil {
+			return err
+		}
+		out.SetMapIndex(reflect.ValueOf(name).Convert(out.Type().Key()), item)
+	}
+	return nil
+}
+
+// buildRecord makes a data type, or the variant of a union Rust names.
+func buildRecord(value reflect.Value, raw []byte, p *plan) error {
+	if value.Kind() == reflect.Interface {
+		return buildVariant(value, raw, p)
+	}
+	return buildInto(value, reflect.Struct, nil, raw, p, fillRecord)
+}
+
+func buildVariant(value reflect.Value, raw []byte, p *plan) error {
+	variant, known := Variants[p.V]
+	if !known {
+		return &Failure{Code: "decode_failed"}
+	}
+	return buildHeld(value, variant, raw, p)
+}
+
+func fillRecord(value reflect.Value, raw []byte, p *plan) error {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &members); err != nil {
+		return err
+	}
+	if err := buildMembers(value, members, p); err != nil {
+		return err
+	}
+	keepNulls(value, p.N)
+	return keepUnknown(value, members, p)
+}
+
+func buildMembers(value reflect.Value, members map[string]json.RawMessage, p *plan) error {
+	fields := fieldsByName(value.Type())
+	for key, member := range members {
+		index, known := fields[key]
+		if !known {
+			continue
+		}
+		if err := build(value.Field(index), member, p.F[key]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func fieldsByName(t reflect.Type) map[string]int {
+	out := make(map[string]int, t.NumField())
+	for index := range t.NumField() {
+		if name, _, _ := strings.Cut(t.Field(index).Tag.Get("json"), ","); name != "-" {
+			out[name] = index
+		}
+	}
+	return out
+}
+
+// keepNulls records the members Rust sent as an explicit null.
+func keepNulls(value reflect.Value, keys []string) {
+	if nulls, ok := hidden(value, "nulls"); ok {
+		sent := make(map[string]bool, len(keys))
+		for _, key := range keys {
+			sent[key] = true
+		}
+		nulls.Set(reflect.ValueOf(sent))
+	}
+}
+
+// keepUnknown fills the map a record keeps its unknown members in.
+func keepUnknown(value reflect.Value, members map[string]json.RawMessage, p *plan) error {
+	extra, found := openMembers(value)
+	if !found {
 		return nil
 	}
-	return walk(inner)
+	extra.Set(reflect.MakeMapWithSize(extra.Type(), len(p.X)))
+	return fillEntries(extra, p.X, members, p.F)
 }
 
-func ExactStruct(value reflect.Value, walk func(reflect.Value) error) error {
-	for index := range value.NumField() {
-		if value.Type().Field(index).IsExported() {
-			if err := walk(value.Field(index)); err != nil {
-				return err
-			}
-		}
+// hidden is the unexported member of that name, settable.
+func hidden(value reflect.Value, name string) (reflect.Value, bool) {
+	field, ok := value.Type().FieldByName(name)
+	if !ok {
+		return reflect.Value{}, false
 	}
-	return nil
+	source := value.FieldByIndex(field.Index)
+	return reflect.NewAt(field.Type, unsafe.Pointer(source.UnsafeAddr())).Elem(), true
 }
 
-func ExactSlice(value reflect.Value, walk func(reflect.Value) error) error {
-	for index := range value.Len() {
-		if err := walk(value.Index(index)); err != nil {
-			return err
-		}
-	}
-	return nil
+// codecFailure keeps Rust's and the loader's own failures; the host codec's are Rust's `code`.
+func codecFailure(code string, err error) error {
+	var raised interface{ error; Code() *string; Message() string } // Rust's, met while writing: json wraps it
+	if errors.As(err, &raised) { return raised }
+	return hostFailure(code, err)
 }
 
-func ExactMap(value reflect.Value, walk func(reflect.Value) error) error {
-	for _, key := range value.MapKeys() {
-		element := reflect.New(value.Type().Elem()).Elem()
-		element.Set(value.MapIndex(key))
-		if err := walk(element); err != nil {
-			return err
-		}
-		value.SetMapIndex(key, element)
-	}
-	return nil
+func hostFailure(code string, err error) error {
+	var failure *Failure; var loader *native.Failure
+	if err == nil || errors.As(err, &failure) || errors.As(err, &loader) { return err }
+	return &Failure{Code: code, Cause: err}
 }
 
 func DecodeAs[R any](raw []byte) (R, error) {
 	var out R
-	if reflect.TypeFor[R]().Kind() == reflect.Struct && bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		return out, &Failure{Code: "decode_failed"}
-	}
-	if err := DecodeInto(raw, &out); err != nil {
-		return out, &Failure{Code: "decode_failed", Cause: err}
-	}
-	return out, nil
+	return out, DecodeInto(raw, &out)
 }
 
-func MarshalOpen(plain any, extra map[string]any) ([]byte, error) {
+// MarshalBeside writes a record's typed members and the ones its type lacks as one object.
+func MarshalBeside(plain any, members map[string]any) ([]byte, error) {
 	base, err := EncodeMarked(plain)
-	if err != nil || len(extra) == 0 {
+	if err != nil || members == nil {
 		return base, err
 	}
-	return WithOpenMembers(base, extra)
-}
-
-// MarshalKept writes a value Rust sent back as it was: its typed members and the unknown members it kept, side by side (decode then encode loses
-// nothing). The kept members are, by construction, not members of the type.
-func MarshalKept(plain any, kept map[string]any) ([]byte, error) {
-	base, err := EncodeMarked(plain)
-	if err != nil || len(kept) == 0 {
-		return base, err
-	}
-	return besideKept(base, kept)
-}
-
-// besideKept is the written value `base` with the kept members beside its own.
-func besideKept(base []byte, kept map[string]any) ([]byte, error) {
-	members := map[string]json.RawMessage{}
-	if err := json.Unmarshal(base, &members); err != nil {
-		return nil, err
-	}
-	members, err := keptMembers(members, kept)
+	raw, err := EncodeMarked(members)
 	if err != nil {
 		return nil, err
 	}
-	return EncodePlain(members)
+	return joined(base, raw)
 }
 
-// keptMembers is members with every kept member added as it was.
-func keptMembers(members map[string]json.RawMessage, kept map[string]any) (map[string]json.RawMessage, error) {
-	for key, value := range kept {
-		raw, err := EncodeMarked(value)
-		if err != nil {
-			return nil, err
-		}
-		members[key] = raw
-	}
-	return members, nil
-}
-
-// WithOpenMembers writes the typed members and the unknown members as given: the unknown ones under the member `extra`, which Rust folds beside the
-// known members (a name that is already a member is Rust's invalid_argument).
-func WithOpenMembers(base []byte, extra map[string]any) ([]byte, error) {
-	members := map[string]json.RawMessage{}
-	raw, err := EncodeMarked(extra)
-	if err == nil {
-		err = json.Unmarshal(base, &members)
-	}
-	if err != nil {
-		return nil, err
-	}
-	members["extra"] = raw
-	return EncodePlain(members)
-}
-
-func UnmarshalOpen(raw []byte, plain any, known []string) (map[string]any, error) {
-	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		return nil, &Failure{Code: "decode_failed"}
-	}
-	if err := DecodeInto(raw, plain); err != nil {
-		return nil, err
-	}
-	var members map[string]any
-	_ = DecodeInto(raw, &members)
-	for _, key := range known {
-		delete(members, key)
-	}
-	return members, nil
+// joined is Rust's object of the typed members and the unknown ones (`WireBeside`).
+func joined(base, raw []byte) ([]byte, error) {
+    input, err := json.Marshal(map[string]any{"base": json.RawMessage(base), "members": json.RawMessage(raw)})
+    if err != nil { return nil, err }
+    return UnionAnswer(nil, "WireBeside", input)
 }
 
 // ---- Rust's classification of a JSON value ---------------------------------------------------------------------------
@@ -1044,19 +1063,6 @@ func UnmarshalOpen(raw []byte, plain any, known []string) (map[string]any, error
 // that names no library asks this one, so a value decoded before any call loads the library, like every call does.
 var Library func() (*native.Lib, error)
 
-// UnionVariant is the variant Rust names for the JSON value of a union (`ish_ffi_union_variant`), asked of `library` (nil: the process's).
-func UnionVariant(library *native.Lib, unionName string, raw []byte) (string, error) {
-	data, err := UnionAnswer(library, unionName, raw)
-	if err != nil {
-		return "", err
-	}
-	var reply struct {
-		Variant string `json:"variant"`
-	}
-	err = json.Unmarshal(data, &reply)
-	return reply.Variant, err
-}
-
 // UnionAnswer is Rust's answer (its data member) to which variant of the union the JSON value is.
 func UnionAnswer(library *native.Lib, unionName string, raw []byte) ([]byte, error) {
 	asked, err := Asked(library)
@@ -1064,7 +1070,7 @@ func UnionAnswer(library *native.Lib, unionName string, raw []byte) ([]byte, err
 		return nil, err // the loader's own failure, a code of the catalogue (library_not_found, library_load_failed, ...)
 	}
 	if strings.ContainsRune(unionName, 0) || bytes.IndexByte(raw, 0) >= 0 {
-		return nil, &Failure{Code: "nul_byte"}
+		return nil, answerHostError(asked, "nul_byte", nil)
 	}
 	text, answered := asked.UnionVariant(unionName, string(raw))
 	return OpenData(asked, text, answered)
@@ -1082,28 +1088,57 @@ func Asked(library *native.Lib) (*native.Lib, error) {
 func OpenData(library *native.Lib, text string, answered bool) ([]byte, error) {
 	normalised, ok := library.EnvelopeNormalize(text, answered)
 	if !ok {
-		return nil, &Failure{Code: "native_null"}
+		return nil, answerHostError(library, "native_null", nil)
 	}
 	var answer struct {
-		Ok      bool            `json:"ok"`
-		Data    json.RawMessage `json:"data"`
-		Error   string          `json:"error"`
-		Code    string          `json:"code"`
-		Details map[string]any  `json:"details"`
+		Ok   bool            `json:"ok"`
+		Data json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal([]byte(normalised), &answer); err != nil {
-		return nil, &Failure{Code: "envelope_malformed", Cause: err}
+		return nil, answerHostError(library, "envelope_malformed", err)
 	}
 	if answer.Ok {
 		return OrNull(answer.Data), nil
 	}
-	return nil, &Failure{Code: answer.Code, Message: answer.Error}
+	return nil, FailureOf(library, normalised)
+}
+
+// answerHostError is the failure of an answer: the library that answered it words it (core.Lift asks it), so none is loaded or waited for.
+func answerHostError(library *native.Lib, code string, cause error) error {
+	return &Failure{Code: code, Cause: cause, Library: library}
+}
+
+// causeText is the cause Rust reports, read as an error.
+type causeText string
+
+func (c *causeText) Error() string { return string(*c) }
+
+// FailureOf is the *Failure of a failure answer; its details keep their numbers exactly. Only details that are there are decoded by the library:
+// its refusal to decode has none, so that refusal is never decoded by asking it again.
+func FailureOf(library *native.Lib, normalised string) error {
+	var answer struct {
+		Error, Code string
+		Details     json.RawMessage
+		Cause       *causeText
+	}
+	if err := json.Unmarshal([]byte(normalised), &answer); err != nil { return answerHostError(library, "envelope_malformed", err) }
+	details, err := detailsOf(library, normalised, answer.Details)
+	if err != nil { return err }
+	failure := &Failure{Code: answer.Code, Message: answer.Error, Details: details, Library: library}
+	if answer.Cause != nil { failure.Cause = answer.Cause }
+	return failure
+}
+
+// detailsOf is the `details` of a failure answer, decoded in a struct of no name so that numbers stay as written.
+func detailsOf(library *native.Lib, normalised string, raw json.RawMessage) (map[string]any, error) {
+	exact := struct{ Details map[string]any }{map[string]any{}}
+	if len(raw) <= len("{}") { return exact.Details, nil }
+	err := DecodeOn(library, []byte(normalised), &exact)
+	return exact.Details, err
 }
 
 // OrNull is the raw JSON, or the JSON null for none.
 func OrNull(raw json.RawMessage) []byte {
-	if raw == nil {
-		return []byte("null")
-	}
+	if raw == nil { return []byte("null") }
 	return raw
 }

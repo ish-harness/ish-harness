@@ -37,6 +37,15 @@ one line that says what held it and which option changes that.
   folders: there is no sandbox. The session runs without one and prints a warning that begins `sandbox: not_enforced`.
 - MCP servers and hooks are not confined, so the sandbox looks at what they are started from (below).
 
+### Files beside your keys on Linux
+
+Landlock can only allow. To keep your keys and ish's own files from being read, the sandbox allows each entry beside
+them one by one, in their folder and in every folder above it (your home folder among them), anew for each command.
+A rule holds for the file that was there, so a command that already runs, such as a background job, cannot read a file
+there that was since replaced by renaming another over it, as editors and `git config --global` do, or one made there
+since it started. The next command can. Folders with many entries on the way to these files make each command start
+more slowly.
+
 ### Linux without a mount namespace
 
 Many Linux systems, Ubuntu among them, do not let a program make a mount namespace without privileges. The sandbox then
@@ -72,8 +81,14 @@ download once. An image that already has your project's tools saves installing t
   with its background jobs, also with `--isolated`. Every session has a container of its own.
 - `--config-dir`, `--log-dir` and `--db` must lie outside the workspace; a start that would put them into the container is
   refused. So is a workspace that holds your keys and logins. An open session is not loaded with another folder.
-- A command can change and delete what is in the workspace, but for `.ish`, `.git/config` and `.git/hooks`, which are
-  read-only there.
+- A command can change and delete what is in the workspace. Read-only there are `.ish` and, where the workspace has a `.git`
+  folder, `.git/hooks`, `.git/config` and `.git/config.worktree`. A missing `.ish` or `.git/hooks` is made as an empty folder
+  before the container starts, and removed when it goes if it is still empty.
+  Not protected: a `config.worktree` that is not there at the start; a protected name that is a link; and, without a `.git`
+  folder, a repository a command makes (in a linked worktree the shared repository is protected, but the `.git` file that
+  names it is not). `sandbox.limits` names these as
+  `git_config_writable` and `hook_programs_writable`, and a call that made a protected name says which, after its output.
+  Such a file or folder came from the sandbox: look at it before you run git there.
 - Settings files, hooks, MCP servers and rules of the project are not used with a container: they would act on this
   machine. Your own hooks and MCP servers are, and act on this machine; the start and `/status` name them. Your rules about
   a server, an application's tool or a tool by its name count as always. When you have a rule about commands or files that
@@ -196,7 +211,8 @@ and Swift's module cache.
 
 - No Unix socket is opened, so the Docker client does not work.
 - A timeout or a cancel ends the shell's process group; a program that made a group of its own (`setsid`) runs on as a
-  background job. On Windows everything the call started is ended.
+  background job (on macOS, one in a session of its own may run on unlisted: see
+  [Which processes ish can end](#which-processes-ish-can-end)). On Windows everything the call started is ended.
 - A command has no controlling terminal: `/dev/tty` does not open, and a program that asks for a password there fails.
   A command can make a pseudo-terminal of its own (`openpty`, `script`, `expect`, Python's `pty`). Linux needs a mount
   namespace for that; without one they fail.
@@ -232,6 +248,25 @@ model request, because a headless run never prompts. Use `auto` or `readonly` fo
 - In an SDK, create the `Sandbox` with `kernel_isolation` set to confine its commands
   (a `Sandbox` member, in every SDK). For untrusted code, use a container
   or VM with a minimal filesystem.
+
+### Which processes ish can end
+
+The processes a `bash` call starts are listed as background jobs and ended by `end_job` and by the close of a session
+that is not isolated. How far that reaches depends on the system (when the job supervisor cannot run, less: see below).
+
+- **Linux:** every process the call started, also one in a session of its own (`setsid`) or whose parent has ended.
+- **macOS:** the processes in the call's session, whatever their process group, and their descendants. A process that
+  has made a session of its own is listed and ended only while its parents, up to one in the call's session, all run.
+  Once one of them has ended, it is neither listed nor ended: it runs on until it ends by itself or you stop it.
+- **Windows:** every process the call started.
+
+On macOS, and on a Linux without pidfds (before 5.3, or where their use is refused), a single process is signalled by
+its number, after a look that it is still the one that was listed. Between the look and the signal there is a short
+window: had the process ended and its number been given to a new one within it, the new one would get the signal. Linux
+with pidfds and Windows signal the process itself, so there is no such window.
+
+A process that ish did not start is never signalled. That includes one that another program starts when a command asks
+it to, such as a container of a Docker daemon or a service of the system: ish neither lists it nor ends it.
 
 ### When the job supervisor cannot run
 
@@ -332,6 +367,13 @@ container or VM boundary and block direct connections around the gateway.
 Combine `Permissions`, secret masking and the Rust-backed hostname
 decision where your SDK exposes it. A hostname decision alone does not secure
 outbound traffic.
+
+With a `root_dir`, a permission check judges a path as written and as the file
+tools open it, links followed. A rule's pattern is read like a path, and a rule
+that can match nothing is refused. The check can follow only the links of the
+machine it runs on. For a sandbox elsewhere, such as a container or one your app
+supplies, it judges the text: a link there can lead where no rule saw, so keep
+what must not be read out of that sandbox.
 
 <Tabs groupId="language">
 <TabItem value="python" label="Python" default>

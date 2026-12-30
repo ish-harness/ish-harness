@@ -7,6 +7,9 @@
 //! starting `SKIP mcp_stdio_robustness:` and passes, except in CI (`CI` set), where it fails. They use no POSIX shell and run on Windows too: there the process checks look the pid up with
 //! `tasklist`, and the server's processes are ended through its Job Object.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 #[path = "support/python.rs"]
 mod support;
 

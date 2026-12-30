@@ -12,6 +12,8 @@ use ish_data_plane::events::{
     RecordReason, RecordedFiles, RestoreAction, RestoreReadiness, RestoreRequest, RestoreScope,
     SearchRequest,
 };
+#[cfg(unix)]
+use ish_data_plane::tool_backend::{PreparedToolInvocation, ToolCallError};
 use std::path::{Path, PathBuf};
 
 /// A file tool: `{path, content}`, relative to its folder.
@@ -603,7 +605,7 @@ async fn another_sessions_changes_stay_and_are_its_own() {
 }
 
 #[tokio::test]
-async fn nothing_goes_back_while_a_turn_runs_and_no_turn_starts_meanwhile() {
+async fn nothing_goes_back_while_a_turn_runs() {
     let bench = Bench::new([calls("bash", json!({"wait": true}))]);
     let session = bench.session().await;
     let running = tokio::spawn({
@@ -621,10 +623,11 @@ async fn nothing_goes_back_while_a_turn_runs_and_no_turn_starts_meanwhile() {
     bench.gate.notify_one();
     running.await.unwrap();
     // the slot is free again after a restore, refused or not
-    for id in ["cp-9", "cp-1"] {
-        let _ = session
+    for (id, known) in [("cp-9", false), ("cp-1", true)] {
+        let restored = session
             .restore_checkpoint(id, restore(RestoreScope::Files))
             .await;
+        assert_eq!(restored.is_ok(), known, "{id}: {restored:?}");
         assert!(!session.turn_running());
     }
     turn(&session, "goes on").await;
@@ -3320,4 +3323,133 @@ async fn a_copy_made_after_the_instructions_changed_goes_on_with_the_numbers() {
     without_conversation(restored.await);
     turn(&copy, "third").await;
     assert_eq!(created(&bench, copy.id()), ["cp-1", "cp-2", "cp-3"]);
+}
+
+/// A function of the host, or of an adapter, that runs in stages: the stage `fail` names fails.
+#[cfg(unix)]
+struct Staged {
+    host: bool,
+}
+
+#[cfg(unix)]
+impl Staged {
+    fn stage(stage: &str, arguments: &Value) -> Result<(), ToolCallError> {
+        match arguments["fail"] == stage {
+            true => Err(ToolCallError::Recoverable(format!("{stage} failed"))),
+            false => Ok(()),
+        }
+    }
+}
+
+#[cfg(unix)]
+#[async_trait]
+impl ToolBackend for Staged {
+    fn name(&self) -> &str {
+        "deploy"
+    }
+    fn description(&self) -> &str {
+        "runs in stages"
+    }
+    fn host_function(&self) -> Option<bool> {
+        self.host.then_some(false)
+    }
+    fn uses_staged_invocation(&self) -> bool {
+        true
+    }
+    async fn call(&self, _arguments: Value) -> Result<String, String> {
+        Err("runs in stages".into())
+    }
+    async fn prepare_invocation(
+        &self,
+        arguments: Value,
+    ) -> Result<PreparedToolInvocation, ToolCallError> {
+        Self::stage("prepare", &arguments)?;
+        Ok(PreparedToolInvocation {
+            arguments,
+            adapter_token: None,
+        })
+    }
+    async fn normalize_invocation(
+        &self,
+        invocation: &PreparedToolInvocation,
+    ) -> Result<(), ToolCallError> {
+        Self::stage("normalize", &invocation.arguments)
+    }
+    async fn before_invocation(
+        &self,
+        invocation: &PreparedToolInvocation,
+    ) -> Result<(), ToolCallError> {
+        Self::stage("before", &invocation.arguments)
+    }
+}
+
+/// A staged call that fails before it is invoked has ended like any failed call: `after_tool` runs,
+/// and its change record is closed, so what the user writes afterwards is not taken for the work
+/// of a later command.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_staged_call_that_fails_before_it_is_invoked_ends_its_record() {
+    for (host, stage) in [
+        (true, "prepare"),
+        (true, "normalize"),
+        (true, "before"),
+        (false, "before"),
+    ] {
+        let script = [
+            response(None, vec![call("c1", "deploy", json!({"fail": stage}))]),
+            response(
+                None,
+                vec![call("c2", "bash", json!({"write": {"b.txt": "two\n"}}))],
+            ),
+            response(Some("done"), vec![]),
+        ];
+        let mut bench = Bench::new([]);
+        bench.model = ScriptModel::new(script.into());
+        let base = ish_data_plane::paths::canonicalize(bench.dir.path()).unwrap();
+        let tools: Vec<Arc<dyn ToolBackend>> = vec![
+            Arc::new(Staged { host }),
+            Arc::new(Bash {
+                folder: bench.root.clone(),
+                started: bench.started.clone(),
+                gate: bench.gate.clone(),
+            }),
+        ];
+        bench.host.shutdown().await;
+        bench.host = SessionHost::new(SessionHostConfig {
+            store: Arc::new(SessionStore::open(&base.join("store/sessions.db")).unwrap()),
+            factory: TestFactory::new(bench.model.clone(), tools),
+            jobs: bench.jobs.clone(),
+        });
+        // The user writes a file between the two calls: a hook that runs before the command does.
+        let told = base.join("told");
+        let user = format!("echo mine > '{}'", bench.root.join("user.txt").display());
+        let after = format!("cat >> '{}'", told.display());
+        let hooks = json!({"hooks": [
+            {"id": "user", "event": "before_tool", "tools": ["bash"], "command": ["sh", "-c", user]},
+            {"id": "told", "event": "after_tool", "tools": ["deploy"], "command": ["sh", "-c", after]},
+        ]});
+        std::fs::write(base.join("store/settings.json"), hooks.to_string()).unwrap();
+        let options = SessionOptions {
+            cwd: Some(bench.root.to_string_lossy().into_owned()),
+            settings: SettingsChange {
+                settings_files: Some(true),
+                ..SettingsChange::default()
+            },
+            ..SessionOptions::default()
+        };
+        let session = bench.host.start_session(options).await.unwrap();
+        turn(&session, "go").await;
+
+        let changes = session.changes(changes_since(None)).await.unwrap();
+        let changed = json!(changes).to_string();
+        assert_eq!(bench.read("user.txt").as_deref(), Some("mine\n"));
+        assert!(changed.contains("b.txt"), "{host} {stage}: {changed}");
+        assert!(!changed.contains("user.txt"), "{host} {stage}: {changed}");
+        let told = std::fs::read_to_string(told).unwrap_or_default();
+        assert_eq!(
+            told.matches(&format!("{stage} failed")).count(),
+            1,
+            "{host} {stage}: after_tool runs once: {told}"
+        );
+    }
 }

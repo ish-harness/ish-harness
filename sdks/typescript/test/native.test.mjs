@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { Worker } from "node:worker_threads";
+import { Worker, threadId } from "node:worker_threads";
 import * as ish from "../dist/index.js";
 
 // Every test here needs the native library and none is skipped: a library that cannot be loaded (ISH_NATIVE_LIBRARY naming a missing
@@ -16,6 +16,13 @@ test("a plain operation and a bare result through the native library", { timeout
   const plan = new ish.Plan();
   assert.equal(plan.markdown().markdown, "");
   plan.close();
+});
+
+test("a creator property refuses access after its handle closes", { timeout: TEST_TIMEOUT_MS }, () => {
+  const sandbox = new ish.Sandbox({ root_dir: tmpdir() });
+  assert.ok(sandbox.root_dir());
+  sandbox.close();
+  assert.throws(() => sandbox.root_dir(), (error) => error instanceof ish.errors.IshError && error.code === "handle_closed");
 });
 
 test("a Rust error surfaces as a typed IshError", { timeout: TEST_TIMEOUT_MS }, () => {
@@ -63,7 +70,7 @@ test("koffi stays on 3.3.x: 3.4 crashes and 3.5 drops string arguments in host c
 
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { CELL, HANDLE, Pulls, Session, StreamPump, callOp, core, releaseCancellation, requestCancellation } from "../dist/runtime.js";
+import { CELL, HANDLE, Pulls, Session, StreamPump, callOp, core, openEnvelope, releaseCancellation, requestCancellation } from "../dist/runtime.js";
 
 setFlagsFromString("--expose-gc");
 const collect = runInNewContext("gc");
@@ -233,10 +240,11 @@ test("a session prompted after its agent and context are unreachable still works
 
 test("an agent without functions routes nothing, and one with functions is served", { timeout: TEST_TIMEOUT_MS }, async () => {
   const native = core();
+  const plainMode = () => openEnvelope(native.native.ish_ffi_union_variant("HostRouting", JSON.stringify({ action: "mode", loop: threadId + 1 }))).plain;
   const plain = new ish.Agent({ model_config: { provider: "openai_chat", name: "m", api_key: "k" } }).startSession();
-  assert.ok(!native.host.routing(), "a blocking call would serve a session that calls nothing");
+  assert.ok(plainMode(), "a blocking call would serve a session that calls nothing");
   const serving = new ish.Agent({ model_handler: model }).startSession();
-  assert.ok(native.host.routing());
+  assert.ok(!plainMode());
   serving.close();
   plain.close();
 
@@ -498,7 +506,7 @@ test("a failure whose text cannot be read still answers its request", { timeout:
   const model = () => {
     throw new Unreadable();
   };
-  await assert.rejects(new ish.Agent({ model_handler: model }).runAsync("x"), (error) => error instanceof ish.errors.IshError && error.code === "model_failure" && error.message.includes("object"));
+  await assert.rejects(new ish.Agent({ model_handler: model }).runAsync("x"), (error) => error instanceof ish.errors.IshError && error.code === "model_failure" && error.message === "Unreadable");
 });
 
 test("an integer above 2^53 round-trips exactly", { timeout: TEST_TIMEOUT_MS }, () => {
@@ -852,6 +860,37 @@ test("a failed session turn ends its streams with turn_end and its result throws
   }
 });
 
+test("a pull or a loop over a closed stream is Rust's stream_closed", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const session = new ish.Agent({ model_handler: model }).startSession();
+  const stream = session.events();
+  stream.close();
+  const closed = (error) => error.code === "stream_closed";
+  assert.throws(() => stream.next(), closed);
+  await assert.rejects(stream.nextAsync(), closed);
+  assert.throws(() => [...stream], closed);
+  await assert.rejects(async () => { for await (const _event of stream) { /* none */ } }, closed);
+  session.close();
+});
+
+test("a closed handle is refused by Rust, not worded by the SDK", async () => {
+  const { loadNative } = await import("../dist/native.js");
+  const native = loadNative();
+  const union = native.ish_ffi_union_variant;
+  const asked = [];
+  const context = new ish.Context();
+  context.close();
+  native.ish_ffi_union_variant = (name, value) => {
+    asked.push(name);
+    return union.call(native, name, value);
+  };
+  try {
+    assert.throws(() => context.get("k"), (error) => error.code === "handle_closed" && error.message === "Context is closed");
+  } finally {
+    native.ish_ffi_union_variant = union;
+  }
+  assert.ok(asked.includes("HostHandle") && !asked.includes("HostRequire"), String(asked));
+});
+
 test("an async stream whose run cannot be spawned fails at once", { timeout: TEST_TIMEOUT_MS }, async () => {
   const cancellation = new ish.Cancellation();
   releaseCancellation(cancellation); // Rust no longer knows its token: the spawn is refused
@@ -973,7 +1012,7 @@ test("a session's prompt stream and event stream are read to the end after the s
   }
 });
 
-test("the user code a notice triggers runs after the notifications queued with it are taken (on-cancel callbacks, a closed hook)", { timeout: TEST_TIMEOUT_MS }, async () => {
+test("the user code a notice triggers runs after the notifications queued with it are taken (on-cancel callbacks)", { timeout: TEST_TIMEOUT_MS }, async () => {
   const host = core().host;
   const session = new Session(core(), new Map(), undefined, ["__ish_test_closed"]);
   host.sessions.set(session.id, session);
@@ -981,13 +1020,47 @@ test("the user code a notice triggers runs after the notifications queued with i
   session.pending.set("7", cancellation);
   const ran = [];
   cancellation.onCancel(() => ran.push("cancel"));
-  session.onClosed = () => ran.push("closed");
   host.take(0, "__ish_cancel", JSON.stringify({ id: 7 }), session.id);
   host.take(0, "__ish_test_closed", "{}", session.id);
   assert.deepEqual(ran, [], "user code ran while the notifications were taken");
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(ran, ["cancel", "closed"]);
+  assert.deepEqual(ran, ["cancel"]);
+});
+
+test("a storage_close that throws reaches the caller of close", { timeout: TEST_TIMEOUT_MS }, () => {
+  const store = new ish.Persistence({
+    storage: () => null,
+    storage_close: () => {
+      throw new Error("disk close failed");
+    },
+  });
+  assert.throws(() => store.close(), (error) => error.code === "host_callback_failed" && error.message === "disk close failed");
+  store.close();
+});
+
+test("a collected object that held the last share of a store runs its asynchronous storage_close", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const closed = [];
+  let watched;
+  (() => {
+    const store = new ish.Persistence({
+      storage: (request) => (request.op === "query" ? [] : request.op === "get" ? null : true),
+      storage_close: async () => {
+        closed.push("closed");
+      },
+    });
+    const context = new ish.Context({ persistence: store, namespace: "n" });
+    store.close(); // the context now holds the last share
+    watched = weakly(context);
+  })();
+  assert.deepEqual(closed, []);
+  assert.ok(await collected(watched), "the context was never collected");
+  assert.ok(await eventually(() => closed.length === 1), "the finalizer's release never ran storage_close");
+});
+
+test("a blocking close cannot wait for an asynchronous storage_close and says so", { timeout: TEST_TIMEOUT_MS }, () => {
+  const store = new ish.Persistence({ storage: () => null, storage_close: async () => {} });
+  assert.throws(() => store.close(), (error) => error.code === "async_handler_in_sync_call");
 });
 
 test("a chunk sent after the run ended raises chunk_refused", { timeout: TEST_TIMEOUT_MS }, () => {
@@ -1244,12 +1317,13 @@ test("an asynchronously opened stream read to its end with blocking pulls keeps 
   stream.close();
 });
 
-test("a blocking pull made while an asynchronous one waits takes the event before it", { timeout: TEST_TIMEOUT_MS }, async () => {
+test("a blocking pull behind an asynchronous one of the same thread is refused and takes no event", { timeout: TEST_TIMEOUT_MS }, async () => {
   const open = () => new ish.Agent({ model_handler: (_request, chunks) => (chunks.send("a"), chunks.send("b"), { content: "ab" }) }).stream("x");
   const [reference, stream] = [open(), open()];
   const expected = [...reference].map((event) => event.event_type);
   const waiting = stream.nextAsync();
-  const events = [stream.next(), await waiting];
+  assert.throws(() => stream.next(), (error) => error instanceof ish.errors.InvalidArgumentError && /await that pull first/.test(error.message));
+  const events = [await waiting, stream.next()];
   for (const event of stream) events.push(event);
   assert.deepEqual(events.map((event) => event.event_type), expected);
   for (const each of [reference, stream]) each.close();
@@ -1267,7 +1341,7 @@ const source = \`
   import(workerData.url).then(async (ish) => {
     await new ish.Agent({ model_handler: () => ({ content: "done" }) }).runAsync("x");
     if (workerData.terminated) {
-      const store = new ish.Persistence({ storage: (request) => (request.op === "query" ? [] : {}) });
+      const store = new ish.Persistence({ storage: (request) => (request.op === "query" ? [] : request.op === "put_if" ? true : {}) });
       new ish.Context({ persistence: store, namespace: "n" }).set("k", "v");
       setInterval(() => {}, 1000);
     }
@@ -1363,7 +1437,7 @@ test("every call that runs on a Rust thread is routed before it starts", { timeo
     await context.setAsync("k", 1); // serves no handler
     context.close();
     await new ish.Agent({ model_handler: model }).runAsync("x"); // serves handlers
-    new ish.Persistence({ storage: (request) => (request.op === "query" ? [] : {}) }).close();
+    new ish.Persistence({ storage: (request) => (request.op === "query" ? [] : request.op === "put_if" ? true : {}) }).close();
     new ish.Fleet([new ish.Subagent("worker", "d", () => "done")]).close();
   } finally {
     wrapped.forEach((name, index) => (native[name] = originals[index]));
@@ -1543,13 +1617,13 @@ test("a streamed run is not something its store uses: a blocking run on the stor
   const gate = new Int32Array(new SharedArrayBuffer(4));
   const served = await modelServerOnAThread(gate);
   const native = core().native;
-  const { ish_ffi_pump_spawn: spawn, ish_ffi_pump_next: next } = native;
+  const { ish_ffi_union_variant: union, ish_ffi_pump_next: next } = native;
   const needed = [];
   let pulled;
-  native.ish_ffi_pump_spawn = (...args) => {
-    const status = spawn(...args);
-    if (args[1] === "ish_ffi_agent_run_completion_v2") pulled ??= stream.nextAsync();
-    return status;
+  native.ish_ffi_union_variant = (...args) => {
+    const answer = union(...args);
+    if (args[0] === "HostPumpSpawn" && JSON.parse(args[1]).entry === "ish_ffi_agent_run_completion_v2") pulled ??= stream.nextAsync();
+    return answer;
   };
   native.ish_ffi_pump_next = (own, shared) => {
     const text = next(own, shared);
@@ -1568,7 +1642,7 @@ test("a streamed run is not something its store uses: a blocking run on the stor
     for await (const event of stream) assert.ok(event.event_type);
     assert.equal(stream.result().content, "streamed");
   } finally {
-    Object.assign(native, { ish_ffi_pump_spawn: spawn, ish_ffi_pump_next: next });
+    Object.assign(native, { ish_ffi_union_variant: union, ish_ffi_pump_next: next });
     await served.close();
     stream.close();
     store.close();
@@ -1584,7 +1658,7 @@ const program = (close) => \`
   const { writeSync } = require("node:fs");
   import(\${JSON.stringify(process.env.ISH_SDK_URL)}).then((ish) => {
     let writes = 0;
-    const store = new ish.Persistence({ storage: (request) => (request.op === "query" ? [] : ((writes += request.op === "get" ? 0 : 1), {})) });
+    const store = new ish.Persistence({ storage: (request) => (request.op === "query" ? [] : ((writes += request.op === "get" ? 0 : 1), request.op === "put_if" ? true : {})) });
     const context = new ish.Context({ persistence: store, namespace: "n" });
     process.on("exit", () => {
       context.set("state", "ended");
@@ -1674,34 +1748,40 @@ test("a released run claim lets the run id be prepared again", { timeout: TEST_T
   persistence.close();
 });
 
-// Rust is stood in for: it cannot be made to answer an event its own SDK does not know.
+// Rust is stood in for: it cannot be made to answer an event its own SDK does not know. Which event a pull asks for is kept by Rust,
+// which records a delivery before it answers (tested there), so every form of pull is one call that names the stream and the operation.
 for (const operation of ["agent.stream.advance", "session.events.advance"]) {
-  test(`${operation}: an event that cannot be decoded counts as handed out`, { timeout: TEST_TIMEOUT_MS }, async () => {
+  test(`${operation}: an event that cannot be decoded is the pull's error`, { timeout: TEST_TIMEOUT_MS }, async () => {
     const native = core();
     const asked = [];
-    const answer = (request) => {
-      asked.push(request.after);
+    const answer = (call) => {
+      asked.push(JSON.parse(call.payload));
       return { sequence: asked.length, event: 7 };
     };
-    const pulls = new Pulls(operation, () => "stream");
+    const { stream } = native.call("agent.stream.open", {});
+    const pulls = new Pulls(operation, () => stream);
     const pumped = Object.assign(Object.create(StreamPump.prototype), {
       call: {},
-      spawnCall: (_operation, request) => ((pumped.answer = answer(request)), 2),
-      next: () => ({ name: "__ish_done", call: 2, args: JSON.stringify({ ok: true, data: pumped.answer }) }),
+      spawnCall: (_entry, payload) => ((pumped.data = answer({ payload })), 2),
+      pump: () => ({ done: JSON.stringify({ ok: true, data: pumped.data }) }), // what Rust keeps of the pump: the call has ended
     });
     const undecodable = { code: "decode_failed" };
     try {
-      native.call = (_operation, request) => answer(request);
-      native.callAsync = async (_operation, request) => answer(request);
+      native.runBlocking = (call) => answer(call);
       assert.throws(() => pulls.next(), undecodable);
-      await assert.rejects(pulls.nextAsync(), undecodable);
-      assert.throws(() => pulls.hand(pumped.take(operation, pulls.request())), undecodable);
-      assert.throws(() => pulls.next(), undecodable);
+      assert.throws(() => pulls.next(undefined, pumped), undecodable);
     } finally {
-      delete native.call;
-      delete native.callAsync;
+      delete native.runBlocking;
     }
-    assert.deepEqual(asked, [undefined, 1, 2, 3]);
+    try {
+      native.runAsync = async (call) => answer(call); // set where its delete is certain: a stand-in left behind fails every later test
+      await assert.rejects(pulls.nextAsync(), undecodable);
+    } finally {
+      delete native.runAsync;
+      native.call("handle.close", { handle: stream });
+    }
+    assert.equal(asked.length, 3);
+    for (const { stream: named, operation: advance } of asked) assert.deepEqual([named, advance], [stream, operation]);
   });
 }
 
@@ -1720,7 +1800,7 @@ test("agent.stream.result: a pumped stream decodes the answer as a direct one do
     const pumped = Object.assign(Object.create(StreamPump.prototype), {
       call: {},
       spawnCall: () => 2,
-      next: () => ({ name: "__ish_done", call: 2, args: JSON.stringify({ ok: true, data }) }),
+      pump: () => ({ done: JSON.stringify({ ok: true, data }) }),
       finish: () => "",
       release: () => void (state.released += 1),
     });
@@ -1739,6 +1819,69 @@ test("agent.stream.result: a pumped stream decodes the answer as a direct one do
   }
 });
 
+test("consuming a stream of stream() asynchronously leaves the event loop free", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // The model server answers on this event loop, so an asynchronous pull that blocked the thread would never end. In a child process:
+  // a blocked thread cannot run the test's own timeout.
+  const { spawnSync } = await import("node:child_process");
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", ASYNC_CONSUMPTION_CHILD], { encoding: "utf8", timeout: 60_000 });
+  assert.ok(child.status === 0 && child.stdout.includes("async consumption child ok"), `signal ${child.signal} ${child.stdout}${child.stderr}`);
+});
+
+const ASYNC_CONSUMPTION_CHILD = `
+import { createServer } from "node:http";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
+import * as ish from ${JSON.stringify(new URL("../dist/index.js", import.meta.url).href)};
+const served = async (answers) => {
+  const server = createServer((request, response) => {
+    request.resume();
+    request.on("end", () => {
+      if (!answers) return;
+      const text = { choices: [{ index: 0, delta: { role: "assistant", content: "done" } }] };
+      const end = { choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } };
+      response.writeHead(200, { "Content-Type": "text/event-stream", Connection: "close" });
+      response.end("data: " + JSON.stringify(text) + "\\n\\ndata: " + JSON.stringify(end) + "\\n\\ndata: [DONE]\\n\\n");
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  server.unref();
+  const model_config = { provider: "openai_chat", name: "m", base_url: "http://127.0.0.1:" + server.address().port + "/v1", api_key: "k", retry_attempts: 0 };
+  return new ish.Agent({ model_config });
+};
+const agent = await served(true);
+const loop = agent.stream("x");
+let events = 0;
+for await (const _event of loop) events += 1;
+if (events === 0) throw new Error("no events");
+const pulled = agent.stream("x");
+while ((await pulled.nextAsync()) !== undefined);
+if ((await pulled.resultAsync()).content !== "done") throw new Error("the result of the run");
+const early = agent.stream("x");
+await early.resultAsync().then(
+  () => { throw new Error("a result before the end"); },
+  (error) => { if (error.code !== "stream_not_finished") throw error; },
+);
+await early.closeAsync();
+const cancellation = new ish.Cancellation();
+const waiting = (await served(false)).stream("x", { cancellation });
+setTimeout(() => cancellation.cancel(), 50);
+for await (const _event of waiting);
+const stopped = await waiting.resultAsync();
+if (stopped.stop_reason !== "cancelled") throw new Error("the run ended for " + stopped.stop_reason);
+// A pull that waits while its stream is closed settles. The pending pull is collected with the pump when nothing but the closed stream held
+// it (a collection after close() shows that), and the run's final notice may or may not come before the pump is released: so often.
+setFlagsFromString("--expose-gc");
+const collect = runInNewContext("gc");
+const silent = await served(false);
+for (let attempt = 0; attempt < 30; attempt += 1) {
+  const closed = silent.stream("x");
+  const pulling = closed.nextAsync().then(() => "settled", () => "settled");
+  setTimeout(() => { closed.close(); if (attempt % 2 === 0) setImmediate(collect); }, 20);
+  if ((await pulling) !== "settled") throw new Error("the pull of a closed stream");
+}
+console.log("async consumption child ok");
+`;
+
 test("a persistence over a storage function sends the members of its request", { timeout: TEST_TIMEOUT_MS }, () => {
   const native = core();
   const sent = [];
@@ -1749,5 +1892,101 @@ test("a persistence over a storage function sends the members of its request", {
   } finally {
     delete native.openRetained;
   }
-  assert.deepEqual(sent, [{ capacity: 8 }]);
+  assert.deepEqual(sent, [{ capacity: 8, close_function: false }]);
+});
+
+test("a method that answers an object refuses an answer without a handle", { timeout: TEST_TIMEOUT_MS }, () => {
+  const sdk = core();
+  try {
+    for (const data of [{}, { run_handle: "" }, { run_handle: null }]) {
+      // the call itself, not the native entry: which entry it takes depends on whether another test's store is still open
+      sdk.call = (operation, ...rest) => (operation === "eval.run.prepare" ? data : Object.getPrototypeOf(sdk).call.call(sdk, operation, ...rest));
+      assert.throws(
+        () => ish.Evaluation.prepareRun([{ id: "a", input: "x" }], { persistence: new ish.Persistence(), run_id: "no-handle" }),
+        (error) => error.code === "no_handle",
+      );
+    }
+  } finally {
+    delete sdk.call;
+  }
+});
+
+test("an open that answers without a handle is refused and retains nothing", { timeout: TEST_TIMEOUT_MS }, () => {
+  const sdk = core();
+  const before = sdk.host.sessions.size;
+  for (const data of [{}, { handle: "" }, { handle: null }, null]) {
+    sdk.native.ish_test_open = () => JSON.stringify({ ok: true, data });
+    try {
+      assert.throws(() => sdk.openRetained("ish_test_open", "{}", new Session(sdk, new Map(), undefined, [])), (error) => error.code === "no_handle");
+    } finally {
+      delete sdk.native.ish_test_open;
+    }
+    assert.equal(sdk.host.sessions.size, before);
+  }
+});
+
+test("typed error details follow the catalogue", async () => {
+  const { openEnvelope } = await import("../dist/runtime.js");
+  const { BudgetExceededError } = await import("../dist/error-core.js");
+  for (const [details, present] of [[{reason: "r", total_tokens: 7, total_cost_usd: 0.5, kind: 4}, true], [{kind: "x"}, false]]) {
+    assert.throws(() => openEnvelope(JSON.stringify({ok: false, error: "x", code: "budget_exceeded", details})), (error) => {
+      assert.ok(error instanceof BudgetExceededError);
+      assert.deepEqual(error.details, present ? {reason: "r", total_tokens: 7, total_cost_usd: 0.5} : undefined);
+      assert.deepEqual(error.rawDetails, details);
+      return true;
+    });
+  }
+});
+
+test("a NUL in a native argument uses the catalogue error", async () => {
+  const { loadNative } = await import("../dist/native.js");
+  assert.throws(() => loadNative().ish_ffi_call("bad\0name", "{}"), (error) => error.code === "nul_byte" && error instanceof ish.errors.IshError);
+});
+
+test("a date is refused by the core", async () => {
+  const { encode } = await import("../dist/runtime.js");
+  assert.throws(() => encode(new Date(0)), (error) => error.code === "encode_failed");
+});
+
+test("an unencodable agent request never calls the model", () => {
+  let calls = 0;
+  const agent = new ish.Agent({ model_handler: () => { calls++; return { content: "unused" }; } });
+  assert.throws(() => agent.run("hello", { model_config: new Date(0) }));
+  assert.equal(calls, 0);
+});
+
+test("a graph's named node takes precedence over its fallback", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const graph = new ish.Graph({ entry: "a" });
+  const calls = [];
+  graph.addNode("a", () => { calls.push("named"); return { seen: true }; });
+  graph.addEdge("a", "END");
+  const workflow = new ish.Workflow("graph-dispatch");
+  const options = { fallback: () => { calls.push("fallback"); return {}; } };
+  workflow.runGraph(graph, {}, options);
+  await new ish.Workflow("graph-dispatch-async").runGraphAsync(graph, {}, options);
+  assert.deepEqual(calls, ["named", "named"]);
+});
+
+test("a typed error raised in a tool arrives with its code, message and details, and a record the caller made is its details", async () => {
+  const { BudgetExceededError } = await import("../dist/error-core.js");
+  const given = { kind: "x" }; // no required member
+  const made = new BudgetExceededError("spent", given);
+  assert.equal(made.details, given);
+  given.reason = "changed after";
+  assert.deepEqual(made.rawDetails, { kind: "x", reason: "changed after" });
+  const boom = () => { throw new BudgetExceededError("spent", { kind: "x" }); };
+  const model_handler = () => ({ tool_calls: [{ id: "c1", name: "echo", arguments: { text: "x" } }] });
+  const agent = new ish.Agent({ model_handler, tools: [new ish.Tool("echo", "Echo", "text: string", boom)], tool_errors: "raise" });
+  await assert.rejects(agent.runAsync("x"), (error) => {
+    assert.deepEqual([error.constructor.name, error.code, error.message, error.rawDetails.kind, error.details], ["BudgetExceededError", "budget_exceeded", "spent", "x", undefined]);
+    return true;
+  });
+});
+
+test("only a class with documented members has details", async () => {
+  const { IshError, RunnerClosedError, fromEnvelope } = await import("../dist/error-core.js");
+  const sent = fromEnvelope({ error: "m", code: "runner_closed", details: { a: 1 } });
+  for (const without of [new IshError("m", undefined, { a: 1 }), new RunnerClosedError("m"), sent]) {
+    assert.ok(!("details" in without) && typeof without.rawDetails === "object");
+  }
 });

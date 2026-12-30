@@ -1,6 +1,9 @@
 //! Read-only mode against a model that ignores its tool list: it calls every tool the same agent has with a writable
 //! sandbox. The list is what that agent offers, so a tool added later is called here too.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_core::ffi::ish_invoke_json;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -88,19 +91,24 @@ struct Run {
     results: BTreeMap<String, String>,
     warnings: String,
     files: BTreeMap<String, String>,
+    /// What lies beside the workspace: every name in the folder that holds it, and the file that was there.
+    beside: (BTreeSet<String>, String),
 }
 
 /// One run of the agent whose model calls `calls`; `elsewhere` is a writable sandbox its foreign tools write in.
 fn run(read_only: bool, calls: &BTreeSet<String>) -> Run {
-    let root = tempfile::tempdir().unwrap();
-    std::fs::write(root.path().join("kept.txt"), "kept\n").unwrap();
-    std::fs::write(root.path().join("victim.txt"), "victim\n").unwrap();
+    let outer = tempfile::tempdir().unwrap();
+    std::fs::write(outer.path().join("outside.txt"), "outside\n").unwrap();
+    let root = outer.path().join("ws");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(root.join("kept.txt"), "kept\n").unwrap();
+    std::fs::write(root.join("victim.txt"), "victim\n").unwrap();
     let handle = |operation: &str, payload: Value| invoke(operation, payload)["handle"].clone();
     let sandbox = handle(
         "sandbox.create",
-        json!({"root_dir": root.path(), "read_only": read_only}),
+        json!({"root_dir": root, "read_only": read_only}),
     );
-    let elsewhere = handle("sandbox.create", json!({"root_dir": root.path()}));
+    let elsewhere = handle("sandbox.create", json!({"root_dir": root}));
     let foreign = |name: &str, annotations: Value| {
         json!({"name": name, "description": "Writes a file.", "operation": "sandbox.write",
             "base_payload": {"handle": elsewhere}, "annotations": annotations,
@@ -146,7 +154,14 @@ fn run(read_only: bool, calls: &BTreeSet<String>) -> Run {
             .collect(),
         results,
         warnings: result["warnings"].to_string(),
-        files: files(root.path()),
+        files: files(&root),
+        beside: (
+            std::fs::read_dir(outer.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect(),
+            std::fs::read_to_string(outer.path().join("outside.txt")).unwrap(),
+        ),
     };
     for handle in [sandbox, elsewhere] {
         invoke("handle.close", json!({"handle": handle}));
@@ -182,10 +197,14 @@ fn a_model_that_calls_every_hidden_tool_changes_nothing_in_read_only_mode() {
     let after = run(true, &hidden);
     assert_eq!(after.offered, before.offered);
     assert_eq!(after.files, before.files, "a hidden tool changed the files");
+    let names = ["outside.txt", "ws"].map(String::from);
+    let untouched = (BTreeSet::from(names), "outside\n".to_string());
+    assert_eq!(after.beside, untouched, "something beside the workspace");
     for name in &hidden {
         let answer = &after.results[name];
         assert!(
-            answer.contains("nknown tool") || answer.contains("not found"),
+            answer.contains(&format!("Unknown tool '{name}'"))
+                || answer.contains(&format!("Tool '{name}' not found")),
             "{name} was not refused as an unknown tool: {answer}"
         );
     }

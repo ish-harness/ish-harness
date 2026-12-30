@@ -7,6 +7,9 @@
 //! `ISH_SUPERVISOR_TEST_NO_HOLD=1` (no shell is held then) and run it alone.
 #![cfg(windows)]
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_caps::jobs::{CallRequest, JobController, JobsConfig};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

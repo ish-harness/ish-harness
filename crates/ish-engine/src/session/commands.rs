@@ -643,12 +643,8 @@ impl Session {
         }
     }
 
-    /// The payload of the last event of this kind in the log.
     fn last_payload(&self, kind: &str) -> Option<Value> {
-        let store = &self.host.store;
-        let sequence = store.last_sequence_of(&self.id, kind).ok()??;
-        let event = store.events_after(&self.id, sequence - 1, 1).ok()?.pop()?;
-        Some(event.payload)
+        super::checkpoints::last_shown(&self.host.store, &self.id, &self.undone(), kind)
     }
 }
 

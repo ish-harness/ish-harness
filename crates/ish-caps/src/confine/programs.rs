@@ -182,7 +182,7 @@ fn copy(
                 use std::os::unix::fs::PermissionsExt;
                 std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o500))?;
             }
-            std::fs::rename(&new, &file)
+            ish_data_plane::paths::replace_file(&new, &file)
         })
         .map_err(failed);
     if made.is_err() {

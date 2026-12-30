@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"reflect"
 	"runtime"
 	"sync/atomic"
 	"testing"
@@ -71,7 +72,7 @@ func runGraph(t *testing.T, graph string, state any, probe node, cancellation *i
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = w.Close() })
-	handle, err := w.WorkflowHandle()
+	handle, err := core.HandleOf(w)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,10 +169,42 @@ func TestAFutureRefusedInABlockingCallIsToldOfTheCancelOnce(t *testing.T) {
 	}
 }
 
+// The request's token is held while the refused future's work runs, and released once it ends: releasing a token id answers 0 while it is held.
+func TestAFutureRefusedInABlockingCallKeepsItsCancellationUntilItEnds(t *testing.T) {
+	refused := func() (uint64, func()) {
+		var token uint64
+		end, ended := make(chan struct{}), make(chan struct{})
+		probe := func(_ map[string]any, cancellation *ish.Cancellation) (any, error) {
+			cancellation.OnCancel(func() {})
+			token = reflect.ValueOf(cancellation).Elem().FieldByName("token").Elem().FieldByName("id").Uint()
+			return core.Spawn(func() (any, error) {
+				defer close(ended)
+				<-end
+				return nil, nil
+			}), nil
+		}
+		_, err := runGraph(t, twoSteps(t), map[string]any{}, probe, nil, false)
+		if code := codeOf(t, err); code != "async_handler_in_sync_call" {
+			t.Fatalf("code %s", code)
+		}
+		return token, func() { close(end); <-ended; time.Sleep(time.Second) }
+	}
+	running, end := refused()
+	if native.Loaded().TokenRelease(running) != 0 {
+		t.Fatal("the token was released while the work ran")
+	}
+	end()
+	over, end := refused()
+	end()
+	if native.Loaded().TokenRelease(over) != 1 {
+		t.Fatal("the token was not released once the work ended")
+	}
+}
+
 // A handler's Cancellation reads Rust's state: a cancel of the call's Cancellation made inside the handler is seen at once by polling.
 func TestAHandlerPollsRustsCancelStateAndAnUncancelledCallSeesNone(t *testing.T) {
 	for _, cancelled := range []bool{true, false} {
-		call := ish.NewCancellation()
+		call := must(ish.NewCancellation())
 		var saw atomic.Bool
 		probe := func(_ map[string]any, handlerCancellation *ish.Cancellation) (any, error) {
 			if cancelled {
@@ -202,7 +235,7 @@ func TestACancellationsRustTokenIsReleasedWhenItIsCollected(t *testing.T) {
 	load(t)
 	baseline := native.Loaded().TokenLiveCount()
 	for range 20 {
-		ish.NewCancellation().Cancel()
+		must(ish.NewCancellation()).Cancel()
 	}
 	if native.Loaded().TokenLiveCount() < baseline+1 {
 		t.Fatal("a cancelled Cancellation holds no Rust token")

@@ -132,6 +132,7 @@ def run_a_bash_call(ish: Path, folder: Path) -> None:
     finally:
         server.shutdown()
         server.server_close()
+        stub_model_server.SCRIPT = None
     result = json.loads(done.stdout)
     proof = work / "proof.txt"
     left = proof.read_text().strip() if proof.is_file() else "no proof.txt"

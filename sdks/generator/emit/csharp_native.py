@@ -17,11 +17,11 @@ from targets import native_library as nl  # noqa: E402
 from csharp_util import BANNER, camel, pascal  # noqa: E402
 
 CORE = [
-    "ish_ffi_abi_version", "ish_ffi_abi_check", "ish_ffi_union_variant", "ish_ffi_envelope_normalize", "ish_ffi_error_details", "ish_ffi_host_error",
+    "ish_ffi_abi_version", "ish_ffi_abi_check", "ish_ffi_union_variant", "ish_ffi_envelope_normalize", "ish_ffi_error_details", "ish_ffi_wire_depth", "ish_ffi_host_error",
     "ish_ffi_free", "ish_ffi_call", "ish_ffi_callback_complete", "ish_ffi_callback_fail", "ish_ffi_callback_answers_later", "ish_ffi_callback_on_loop",
     "ish_ffi_callback_chunk", "ish_ffi_cancellation_token_create", "ish_ffi_cancellation_token_cancel_id", "ish_ffi_cancellation_token_release",
     "ish_ffi_cancellation_token_is_cancelled_id", "ish_ffi_cancellation_token_live_count",
-    "ish_ffi_spawn_completion", "ish_ffi_host_quiesce",
+    "ish_ffi_spawn_completion", "ish_ffi_host_quiesce", "ish_ffi_host_stream_wait",
 ]
 SCALARS = {"uint64_t": "ulong", "uint32_t": "uint", "int32_t": "int", "int": "int", "void": "void", "size_t": "nuint"}
 
@@ -142,9 +142,9 @@ internal static unsafe class Library
     public const string Env = "{nl.ENV}";
 
     private static readonly object Gate = new();
-    private static nint _library;
+    internal static nint _library;
     /// <summary>Set once the library is bound and its ABI checked: until then another thread's first call waits in `Load` (it must never call an unbound entry point).</summary>
-    private static int _ready;
+    internal static int Ready;
 {"".join(fields)}
     private static readonly IReadOnlyDictionary<string, string> Files = new Dictionary<string, string>
     {{
@@ -234,7 +234,7 @@ internal static unsafe class Library
         {{
             Bind(handle);
             CheckAbi();
-            Volatile.Write(ref _ready, 1);
+            Volatile.Write(ref Ready, 1);
             AppDomain.CurrentDomain.ProcessExit += Quiesce;
         }}
         catch
@@ -263,7 +263,7 @@ internal static unsafe class Library
     private static void Ensure()
     {{
         // The library loads on first use: ISH_NATIVE_LIBRARY, else the bundled copy (no client opens it).
-        if (Volatile.Read(ref _ready) == 0) Load();
+        if (Volatile.Read(ref Ready) == 0) Load();
     }}
 
     // Copies a string as UTF-8 and appends the NUL terminator C expects.
@@ -299,6 +299,6 @@ internal static unsafe class Library
 
     /// <summary>Runs one retained-session open entry point by name.</summary>
     public static string? OpenCompletion(string entry, string? payload, {notify} notify, void* userData, uint timeoutMs) =>
-        OpenEntries.TryGetValue(entry, out var open) ? open(payload, notify, userData, timeoutMs) : HostErrors.Raise<string?>("state_unexpected", null, ("subject", "open_entry"), ("state", "unknown"));
+        OpenEntries.TryGetValue(entry, out var open) ? open(payload, notify, userData, timeoutMs) : Ish.Harness.Runtime.Require<string?>("open_entry", "unknown", null);
 }}
 '''

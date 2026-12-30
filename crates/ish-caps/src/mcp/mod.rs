@@ -148,30 +148,76 @@ fn catalog_page(
 /// Match the supported URI resource-template subset: literal URI text and
 /// individual `{variable}` expressions. Operators, modifiers, and compound
 /// expressions are rejected so adapters share predictable captures.
+///
+/// Where the URI can be split in more than one way, each variable in turn takes
+/// as little as lets the rest match.
 fn match_resource_template(
     template: &str,
     uri: &str,
 ) -> Result<Option<Map<String, Value>>, &'static str> {
-    let mut template_rest = template;
-    let mut uri_rest = uri;
-    let mut arguments = Map::new();
+    let Some(open) = template.find('{') else {
+        if template.contains('}') {
+            return Err("Malformed resource URI template");
+        }
+        return Ok((uri == template).then(Map::new));
+    };
+    let Some(uri) = uri.strip_prefix(&template[..open]) else {
+        return Ok(None);
+    };
+    let parts = template_parts(&template[open..])?;
 
-    loop {
-        let Some(open) = template_rest.find('{') else {
-            if template_rest.contains('}') {
-                return Err("Malformed resource URI template");
+    // For each variable, last first: the places in the URI from which it and all after it match.
+    let bytes = uri.as_bytes();
+    let units: Vec<Option<usize>> = (0..bytes.len())
+        .map(|at| capture_unit(&bytes[at..]))
+        .collect();
+    let mut starts: Vec<Vec<bool>> = vec![Vec::new(); parts.len()];
+    // Whether the variable `index` may end at `end`.
+    let ends = |starts: &[Vec<bool>], index: usize, end: usize| {
+        let literal = parts[index].1.as_bytes();
+        bytes[end..].starts_with(literal)
+            && match starts.get(index + 1) {
+                Some(next) => next[end + literal.len()],
+                None => end + literal.len() == bytes.len(),
             }
-            return Ok(uri_rest
-                .strip_prefix(template_rest)
-                .filter(|tail| tail.is_empty())
-                .map(|_| arguments));
-        };
+    };
+    for index in (0..parts.len()).rev() {
+        let mut from = vec![false; bytes.len() + 1];
+        for at in (0..bytes.len()).rev() {
+            if let Some(end) = units[at].map(|unit| at + unit) {
+                from[at] = ends(&starts, index, end) || from[end];
+            }
+        }
+        starts[index] = from;
+    }
+    if !starts[0][0] {
+        return Ok(None);
+    }
 
-        let literal = &template_rest[..open];
-        let Some(after_literal) = uri_rest.strip_prefix(literal) else {
+    let mut arguments = Map::new();
+    let mut at = 0;
+    for (index, (variable, literal)) in parts.iter().enumerate() {
+        let mut end = at;
+        // The variable matches from `at`, so one of the ends its units lead to is good.
+        while let Some(unit) = units.get(end).copied().flatten() {
+            end += unit;
+            if ends(&starts, index, end) {
+                break;
+            }
+        }
+        let Some(value) = percent_decode_utf8(&uri[at..end]) else {
             return Ok(None);
         };
-        let expression = &template_rest[open + 1..];
+        arguments.insert((*variable).to_owned(), Value::String(value));
+        at = end + literal.len();
+    }
+    Ok(Some(arguments))
+}
+
+/// The variables of a template that begins with `{`, each with the literal text after it.
+fn template_parts(mut template: &str) -> Result<Vec<(&str, &str)>, &'static str> {
+    let mut parts: Vec<(&str, &str)> = Vec::new();
+    while let Some(expression) = template.strip_prefix('{') {
         let Some(close) = expression.find('}') else {
             return Err("Malformed resource URI template");
         };
@@ -183,64 +229,56 @@ fn match_resource_template(
         {
             return Err("Unsupported resource URI template expression");
         }
-        let after_expression = &expression[close + 1..];
-        let next_open = after_expression.find('{').unwrap_or(after_expression.len());
-        let next_literal = &after_expression[..next_open];
+        if parts.iter().any(|(other, _)| *other == variable) {
+            return Err("Repeated resource URI template variables are unsupported");
+        }
+        let rest = &expression[close + 1..];
+        let (literal, next) = rest.split_at(rest.find('{').unwrap_or(rest.len()));
         // Adjacent expressions have no delimiter from which to recover the
         // individual variable values. Reject them instead of assigning the
         // entire remaining URI to the first variable.
-        if next_literal.is_empty() && next_open < after_expression.len() {
+        if literal.is_empty() && !next.is_empty() {
             return Err("Adjacent resource URI template variables are unsupported");
         }
-        let captured_end = if next_literal.is_empty() {
-            after_literal.len()
-        } else {
-            let Some(index) = after_literal.find(next_literal) else {
-                return Ok(None);
-            };
-            index
-        };
-        let encoded_value = &after_literal[..captured_end];
-        if encoded_value.is_empty() || !is_valid_template_capture(encoded_value) {
-            return Ok(None);
+        if next.is_empty() && literal.contains('}') {
+            return Err("Malformed resource URI template");
         }
-        let Some(value) = percent_decode_utf8(encoded_value) else {
-            return Ok(None);
-        };
-        if arguments
-            .insert(variable.to_owned(), Value::String(value))
-            .is_some()
-        {
-            return Err("Repeated resource URI template variables are unsupported");
-        }
-        template_rest = &after_expression[next_literal.len()..];
-        uri_rest = &after_literal[captured_end + next_literal.len()..];
+        parts.push((variable, literal));
+        template = next;
     }
+    Ok(parts)
 }
 
+/// How long the next character of a captured value is at the start of `uri`; `None` when none can begin there.
 /// This subset permits slash-separated path captures, but query and fragment
 /// delimiters are URI structure and must be percent encoded to belong to a
-/// captured value. Reject malformed escapes before decoding.
-fn is_valid_template_capture(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    let mut index = 0;
-    while index < bytes.len() {
-        let byte = bytes[index];
-        if byte == b'%' {
-            let Some(pair) = bytes.get(index + 1..index + 3) else {
-                return false;
-            };
-            if !pair.iter().all(u8::is_ascii_hexdigit) {
-                return false;
-            }
-            index += 3;
-        } else if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/') {
-            index += 1;
-        } else {
-            return false;
-        }
+/// captured value. Percent escapes must be whole and spell UTF-8.
+fn capture_unit(uri: &[u8]) -> Option<usize> {
+    let escaped = |at: usize| {
+        let pair = uri.get(at..at + 3).filter(|pair| pair[0] == b'%')?;
+        let hex = |digit: u8| char::from(digit).to_digit(16);
+        u8::try_from(hex(pair[1])? * 16 + hex(pair[2])?).ok()
+    };
+    let &first = uri.first()?;
+    if first != b'%' {
+        let plain =
+            first.is_ascii_alphanumeric() || matches!(first, b'-' | b'.' | b'_' | b'~' | b'/');
+        return plain.then_some(1);
     }
-    true
+    let mut character = vec![escaped(0)?];
+    let length = match character[0] {
+        0x00..=0x7f => 1,
+        0xc2..=0xdf => 2,
+        0xe0..=0xef => 3,
+        0xf0..=0xf4 => 4,
+        _ => return None,
+    };
+    for index in 1..length {
+        character.push(escaped(3 * index)?);
+    }
+    std::str::from_utf8(&character)
+        .is_ok()
+        .then_some(3 * length)
 }
 
 fn percent_decode_utf8(value: &str) -> Option<String> {
@@ -648,6 +686,13 @@ pub fn server_dispatch_paged(
     } else {
         server_version
     };
+    // A message without an id is never answered: it is a notification, or nothing a reply could name.
+    if request
+        .as_object()
+        .is_some_and(|message| !message.contains_key("id"))
+    {
+        return json!({"action": "ignore"});
+    }
     if request.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
         return json!({"action": "respond", "response": rpc_error(Some(Value::Null), -32600, "Invalid Request")});
     }
@@ -657,13 +702,7 @@ pub fn server_dispatch_paged(
             return json!({"action": "respond", "response": rpc_error(Some(Value::Null), -32600, "Invalid Request")})
         }
     };
-    let id = request.get("id").cloned();
-    if method.starts_with("notifications/") && request.get("id").is_none() {
-        return json!({"action": "ignore"});
-    }
-    let Some(id) = id else {
-        return json!({"action": "respond", "response": rpc_error(Some(Value::Null), -32600, "Invalid Request")});
-    };
+    let id = request["id"].clone();
     // JSON-RPC request IDs may be strings or numbers. Reject null, booleans,
     // arrays, and objects instead of echoing invalid IDs into a response.
     if !id.is_string() && !id.is_number() {
@@ -1703,11 +1742,21 @@ mod tests {
             assert_eq!(dispatched["response"]["error"]["code"], -32600);
             assert_eq!(dispatched["response"]["id"], Value::Null);
         }
+    }
 
-        let request = json!({"jsonrpc": "2.0", "method": "ping"});
-        let dispatched = server_dispatch(&request, "ish", "1", &[], &[], &[], None);
-        assert_eq!(dispatched["response"]["error"]["code"], -32600);
-        assert_eq!(dispatched["response"]["id"], Value::Null);
+    #[test]
+    fn a_message_without_an_id_is_never_answered() {
+        for message in [
+            json!({"jsonrpc": "2.0", "method": "ping"}),
+            json!({"jsonrpc": "2.0", "method": "tools/call", "params": {"name": "x"}}),
+            json!({"jsonrpc": "2.0", "method": "no/such"}),
+            json!({"jsonrpc": "1.0", "method": "ping"}),
+            json!({"jsonrpc": "2.0", "result": {}}),
+            json!({"method": 7}),
+        ] {
+            let dispatched = server_dispatch(&message, "ish", "1", &[], &[], &[], None);
+            assert_eq!(dispatched, json!({"action": "ignore"}), "{message}");
+        }
     }
 
     #[test]
@@ -1895,6 +1944,49 @@ mod tests {
             server_dispatch_with_templates(&request, "ish", "1", &[], &[], &templates, &[], None);
         assert_eq!(action["arguments"]["host"], "example.test");
         assert_eq!(action["arguments"]["path"], "guide");
+    }
+
+    #[test]
+    fn a_resource_template_capture_may_hold_the_text_that_follows_it() {
+        let matched = |template: &str, uri: &str| {
+            match_resource_template(template, uri)
+                .unwrap()
+                .map(Value::Object)
+        };
+        assert_eq!(
+            matched("file:///{path}/meta", "file:///a/meta/b/meta"),
+            Some(json!({"path": "a/meta/b"}))
+        );
+        assert_eq!(
+            matched("x:{a}/{b}", "x:1/2/3"),
+            Some(json!({"a": "1", "b": "2/3"}))
+        );
+        assert_eq!(
+            matched("x:{a}-{b}.json", "x:1-2.json-3.json"),
+            Some(json!({"a": "1", "b": "2.json-3"}))
+        );
+        // The literal is also inside an escape, which no capture may cut.
+        assert_eq!(
+            matched("x:{a}2{b}", "x:q%C3%A92r"),
+            Some(json!({"a": "q\u{e9}", "b": "r"}))
+        );
+        assert_eq!(matched("x:{a}/end", "x:1/end/more"), None);
+        assert_eq!(matched("x:{a}/end", "x:/end"), None);
+        assert_eq!(matched("x:{a}", "x:%C3"), None);
+        assert_eq!(matched("x:{a}", "x:%ED%A0%80"), None);
+    }
+
+    /// A URI that almost matches a template with many variables is refused in polynomial time.
+    #[test]
+    fn a_resource_template_with_many_variables_is_refused_quickly() {
+        let template = format!(
+            "x:{}y",
+            (0..30).map(|i| format!("{{v{i}}}a")).collect::<String>()
+        );
+        let uri = format!("x:{}", "a".repeat(5_000));
+        let began = std::time::Instant::now();
+        assert_eq!(match_resource_template(&template, &uri), Ok(None));
+        assert!(began.elapsed() < std::time::Duration::from_secs(10));
     }
 
     #[test]

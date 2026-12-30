@@ -286,7 +286,7 @@ def on_lifecycle(state: AgentCallbackState, req: Any) -> Any:
     with state.lock:
         state.events.append(event)
     ctx = _get(req, "context")
-    if state.kind == "model_lifecycle" and event == "before_model":
+    if state.kind == "model_lifecycle" and event == "before_model" and _get(req, "chunk") is None:
         arr = _get(ctx, "input_payload")
         if isinstance(arr, list):
             arr.append({"role": "system", "content": python_host.text_parts("conformance-before-model")})

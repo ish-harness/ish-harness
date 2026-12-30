@@ -133,3 +133,17 @@ def test_no_python_module_is_plumbing_by_a_name_the_generator_does_not_write(che
     assert check_glue.main([]) == 1
     assert "schema-derived code in sdks/python/src/ish/_ops_gen.py uses 'threading.'" in capsys.readouterr().err
     assert check_glue.PYTHON_HAND_WRITTEN == {"_kernel.py", "_loader.py"}
+
+
+PRINTS = {
+    "go": 'fmt.Fprintln(os.Stderr, err)', "csharp": "Console.Error.WriteLine(error);", "java": "System.err.println(error);",
+    "typescript": "process.stderr.write(text);", "rust": 'eprintln!("{error}");', "go-c": "fprintf(stderr, text);",
+}
+
+
+def test_no_sdk_writes_to_the_programs_streams(check_glue) -> None:
+    for lang, line in PRINTS.items():
+        found = check_glue.always_banned(lang, "file", [line], False)
+        assert any("print of its own" in problem for problem in found), (lang, found)
+    for line in ("print(error)", "sys.stderr.write(text)"):
+        assert [hit for hit in check_glue.python_rules.always_banned_hits(line) if hit[0] == "print of its own"], line

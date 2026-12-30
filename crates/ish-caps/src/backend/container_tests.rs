@@ -322,3 +322,31 @@ fn a_windows_folder_is_named_by_its_drive_however_it_is_written() {
     assert!(super::inside_name(r"\\server\share\a").is_err());
     assert!(super::inside_name(r"\\?\UNC\server\share\a").is_err());
 }
+
+/// The entry a `.git` file names may hold anything. The read of a pipe fails the test after a minute instead of
+/// holding it.
+#[cfg(unix)]
+#[test]
+fn a_pipe_in_the_place_of_a_worktrees_entry_is_not_waited_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("p");
+    let entry = folder.join("own/.git/worktrees/w");
+    std::fs::create_dir_all(&entry).unwrap();
+    std::fs::write(folder.join(".git"), "gitdir: own/.git/worktrees/w\n").unwrap();
+    let status = std::process::Command::new("mkfifo")
+        .arg(entry.join("gitdir"))
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let mount = Mount {
+        source: folder.clone(),
+        target: "/p".into(),
+        writable: true,
+    };
+    let (done, result) = std::sync::mpsc::channel();
+    std::thread::spawn(move || done.send(common_git(&folder, &mount).is_none()));
+    let none = result
+        .recv_timeout(std::time::Duration::from_secs(60))
+        .expect("no pipe is waited for");
+    assert!(none);
+}

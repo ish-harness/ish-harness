@@ -14,27 +14,47 @@ Exit status: 0 the folder is untouched, 1 it is not, 2 wrong arguments; else the
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 # What ish_data_plane::paths::user_data_dir reads (macOS, Windows, Linux), and the folder a user may name in its place for some of the data.
-VARIABLES = ("HOME", "USERPROFILE", "APPDATA", "XDG_DATA_HOME", "ISH_CONFIG_DIR")
+VARIABLES = ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "ISH_CONFIG_DIR")
 
 # The folders of the tools a test run starts, with their places in the home folder: they stay where they are.
 TOOLS = {
     "CARGO_HOME": ".cargo", "RUSTUP_HOME": ".rustup", "GOPATH": "go", "npm_config_cache": ".npm", "NUGET_PACKAGES": ".nuget/packages",
     "DOTNET_CLI_HOME": "", "UV_CACHE_DIR": ".cache/uv", "PYRIGHT_PYTHON_CACHE_DIR": ".cache",
+    "MAVEN_REPO_LOCAL": ".m2/repository", "DOCKER_CONFIG": ".docker",
 }
 
 
-def variables(home: str | os.PathLike[str]) -> dict[str, str]:
-    """The variables that make `home` the user's folder of a process and of the ones it starts."""
-    return dict.fromkeys(VARIABLES, str(home))
+def variables(home: str | os.PathLike[str], platform: str = sys.platform) -> dict[str, str]:
+    """The variables that make `home` the user's folder of a process and of the ones it starts.
+
+    The data folder and the cache folder are apart, as they are for a user: ish extracts the job supervisor to
+    `<cache folder>/ish`, which must not be the data folder `<data folder>/ish`. On macOS they are apart by themselves, both
+    being found from HOME.
+    """
+    env = dict.fromkeys(VARIABLES, str(home))
+    env["XDG_CACHE_HOME"] = str(Path(home) / ".cache")
+    if platform == "win32":
+        env["APPDATA"] = str(Path(home) / "AppData" / "Roaming")
+        env["LOCALAPPDATA"] = str(Path(home) / "AppData" / "Local")
+    return env
+
+
+def made(home: str | os.PathLike[str]) -> dict[str, str]:
+    """[`variables`] of `home`, with the folders they name."""
+    env = variables(home)
+    for name in ("APPDATA", "LOCALAPPDATA"):
+        os.makedirs(env[name], exist_ok=True)
+    return env
 
 
 def ish_folder(env: Mapping[str, str], platform: str = sys.platform) -> Path:
@@ -53,6 +73,13 @@ def tool_folders(env: Mapping[str, str]) -> dict[str, str]:
         asked = subprocess.run([go, "env", "GOCACHE", "GOMODCACHE"], capture_output=True, text=True, check=True).stdout.splitlines()
         kept.update(zip(("GOCACHE", "GOMODCACHE"), asked))
     return kept
+
+
+@contextlib.contextmanager
+def fresh(env: Mapping[str, str]) -> Iterator[dict[str, str]]:
+    """`env` with a new, empty user's folder that is removed afterwards; the tools keep the folders `env` or the caller has."""
+    with tempfile.TemporaryDirectory(prefix="ish-home-", ignore_cleanup_errors=True) as home:
+        yield {**tool_folders(env), **env, **made(home)}
 
 
 def left_in(folder: Path) -> list[str]:
@@ -80,7 +107,7 @@ def main(arguments: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     with tempfile.TemporaryDirectory(prefix="ish-own-home-", ignore_cleanup_errors=True) as home:
-        env = {**os.environ, **tool_folders(os.environ), **variables(home)}
+        env = {**os.environ, **tool_folders(os.environ), **made(home)}
         del env["ISH_CONFIG_DIR"]
         folder = ish_folder(env)
         if refuse:

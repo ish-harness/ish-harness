@@ -172,16 +172,22 @@ fn starts_apart(
     files: &SessionFiles,
     changeable: Option<Vec<PathBuf>>,
     settings: &std::path::Path,
+    writes: bool,
 ) -> Option<Result<FolderSet, String>> {
     let changeable = changeable?;
     if matches!(files, SessionFiles::Several(sandboxes) if sandboxes.is_empty()) {
         return Some(Err("the agent's sandboxes work in different folders".into()));
     }
     let make = || {
-        let own = hook_copies(settings);
-        ish_data_plane::private_fs::create_private_dir_all(&own)
-            .map_err(|error| format!("{}: {error}", own.display()))?;
-        let mut starts = FolderSet::new(&own)?;
+        let mut own = hook_copies(settings);
+        if writes {
+            ish_data_plane::private_fs::create_private_dir_all(&own)
+                .map_err(|error| format!("{}: {error}", own.display()))?;
+        } else if let Some(there) = own.ancestors().find(|folder| folder.is_dir()) {
+            // Nothing starts from what is only looked at.
+            own = there.to_path_buf();
+        }
+        let mut starts = folder_set(&own, writes)?;
         for folder in changeable.iter().filter(|folder| folder.is_dir()) {
             starts.add(folder)?;
         }
@@ -190,11 +196,21 @@ fn starts_apart(
     Some(make())
 }
 
-/// The folders of a session in `state`, as they are now. `Err`: why no path of it can be judged.
+/// A set of folders that begins with `first`: only a session that runs or writes in it registers its folders.
+fn folder_set(first: &std::path::Path, runs: bool) -> Result<FolderSet, String> {
+    match runs {
+        true => FolderSet::new(first),
+        false => FolderSet::looked_at(first),
+    }
+}
+
+/// The folders of a session in `state`, as they are now. `runs`: something is run or written in them, and they are
+/// not only told of. `Err`: why no path of it can be judged.
 pub(super) fn folders_of(
     factory: &dyn SessionFactory,
     store: &SessionStore,
     state: &SessionState,
+    runs: bool,
 ) -> Result<FolderSet, String> {
     if !matches!(factory.files(), SessionFiles::Machine) {
         return Err(APART.into());
@@ -203,7 +219,7 @@ pub(super) fn folders_of(
         .tools_root(state.cwd.as_deref())?
         .or_else(|| std::env::current_dir().ok())
         .ok_or("the session has no folder")?;
-    let mut folders = FolderSet::new(&root)?;
+    let mut folders = folder_set(&root, runs)?;
     for folder in &state.folders {
         // One that is not there now holds nothing to work on; it counts again once it is back.
         if let Some(folder) = added_folder(folder) {
@@ -214,6 +230,19 @@ pub(super) fn folders_of(
         folders.exclude(&file);
     }
     Ok(folders)
+}
+
+/// ish's own files and folders that lie in a folder of a session in `state`.
+pub(super) fn own_files_in(
+    factory: &dyn SessionFactory,
+    store: &SessionStore,
+    state: &SessionState,
+) -> Vec<String> {
+    let folders = folders_of(factory, store, state, false);
+    let own = folders.iter().flat_map(FolderSet::excluded);
+    own.filter(|path| path.exists())
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect()
 }
 
 impl InForce {
@@ -227,10 +256,33 @@ impl InForce {
         starts_in: Option<Mode>,
         earlier: Option<&Self>,
     ) -> Result<Self, UiError> {
+        Self::read_as(id, factory, store, state, starts_in, earlier, true)
+    }
+
+    /// [`Self::read`] to tell what a stored session would have: nothing is made on the disk, and no folder is
+    /// registered for the process.
+    pub fn look(
+        id: &str,
+        factory: &dyn SessionFactory,
+        store: &Arc<SessionStore>,
+        state: &SessionState,
+    ) -> Result<Self, UiError> {
+        Self::read_as(id, factory, store, state, None, None, false)
+    }
+
+    fn read_as(
+        id: &str,
+        factory: &dyn SessionFactory,
+        store: &Arc<SessionStore>,
+        state: &SessionState,
+        starts_in: Option<Mode>,
+        earlier: Option<&Self>,
+        writes: bool,
+    ) -> Result<Self, UiError> {
         let settings = settings_file(factory, store);
-        let folders = folders_of(factory, store, state);
+        let folders = folders_of(factory, store, state, writes);
         let changeable = refuse_own_files_inside(factory, store, id, state)?;
-        let apart = starts_apart(&factory.files(), changeable, &settings);
+        let apart = starts_apart(&factory.files(), changeable, &settings, writes);
         // Nobody can trust a folder that this session does not read.
         let brings = apart.is_none();
         let starts = apart.unwrap_or_else(|| folders.clone());
@@ -382,23 +434,45 @@ impl InForce {
             .collect()
     }
 
-    /// Puts what the settings say into the session's options, unless the client set them. The keys that changed.
+    /// Puts what the settings say into the session's options, unless the client set them; a model or an effort it puts
+    /// there comes with an effort the model takes. The keys that changed.
     pub fn configure(
         &self,
         state: &mut SessionState,
         options: &[ConfigOption],
         factory: &dyn SessionFactory,
     ) -> Vec<String> {
-        let mut changed = Vec::new();
+        let before = state.config.clone();
+        let mut keys = Vec::new();
         for (key, option, wanted) in self.of_files(state, options, factory) {
-            let wanted = wanted.filter(|value| option.validate(value).is_ok());
+            let wanted = wanted.filter(|value| takes(factory, &key, &option, value));
             let wanted = wanted.unwrap_or_else(|| option.value.clone());
-            if state.config.get(&key) != Some(&wanted) {
-                state.config.insert(key.clone(), wanted);
-                changed.push(key);
-            }
+            state.config.insert(key.clone(), wanted);
+            keys.push(key);
         }
-        changed
+        let of_files = state.config.get("effort").cloned();
+        // What was chosen before, for a model that stays, is left as it is.
+        let new = |key: &str| before.get(key) != state.config.get(key);
+        if new("model") || new("effort") {
+            let context = super::info::context(None, state, None);
+            super::fit_effort(factory, &context, state, self.effort(factory));
+        }
+        let fitted = state.config.get("effort") != of_files.as_ref();
+        if fitted && !keys.iter().any(|key| key == "effort") {
+            keys.push("effort".into());
+        }
+        keys.retain(|key| before.get(key) != state.config.get(key));
+        // An effort that went with its model is said with it.
+        if fitted && keys.iter().any(|key| key == "model") {
+            keys.retain(|key| key != "effort");
+        }
+        keys
+    }
+
+    /// The effort of the settings files, where nothing counts before them.
+    pub(super) fn effort(&self, factory: &dyn SessionFactory) -> Option<&str> {
+        let effective = self.effective.as_ref().filter(|_| !factory.given("effort"));
+        effective.and_then(|effective| effective.effort.as_deref())
     }
 
     /// Each option the settings files may set in this session, as it is offered, with the value they have for it.
@@ -460,7 +534,11 @@ impl InForce {
             return;
         };
         if let Some(models) = &effective.models {
-            let mut values: Vec<Value> = models.iter().map(|model| json!(model)).collect();
+            // (a model the session could not be set to is not offered; `tell_refused` says which)
+            let models = models.iter().map(|model| json!(model));
+            let mut values: Vec<Value> = models
+                .filter(|model| super::model_reads(factory, "model", model))
+                .collect();
             if !values.contains(&option.value) && option.value.as_str() != Some("") {
                 values.insert(0, option.value.clone());
             }
@@ -468,7 +546,8 @@ impl InForce {
             option.allowed_values = values;
         }
         let open = effective.models.is_some() || factory.takes_file_model();
-        if let Some(model) = effective.model.as_ref().map(|model| json!(model)) {
+        let model = effective.model.as_ref().map(|model| json!(model));
+        if let Some(model) = model.filter(|model| super::model_reads(factory, "model", model)) {
             if open && option.value_type == "enum" && !option.allowed_values.contains(&model) {
                 option.allowed_values.push(model);
             }
@@ -486,6 +565,12 @@ fn sandbox_of_mode(mode: SandboxMode) -> Sandbox {
             Sandbox::Workspace
         }
     }
+}
+
+/// Whether a session takes the value a settings file has for the option `key`: what is not taken is not used, and
+/// the client is told.
+fn takes(factory: &dyn SessionFactory, key: &str, option: &ConfigOption, value: &Value) -> bool {
+    option.validate(value).is_ok() && super::model_reads(factory, key, value)
 }
 
 /// What holds where no file says anything: the values of the definition.
@@ -641,15 +726,37 @@ impl Session {
         };
         let state = self.state.lock().clone();
         let factory = self.factory();
-        let options = factory.config_options(&self.context_of(&state));
-        let now: BTreeSet<String> = read
+        let context = self.context_of(&state);
+        let options = factory.config_options(&context);
+        let mut now: BTreeSet<String> = read
             .of_files(&state, &options, &*factory)
             .into_iter()
             .filter_map(|(key, option, wanted)| {
-                let wanted = wanted.filter(|value| option.validate(value).is_err())?;
+                let wanted = wanted.filter(|value| {
+                    !takes(&*factory, &key, &option, value)
+                        || key == "effort"
+                            && !super::takes_effort(&*factory, &context, &state, value)
+                })?;
                 Some(format!("`{key}` {wanted}"))
             })
             .collect();
+        // and the models of a list that the option leaves out
+        let listed = read
+            .effective
+            .as_ref()
+            .and_then(|effective| effective.models.as_ref())
+            .filter(|_| !factory.given("models"))
+            .filter(|_| options.iter().any(|option| option.key == "model"));
+        let listed = listed.into_iter().flatten().map(|model| json!(model));
+        let left_out = listed.filter(|model| !super::model_reads(&*factory, "model", model));
+        now.extend(left_out.map(|model| format!("`models` {model}")));
+        // a fixed model has no option, so a file's `model` for it is not walked above
+        let unused = read
+            .effective
+            .as_ref()
+            .and_then(|effective| effective.model.as_ref())
+            .filter(|_| factory.fixed_model().is_some() && !factory.given("model"));
+        now.extend(unused.map(|model| format!("`model` {}", json!(model))));
         let mut told = self.settings.told.lock();
         let news: Vec<String> = now.difference(&told.refused).cloned().collect();
         told.refused = now;
@@ -787,13 +894,8 @@ impl Session {
         settings_file(&*self.factory(), &self.host.store)
     }
 
-    /// ish's own files and folders that lie in a folder of a session in `state`.
     pub(super) fn own_files_in(&self, state: &SessionState) -> Vec<String> {
-        let folders = folders_of(&*self.factory(), &self.host.store, state);
-        let own = folders.iter().flat_map(FolderSet::excluded);
-        own.filter(|path| path.exists())
-            .map(|path| path.to_string_lossy().into_owned())
-            .collect()
+        own_files_in(&*self.factory(), &self.host.store, state)
     }
 
     /// What was read last, if anything was.
@@ -834,6 +936,15 @@ impl Session {
 
     /// The sandbox that the settings files of the running turn want; `None`: they are not read.
     pub(crate) fn sandbox_of_settings(&self, unconfined_allowed: bool) -> Option<SandboxMode> {
+        self.sandbox_of_settings_in(unconfined_allowed, self.mode())
+    }
+
+    /// [`Self::sandbox_of_settings`] for a session in `mode`.
+    pub(super) fn sandbox_of_settings_in(
+        &self,
+        unconfined_allowed: bool,
+        mode: Mode,
+    ) -> Option<SandboxMode> {
         if let Some(fixed) = self.factory().files().fixed_mode() {
             return Some(fixed);
         }
@@ -841,7 +952,7 @@ impl Session {
         let running = self.settings.turn_id.lock().is_some();
         let turn = self.settings.turn.lock().clone().filter(|_| running);
         let read = turn.or_else(|| self.settings_read())?;
-        read.sandbox_mode(unconfined_allowed, self.mode())
+        read.sandbox_mode(unconfined_allowed, mode)
     }
 
     /// Starts the MCP servers of the settings files that are not running yet, and stops those the files, or the
@@ -888,48 +999,54 @@ impl Session {
             .filter(|s| !known.1.contains(s))
             .cloned()
             .collect();
+        // A server is known once it has been tried. One whose start is given up, by the token or
+        // with this future, is not: the next look starts it.
         known.1 = wanted;
         if let (false, Ok(folders)) = (new.is_empty(), &read.starts) {
+            known.1.retain(|server| !new.contains(server));
             let env = |name: &str| std::env::var(name).ok();
-            let starts = new.into_iter().map(|server| {
+            let starts = new.iter().cloned().map(|server| {
                 let start = server.start(&env, folders);
                 (server, start)
             });
-            self.start_file_servers(starts.collect()).await;
+            if self.start_file_servers(starts.collect()).await {
+                known.1.extend(new);
+            }
         }
     }
 
     /// Starts servers of the settings files, all at once; each that does not start is an error event.
-    async fn start_file_servers(&self, servers: Vec<(Server, Result<mcp::ServerStart, String>)>) {
+    /// `false`: they were given up, and what had started is stopped.
+    async fn start_file_servers(
+        &self,
+        servers: Vec<(Server, Result<mcp::ServerStart, String>)>,
+    ) -> bool {
         for (_, start) in &servers {
             let specs = start.iter().map(|start| &start.spec);
             self.redactor.learn(specs.flat_map(mcp::secrets));
         }
         self.hide_new_secrets();
         let names: Vec<String> = servers.iter().map(|(s, _)| s.name().to_string()).collect();
-        let mut starting = tokio::spawn(futures::future::join_all(servers.into_iter().map(
-            |(server, start)| async move {
+        let mut starting = Starting(Some(tokio::spawn(futures::future::join_all(
+            servers.into_iter().map(|(server, start)| async move {
                 // What a server says of its tools is believed where the user chose the server.
                 let chosen = server.origin() == super::rules::ServerOrigin::User;
                 let mut started = mcp::start_server(&start?, chosen, None).await?;
                 started.file = Some(server);
                 Ok::<_, String>(started)
-            },
-        )));
+            }),
+        ))));
         let give_up = self.starts.lock().clone();
+        let Some(task) = starting.0.as_mut() else {
+            return false;
+        };
         let outcomes = tokio::select! {
-            outcomes = &mut starting => outcomes.unwrap_or_else(|error| {
+            outcomes = task => outcomes.unwrap_or_else(|error| {
                 names.iter().map(|_| Err(error.to_string())).collect()
             }),
-            () = give_up.cancelled() => {
-                tokio::spawn(async move {
-                    if let Ok(outcomes) = starting.await {
-                        mcp::stop_all(outcomes.into_iter().filter_map(Result::ok).collect()).await;
-                    }
-                });
-                return;
-            }
+            () = give_up.cancelled() => return false,
         };
+        starting.0 = None;
         let mut started = Vec::new();
         for (name, outcome) in names.iter().zip(outcomes) {
             started.extend(self.told_of_start(name, outcome));
@@ -941,5 +1058,25 @@ impl Session {
         } else {
             connections.extend(started);
         }
+        true
+    }
+}
+
+type Outcomes = Vec<Result<mcp::McpConnection, String>>;
+
+/// The starts of settings-file servers. Given up while they run, the servers that still come up
+/// are stopped.
+struct Starting(Option<tokio::task::JoinHandle<Outcomes>>);
+
+impl Drop for Starting {
+    fn drop(&mut self) {
+        let Some(starting) = self.0.take() else {
+            return;
+        };
+        tokio::spawn(async move {
+            if let Ok(outcomes) = starting.await {
+                mcp::stop_all(outcomes.into_iter().filter_map(Result::ok).collect()).await;
+            }
+        });
     }
 }

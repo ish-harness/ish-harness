@@ -35,6 +35,14 @@ def rustfmt(text: str) -> str:
     return out[out.index("// Code generated"):] if "// Code generated" in out else out
 
 
+def own_home(text: str) -> str:
+    """A test program of the crate with a user's folder of its own: after the comments at its head, the module that sets one."""
+    lines = text.split("\n")
+    head = next(index for index, line in enumerate(lines) if line and not line.startswith(("//", "#![")))
+    lines[head:head] = ['#[path = "../../ish-testkit/own_home.rs"]', "mod own_home;", ""]
+    return "\n".join(lines)
+
+
 def render(spec):
     description = build.build()
     files = emitter.render_files(description)
@@ -53,4 +61,5 @@ def render(spec):
         files["tests/generated_warnings.rs"] = warnings_tests
         files["classes.rs"] += '\n#[cfg(test)]\n#[path = "tests/generated_warnings.rs"]\nmod warnings_tests;\n'
     files["../tests/generated_redaction.rs"] = redaction_tests.rust()
+    files = {name: own_home(text) if name.startswith("../tests/") else text for name, text in files.items()}
     return {name: rustfmt(text) for name, text in files.items()}

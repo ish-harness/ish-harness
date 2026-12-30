@@ -179,7 +179,8 @@ async fn a_deadline_that_ends_a_stream_keeps_the_usage_it_had_reported() {
         (text, Duration::from_secs(60)),
     ])])
     .await;
-    let m = model("anthropic", "claude-haiku-4-5", &server).with_timeout_seconds(0.5);
+    // long enough for a slow machine to read the first chunk, far short of the second
+    let m = model("anthropic", "claude-haiku-4-5", &server).with_timeout_seconds(5.0);
     let error = run(&m, &[user("hi")], &[], &opts()).await.0.unwrap_err();
     assert!(
         matches!(error.cause(), ModelError::RequestTransport(message) if message.contains("deadline")),
@@ -676,8 +677,8 @@ async fn run_cascade(
 }
 
 #[tokio::test]
-async fn a_cascade_falls_over_a_member_with_a_revoked_key_or_a_retired_model() {
-    for status in [401, 403, 404] {
+async fn a_cascade_falls_over_a_member_with_a_refused_account_or_key_or_a_retired_model() {
+    for status in [401, 402, 403, 404] {
         let first = StubServer::start(vec![Reply::text(status, "nope")]).await;
         let second = StubServer::start(vec![chat_stop("from the second")]).await;
         let cascade = cascade_of(&first, &second);
@@ -694,4 +695,67 @@ async fn a_cascade_falls_over_a_member_with_a_revoked_key_or_a_retired_model() {
     let cascade = cascade_of(&first, &second);
     assert!(run_cascade(&cascade).await.is_err());
     assert_eq!(second.request_count(), 0);
+}
+
+/// A JSON body longer than what an error repeats is no stream either: the call is not repeated (the
+/// reply would be billed again), and the usage at the end of the body is kept.
+#[tokio::test]
+async fn a_long_json_body_instead_of_a_stream_is_not_asked_for_again() {
+    let body = format!(
+        r#"{{"choices":[{{"message":{{"role":"assistant","content":"{}"}},"finish_reason":"stop"}}],"usage":{{"prompt_tokens":120,"completion_tokens":30}}}}"#,
+        "x".repeat(200 * 1024)
+    );
+    let server = StubServer::start(vec![Reply::text(200, &body), Reply::text(200, &body)]).await;
+    let clock = FakeClock::new(0.0);
+    let m = with_clock(model("openai_chat", "gpt-4.1", &server), &clock);
+    let error = run(&m, &[user("hi")], &[], &opts()).await.0.unwrap_err();
+    assert_eq!(server.request_count(), 1, "{error}");
+    let ModelError::ProviderResponse { message, .. } = error.cause() else {
+        panic!("{error:?}");
+    };
+    assert!(message.contains("instead of an event stream"), "{message}");
+    assert!(message.contains("\"choices\""), "{message}");
+    assert!(message.len() < 8 * 1024, "{}", message.len());
+    let billed = error.failed_attempts();
+    assert_eq!(
+        (billed[0].prompt_tokens, billed[0].completion_tokens),
+        (120, 30)
+    );
+}
+
+/// A key no header can carry (a line break read from a file) is named as the fault, and nothing is
+/// sent without it.
+#[tokio::test]
+async fn an_api_key_no_header_can_carry_is_refused_and_never_repeated() {
+    for provider in ["openai_chat", "openai_responses", "anthropic", "gemini"] {
+        let server = StubServer::start(vec![Reply::status_only(401)]).await;
+        let mut m = model(provider, "m", &server);
+        m.api_key = "s3cr3t-key\n".into();
+        let (result, events) = run(&m, &[user("hi")], &[], &opts()).await;
+        let error = result.expect_err("no credential can be sent");
+        assert!(
+            matches!(error, ModelError::Configuration(_)),
+            "{provider}: {error:?}"
+        );
+        let seen = format!("{error} {error:?} {events:?}");
+        assert!(seen.contains("api_key"), "{seen}");
+        assert!(!seen.contains("s3cr3t-key"), "{seen}");
+        assert_eq!(server.request_count(), 0, "{provider}");
+    }
+}
+
+/// A gateway's cost sits in the reply's `usage`, which the Responses protocol nests in `response`.
+#[tokio::test]
+async fn a_gateway_cost_in_a_responses_reply_is_read() {
+    let completed = json!({"type":"response.completed","response":{"status":"completed",
+        "output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hi"}]}],
+        "usage":{"input_tokens":10,"output_tokens":3,"cost":0.0125}}});
+    let server = StubServer::start(vec![Reply::sse(vec![sse_frame(
+        Some("response.completed"),
+        &completed.to_string(),
+    )])])
+    .await;
+    let m = model("openai_responses", "gpt-4o", &server);
+    let reply = run(&m, &[user("hi")], &[], &opts()).await.0.unwrap();
+    assert_eq!(reply.response.estimated_cost_usd, Some(0.0125));
 }

@@ -205,6 +205,12 @@ mod tests {
         let file = |path: &Path, at: SystemTime| {
             let made = fs::File::create(path).unwrap();
             made.set_modified(at).unwrap();
+            // whatever the umask is, the file is one that only its user writes
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+            }
         };
         let folder = |name: &str| {
             let folder = base.path().join(name);
@@ -212,7 +218,10 @@ mod tests {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+                // also the folders between, which the umask may have left open to the group
+                for part in folder.ancestors().take_while(|part| *part != base.path()) {
+                    fs::set_permissions(part, fs::Permissions::from_mode(0o700)).unwrap();
+                }
             }
             folder
         };

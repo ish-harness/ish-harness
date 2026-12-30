@@ -190,6 +190,8 @@ internal static partial class Runner
             ("function_answers_later_results", c.NewKindResult("function_answers_later")),
             ("agent_borrows_context_results", c.NewKindResult("agent_borrows_context")),
             ("agent_skill_paths_results", c.NewKindResult("agent_skill_paths")),
+            ("tool_skill_catalog_results", c.NewKindResult("tool_skill_catalog")),
+            ("eval_suite_store_results", c.NewKindResult("eval_suite_store")),
             ("stream_result_early_results", c.NewKindResult("stream_result_early")),
             ("optional_function_option_results", c.NewKindResult("optional_function_option")),
             ("sandbox_call_of_a_host_tool_results", c.NewKindResult("sandbox_call_of_a_host_tool")),

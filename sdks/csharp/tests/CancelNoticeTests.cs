@@ -10,6 +10,71 @@ public static class CancelNoticeTests
     /// <summary>An id no request of Rust has: a request that is over is not started.</summary>
     private const ulong NeverIssued = 1UL << 62;
 
+    /// <summary>The argument of the child process whose first cancel callback throws.</summary>
+    public const string ChildArgument = "--cancel-callback-child";
+
+    public static int Child()
+    {
+        using var registered = new ManualResetEventSlim();
+        using var second = new ManualResetEventSlim();
+        var work = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Pending Work(string name, JsonElement arguments, Cancellation cancel, ulong id)
+        {
+            cancel.OnCancel(() => throw new InvalidOperationException("first callback"));
+            cancel.OnCancel(second.Set);
+            registered.Set();
+            return new Pending(false, () => work.Task);
+        }
+        var session = new Session(new Dictionary<string, Route> { ["work"] = Work }, null);
+        session.Receive(NeverIssued, "work", "{}");
+        if (!registered.Wait(10_000)) return 1;
+        session.Receive(0, "__ish_cancel", $"{{\"id\":{NeverIssued}}}");
+        if (!second.Wait(10_000)) return 2;
+        return 0;
+    }
+
+    /// <summary>The argument of the child process that has no library to load.</summary>
+    public const string UnloadedArgument = "--unloaded-child";
+
+    public static int Unloaded()
+    {
+        const string token = "tok-never-printed";
+        var text = new Ish.Harness.Types.McpServerSpec { Name = "s", Env = [new() { Name = "n", Value = token }] }.ToString()!;
+        if (text.Contains(token) || !text.Contains("<redacted>")) return 1;
+        try { new Agent().Run("x"); }
+        catch (Ish.Harness.Errors.IshException error) { return error.Code == "library_not_found" ? 0 : 2; }
+        return 3;
+    }
+
+    [Test]
+    public static void WithoutALibraryDebugTextIsThePlaceholderAndTheNextCallRaisesTheLoadError()
+    {
+        var self = Environment.ProcessPath!;
+        var start = new System.Diagnostics.ProcessStartInfo(self) { RedirectStandardError = true, UseShellExecute = false };
+        if (Path.GetFileNameWithoutExtension(self) == "dotnet") start.ArgumentList.Add(typeof(CancelNoticeTests).Assembly.Location);
+        start.ArgumentList.Add(UnloadedArgument);
+        start.Environment["ISH_NATIVE_LIBRARY"] = "/nonexistent/ish";
+        using var child = System.Diagnostics.Process.Start(start)!;
+        var errors = child.StandardError.ReadToEnd();
+        child.WaitForExit();
+        Check.That(child.ExitCode == 0 && errors.Length == 0, $"the child exited with {child.ExitCode}: {errors}");
+    }
+
+    [Test]
+    public static void ACallbackThatThrowsOnACancelNoticeIsOneWarningAndTheOthersRun()
+    {
+        var self = Environment.ProcessPath!;
+        var start = new System.Diagnostics.ProcessStartInfo(self) { RedirectStandardError = true, UseShellExecute = false };
+        if (Path.GetFileNameWithoutExtension(self) == "dotnet") start.ArgumentList.Add(typeof(CancelNoticeTests).Assembly.Location);
+        start.ArgumentList.Add(ChildArgument);
+        using var child = System.Diagnostics.Process.Start(start)!;
+        var errors = child.StandardError.ReadToEnd();
+        child.WaitForExit();
+        Check.That(child.ExitCode == 0, $"the child exited with {child.ExitCode}: {errors}");
+        var warned = errors.Split('\n').Where(line => line.Contains("ish: warning: an error nobody was waiting for")).ToList();
+        Check.That(warned.Count == 1 && warned[0].Contains("first callback"), errors);
+    }
+
     /// <summary>A task that a blocking call refuses runs on: the notice still finds its Cancellation, once, until the task ends.</summary>
     [Test]
     public static void ATaskRefusedInABlockingCallKeepsItsCancellationUntilItEnds()
@@ -157,16 +222,16 @@ public static class CancelNoticeTests
     {
         using var release = new ManualResetEventSlim();
         using var closing = new ManualResetEventSlim();
-        var session = new Session(null, null, "closed");
-        session.OnClosed(() =>
+        var finish = StorageCloseHandler.Blocking(_ =>
         {
             closing.Set();
             release.Wait(TimeSpan.FromSeconds(10));
         });
+        var session = new Session(new Dictionary<string, Route> { ["__ish_storage_close"] = finish.AsRoute() }, null, "closed");
         try
         {
-            var notified = Task.Run(() => session.Receive(0, "closed", "{}"));
-            Check.That(notified.Wait(TimeSpan.FromSeconds(2)), "the closed notice waited for a slow close function");
+            var notified = Task.Run(() => session.Receive(NeverIssued, "__ish_storage_close", "{}"));
+            Check.That(notified.Wait(TimeSpan.FromSeconds(2)), "the close request waited for a slow close function");
             Check.That(closing.Wait(TimeSpan.FromSeconds(5)), "the close function never ran");
         }
         finally

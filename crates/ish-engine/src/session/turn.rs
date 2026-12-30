@@ -16,7 +16,7 @@ use ish_caps::output_mask::Reach;
 use ish_data_plane::approvals::RunSpent;
 use ish_data_plane::events::{
     kind, payload, tool_locations, CompactStatus, CompactionTrigger, ContentPart, ForkedFiles,
-    PermissionResolved, RefusedBy, SessionMeter, StopReason, ToolKind, TurnSource, TurnStart,
+    Mode, PermissionResolved, RefusedBy, SessionMeter, StopReason, ToolKind, TurnSource, TurnStart,
     UiError,
 };
 use ish_data_plane::masking::SecretMasker;
@@ -35,13 +35,25 @@ tokio::task_local! {
     static CURRENT_SESSION: Arc<Session>;
 }
 
-/// Forward an event a subagent produced to its parent's session stream. Returns `false` outside a
+/// Forward an event a subagent produced to its parent's session stream. `Ok(false)` outside a
 /// session turn. Each forwarded event gets the parent's next `sequence`, `parent_tool_call_id`,
-/// and keeps the subagent's own `sequence` as `child_sequence`.
-pub fn forward_child_event(parent_tool_call_id: &str, event: StreamEvent) -> bool {
-    CURRENT_SESSION
+/// and keeps the subagent's own `sequence` as `child_sequence`. An event of a kind a session does
+/// not know is refused: it would reach no client.
+pub fn forward_child_event(parent_tool_call_id: &str, event: StreamEvent) -> Result<bool, UiError> {
+    let name = event.event_type.as_str();
+    // what a loop sends beside the kinds of a session
+    let of_a_loop = matches!(
+        name,
+        "thinking" | "reasoning" | "done" | "approval_required"
+    );
+    if !of_a_loop && !kind::ALL.contains(&name) {
+        return Err(UiError::invalid_argument(format!(
+            "a session has no event of kind '{name}'"
+        )));
+    }
+    Ok(CURRENT_SESSION
         .try_with(|session| session.forward_child_event(parent_tool_call_id, event))
-        .is_ok()
+        .is_ok())
 }
 
 /// The current turn's session, captured so a spawned task can keep forwarding child events:
@@ -192,6 +204,8 @@ pub(super) struct TurnSettings {
     sandbox: Option<ish_data_plane::events::SandboxMode>,
     unconfined_allowed: bool,
     client: Option<Arc<dyn super::ClientBackend>>,
+    /// Set only while the agent of a turn that is to enter another mode is built.
+    pub(super) entering: Option<Mode>,
 }
 
 pub(super) struct StartedTurn {
@@ -770,7 +784,7 @@ fn mask_message(message: &mut ChatMessage, masker: &Hider) {
         }
     }
     for call in message.tool_calls.iter_mut().flatten() {
-        crate::runner::batch::mask_texts(&mut call.arguments, &|text| masker.mask(text));
+        mask_value(&mut call.arguments, masker);
     }
 }
 
@@ -815,18 +829,15 @@ pub(super) fn masked_history(history: &[ChatMessage], masker: &Hider) -> Vec<Arc
     stored.collect()
 }
 
+/// Mask `value` as the events that carry it are masked, so also a member whose name says it is a
+/// secret (`password`, `api_key`, ...), and then what else is masked in the conversation.
 pub(super) fn mask_value(value: &mut Value, masker: &Hider) {
-    match value {
-        Value::String(text) => *text = masker.mask(text),
-        Value::Array(items) => items.iter_mut().for_each(|item| mask_value(item, masker)),
-        Value::Object(members) => {
-            ish_data_plane::redact::mask_names(members, &|name| masker.mask(name));
-            members
-                .values_mut()
-                .for_each(|member| mask_value(member, masker));
-        }
-        _ => {}
+    // first the names the run's own masker gives, which the rest keeps
+    if let Some(run) = &masker.masker {
+        crate::runner::batch::mask_texts(value, &|text| run.mask(text));
     }
+    masker.redactor.mask_value(value);
+    crate::runner::batch::mask_texts(value, &|text| masker.mask(text));
 }
 
 fn built(agent: Built) -> Result<TurnAgent, UiError> {
@@ -844,6 +855,19 @@ fn prompt_cancelled() -> UiError {
 /// Whether `error` says that the prompt was cancelled before its turn started.
 pub(crate) fn is_prompt_cancelled(error: &UiError) -> bool {
     error.details["kind"] == PROMPT_CANCELLED
+}
+
+/// Put `state` in `mode`, as part of the write that accepts a prompt: whether it was in another.
+fn switch_to(mode: Mode, state: &mut SessionState, events: &mut Vec<(String, Value)>) -> bool {
+    if super::mode_of(state) == mode {
+        return false;
+    }
+    state.mode = mode.as_str().to_string();
+    events.push((
+        kind::MODE_CHANGED.into(),
+        json!({"mode": mode.as_str(), "reason": "set"}),
+    ));
+    true
 }
 
 /// Why the `input` guardrail of `agent` does not let a message through, if it does not.
@@ -1086,12 +1110,37 @@ impl ChildEdits {
     }
 }
 
+/// The compactions among a subagent's events, which no other event of the session tells, each
+/// with its place: the tool calls that had ended before it.
+fn compactions_of(events: &Value) -> Vec<Value> {
+    let mut ended = 0u64;
+    let mut out = Vec::new();
+    for event in events.as_array().into_iter().flatten() {
+        match event["event_type"].as_str() {
+            Some("tool_end") => ended += 1,
+            Some(kind::COMPACTION) => {
+                let mut compaction = event["data"].clone();
+                if let Some(members) = compaction.as_object_mut() {
+                    members.insert("after_tool_calls".into(), json!(ended));
+                    out.push(compaction);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 impl Session {
     pub(crate) fn forward_child_event(&self, parent_tool_call_id: &str, event: StreamEvent) {
         let (last, number) = (event.event_type == "done", event.sequence);
         if event.event_type == "tool_end" {
             let call = event.data["id"].as_str().unwrap_or_default();
             self.live_calls.end(Some(parent_tool_call_id), call);
+        }
+        if event.event_type == "subagent" {
+            let call = event.data["parent_call_id"].as_str().unwrap_or_default();
+            self.end_stream(call);
         }
         let events = {
             let mut streams = self.streams.lock();
@@ -1126,15 +1175,23 @@ impl Session {
         }
     }
 
+    /// The run under `call` is over, maybe without saying so: show what was held back of it.
+    fn end_stream(&self, call: &str) {
+        let child = self.streams.lock().remove(call);
+        let rest = child.and_then(|mut stream| stream.end());
+        self.emit_child(call, rest.into_iter().collect());
+    }
+
     /// Record an event of the running loop.
     pub(crate) fn ingest(&self, event: StreamEvent) {
         if event.event_type == "tool_end" {
             let call = event.data["id"].as_str().unwrap_or_default();
             self.live_calls.end(None, call);
-            // A run that ended without saying so, inside this call.
-            let child = self.streams.lock().remove(call);
-            let rest = child.and_then(|mut stream| stream.end());
-            self.emit_child(call, rest.into_iter().collect());
+            self.end_stream(call);
+        }
+        if event.event_type == "subagent" {
+            // all it sent is in the log before the event that says it ended
+            self.end_stream(event.data["parent_call_id"].as_str().unwrap_or_default());
         }
         let mut stream = self.streams.lock().remove(OWN_STREAM).unwrap_or_default();
         for (kind, payload) in self.translate_masked(&mut stream, event, true) {
@@ -1363,12 +1420,37 @@ impl Session {
             }
             // the loop's final event: the session ends the turn itself with `turn_end`
             "done" | "approval_required" => Vec::new(),
+            // What the run did is told by its own events, under the call: its history and its events
+            // are for an agent stream, and are not repeated here.
+            "subagent" => {
+                let task = data["history"].as_array().and_then(|history| {
+                    let asked = history.iter().find(|message| message["role"] == "user")?;
+                    serde_json::from_value::<crate::types::ChatMessage>(asked.clone()).ok()
+                });
+                let mut payload = json!({
+                    "tool_call_id": data["parent_call_id"],
+                    "name": data["name"],
+                    "task": task.map(|message| message.text()).unwrap_or_default(),
+                    "content": data["content"],
+                    "stop_reason": data["stop_reason"],
+                });
+                let compactions = compactions_of(&data["events"]);
+                if !compactions.is_empty() {
+                    payload["compactions"] = json!(compactions);
+                }
+                vec![(kind::SUBAGENT.to_string(), payload)]
+            }
             // (a subagent's concerns no conversation a client shows)
             kind::COMPACTION_STARTED => {
                 if track && self.compaction.lock().is_none() {
                     let id = uuid::Uuid::new_v4().to_string();
                     self.start_compaction(&id, CompactionTrigger::Automatic);
                 }
+                Vec::new()
+            }
+            other if !kind::ALL.contains(&other) => {
+                // A kind the loop sends and a session does not know reaches no client.
+                debug_assert!(false, "the session does not know the loop event `{other}`");
                 Vec::new()
             }
             other => {
@@ -1488,11 +1570,12 @@ impl Session {
         turn_id: String,
         origin: Option<Value>,
     ) -> Result<(Message, u64), UiError> {
+        // The session enters a command's mode in the write that accepts the prompt, not before.
+        let mut entering = None;
         let (begins, skill) = match self.asked(&parts) {
             Asked::Text => (TurnOrigin::prompt(), None),
             Asked::Prompt { name, parts, mode } => {
-                // before the agent is built, which has the tools of the mode
-                mode.map_or(Ok(()), |mode| self.enter(mode))?;
+                entering = mode;
                 (TurnOrigin::prompt().command(&name), Some(parts))
             }
             Asked::BuiltIn { command, arguments } => {
@@ -1509,22 +1592,29 @@ impl Session {
                 return Ok((Message::Command(Box::new(turn)), events[0].sequence));
             }
         };
-        let ready = Box::pin(self.ready_agent(origin.as_ref(), cancel));
+        let ready = Box::pin(self.ready_agent(origin.as_ref(), cancel, entering));
         let (settings, agent) = self.scoped(ready).await;
+        // A turn that has no agent fails: it leaves the mode.
+        let entering = entering.filter(|_| matches!(agent, Ok(Ok(_))));
         self.turn_owner.lock().origin = origin;
         let mut opening = opening(&agent, parts, skill, begins, self.hider())?.await;
         opening.turn_id = turn_id;
         let checkpoint = self.prepare_checkpoint(&agent).await;
-        let (_, events) = self.commit(|state, events| {
+        let ((switched, first), events) = self.commit(|state, events| {
             if cancel.is_cancelled() {
                 return Err(prompt_cancelled());
             }
+            let switched = entering.is_some_and(|mode| switch_to(mode, state, events));
+            let first = events.len();
             opening.record(state, events, checkpoint.as_ref());
-            Ok(())
+            Ok((switched, first))
         })?;
+        if switched {
+            self.sandbox_changed();
+        }
         self.checkpoint_begun(checkpoint.as_ref()).await;
         let started = Box::new(opening.started(agent, settings));
-        Ok((Message::Started(started), events[0].sequence))
+        Ok((Message::Started(started), events[first].sequence))
     }
 
     /// `future` as part of a turn of this session: its events, background jobs (listed, ended and
@@ -1552,13 +1642,11 @@ impl Session {
                 while let Some(message) = self.next_waiting(slot) {
                     self.turn_owner.lock().origin = message.origin.clone();
                     let begins = TurnOrigin::queued(&message);
+                    let mut entering = None;
                     let (begins, skill) = match self.asked(&message.parts) {
                         Asked::Text => (begins, None),
                         Asked::Prompt { name, parts, mode } => {
-                            // (`Err`: the session is closed or cannot be stored)
-                            if mode.is_some_and(|mode| self.enter(mode).is_err()) {
-                                return;
-                            }
+                            entering = mode;
                             (begins.command(&name), Some(parts))
                         }
                         Asked::BuiltIn { command, arguments } => {
@@ -1584,8 +1672,9 @@ impl Session {
                         }
                     };
                     let origin = message.origin.as_ref();
-                    let ready = Box::pin(self.ready_agent(origin, &slot.cancel));
+                    let ready = Box::pin(self.ready_agent(origin, &slot.cancel, entering));
                     let (settings, agent) = ready.await;
+                    let entering = entering.filter(|_| matches!(agent, Ok(Ok(_))));
                     let parts = message.parts.clone();
                     let opening = match opening(&agent, parts, skill, begins, self.hider()) {
                         Ok(opening) => Some(opening.await),
@@ -1596,6 +1685,7 @@ impl Session {
                         None => None,
                         Some(_) => self.prepare_checkpoint(&agent).await,
                     };
+                    let mut switched = false;
                     let start = self.commit::<_, UiError>(|state, events| {
                         // Changed, removed or cancelled meanwhile: look again.
                         if slot.cancel.is_cancelled() {
@@ -1608,12 +1698,16 @@ impl Session {
                         if !state.queue.take(&message) {
                             return Ok(None);
                         }
+                        switched = entering.is_some_and(|mode| switch_to(mode, state, events));
                         opening.record(state, events, checkpoint.as_ref());
                         Ok(Some(opening))
                     });
                     match start {
                         Ok((None, _)) => continue,
                         Ok((Some(opening), _)) => {
+                            if switched {
+                                self.sandbox_changed();
+                            }
                             *begun.lock() = Some(opening.turn_id.clone());
                             self.checkpoint_begun(checkpoint.as_ref()).await;
                             self.run_turn(opening.started(agent, settings), slot).await;
@@ -1776,6 +1870,7 @@ impl Session {
             sandbox: state.sandbox,
             unconfined_allowed: state.unconfined_allowed,
             client,
+            entering: None,
         }
     }
 
@@ -1829,14 +1924,15 @@ impl Session {
         let build = TurnBuild {
             session_id: &self.id,
             outputs: self.outputs.clone(),
-            mode: self.mode(),
+            mode: settings.entering.unwrap_or_else(|| self.mode()),
             config: &settings.config,
             cwd: settings.cwd.as_deref(),
             folders: &folders,
             settings: settings.settings.clone(),
-            sandbox: settings
-                .sandbox
-                .or_else(|| self.sandbox_of_settings(settings.unconfined_allowed)),
+            sandbox: settings.sandbox.or_else(|| {
+                let mode = settings.entering.unwrap_or_else(|| self.mode());
+                self.sandbox_of_settings_in(settings.unconfined_allowed, mode)
+            }),
             unconfined_allowed: settings.unconfined_allowed,
             agent: settings.options.as_ref(),
             client: settings.client.clone(),
@@ -2227,6 +2323,18 @@ impl Session {
         results.unwrap_or_default()
     }
 
+    /// A warning of the turn: told as an event and kept with the warnings of its result.
+    fn warn_of_turn(&self, result: &mut Value, code: &str, message: String) {
+        let warning = json!({"code": code, "message": message});
+        self.emit(kind::WARNING, warning.clone());
+        if let Some(object) = result.as_object_mut() {
+            let warnings = object.entry("warnings").or_insert_with(|| json!([]));
+            if let Some(warnings) = warnings.as_array_mut() {
+                warnings.push(warning);
+            }
+        }
+    }
+
     /// Record how a turn ended. In one write: its conversation, what it cost, what the end does to
     /// the queue, the files it changed, and `turn_end`.
     async fn end_turn(self: &Arc<Self>, turn_id: &str, outcome: TurnOutcome) {
@@ -2264,20 +2372,13 @@ impl Session {
         if had_result {
             let streamed_usage = self.usage_streamed.swap(false, Ordering::SeqCst);
             if !streamed_usage {
-                if let Some(usages) = result
-                    .get("model_usages")
-                    .and_then(Value::as_array)
-                    .cloned()
-                {
-                    for usage in usages {
-                        let mut usage = json!({
-                            "prompt_tokens": usage["prompt_tokens"],
-                            "completion_tokens": usage["completion_tokens"],
-                            "cached_tokens": usage["cached_prompt_tokens"].as_u64().unwrap_or(0),
-                            "cost_usd": usage["estimated_cost_usd"],
-                        });
-                        self.add_meter(&mut usage);
-                        self.emit(kind::USAGE, usage);
+                for usage in result_usages(&result) {
+                    match usage {
+                        Ok(mut usage) => {
+                            self.add_meter(&mut usage);
+                            self.emit(kind::USAGE, usage);
+                        }
+                        Err(why) => self.warn_of_turn(&mut result, "usage_unreadable", why),
                     }
                 }
             }
@@ -2357,6 +2458,93 @@ fn plan_entries(arguments: Option<&Value>, remembered: &Value) -> Option<Vec<Val
             })
             .collect(),
     )
+}
+
+/// The `usage` event of each call a run's result names, for a loop that streamed none: the members a
+/// streamed one has. A call whose usage cannot be read is named in its place.
+fn result_usages(result: &Value) -> Vec<Result<Value, String>> {
+    let usages = result.get("model_usages").and_then(Value::as_array);
+    let read = |(at, usage): (usize, &Value)| {
+        <crate::types::ModelUsage as serde::Deserialize>::deserialize(usage)
+            .map(|usage| crate::turn_loop::usage_data(&usage))
+            .map_err(|error| {
+                format!(
+                    "the usage of model call {} could not be read, and no usage event tells it: {error}",
+                    at + 1
+                )
+            })
+    };
+    usages.into_iter().flatten().enumerate().map(read).collect()
+}
+
+#[cfg(test)]
+mod result_usage_tests {
+    use super::result_usages;
+    use serde_json::json;
+
+    #[test]
+    fn a_usage_read_from_a_result_has_every_member_of_a_streamed_one() {
+        let used = crate::types::ModelUsage {
+            prompt_tokens: 300,
+            cached_prompt_tokens: 100,
+            cache_write_tokens: 40,
+            completion_tokens: 20,
+            reasoning_tokens: 8,
+            total_tokens: 320,
+            estimated_cost_usd: Some(0.5),
+            ..Default::default()
+        };
+        assert_eq!(
+            result_usages(&json!({ "model_usages": [used] })),
+            vec![Ok(json!({
+                "prompt_tokens": 300,
+                "completion_tokens": 20,
+                "cached_tokens": 100,
+                "cache_write_tokens": 40,
+                "reasoning_tokens": 8,
+                "cost_usd": 0.5,
+            }))]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_turn_that_streamed_no_usage_tells_each_call_it_can_read_and_warns_of_the_others() {
+        use super::super::tests::{host_with, ScriptModel, TestFactory};
+        use super::super::SessionOptions;
+        use super::{StopReason, TurnOutcome};
+        use std::sync::atomic::Ordering;
+
+        let factory = TestFactory::new(ScriptModel::new(vec![]), Vec::new());
+        let (host, _) = host_with(factory);
+        let session = host.start_session(SessionOptions::default()).await.unwrap();
+        let used = |prompt_tokens: u64| crate::types::ModelUsage {
+            prompt_tokens,
+            ..Default::default()
+        };
+        let result = json!({"model_usages": [used(1), {"prompt_tokens": "many"}, used(3)]});
+        assert!(!session.usage_streamed.load(Ordering::SeqCst));
+        let outcome = TurnOutcome {
+            result: Some(result),
+            ..TurnOutcome::new(StopReason::EndTurn)
+        };
+        session.end_turn("t1", outcome).await;
+        let log = host.stored_events(session.id(), 0).unwrap();
+        let of = |kind: &str| {
+            let found = log.iter().filter(|event| event.kind == kind);
+            found.map(|event| &event.payload).collect::<Vec<_>>()
+        };
+        let told: Vec<_> = of("usage")
+            .iter()
+            .map(|u| u["prompt_tokens"].clone())
+            .collect();
+        assert_eq!(told, [json!(1), json!(3)]);
+        let warnings = of("warning");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert_eq!(warnings[0]["code"], "usage_unreadable");
+        let message = warnings[0]["message"].as_str().unwrap();
+        assert!(message.contains("model call 2 "), "{message}");
+        assert_eq!(of("turn_end")[0]["result"]["warnings"][0], *warnings[0]);
+    }
 }
 
 #[cfg(test)]

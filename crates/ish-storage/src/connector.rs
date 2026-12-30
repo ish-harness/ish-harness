@@ -41,13 +41,8 @@ impl InMemoryStorageConnector {
     }
 }
 
-fn value_at<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
-    path.split('.')
-        .try_fold(value, |current, part| current.get(part))
-}
-
-/// Rust-owned query semantics for a flat-record collection: every filter field (dotted paths allowed)
-/// must equal its expected value, then rows are ordered by `order_by` (missing values first, numbers
+/// Rust-owned query semantics for a flat-record collection: every filter names a top-level member (a dot is part
+/// of the name), which must equal its expected value, then rows are ordered by `order_by` (missing values first, numbers
 /// compared exactly), reversed when `descending`, and truncated to `limit`.
 ///
 /// A host connector opened in scan mode only returns whole collections; the core applies this to the
@@ -62,11 +57,11 @@ pub fn apply_query(
     rows.retain(|record| {
         filters
             .iter()
-            .all(|(field, expected)| value_at(record, field) == Some(expected))
+            .all(|(field, expected)| record.get(field) == Some(expected))
     });
     if let Some(field) = order_by {
         rows.sort_by(|a, b| {
-            let order = compare_json_values(value_at(a, field), value_at(b, field));
+            let order = compare_json_values(a.get(field), b.get(field));
             if descending {
                 order.reverse()
             } else {
@@ -379,7 +374,7 @@ mod tests {
         ];
         let mut filters = BTreeMap::new();
         filters.insert("tag".to_string(), json!("a"));
-        filters.insert("meta.k".to_string(), json!(1));
+        filters.insert("meta".to_string(), json!({"k": 1}));
         let ascending = apply_query(rows.clone(), &filters, Some("n"), false, None);
         // Rows without the ordering field sort first.
         assert_eq!(

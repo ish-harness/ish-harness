@@ -366,14 +366,27 @@ async fn a_read_masks_what_it_cuts_with_what_is_around_it() {
 #[tokio::test]
 async fn the_beginning_of_a_secret_being_written_is_held_back() {
     let dir = tempfile::tempdir().unwrap();
-    for (n, (given, first, rest, shown)) in [
-        ("line one\nline two", "a\nline one\n", "line two\n", "a\n"),
-        ("unrelated", "a\ntoken = 'hunter2\n", "hunter2'\n", "a\n"),
+    for (n, (given, first, rest, shown, after)) in [
+        (
+            "line one\nline two",
+            "a\nline one\n",
+            "line two\n",
+            "a\n",
+            "*****************\n",
+        ),
+        (
+            "unrelated",
+            "a\ntoken = 'hunter2\n",
+            "hunter2'\n",
+            "a\n",
+            "token = '***************'\n",
+        ),
         (
             "unrelated",
             "a\nthe key 'hunter2\n",
             "b\n",
             "a\nthe key 'hunter2\n",
+            "b\n",
         ),
     ]
     .into_iter()
@@ -386,8 +399,7 @@ async fn the_beginning_of_a_secret_being_written_is_held_back() {
         assert_eq!(part.text, shown);
         writer.write_all(rest.as_bytes()).unwrap();
         let next = read(&session, part.next_position, None).await;
-        assert!(!next.text.contains("one") && !next.text.contains("two"));
-        assert!(shown.contains("hunter") || !next.text.contains("hunter"));
+        assert_eq!(next.text, after);
         assert_eq!(next.next_position, next.end);
     }
 }

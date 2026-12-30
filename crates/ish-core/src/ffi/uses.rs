@@ -102,6 +102,17 @@ pub(super) fn record(named: &[String], response: &str) {
             .map_or_else(|_| Vec::new(), |value| handles_named(&value)),
         false => Vec::new(),
     };
+    relate(named, answered);
+}
+
+/// [`record`] for a caller that still holds the answer it wrote or read.
+pub(super) fn record_answer(named: &[String], answer: &Value) {
+    if !named.is_empty() {
+        relate(named, handles_named(answer));
+    }
+}
+
+fn relate(named: &[String], answered: Vec<String>) {
     let mut graph = graph().lock();
     for user in answered
         .iter()
@@ -163,12 +174,12 @@ pub(super) fn served(host: Host) {
 }
 
 /// Whether a call that names `named` can reach a handle the session `host` serves.
-pub(super) fn needed(named: &[String], host: Host) -> bool {
+pub(super) fn needed<'a>(named: impl IntoIterator<Item = &'a String>, host: Host) -> bool {
     let graph = graph().lock();
     let Some(serves) = graph.serves.get(&host) else {
         return false;
     };
-    let mut seen: HashSet<&str> = named.iter().map(String::as_str).collect();
+    let mut seen: HashSet<&str> = named.into_iter().map(String::as_str).collect();
     let mut open: Vec<&str> = seen.iter().copied().collect();
     while let Some(id) = open.pop() {
         if serves.contains(id) {

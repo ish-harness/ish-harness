@@ -20,6 +20,8 @@ Start the daemon with the default host and port, or configure them explicitly:
 
 The server requires `ISH_ADMIN_API_KEY` (at least 32 non-whitespace characters).
 
+`POST /api/chat/stream` was removed in 0.2.1; use the session API under `/api/sessions`. ish-studio's chat does not work with `ish-server` 0.2.1 until Studio is updated; use Studio with 0.2.0.
+
 The daemon serves plain HTTP. To expose it beyond the local machine, put it behind a TLS-terminating reverse proxy.
 
 ## Settings
@@ -32,6 +34,8 @@ The daemon reads these environment variables once at start:
 | `ISH_CORS_ORIGIN` | none | The one browser origin that gets CORS headers. |
 | `ISH_ENABLE_RATE_LIMIT` | off | `1` or `true` turns on per-tenant rate limits. |
 | `ISH_DEFAULT_RATE_LIMIT`, `ISH_DECISIONS_RATE_LIMIT` | 10000, 60 | Requests per tenant per minute. |
+| `ISH_MAX_SESSIONS` | 64 | Sessions that may be live at once; one more is answered 503. |
+| `ISH_SESSION_IDLE_SECONDS` | 1800 | Seconds before an idle session is closed (0: never). It stays stored and can be loaded again. |
 | `ISH_BLOB_DIR` | none | A further folder in which `GET /api/blobs` looks for stored blobs. |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` (or `GOOGLE_API_KEY`), `TYPESAFE_API_KEY` (or `JEV_API_KEY`) | none | The server-side provider keys sessions use. |
 | `ISH_ALLOW_STDIO_MCP` | off | `1` or `true` lets `POST /api/sessions` and `POST /api/sessions/{id}/load` start MCP servers with the `stdio` transport. Such a server is a command run on this host, so it is refused by default (400, `invalid_request`). It also lets `PUT /api/sessions/{id}/trust` change which folders are trusted, since the settings of a trusted folder can name programs; refused otherwise (403, `forbidden`). |
@@ -67,6 +71,10 @@ A developer writes and spends and reads nothing back; an auditor reads and neith
 - **Audit chain.** It is verified in full at start (a server does not start on a chain that fails) and by `GET /api/audit` (`integrity_valid`, `integrity_error`, and `integrity_checked_at`, the Unix time of the verification); each append checks the entry it links to and any entries another server wrote since. One verification runs at a time: readers that arrive while it runs wait for it and get its result. An entry's details are at most 8 KiB; larger details are replaced by `{"tenant", "details_truncated": true, "details_bytes"}`. No audited request loses its entry silently: `/api/decide` is not sent when its entry cannot be written (500), a skill is not saved or rolled back (500), and a session route that has already acted answers 500 with the outcome in `result`.
 - **Session event streams.** At most 224 of the 256 connections may be event streams (`GET /api/sessions/{id}/events`, `POST /api/sessions/{id}/prompt`); one more is answered 503 and its prompt is not run, so the requests that control or close streams are still served.
 - **Stopping.** Ctrl-C or `SIGTERM` (on Windows also Ctrl-Break, closing the console and system shutdown) lets open requests finish for 10 s and then closes the live sessions. When the console window closes or the system shuts down, Windows ends the process about 5 s later, so open requests get 1 s and the sessions the rest.
+
+## Approvals and side effects
+
+`POST /api/approvals/{id}/resolve` answers 409 when the approved run is being resumed, was already resumed, or must be reconciled first (0.2.0 answered 200). It and `POST /api/side-effects/{id}/reconcile` answer 500 when the database fails (0.2.0 answered 404 and 409). Error bodies carry `error`. The change and its audit entry are saved together, so a refused request leaves no audit entry.
 
 ## Sessions while a turn runs
 

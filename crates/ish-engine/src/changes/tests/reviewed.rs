@@ -1513,3 +1513,31 @@ fn a_copy_another_thread_just_made_is_good_enough() {
     assert_eq!(back, pairs(&[("a.txt", "restored")]));
     assert_eq!(space.read("a.txt").unwrap(), "same\n");
 }
+
+/// Once files are back, what cannot be read any more is said in the report, which is not lost.
+#[test]
+fn a_journal_that_cannot_be_read_after_the_files_are_back_keeps_the_report() {
+    let space = repo();
+    let tracker = space.tracker("s");
+    let checkpoint = tracker.turn();
+    tracker.tool(&space, "a.txt", "agent\n");
+    let store = tracker.inner.lock().unwrap().journal.place().0;
+    hooks::set(Some(Box::new(move |step, _| {
+        if step == "decided" {
+            store.execute_batch("UPDATE ui_checkpoints SET restore_json='{'");
+        }
+    })));
+    let restored = tracker.restore(checkpoint, &with_commands());
+    hooks::set(None);
+    let report = restored.unwrap();
+    assert_eq!(outcomes(&report), pairs(&[("a.txt", "restored")]));
+    assert!(
+        report
+            .notes
+            .iter()
+            .any(|note| note.contains("written down as ended")),
+        "{:?}",
+        report.notes
+    );
+    assert_eq!(space.read("a.txt").unwrap(), "a\n");
+}

@@ -1,8 +1,9 @@
+use super::host_wire_shape::{refusal, unknown_option};
 use super::{handles::UniversalHandleRegistry, next_handle};
 use crate::permissions::{
-    check_network_domain, file_tool_operation, glob_folder, sanitize_data_plane,
-    NativeDataPlanePolicy, PermissionRule, PermissionsManager, RegisterAccessRule, SecretMasker,
-    Target,
+    check_mask_patterns, check_network_domain, drive_relative_rule, file_tool_operation,
+    sanitize_data_plane, split_glob, split_negation, unmatchable_rule, NativeDataPlanePolicy,
+    PermissionRule, PermissionsManager, RegisterAccessRule, SecretMasker, Target,
 };
 use serde_json::{json, Value};
 use std::sync::OnceLock;
@@ -22,7 +23,7 @@ struct UnmaskOptions<'a> {
 }
 
 /// Parses `opaque_paths`: an array of paths, each an array of string keys / integer indexes.
-fn parse_opaque_paths(args: &Value) -> Result<Vec<Vec<Value>>, String> {
+pub(super) fn parse_opaque_paths(args: &Value) -> Result<Vec<Vec<Value>>, String> {
     match args.get("opaque_paths") {
         None | Some(Value::Null) => Ok(Vec::new()),
         Some(Value::Array(paths)) => paths
@@ -35,14 +36,14 @@ fn parse_opaque_paths(args: &Value) -> Result<Vec<Vec<Value>>, String> {
                 {
                     Ok(segments.clone())
                 }
-                _ => Err(
-                    "opaque_paths must be an array of paths (arrays of strings/integers)".into(),
-                ),
+                _ => Err(crate::ffi::invalid_type(
+                    "opaque_paths must be an array of paths (arrays of strings/integers)",
+                )),
             })
             .collect(),
-        Some(_) => {
-            Err("opaque_paths must be an array of paths (arrays of strings/integers)".into())
-        }
+        Some(_) => Err(crate::ffi::invalid_type(
+            "opaque_paths must be an array of paths (arrays of strings/integers)",
+        )),
     }
 }
 
@@ -136,7 +137,7 @@ fn rule_mode(args: &Value, field: &str) -> Result<String, String> {
 
 /// The `rules` of `permissions.create`. What is not a rule is refused, not read as one that matches nothing: a denial
 /// with a misspelled member would deny nothing and say nothing.
-fn permission_rules(args: &Value) -> Result<Vec<PermissionRule>, String> {
+fn permission_rules(args: &Value, windows: bool) -> Result<Vec<PermissionRule>, String> {
     let refuse = |why: String| Err(crate::ffi::invalid_argument(why));
     let given = match args.get("rules") {
         None | Some(Value::Null) => return Ok(Vec::new()),
@@ -150,9 +151,11 @@ fn permission_rules(args: &Value) -> Result<Vec<PermissionRule>, String> {
         };
         let known = |name: &&String| ["paths", "operations", "mode"].contains(&name.as_str());
         if let Some(other) = members.keys().find(|name| !known(name)) {
-            return refuse(format!(
-                "rules[{n}] has no member '{other}': a rule has paths, operations and mode"
-            ));
+            return Err(refusal(unknown_option(
+                other,
+                &format!("rules[{n}]"),
+                Some(&["paths", "operations", "mode"]),
+            )));
         }
         let texts = |name: &str| match rule.get(name) {
             None | Some(Value::Null) => Ok(Vec::new()),
@@ -165,13 +168,137 @@ fn permission_rules(args: &Value) -> Result<Vec<PermissionRule>, String> {
         if operations.is_empty() {
             operations.push("*".to_string());
         }
+        let paths = texts("paths")?;
+        if paths.is_empty() {
+            return refuse(format!(
+                "rules[{n}].paths is empty: a rule names at least one pattern (`**` for every path)"
+            ));
+        }
+        // The patterns of a rule for commands alone are no paths.
+        if windows
+            && operations
+                .iter()
+                .any(|o| !o.eq_ignore_ascii_case("execute"))
+        {
+            if let Some(path) = paths.iter().find(|path| drive_relative_rule(path)) {
+                return refuse(format!(
+                    "rules[{n}].paths has '{path}', which is relative to the current folder of its drive: \
+                     give a full or a relative path"
+                ));
+            }
+        }
+        let mode = rule_mode(rule, "mode")?;
+        // Only the patterns of a rule for `execute` alone are no paths.
+        if operations
+            .iter()
+            .any(|o| !o.eq_ignore_ascii_case("execute"))
+        {
+            for path in &paths {
+                // Elsewhere than on Windows a denial written with `\` holds for the `/` form too.
+                let slashed = path.replace('\\', "/");
+                let denies = (mode == "allow") == split_negation(path, windows).0;
+                let why = unmatchable_rule(path, windows).or_else(|| {
+                    (!windows && denies)
+                        .then(|| unmatchable_rule(&slashed, false))
+                        .flatten()
+                });
+                if let Some(why) = why {
+                    return refuse(format!(
+                        "rules[{n}].paths has '{path}': {why}. For the text of a command name \
+                         `operations: [\"execute\"]`"
+                    ));
+                }
+            }
+        }
         rules.push(PermissionRule {
-            paths: texts("paths")?,
+            paths,
             operations,
-            mode: rule_mode(rule, "mode")?,
+            mode,
         });
     }
     Ok(rules)
+}
+
+/// The `rules` of `data_policy.create`, refused like those of `permissions.create`: a misspelled member or a pattern
+/// that is not text would leave the pattern at `*`, which matches every agent and tool.
+fn data_policy_rules(args: &Value) -> Result<Vec<RegisterAccessRule>, String> {
+    const MEMBERS: [&str; 4] = [
+        "agent_pattern",
+        "source_tool_pattern",
+        "target_tool_pattern",
+        "mode",
+    ];
+    let refuse = |why: String| Err(crate::ffi::invalid_argument(why));
+    let given = match args.get("rules") {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(rules)) => rules,
+        Some(_) => return refuse("rules must be an array of rules".into()),
+    };
+    let mut rules = Vec::with_capacity(given.len());
+    for (n, rule) in given.iter().enumerate() {
+        let Some(members) = rule.as_object() else {
+            return refuse(format!("rules[{n}] must be an object"));
+        };
+        if let Some(other) = members
+            .keys()
+            .find(|name| !MEMBERS.contains(&name.as_str()))
+        {
+            return Err(refusal(unknown_option(
+                other,
+                &format!("rules[{n}]"),
+                Some(&MEMBERS),
+            )));
+        }
+        let text = |name: &str| match rule.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(text)) => Ok(Some(text.clone())),
+            Some(_) => Err(crate::ffi::invalid_argument(format!(
+                "rules[{n}].{name} must be a string"
+            ))),
+        };
+        // "" matches no agent and no tool, and a deny rule with it would deny nothing.
+        let given = |name: &str| match text(name)? {
+            Some(pattern) if pattern.is_empty() => Err(crate::ffi::invalid_argument(format!(
+                "rules[{n}].{name} must not be empty"
+            ))),
+            pattern => Ok(pattern),
+        };
+        // Left out or null, a pattern is every name.
+        let pattern = |name: &str| Ok::<_, String>(given(name)?.unwrap_or_else(|| "*".to_string()));
+        rules.push(RegisterAccessRule {
+            agent_pattern: pattern("agent_pattern")?,
+            source_tool_pattern: pattern("source_tool_pattern")?,
+            target_tool_pattern: given("target_tool_pattern")?,
+            mode: super::overrides::choice(rule, "mode", &ACCESS_MODES)?
+                .unwrap_or("allow")
+                .to_string(),
+        });
+    }
+    Ok(rules)
+}
+
+/// The `known_secrets` of `security.masker.create`, read as those of a run are.
+fn known_secrets(args: &Value) -> Result<Vec<String>, String> {
+    crate::engine::request_members::known_secrets(args)
+        .map(Option::unwrap_or_default)
+        .map_err(crate::ffi::refused_member)
+}
+
+/// The data policy `policy_handle` names; `None` when the member is absent or null. A value that names no
+/// open data policy is refused: read as no policy, it would unmask a secret without the policy's check.
+fn named_policy<'a>(
+    args: &Value,
+    reg: &'a UniversalHandleRegistry,
+) -> Result<Option<dashmap::mapref::one::Ref<'a, String, NativeDataPlanePolicy>>, String> {
+    let Some(given) = args.get("policy_handle").filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    let policy = given
+        .as_str()
+        .and_then(|handle| reg.data_plane_policies.get(handle));
+    Ok(Some(policy.ok_or_else(|| {
+        crate::ffi::invalid_argument("Invalid data policy handle")
+    })?))
 }
 
 /// `security.masker.unmask_nested`; `ignore_policy` drops `policy_handle` (a host sanitizes instead).
@@ -195,7 +322,7 @@ pub(super) fn unmask_nested_value(
     let masker = reg
         .maskers
         .get(handle)
-        .ok_or("Invalid secret masker handle")?;
+        .ok_or_else(|| crate::ffi::invalid_argument("Invalid secret masker handle"))?;
     let value = args.get("value").cloned().unwrap_or(Value::Null);
     let principal = args
         .get("principal")
@@ -213,24 +340,25 @@ pub(super) fn unmask_nested_value(
         .get("fail_closed")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let policy = args
-        .get("policy_handle")
-        .filter(|_| !ignore_policy)
-        .and_then(Value::as_str)
-        .and_then(|handle| reg.data_plane_policies.get(handle));
+    let policy = match ignore_policy {
+        true => None,
+        false => named_policy(args, reg)?,
+    };
     let string_list = |key: &str| -> Result<Option<Vec<String>>, String> {
         match args.get(key) {
             None | Some(Value::Null) => Ok(None),
             Some(Value::Array(items)) => items
                 .iter()
                 .map(|item| {
-                    item.as_str()
-                        .map(str::to_string)
-                        .ok_or_else(|| format!("{key} must be an array of strings"))
+                    item.as_str().map(str::to_string).ok_or_else(|| {
+                        crate::ffi::invalid_type(format!("{key} must be an array of strings"))
+                    })
                 })
                 .collect::<Result<Vec<_>, _>>()
                 .map(Some),
-            Some(_) => Err(format!("{key} must be an array of strings")),
+            Some(_) => Err(crate::ffi::invalid_type(format!(
+                "{key} must be an array of strings"
+            ))),
         }
     };
     let secret_input_paths = string_list("secret_input_paths")?;
@@ -257,14 +385,19 @@ pub(super) fn unmask_nested_value(
 
 /// Paths (as in `opaque_paths`) of the strings of `unmasked` a host sanitizer must process: every
 /// string, except, with `skip_plain`, one whose input was a string without a `[SECRET:` token. Objects
-/// and arrays are followed only where the input had the same shape.
+/// and arrays are followed only where the input had the same shape. A value at one of `opaque` is
+/// returned unchanged, so it is not listed.
 pub(super) fn host_sanitize_paths(
     original: &Value,
     unmasked: &Value,
+    opaque: &[Vec<Value>],
     skip_plain: bool,
     segments: &mut Vec<Value>,
     out: &mut Vec<Value>,
 ) {
+    if opaque.iter().any(|path| path == segments) {
+        return;
+    }
     match (unmasked, original) {
         (Value::String(_), Value::String(text)) if skip_plain && !text.contains("[SECRET:") => {}
         (Value::String(_), _) => out.push(Value::Array(segments.clone())),
@@ -274,6 +407,7 @@ pub(super) fn host_sanitize_paths(
                 host_sanitize_paths(
                     input.get(key).unwrap_or(&Value::Null),
                     child,
+                    opaque,
                     skip_plain,
                     segments,
                     out,
@@ -284,7 +418,7 @@ pub(super) fn host_sanitize_paths(
         (Value::Array(items), Value::Array(input)) => {
             for (index, (child, before)) in items.iter().zip(input).enumerate() {
                 segments.push(json!(index));
-                host_sanitize_paths(before, child, skip_plain, segments, out);
+                host_sanitize_paths(before, child, opaque, skip_plain, segments, out);
                 segments.pop();
             }
         }
@@ -410,6 +544,36 @@ fn unmask_json_value(
     }
 }
 
+/// A text member of a masker registration; `None` when it is absent or null. A value of another type is refused: read
+/// as absent, it would lift the restriction it was meant to set.
+fn masker_text<'a>(args: &'a Value, key: &str) -> Result<Option<&'a str>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text)),
+        Some(_) => Err(crate::ffi::invalid_type(format!("{key} must be a string"))),
+    }
+}
+
+/// An allowlist of a secret capability. Omitted or null, it restricts nothing. Given, it must name what is allowed:
+/// the masker reads an empty list as no restriction, so an empty one is refused.
+fn capability_allowlist(args: &Value, key: &str) -> Result<Vec<String>, String> {
+    let not_strings = || crate::ffi::invalid_type(format!("{key} must be an array of strings"));
+    let entries = match args.get(key) {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(entries)) => entries,
+        Some(_) => return Err(not_strings()),
+    };
+    if entries.is_empty() {
+        return Err(crate::ffi::invalid_argument(format!(
+            "{key} must not be empty: omit it to allow any"
+        )));
+    }
+    entries
+        .iter()
+        .map(|entry| entry.as_str().map(str::to_owned).ok_or_else(not_strings))
+        .collect()
+}
+
 pub(super) fn dispatch(
     op: &str,
     args: &Value,
@@ -451,7 +615,7 @@ pub(super) fn dispatch(
     Some((|| match op {
         "permissions.create" => {
             let default_mode = &rule_mode(args, "default_mode")?;
-            let rules = permission_rules(args)?;
+            let rules = permission_rules(args, cfg!(windows))?;
             let id = next_handle("perm");
             reg.permissions.insert(
                 id.clone(),
@@ -465,7 +629,10 @@ pub(super) fn dispatch(
         }
         "permissions.check" => {
             let h = args.get("handle").and_then(|v| v.as_str()).unwrap_or("");
-            let pm = reg.permissions.get(h).ok_or("Invalid permissions handle")?;
+            let pm = reg
+                .permissions
+                .get(h)
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid permissions handle"))?;
             let op_name = args
                 .get("operation")
                 .and_then(|v| v.as_str())
@@ -477,21 +644,34 @@ pub(super) fn dispatch(
         // The decision `permissions.check_tool_call` takes for the same tool and path.
         "permissions.check_file_tool" => {
             let h = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            let pm = reg.permissions.get(h).ok_or("Invalid permissions handle")?;
+            let pm = reg
+                .permissions
+                .get(h)
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid permissions handle"))?;
             let tool_name = args.get("tool_name").and_then(Value::as_str).unwrap_or("");
             let path = args.get("path").and_then(Value::as_str).unwrap_or("");
             Ok(json!({"decision": pm.explain_tool(tool_name, path)}))
         }
         "permissions.check_tool_call" => {
             let h = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            let pm = reg.permissions.get(h).ok_or("Invalid permissions handle")?;
+            let pm = reg
+                .permissions
+                .get(h)
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid permissions handle"))?;
             let tool_name = args.get("tool_name").and_then(Value::as_str).unwrap_or("");
-            let payload = args
-                .get("input_payload")
-                .filter(|v| v.is_object())
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-            let (target, command) = tool_call_target(tool_name, &payload);
+            let payload = match args.get("input_payload") {
+                None | Some(Value::Null) => json!({}),
+                Some(payload) if payload.is_object() => payload.clone(),
+                // Read as no arguments, it would name no command or path for a rule to deny.
+                Some(_) => {
+                    return Err(crate::ffi::invalid_type(
+                        "input_payload must be an object (the tool call's arguments)",
+                    ))
+                }
+            };
+            let (target, command) = tool_call_target(tool_name, &payload).map_err(|name| {
+                crate::ffi::invalid_type(format!("input_payload {name} must be a string"))
+            })?;
             let target = target.as_str();
             let decision = if command {
                 let operation = file_tool_operation(tool_name).unwrap_or(tool_name);
@@ -517,7 +697,10 @@ pub(super) fn dispatch(
         "permissions.describe" => {
             // The manager as JSON, defaults applied: permissions.create accepts it unchanged.
             let h = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            let pm = reg.permissions.get(h).ok_or("Invalid permissions handle")?;
+            let pm = reg
+                .permissions
+                .get(h)
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid permissions handle"))?;
             let rules = pm
                 .rules
                 .iter()
@@ -531,53 +714,50 @@ pub(super) fn dispatch(
         }
         "data_policy.create" => {
             let default_mode = &rule_mode(args, "default_mode")?;
-            let rules = args
-                .get("rules")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .map(|rule| {
-                    Ok(RegisterAccessRule {
-                        agent_pattern: rule
-                            .get("agent_pattern")
-                            .and_then(Value::as_str)
-                            .unwrap_or("*")
-                            .to_string(),
-                        source_tool_pattern: rule
-                            .get("source_tool_pattern")
-                            .and_then(Value::as_str)
-                            .unwrap_or("*")
-                            .to_string(),
-                        target_tool_pattern: rule
-                            .get("target_tool_pattern")
-                            .and_then(Value::as_str)
-                            .map(str::to_owned),
-                        mode: super::overrides::choice(rule, "mode", &ACCESS_MODES)?
-                            .unwrap_or("allow")
-                            .to_string(),
+            const MEMBERS: [&str; 5] = [
+                "default_mode",
+                "rules",
+                "mask_secrets",
+                "mask_pii",
+                "custom_patterns",
+            ];
+            let unknown = args.as_object().and_then(|members| {
+                members
+                    .keys()
+                    .find(|name| !MEMBERS.contains(&name.as_str()))
+            });
+            if let Some(other) = unknown {
+                return Err(refusal(unknown_option(other, "", Some(&MEMBERS))));
+            }
+            let rules = data_policy_rules(args)?;
+            let flag = |name: &str| match args.get(name) {
+                None | Some(Value::Null) => Ok(false),
+                Some(Value::Bool(on)) => Ok(*on),
+                Some(_) => Err(crate::ffi::invalid_argument(format!(
+                    "{name} must be a boolean"
+                ))),
+            };
+            let mask_secrets = flag("mask_secrets")?;
+            let mask_pii = flag("mask_pii")?;
+            let custom_patterns = match args.get("custom_patterns") {
+                None | Some(Value::Null) => Vec::new(),
+                // A malformed pair is skipped, as the schema says.
+                Some(Value::Array(pairs)) => pairs
+                    .iter()
+                    .filter_map(|p| {
+                        Some((
+                            p.get(0)?.as_str()?.to_string(),
+                            p.get(1)?.as_str()?.to_string(),
+                        ))
                     })
-                })
-                .collect::<Result<Vec<_>, String>>()?;
-            let mask_secrets = args
-                .get("mask_secrets")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let mask_pii = args
-                .get("mask_pii")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let custom_patterns = args
-                .get("custom_patterns")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|p| {
-                    Some((
-                        p.get(0)?.as_str()?.to_string(),
-                        p.get(1)?.as_str()?.to_string(),
+                    .collect(),
+                Some(_) => {
+                    return Err(crate::ffi::invalid_argument(
+                        "custom_patterns must be an array of [pattern, replacement] pairs",
                     ))
-                })
-                .collect();
+                }
+            };
+            check_mask_patterns(&custom_patterns).map_err(crate::ffi::invalid_argument)?;
             let policy = NativeDataPlanePolicy::with_sanitization(
                 rules,
                 default_mode,
@@ -596,7 +776,7 @@ pub(super) fn dispatch(
             let policy = reg
                 .data_plane_policies
                 .get(handle)
-                .ok_or("Invalid data policy handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid data policy handle"))?;
             let rules = policy
                 .rules
                 .iter()
@@ -622,7 +802,7 @@ pub(super) fn dispatch(
             let policy = reg
                 .data_plane_policies
                 .get(handle)
-                .ok_or("Invalid data policy handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid data policy handle"))?;
             let agent = args
                 .get("agent_name")
                 .and_then(Value::as_str)
@@ -641,7 +821,9 @@ pub(super) fn dispatch(
             let payload = match args.get("payload") {
                 None | Some(Value::Null) => "",
                 Some(Value::String(payload)) => payload,
-                Some(_) => return Err("payload must be a string or null".into()),
+                Some(_) => {
+                    return Err(crate::ffi::invalid_type("payload must be a string or null"))
+                }
             };
             Ok(json!({"payload_length": payload.len()}))
         }
@@ -650,11 +832,13 @@ pub(super) fn dispatch(
             let policy = reg
                 .data_plane_policies
                 .get(handle)
-                .ok_or("Invalid data policy handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid data policy handle"))?;
             let payload = match args.get("payload") {
                 None | Some(Value::Null) => "",
                 Some(Value::String(payload)) => payload,
-                Some(_) => return Err("payload must be a string or null".into()),
+                Some(_) => {
+                    return Err(crate::ffi::invalid_type("payload must be a string or null"))
+                }
             };
             Ok(json!({"sanitized": policy.sanitize(payload)}))
         }
@@ -663,7 +847,7 @@ pub(super) fn dispatch(
             let policy = reg
                 .data_plane_policies
                 .get(handle)
-                .ok_or("Invalid data policy handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid data policy handle"))?;
             let value = args.get("value").cloned().unwrap_or(Value::Null);
             let opaque = parse_opaque_paths(args)?;
             Ok(
@@ -681,7 +865,11 @@ pub(super) fn dispatch(
             let action = match args.get("action").and_then(Value::as_str) {
                 Some("authorize") => crate::data_plane::PolicyCallbackAction::Authorize,
                 Some("sanitize") => crate::data_plane::PolicyCallbackAction::Sanitize,
-                _ => return Err("Policy callback action must be 'authorize' or 'sanitize'".into()),
+                _ => {
+                    return Err(crate::ffi::invalid_argument(
+                        "Policy callback action must be 'authorize' or 'sanitize'",
+                    ))
+                }
             };
             let result = args
                 .get("result")
@@ -690,14 +878,7 @@ pub(super) fn dispatch(
             Ok(serde_json::to_value(decision).unwrap_or_else(|_| json!({"allowed": false})))
         }
         "security.masker.create" => {
-            let secrets = args
-                .get("known_secrets")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect();
+            let secrets = known_secrets(args)?;
             let id = next_handle("masker");
             let session_id = args
                 .get("session_id")
@@ -712,7 +893,7 @@ pub(super) fn dispatch(
                 .get("default_ttl_secs")
                 .and_then(Value::as_f64)
                 .filter(|ttl| ttl.is_finite() && *ttl > 0.0)
-                .unwrap_or(3600.0);
+                .unwrap_or(f64::INFINITY);
             reg.maskers.insert(
                 id.clone(),
                 SecretMasker::with_session(secrets, &session_id, tenant_id, ttl),
@@ -724,9 +905,11 @@ pub(super) fn dispatch(
             let masker = reg
                 .maskers
                 .get(handle)
-                .ok_or("Invalid secret masker handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid secret masker handle"))?;
+            // 0: no token of this masker expires unless it was registered with a time
+            let ttl = Some(masker.default_ttl_secs).filter(|ttl| ttl.is_finite());
             Ok(
-                json!({"session_id": masker.session_id, "tenant_id": masker.tenant_id, "default_ttl_secs": masker.default_ttl_secs}),
+                json!({"session_id": masker.session_id, "tenant_id": masker.tenant_id, "default_ttl_secs": ttl.unwrap_or(0.0)}),
             )
         }
         "security.masker.has" => {
@@ -734,7 +917,7 @@ pub(super) fn dispatch(
             let masker = reg
                 .maskers
                 .get(handle)
-                .ok_or("Invalid secret masker handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid secret masker handle"))?;
             let token = args.get("token").and_then(Value::as_str).unwrap_or("");
             Ok(json!({"has_token": masker.has_token(token)}))
         }
@@ -743,7 +926,7 @@ pub(super) fn dispatch(
             let masker = reg
                 .maskers
                 .get(handle)
-                .ok_or("Invalid secret masker handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid secret masker handle"))?;
             let token = args.get("token").and_then(Value::as_str).unwrap_or("");
             Ok(json!({"valid": masker.is_valid_token(token)}))
         }
@@ -752,12 +935,9 @@ pub(super) fn dispatch(
             let masker = reg
                 .maskers
                 .get(handle)
-                .ok_or("Invalid secret masker handle")?;
-            let secret = args.get("secret").and_then(Value::as_str).unwrap_or("");
-            let provenance = args
-                .get("provenance")
-                .and_then(Value::as_str)
-                .unwrap_or("system");
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid secret masker handle"))?;
+            let secret = masker_text(args, "secret")?.unwrap_or("");
+            let provenance = masker_text(args, "provenance")?.unwrap_or("system");
             Ok(json!({"reference": masker.register_with_provenance(secret, provenance)}))
         }
         "security.masker.register_capability" => {
@@ -765,28 +945,20 @@ pub(super) fn dispatch(
             let masker = reg
                 .maskers
                 .get(handle)
-                .ok_or("Invalid secret masker handle")?;
-            let strings = |key: &str| {
-                args.get(key)
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect::<Vec<_>>()
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid secret masker handle"))?;
+            let secret = masker_text(args, "secret")?.unwrap_or("");
+            let provenance = masker_text(args, "provenance")?.unwrap_or("system");
+            let principal = masker_text(args, "calling_principal")?.unwrap_or("*");
+            let targets = capability_allowlist(args, "allowed_targets")?;
+            let paths = capability_allowlist(args, "allowed_argument_paths")?;
+            let ttl = match args.get("ttl_secs") {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(
+                    value
+                        .as_f64()
+                        .ok_or_else(|| crate::ffi::invalid_type("ttl_secs must be a number"))?,
+                ),
             };
-            let secret = args.get("secret").and_then(Value::as_str).unwrap_or("");
-            let provenance = args
-                .get("provenance")
-                .and_then(Value::as_str)
-                .unwrap_or("system");
-            let principal = args
-                .get("calling_principal")
-                .and_then(Value::as_str)
-                .unwrap_or("*");
-            let targets = strings("allowed_targets");
-            let paths = strings("allowed_argument_paths");
-            let ttl = args.get("ttl_secs").and_then(Value::as_f64);
             let reference =
                 masker.register_capability(secret, provenance, principal, targets, paths, ttl);
             Ok(json!({"reference": reference}))
@@ -796,7 +968,7 @@ pub(super) fn dispatch(
             let masker = reg
                 .maskers
                 .get(handle)
-                .ok_or("Invalid secret masker handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid secret masker handle"))?;
             let text = args.get("text").and_then(Value::as_str).unwrap_or("");
             let provenance = args
                 .get("provenance")
@@ -809,7 +981,7 @@ pub(super) fn dispatch(
             let masker = reg
                 .maskers
                 .get(handle)
-                .ok_or("Invalid secret masker handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid secret masker handle"))?;
             let text = args.get("text").and_then(Value::as_str).unwrap_or("");
             let principal = args
                 .get("principal")
@@ -819,10 +991,7 @@ pub(super) fn dispatch(
                 .get("target_tool")
                 .and_then(Value::as_str)
                 .unwrap_or("*");
-            let policy = args
-                .get("policy_handle")
-                .and_then(Value::as_str)
-                .and_then(|handle| reg.data_plane_policies.get(handle));
+            let policy = named_policy(args, reg)?;
             Ok(
                 json!({"text": masker.unmask_str_with_policy(text, principal, target, policy.as_deref())}),
             )
@@ -832,7 +1001,7 @@ pub(super) fn dispatch(
             let masker = reg
                 .maskers
                 .get(handle)
-                .ok_or("Invalid secret masker handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid secret masker handle"))?;
             let token = args.get("token").and_then(Value::as_str).unwrap_or("");
             let principal = args
                 .get("principal")
@@ -846,10 +1015,7 @@ pub(super) fn dispatch(
                 .get("argument_path")
                 .and_then(Value::as_str)
                 .unwrap_or("*");
-            let policy = args
-                .get("policy_handle")
-                .and_then(Value::as_str)
-                .and_then(|handle| reg.data_plane_policies.get(handle));
+            let policy = named_policy(args, reg)?;
             match masker.resolve_secret_reference(
                 &crate::permissions::SecretRef(token.to_string()),
                 &crate::permissions::Principal(principal.to_string()),
@@ -882,6 +1048,7 @@ pub(super) fn dispatch(
                 host_sanitize_paths(
                     args.get("value").unwrap_or(&Value::Null),
                     &value,
+                    &parse_opaque_paths(args)?,
                     args.get("skip_plain_policy_sanitization")
                         .and_then(Value::as_bool)
                         .unwrap_or(false),
@@ -896,7 +1063,7 @@ pub(super) fn dispatch(
             let masker = reg
                 .maskers
                 .get(handle)
-                .ok_or("Invalid secret masker handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid secret masker handle"))?;
             let token = args.get("token").and_then(Value::as_str).unwrap_or("");
             Ok(json!({"revoked": masker.revoke_token(token)}))
         }
@@ -913,6 +1080,17 @@ pub(super) fn dispatch(
             Ok(json!({"sanitized": sanitize_data_plane(payload, mask_secrets, mask_pii, &[])}))
         }
         "security.check_domain" => {
+            // Dropped, an unreadable entry would leave a shorter allow list, or an empty one that `default_allow` opens.
+            use super::request_walk::Kind;
+            crate::ffi::request_walk::readable(
+                args,
+                "security.check_domain",
+                &[
+                    ("url", Kind::Text),
+                    ("allowed_domains", Kind::Texts),
+                    ("default_allow", Kind::Flag),
+                ],
+            )?;
             let url = args.get("url").and_then(|v| v.as_str()).unwrap_or("");
             let allowed: Vec<String> = args
                 .get("allowed_domains")
@@ -936,44 +1114,57 @@ pub(super) fn dispatch(
 /// What a tool call acts on, read from its arguments as the tool itself reads them, and whether it is
 /// a command. A tool that runs a command is judged by the command whatever else the call carries;
 /// `grep`, `glob` and `ls` without a path act on the workspace, and `glob` on the folder its pattern
-/// names.
-fn tool_call_target(tool_name: &str, payload: &Value) -> (String, bool) {
-    use crate::caps::coding_tools::{
-        argument_code, argument_command, argument_path, argument_pattern,
+/// names. `Err` (its name): an argument the call is judged by is no string, and read as absent it
+/// would name nothing for a rule to deny. An argument that is not read for the tool is not looked at.
+fn tool_call_target(tool_name: &str, payload: &Value) -> Result<(String, bool), &'static str> {
+    use crate::caps::coding_tools::judged_argument;
+    use crate::data_plane::tool_arguments::{CODE_NAMES, COMMAND_NAMES, PATH_NAMES, PATTERN_NAMES};
+    let read = |names| judged_argument(payload, names);
+    let path = || -> Result<Option<String>, &'static str> {
+        Ok(read(PATH_NAMES)?.filter(|path| !path.is_empty()))
     };
-    let path = argument_path(payload).filter(|path| !path.is_empty());
-    match file_tool_operation(tool_name) {
+    Ok(match file_tool_operation(tool_name) {
         Some("execute") => {
-            let command = argument_command(payload).or_else(|| argument_code(payload));
+            let command = match read(COMMAND_NAMES)? {
+                Some(command) => Some(command),
+                None => read(CODE_NAMES)?,
+            };
             (command.unwrap_or_default(), true)
         }
         Some(_) => {
-            let base = path.unwrap_or_else(|| ".".to_string());
-            let folder = match tool_name.eq_ignore_ascii_case("glob") {
-                true => glob_folder(&argument_pattern(payload).unwrap_or_default()),
-                false => String::new(),
-            };
-            if folder.is_empty() {
-                (base, false)
-            } else if base == "." || std::path::Path::new(&folder).is_absolute() {
-                (folder, false)
-            } else {
-                (format!("{base}/{folder}"), false)
+            let base = path()?.unwrap_or_else(|| ".".to_string());
+            match tool_name.eq_ignore_ascii_case("glob") {
+                // As the tool splits its pattern.
+                true => {
+                    let pattern = read(PATTERN_NAMES)?.unwrap_or_default();
+                    (split_glob(&pattern).judged(&base), false)
+                }
+                false => (base, false),
             }
         }
-        None => match path {
+        None => match path()? {
             Some(path) => (path, false),
-            None => match argument_command(payload) {
+            None => match read(COMMAND_NAMES)? {
                 Some(command) => (command, true),
                 None => (String::new(), false),
             },
         },
-    }
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::dispatch;
+
+    #[test]
+    fn a_rule_relative_to_a_drive_is_refused_on_windows() {
+        let rules = |operations: &str| serde_json::json!({"rules":[{"paths":["C:secret"],"operations":[operations],"mode":"deny"}]});
+        let error = super::permission_rules(&rules("read"), true).unwrap_err();
+        assert!(error.contains("give a full or a relative path"), "{error}");
+        assert!(super::permission_rules(&rules("*"), true).is_err());
+        assert!(super::permission_rules(&rules("execute"), true).is_ok());
+        assert!(super::permission_rules(&rules("read"), false).is_ok());
+    }
     use crate::ffi::handles::UniversalHandleRegistry;
     use serde_json::{json, Value};
 
@@ -986,7 +1177,10 @@ mod tests {
             dispatch("permissions.create", &payload, &registry).unwrap()
         };
         for (rules, names) in [
-            (json!([{"path": "secret/**", "mode": "deny"}]), "'path'"),
+            (
+                json!([{"path": "secret/**", "mode": "deny"}]),
+                "unknown option 'path'; options are [mode, operations, paths]",
+            ),
             (json!([{"paths": "secret/**", "mode": "deny"}]), "paths"),
             (json!([{"paths": ["a", 1], "mode": "deny"}]), "paths"),
             (
@@ -996,12 +1190,65 @@ mod tests {
             (json!([{"paths": ["a"]}, "secret/**"]), "rules[1]"),
             (json!({"paths": ["a"]}), "rules"),
         ] {
-            let refused = create(rules).unwrap_err();
-            assert!(refused.contains(names), "{refused}");
-            assert!(refused.contains("INVALID_ARGUMENT"), "{refused}");
+            let refused = crate::ffi::agent_run_error_envelope(create(rules).unwrap_err());
+            assert_eq!(refused["code"], "invalid_argument", "{refused}");
+            let message = refused["error"].as_str().unwrap();
+            if names.starts_with("unknown option ") {
+                assert_eq!(message, names, "{refused}");
+            } else {
+                assert!(message.contains(names), "{refused}");
+            }
         }
         create(json!([{"paths": ["a"], "operations": null, "mode": ""}])).unwrap();
         create(Value::Null).unwrap();
+    }
+
+    /// A rule that could never match would deny nothing without a word.
+    #[test]
+    fn a_rule_that_can_match_nothing_is_refused() {
+        let registry = UniversalHandleRegistry::default();
+        let create = |rule: Value| {
+            let payload = json!({"default_mode": "allow", "rules": [rule]});
+            dispatch("permissions.create", &payload, &registry).unwrap()
+        };
+        for mode in ["deny", "allow"] {
+            for rule in [
+                json!({"operations": ["write"], "mode": mode}),
+                json!({"paths": [], "mode": mode}),
+                json!({"paths": ["../x/**"], "operations": ["read"], "mode": mode}),
+                json!({"paths": ["a/*/../b"], "operations": ["write"], "mode": mode}),
+            ] {
+                let refused = create(rule).unwrap_err();
+                assert!(refused.contains("INVALID_ARGUMENT"), "{refused}");
+                assert!(refused.contains("rules[0].paths"), "{refused}");
+            }
+        }
+        // A rule for every operation is one for paths too.
+        for rule in [
+            json!({"paths": ["../shared/**"], "mode": "deny"}),
+            json!({"paths": ["a/*/../b"], "operations": ["*"], "mode": "deny"}),
+            json!({"paths": ["../x *"], "operations": ["execute", "read"], "mode": "deny"}),
+        ] {
+            let refused = create(rule).unwrap_err();
+            assert!(refused.contains(r#"["execute"]"#), "{refused}");
+        }
+        // Only a rule for commands alone is not read as a path.
+        create(json!({"paths": ["../x *"], "operations": ["execute"], "mode": "deny"})).unwrap();
+    }
+
+    /// Elsewhere than on Windows a denial written with `\` has a second reading, which must be one a path can
+    /// match, as the whole rule must on Windows.
+    #[test]
+    fn a_backslash_denial_whose_other_reading_matches_nothing_is_refused() {
+        let rules = |path: &str, mode: &str| json!({"rules": [{"paths": [path], "operations": ["read"], "mode": mode}]});
+        for windows in [false, true] {
+            assert!(super::permission_rules(&rules(r"..\secret\**", "deny"), windows).is_err());
+            assert!(super::permission_rules(&rules(r"!..\secret\**", "allow"), windows).is_err());
+        }
+        // Elsewhere than on Windows `.\!` is part of a name, so this denies, and its `/` reading is `../secret`.
+        assert!(super::permission_rules(&rules(r".\!..\secret\**", "deny"), false).is_err());
+        // An allowance holds for the name only, which a file can have.
+        assert!(super::permission_rules(&rules(r"..\secret\**", "allow"), false).is_ok());
     }
 
     /// Each built-in tool is checked as the operation it performs, whatever spelling of its path the
@@ -1159,6 +1406,112 @@ mod tests {
         assert_eq!(check(&named, "other", json!({}))["allowed"], false);
     }
 
+    /// An argument the call is judged by must be a string: a deny rule is not passed by sending a number.
+    #[test]
+    fn check_tool_call_refuses_an_argument_it_judges_by_that_is_no_string() {
+        let registry = UniversalHandleRegistry::default();
+        let manager = dispatch("permissions.create", &json!({}), &registry)
+            .unwrap()
+            .unwrap();
+        for (tool, input, name) in [
+            ("bash", json!({"command": ["rm"]}), "command"),
+            ("bash", json!({"cmd": 5}), "command"),
+            ("eval_code", json!({"code": 404}), "code"),
+            ("read", json!({"path": 5}), "path"),
+            ("write", json!({"file_path": ["a"]}), "path"),
+            ("glob", json!({"pattern": 5}), "pattern"),
+            ("glob", json!({"path": 5, "pattern": "*"}), "path"),
+            ("set_status", json!({"path": 5}), "path"),
+            ("set_status", json!({"command": ["rm"]}), "command"),
+        ] {
+            let error = dispatch(
+                "permissions.check_tool_call",
+                &json!({"handle": manager["handle"], "tool_name": tool, "input_payload": input}),
+                &registry,
+            )
+            .unwrap()
+            .unwrap_err();
+            let expected = format!("input_payload {name} must be a string");
+            assert!(error.contains(&expected), "{tool} {input}: {error}");
+        }
+    }
+
+    /// An argument that names nothing a rule could deny for the tool is the tool's own.
+    #[test]
+    fn check_tool_call_decides_whatever_an_argument_it_does_not_judge_by_holds() {
+        let registry = UniversalHandleRegistry::default();
+        let manager = dispatch("permissions.create", &json!({}), &registry)
+            .unwrap()
+            .unwrap();
+        for (tool, input) in [
+            ("set_status", json!({"code": 404})),
+            ("search", json!({"query": ["a", "b"]})),
+            ("set_status", json!({"path": "a", "command": 5})),
+            ("read", json!({"command": ["rm"], "pattern": 5})),
+            ("grep", json!({"pattern": 5, "code": 5})),
+            ("bash", json!({"command": "ls", "code": 5, "path": 5})),
+        ] {
+            let answer = dispatch(
+                "permissions.check_tool_call",
+                &json!({"handle": manager["handle"], "tool_name": tool, "input_payload": input}),
+                &registry,
+            )
+            .unwrap();
+            assert!(answer.is_ok(), "{tool} {input}: {answer:?}");
+        }
+    }
+
+    #[test]
+    fn check_tool_call_refuses_arguments_that_are_not_an_object() {
+        let registry = UniversalHandleRegistry::default();
+        let run = |op: &str, args: Value| dispatch(op, &args, &registry).unwrap();
+        let rules = json!([{"paths": ["rm *"], "operations": ["execute"], "mode": "deny"}]);
+        let handle = run("permissions.create", json!({"rules": rules})).unwrap()["handle"].clone();
+        let check = |input: Value| {
+            let args = json!({"handle": handle, "tool_name": "bash", "input_payload": input});
+            run("permissions.check_tool_call", args)
+        };
+        assert_eq!(check(json!({"command": "rm x"})).unwrap()["allowed"], false);
+        for input in [
+            json!("{\"command\": \"rm x\"}"),
+            json!([{"command": "rm x"}]),
+            json!(1),
+            json!(true),
+        ] {
+            let refused = check(input.clone()).expect_err(&input.to_string());
+            assert!(refused.contains("input_payload"), "{refused}");
+            assert!(refused.contains("invalid_type"), "{refused}");
+        }
+        check(Value::Null).unwrap();
+        let args = json!({"handle": handle, "tool_name": "bash"});
+        run("permissions.check_tool_call", args).unwrap();
+    }
+
+    /// A secret that was dropped would not be masked, and nothing would say so.
+    #[test]
+    fn a_known_secret_that_is_not_text_is_refused_without_showing_it() {
+        let registry = UniversalHandleRegistry::default();
+        let create = |secrets: Value| {
+            let args = json!({"known_secrets": secrets});
+            dispatch("security.masker.create", &args, &registry).unwrap()
+        };
+        for (secrets, names) in [
+            (json!("hunter2hunter2"), "known_secrets"),
+            (json!({"key": "hunter2hunter2"}), "known_secrets"),
+            (json!(["fine", 424242424242u64]), "known_secrets[1]"),
+            (json!([["hunter2hunter2"]]), "known_secrets[0]"),
+            (json!([null]), "known_secrets[0]"),
+        ] {
+            let refused = create(secrets.clone()).expect_err(&secrets.to_string());
+            assert!(refused.contains(names), "{refused}");
+            assert!(refused.contains("invalid_type"), "{refused}");
+            assert!(!refused.contains("hunter2"), "{refused}");
+            assert!(!refused.contains("424242"), "{refused}");
+        }
+        create(Value::Null).unwrap();
+        create(json!([])).unwrap();
+    }
+
     #[test]
     fn permission_and_data_policy_operations_keep_handle_lifecycle() {
         let registry = UniversalHandleRegistry::default();
@@ -1203,6 +1556,20 @@ mod tests {
         .expect("data policy operation")
         .expect("sanitize payload");
         assert_ne!(sanitized["sanitized"], "api_key=abcdefghijklmnop1234");
+    }
+
+    #[test]
+    fn a_data_policy_with_an_invalid_mask_pattern_is_refused() {
+        let registry = UniversalHandleRegistry::default();
+        let refused = dispatch(
+            "data_policy.create",
+            &json!({"custom_patterns": [["customer-(", "<customer>"]]}),
+            &registry,
+        )
+        .expect("data policy operation")
+        .unwrap_err();
+        assert!(refused.contains("customer-("), "{refused}");
+        assert!(registry.data_plane_policies.is_empty());
     }
 
     #[test]
@@ -1347,9 +1714,9 @@ mod tests {
     fn secret_masker_default_ttl_and_invalid_values_are_normalized_in_rust() {
         let registry = UniversalHandleRegistry::default();
         for (ttl, expected) in [
-            (None, 3600.0),
-            (Some(-1.0), 3600.0),
-            (Some(0.0), 3600.0),
+            (None, 0.0),
+            (Some(-1.0), 0.0),
+            (Some(0.0), 0.0),
             (Some(30.0), 30.0),
         ] {
             let mut args = serde_json::Map::new();
@@ -1547,6 +1914,119 @@ mod tests {
         );
     }
 
+    /// A policy that is named and not found must not count as no policy.
+    /// A rule or policy member that could not be read would leave the policy allowing more than was written.
+    #[test]
+    fn a_data_policy_that_cannot_be_read_is_refused() {
+        let registry = UniversalHandleRegistry::default();
+        let create = |args: Value| dispatch("data_policy.create", &args, &registry).unwrap();
+        for (args, names) in [
+            (
+                json!({"rules": [{"agent": "a", "mode": "deny"}]}),
+                "unknown option 'agent'; options are [agent_pattern, mode, source_tool_pattern, target_tool_pattern]",
+            ),
+            (json!({"rules": [{"agent_pattern": 1}]}), "agent_pattern"),
+            (
+                json!({"rules": [{"source_tool_pattern": ["a"]}]}),
+                "source_tool_pattern",
+            ),
+            (
+                json!({"rules": [{"target_tool_pattern": false}]}),
+                "target_tool_pattern",
+            ),
+            (json!({"rules": [{"agent_pattern": "", "mode": "deny"}]}), "rules[0].agent_pattern must not be empty"),
+            (json!({"rules": [{"source_tool_pattern": "", "mode": "deny"}]}), "rules[0].source_tool_pattern must not be empty"),
+            (json!({"rules": [{}, {"target_tool_pattern": "", "mode": "deny"}]}), "rules[1].target_tool_pattern must not be empty"),
+            (json!({"rules": [{}, "deny"]}), "rules[1]"),
+            (json!({"rules": {"mode": "deny"}}), "rules"),
+            (
+                json!({"rule": [], "default_mode": "deny"}),
+                "unknown option 'rule'; options are [custom_patterns, default_mode, mask_pii, mask_secrets, rules]",
+            ),
+            (json!({"mask_secrets": "true"}), "mask_secrets"),
+            (json!({"mask_pii": 1}), "mask_pii"),
+            (json!({"custom_patterns": {"a": "b"}}), "custom_patterns"),
+        ] {
+            let refused = crate::ffi::agent_run_error_envelope(create(args.clone()).expect_err(&args.to_string()));
+            assert_eq!(refused["code"], "invalid_argument", "{refused}");
+            let message = refused["error"].as_str().unwrap();
+            if names.starts_with("unknown option ") {
+                assert_eq!(message, names, "{refused}");
+            } else {
+                assert!(message.contains(names), "{refused}");
+            }
+        }
+        // Unset is null or absent; what `data_policy.describe` answers is taken back.
+        let made = create(json!({
+            "rules": [{"agent_pattern": null, "target_tool_pattern": null, "mode": "deny"}],
+            "mask_secrets": null, "mask_pii": null, "custom_patterns": null
+        }))
+        .unwrap();
+        let described = dispatch(
+            "data_policy.describe",
+            &json!({"handle": made["handle"]}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(described["rules"][0]["agent_pattern"], "*");
+        create(described).unwrap();
+    }
+
+    #[test]
+    fn a_policy_handle_that_names_no_policy_unmasks_nothing() {
+        let registry = UniversalHandleRegistry::default();
+        let run = |op: &str, args: Value| dispatch(op, &args, &registry).unwrap();
+        let masker = run("security.masker.create", json!({})).unwrap()["handle"].clone();
+        let token = run(
+            "security.masker.register",
+            json!({"handle": masker, "secret": "hidden-value"}),
+        )
+        .unwrap()["reference"]
+            .clone();
+        let closed = run("data_policy.create", json!({})).unwrap()["handle"].clone();
+        super::super::handles::close_registered_handle(&registry, closed.as_str().unwrap())
+            .unwrap();
+        let calls = [
+            ("security.masker.unmask", json!({"text": token})),
+            ("security.masker.resolve", json!({"token": token})),
+            ("security.masker.unmask_nested", json!({"value": [token]})),
+            ("security.masker.unmask_nested", json!({"value": "plain"})),
+            (
+                "security.masker.unmask_nested_host",
+                json!({"value": [token]}),
+            ),
+        ];
+        for (op, mut args) in calls {
+            args["handle"] = masker.clone();
+            for bad in [
+                closed.clone(),
+                json!("policy_none"),
+                masker.clone(),
+                json!(""),
+                json!(7),
+            ] {
+                args["policy_handle"] = bad.clone();
+                let refused = run(op, args.clone());
+                let refused = refused.expect_err(&format!("{op} took {bad}"));
+                assert_eq!(
+                    refused,
+                    crate::ffi::invalid_argument("Invalid data policy handle"),
+                    "{op} {bad}"
+                );
+            }
+            args["policy_handle"] = Value::Null;
+            run(op, args).unwrap();
+        }
+        // A host sanitizer stands in for the policy: the handle is not read.
+        let host = run(
+            "security.masker.unmask_nested_host",
+            json!({"handle": masker, "value": [token], "host_sanitize": true, "policy_handle": "policy_none"}),
+        )
+        .unwrap();
+        assert_eq!(host["value"][0], "hidden-value");
+    }
+
     #[test]
     fn callback_decision_normalization_is_shared_through_the_abi_dispatcher() {
         let registry = UniversalHandleRegistry::default();
@@ -1609,6 +2089,66 @@ mod tests {
         .unwrap()
         .is_err());
     }
+
+    #[test]
+    fn a_masker_registration_with_a_wrong_member_is_refused_and_never_widens_the_secret() {
+        let registry = UniversalHandleRegistry::default();
+        let created = dispatch(
+            "security.masker.create",
+            &json!({"known_secrets": []}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        let handle = created["handle"].as_str().unwrap();
+        let call = |op: &str, member: &str, value: Value| {
+            let mut args = json!({"handle": handle, "secret": "guarded-secret-value"});
+            args[member] = value;
+            dispatch(op, &args, &registry).expect("masker operation")
+        };
+
+        for member in ["allowed_targets", "allowed_argument_paths"] {
+            for (value, code) in [
+                (json!([1]), "invalid_type"),
+                (json!(["payments.charge", null]), "invalid_type"),
+                (json!("payments.charge"), "invalid_type"),
+                (json!({}), "invalid_type"),
+                (json!([]), "invalid_argument"),
+            ] {
+                let refused = call("security.masker.register_capability", member, value.clone())
+                    .expect_err(&format!("{member}: {value} was accepted"));
+                let prefix = match code {
+                    "invalid_argument" => crate::ffi::invalid_argument(""),
+                    code => crate::ffi::coded_error(code, ""),
+                };
+                assert!(refused.starts_with(&prefix), "{member}: {value}: {refused}");
+            }
+            // Null is the same as omitted: any target, any argument.
+            call("security.masker.register_capability", member, Value::Null).unwrap();
+        }
+        for (member, value) in [
+            ("secret", json!(7)),
+            ("secret", json!(["x"])),
+            ("provenance", json!(7)),
+            ("calling_principal", json!(["worker"])),
+            ("ttl_secs", json!("30")),
+        ] {
+            let refused = call("security.masker.register_capability", member, value.clone())
+                .expect_err(&format!("{member}: {value} was accepted"));
+            assert!(
+                refused.starts_with("ISH_ERROR_CODE:invalid_type:"),
+                "{member}: {refused}"
+            );
+        }
+        for (member, value) in [("secret", json!(7)), ("provenance", json!(false))] {
+            let refused = call("security.masker.register", member, value.clone())
+                .expect_err(&format!("{member}: {value} was accepted"));
+            assert!(
+                refused.starts_with("ISH_ERROR_CODE:invalid_type:"),
+                "{member}: {refused}"
+            );
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1621,10 +2161,10 @@ mod unmask_nested_host_tests {
         let original = json!({"a": "plain", "b": "[SECRET:x]", "c": [1, "y"], "d": {"e": "z"}});
         let unmasked = json!({"a": "plain", "b": "secret", "c": [1, "y"], "d": {"e": "z"}});
         let mut paths = Vec::new();
-        host_sanitize_paths(&original, &unmasked, true, &mut Vec::new(), &mut paths);
+        host_sanitize_paths(&original, &unmasked, &[], true, &mut Vec::new(), &mut paths);
         assert_eq!(paths, vec![json!(["b"])]);
         let mut all = Vec::new();
-        host_sanitize_paths(&original, &unmasked, false, &mut Vec::new(), &mut all);
+        host_sanitize_paths(&original, &unmasked, &[], false, &mut Vec::new(), &mut all);
         assert_eq!(
             all,
             vec![
@@ -1635,7 +2175,25 @@ mod unmask_nested_host_tests {
             ]
         );
         let mut root = Vec::new();
-        host_sanitize_paths(&json!("s"), &json!("s"), false, &mut Vec::new(), &mut root);
+        host_sanitize_paths(
+            &json!("s"),
+            &json!("s"),
+            &[],
+            false,
+            &mut Vec::new(),
+            &mut root,
+        );
         assert_eq!(root, vec![json!([])]);
+    }
+
+    #[test]
+    fn a_value_at_an_opaque_path_is_not_the_host_sanitizers() {
+        let value = json!({"kept": "a", "shown": "b", "list": ["c", {"d": "e"}]});
+        let opaque = [vec![json!("kept")], vec![json!("list"), json!(1)]];
+        let mut paths = Vec::new();
+        host_sanitize_paths(&value, &value, &opaque, false, &mut Vec::new(), &mut paths);
+        assert_eq!(paths.len(), 2, "{paths:?}");
+        assert!(paths.contains(&json!(["list", 0])), "{paths:?}");
+        assert!(paths.contains(&json!(["shown"])), "{paths:?}");
     }
 }

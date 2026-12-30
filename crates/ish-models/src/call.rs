@@ -15,7 +15,7 @@ pub enum CallKind {
     Summary,
 }
 
-/// Values the loop computes per request (plan A.1, A.4, A.8).
+/// Values the loop computes per request.
 #[derive(Debug, Clone)]
 pub struct ModelCallOptions {
     pub kind: CallKind,
@@ -246,7 +246,7 @@ pub(crate) fn add_billed_attempts(response: &mut ModelResponse, attempts: &[Atte
     }
 }
 
-/// What the loop reads about a model before it computes a request (plan A.4, A.8, G).
+/// What the loop reads about a model before it computes a request.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ResolvedLimits {
     /// W: the context window, from the caller's configuration, else the model-limits table.
@@ -265,4 +265,7 @@ pub struct ResolvedLimits {
     pub images: bool,
     /// The effort string reaches the provider on every call, summary calls included.
     pub reasoning_effort: Option<String>,
+    /// b: the most thinking tokens a summary call adds to its text budget, at most 4,096. The loop plans with
+    /// it and the request is sent with it.
+    pub summary_thinking_budget: u32,
 }

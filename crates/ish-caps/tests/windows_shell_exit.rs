@@ -3,6 +3,9 @@
 //! which gives both.) And the end of a supervisor whose accept loop has to be woken for it.
 #![cfg(windows)]
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_caps::jobs::{procid, CallOutcome, CallRequest, JobController, JobsConfig};
 use std::time::Duration;
 

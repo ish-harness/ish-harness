@@ -166,7 +166,7 @@ def constructors(name: str, comps: list[tuple[str, str, str, str | None]], posit
             continue
         if answered and n in answered:
             out += (f"{indent}/** The {n} Rust's answer holds when it makes the handle (the effective value, whatever this member was set to). */\n{mark}{indent}public {t} {getter(n)}() {{\n"
-                    f"{indent}  cell.id();\n{indent}  JsonNode data = created;\n{indent}  return data == null ? null : {answered[n]};\n{indent}}}\n\n")
+                    f"{indent}  return {answered[n]};\n{indent}}}\n\n")
             continue
         out += f"{indent}/** The {n} member (null when not set). */\n{mark}{indent}public {t} {getter(n)}() {{\n{indent}  return {n};\n{indent}}}\n\n"
     if value_semantics:

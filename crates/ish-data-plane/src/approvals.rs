@@ -1,4 +1,4 @@
-use crate::types::{ChatMessage, ToolCall};
+use crate::types::{object_arguments, ChatMessage, ToolCall};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -119,6 +119,14 @@ where
     Ok(Vec::new())
 }
 
+/// Whether a snapshot in this `status` may be resumed.
+pub fn is_resumable_status(status: &str) -> bool {
+    matches!(
+        status,
+        "pending_approval" | "pending_async_job" | "pending_event" | "resumed"
+    )
+}
+
 /// Build the portable plan for continuing an agent run paused for human
 /// approval. Rust validates the persisted state and owns denial, action
 /// identity, and replay-key semantics; the host binding invokes language-native
@@ -137,16 +145,15 @@ pub fn plan_agent_resume(
         .get("status")
         .and_then(Value::as_str)
         .ok_or_else(|| format!("Approval snapshot '{snapshot_id}' is missing status"))?;
-    if !matches!(
-        status,
-        "pending_approval" | "pending_async_job" | "pending_event" | "resumed"
-    ) {
+    if !is_resumable_status(status) {
         return Err(format!(
             "Approval snapshot '{snapshot_id}' is '{status}', not resumable"
         ));
     }
 
     let mut history: Vec<ChatMessage> = snapshot_array(snapshot, "history_json", "history")?;
+    // (a snapshot of an earlier version may hold text; the pending actions are refused below, never rewritten)
+    object_arguments(&mut history);
     let pending: Vec<ToolCall> =
         snapshot_array(snapshot, "pending_actions_json", "pending_actions")?;
     if pending.is_empty() {
@@ -207,15 +214,24 @@ pub fn plan_agent_resume(
         actions.clear();
     }
 
-    let data_handles: Option<Vec<String>> = snapshot
-        .get("data_handles")
-        .and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok())
-        .or_else(|| {
-            snapshot
-                .get("data_handles_json")
-                .and_then(Value::as_str)
-                .and_then(|s| serde_json::from_str::<Vec<String>>(s).ok())
-        });
+    // Handles that cannot be read are refused: a run resumed without them would not see the data it was given.
+    let handles = |member: &str, value: Result<Vec<String>, serde_json::Error>| {
+        value.map_err(|error| format!("Invalid approval snapshot '{member}': {error}"))
+    };
+    let given = |member: &str| snapshot.get(member).filter(|value| !value.is_null());
+    let data_handles = match (given("data_handles"), given("data_handles_json")) {
+        (Some(list), _) => Some(handles(
+            "data_handles",
+            serde_json::from_value(list.clone()),
+        )?),
+        (None, Some(Value::String(text))) => {
+            Some(handles("data_handles_json", serde_json::from_str(text))?)
+        }
+        (None, Some(_)) => {
+            return Err("Invalid approval snapshot 'data_handles_json': it is not a string".into())
+        }
+        (None, None) => None,
+    };
 
     let spent = match snapshot.get("spent_json").and_then(Value::as_str) {
         None => None,
@@ -276,6 +292,27 @@ mod tests {
             "history_json": r#"[{"role":"user","content":[{"type":"text","text":"do it"}]}]"#,
             "pending_actions_json": r#"[{"id":"call_1","name":"write_file","arguments":{"path":"x"}}]"#
         })
+    }
+
+    #[test]
+    fn data_handles_that_cannot_be_read_are_refused() {
+        for (member, value) in [
+            ("data_handles", json!("$DATA:a")),
+            ("data_handles", json!(["$DATA:a", 2])),
+            ("data_handles_json", json!("not json")),
+            ("data_handles_json", json!(["$DATA:a"])),
+        ] {
+            let mut suspended = snapshot("pending_approval");
+            suspended[member] = value;
+            let error = plan_agent_resume(&suspended, true, None).unwrap_err();
+            assert!(error.contains(member), "{error}");
+        }
+        let mut none = snapshot("pending_approval");
+        none["data_handles"] = json!(null);
+        assert_eq!(
+            plan_agent_resume(&none, true, None).unwrap().data_handles,
+            None
+        );
     }
 
     #[test]

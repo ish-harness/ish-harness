@@ -6,9 +6,13 @@ pub fn provider_reported_cost(
     body: Option<&Value>,
     headers: &HeaderMap,
 ) -> Result<Option<f64>, ModelError> {
+    // the Responses protocol nests its `usage` in `response`
     let json_cost = body
-        .and_then(|value| value.pointer("/usage/cost"))
-        .filter(|value| !value.is_null())
+        .and_then(|value| {
+            ["/usage/cost", "/response/usage/cost"]
+                .iter()
+                .find_map(|pointer| value.pointer(pointer).filter(|value| !value.is_null()))
+        })
         .map(|value| {
             value
                 .as_f64()

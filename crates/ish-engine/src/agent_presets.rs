@@ -38,12 +38,14 @@ pub fn apply_agent_preset(options: &mut Value) -> Result<(), String> {
         .as_object_mut()
         .ok_or_else(|| "Agent preset options must be a JSON object".to_string())?;
     object.insert("compaction".into(), Value::Bool(true));
-    let max_turns = object
-        .get("max_turns")
-        .and_then(Value::as_u64)
-        .unwrap_or(20)
-        .min(10);
-    object.insert("max_turns".into(), Value::from(max_turns));
+    // A value that is no turn count is left for the run to refuse.
+    let max_turns = match object.get("max_turns") {
+        None | Some(Value::Null) => Some(20),
+        Some(value) => value.as_u64(),
+    };
+    if let Some(max_turns) = max_turns {
+        object.insert("max_turns".into(), Value::from(max_turns.min(10)));
+    }
     Ok(())
 }
 
@@ -85,7 +87,7 @@ mod tests {
         assert!(apply_agent_preset(&mut json!({"preset": 3})).is_err());
         assert!(apply_agent_preset(&mut json!({"preset": null})).is_ok());
         let config = crate::config::RunnerConfig::from_json(r#"{"preset":"future"}"#);
-        assert!(config.guardrail_config_error.is_some());
+        assert!(config.request_config_error.is_some());
     }
 
     #[test]

@@ -584,7 +584,7 @@ async fn rows_a_delete_could_not_remove_are_removed_later() {
     let db = dir.path().join("sessions.db");
     let host = host_at(&db);
     let session = host.start_session(SessionOptions::default()).await.unwrap();
-    session.emit("plan", json!({"entries": []}));
+    session.emit_made_up("plan", json!({"entries": []}));
     let id = session.id().to_string();
     let folder = stored_beside(&db, &id);
     let lock = locked_rows(&host, &db);
@@ -741,5 +741,35 @@ async fn a_delete_waits_while_the_host_finishes_the_same_delete() {
     let gone = deleting.await.unwrap().unwrap_err();
     assert_eq!(gone.code, UiErrorCode::SessionNotFound, "{gone:?}");
     assert!(store.unfinished_deletes().unwrap().is_empty());
+    // the thread that finished lets go of the lock before it gives back its count
+    for _ in 0..1_000 {
+        if users() == 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
     assert_eq!(users(), 0);
+}
+
+/// A claim for an unfinished delete is given back also when the finishing never runs (its thread
+/// cannot be spawned), and when looking at the others fails after it was made.
+#[tokio::test]
+async fn a_claim_for_an_unfinished_delete_is_given_back_on_every_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let host = host_at(&db);
+    let store = host.store();
+    store.create_session("a", &Default::default()).unwrap();
+    store.execute_batch("UPDATE ui_sessions SET closed_reason='deleted' WHERE id='a'");
+    let claimed = host.inner.unfinished(None).unwrap();
+    assert!(store.holder("a").unwrap().is_some());
+    drop(claimed);
+    assert_eq!(store.holder("a").unwrap(), None);
+    // the holder of the next one cannot be read
+    store.execute_batch(
+        "INSERT INTO ui_session_owners(session_id, host, pid, start_token, claimed_ms) \
+         VALUES ('b', 'h', 'no number', NULL, 0)",
+    );
+    assert!(host.inner.unfinished(None).is_err());
+    assert_eq!(store.holder("a").unwrap(), None);
 }

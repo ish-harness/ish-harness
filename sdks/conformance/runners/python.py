@@ -2883,6 +2883,7 @@ def run_case():
         "metrics_interceptor_facade",
         "otel_interceptor_facade",
         "otel_exporter_telemetry",
+        "otel_exporter_memory_limit",
         "mcp_client_facade",
         "mcp_tool_set_facade",
         "model_providers_facade",
@@ -3444,8 +3445,8 @@ def run_case():
             "eval.suite",
             {
                 "cases": [
-                    {"id": "first", "input": "one"},
-                    {"id": "second", "input": "two"},
+                    {"id": "first", "input": "one", "expected": {"expected_output_contains": "1"}},
+                    {"id": "second", "input": "two", "expected": {"expected_output_contains": "2"}},
                 ],
                 "captures": [
                     {"id": "second", "observed": {"content": "2", "history": [], "duration_ms": 2}},

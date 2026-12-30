@@ -202,6 +202,11 @@ impl GatedTool {
         }
     }
 
+    fn client(&self) -> Option<(&super::delegate::Delegation, &dyn ToolBackend)> {
+        let delegation = self.delegation.as_ref();
+        delegation.map(|delegation| (delegation, &*self.inner))
+    }
+
     async fn delegated(&self, arguments: &Value) -> Option<Result<String, String>> {
         match (&self.delegation, &self.gate) {
             (Some(delegation), Gate::Session(session)) => {
@@ -247,6 +252,7 @@ impl GatedTool {
                 can_ask: self.can_ask,
                 records_change: self.records_change,
                 file: self.inner.written_file(arguments),
+                client: self.client(),
             })
             .await
             .map_err(|refusal| ToolCallError::RecoverableObservation(refusal.message))
@@ -284,11 +290,19 @@ impl GatedTool {
         result
     }
 
-    /// A staged call is let through: it ends in [`Self::leave_staged`], or is discarded.
+    /// A staged call is let through: it ends in [`Self::leave_staged`], after its last stage or at
+    /// the first stage that fails, or is discarded when it was cancelled.
     async fn enter_staged(&self, arguments: &Value) -> Result<(), ToolCallError> {
         let record = self.enter(arguments).await?;
         self.records.lock().insert(Self::call_id(), record);
         Ok(())
+    }
+
+    /// A stage failed: the call has its result, as one without stages that failed.
+    async fn leave_on_error<T>(&self, result: &Result<T, ToolCallError>) {
+        if let Err(error) = result {
+            self.leave_staged(Err(message(error))).await;
+        }
     }
 
     async fn leave_staged(&self, result: Result<String, String>) {
@@ -336,6 +350,7 @@ impl ToolBackend for GatedTool {
             can_ask: self.can_ask,
             records_change: self.records_change,
             file: self.inner.written_file(arguments),
+            client: self.client(),
         };
         session.before_policy(&call).await.is_ok()
     }
@@ -391,13 +406,17 @@ impl ToolBackend for GatedTool {
         if self.gates_prepare() {
             self.enter_staged(&arguments).await?;
         }
-        self.inner.prepare_invocation(arguments).await
+        let prepared = self.inner.prepare_invocation(arguments).await;
+        self.leave_on_error(&prepared).await;
+        prepared
     }
     async fn normalize_invocation(
         &self,
         invocation: &PreparedToolInvocation,
     ) -> Result<(), ToolCallError> {
-        self.inner.normalize_invocation(invocation).await
+        let normalized = self.inner.normalize_invocation(invocation).await;
+        self.leave_on_error(&normalized).await;
+        normalized
     }
     async fn before_invocation(
         &self,
@@ -406,16 +425,16 @@ impl ToolBackend for GatedTool {
         if !self.gates_prepare() {
             self.enter_staged(&invocation.arguments).await?;
         }
-        self.inner.before_invocation(invocation).await
+        let before = self.inner.before_invocation(invocation).await;
+        self.leave_on_error(&before).await;
+        before
     }
     async fn invoke_prepared(
         &self,
         invocation: &PreparedToolInvocation,
     ) -> Result<String, ToolCallError> {
         let result = self.inner.invoke_prepared(invocation).await;
-        if let Err(error) = &result {
-            self.leave_staged(Err(message(error))).await;
-        }
+        self.leave_on_error(&result).await;
         result
     }
     async fn after_invocation(

@@ -12,22 +12,22 @@
   "note": "Every SDK is counted the same way: kernel lines (check_generated.py, one KERNEL_CAP for all) plus declared glue lines (glue.json, as check_glue.py counts them).",
   "hand_written": {
     "templates": {
-      "go": 2252,
-      "csharp": 1070,
-      "java": 1529,
-      "python": 1207,
-      "typescript": 1110,
-      "rust": 994
+      "go": 2157,
+      "csharp": 984,
+      "java": 1496,
+      "python": 1082,
+      "typescript": 1051,
+      "rust": 849
     },
     "emitters": {
-      "go": 2848,
-      "csharp": 1692,
-      "java": 1697,
-      "python": 1066,
-      "typescript": 1740,
-      "rust": 2225,
+      "go": 2768,
+      "csharp": 1656,
+      "java": 1666,
+      "python": 1052,
+      "typescript": 1685,
+      "rust": 2071,
       "shared": 9,
-      "tests": 6248
+      "tests": 6245
     }
   },
   "hand_written_note": "The text the SDKs are generated from, counted under sdks/generator/emit: `templates` are the source files of emit/<sdk>/, `emitters` the modules emit/<sdk>*.py (`shared`: the modules that write for several SDKs, `tests`: every *_tests.py). A ratchet: --update only lowers a number; a higher count needs the number raised here in a reviewed change.",

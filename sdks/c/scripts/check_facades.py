@@ -18,7 +18,8 @@ docs/design/simple-agent-api.md 6.7 on the names it can see:
   no acronym in capitals, no builtin or keyword as a method or parameter name (rule 11, 6.9), no role suffix on a class name;
 * parameter order (rules 4, 23): required members first, then required functions or tools, then options with
   cancellation first: no optional function ever precedes `cancellation`;
-* the public top-level namespace has exactly 56 names (the design's 53, ModelChunks, the chunk sink of the model-handler functions, and the session classes AgentSession, AgentHttpServer and SessionEventStream, less the removed AcpServer) (rule 15).
+* the public top-level namespace has exactly `PUBLIC_TOP_LEVEL_COUNT` names, 57: the 54 of 0.2.0, and AgentSession,
+  AgentHttpServer, SessionEventStream and SandboxBackend, less the removed AcpServer (rule 15).
 """
 
 from __future__ import annotations

@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -28,6 +29,58 @@ const READ_LIMIT: Duration = Duration::from_secs(30);
 
 /// How long a system store may take to store or remove a key: it may ask the person first.
 const CHANGE_LIMIT: Duration = Duration::from_secs(120);
+
+/// How long a system store is waited for before the person is told that ish code waits for it.
+const NOTICE_AFTER: Duration = Duration::from_secs(3);
+
+/// Where the line about such a wait goes: standard error, where ish code writes its notices, in a
+/// command and in a terminal session alike. Standard output, with a run's JSON, never has it.
+#[derive(Clone)]
+struct Tell(Arc<dyn Fn(&str) + Send + Sync>);
+
+impl Tell {
+    fn standard_error() -> Self {
+        Self(Arc::new(|line| {
+            // (A closed standard error ends nothing.)
+            let _ = writeln!(std::io::stderr(), "ish code: {line}");
+        }))
+    }
+}
+
+impl std::fmt::Debug for Tell {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("Tell")
+    }
+}
+
+/// What is said when the store named `store` has not answered after `after`.
+struct Waiting {
+    store: &'static str,
+    after: Duration,
+    tell: Tell,
+}
+
+impl Waiting {
+    /// The store's answer, if it comes within `limit`; says once that ish code waits for it.
+    fn answer<T>(&self, result: &Receiver<T>, limit: Duration) -> Option<T> {
+        let first = self.after.min(limit);
+        match result.recv_timeout(first) {
+            Ok(answer) => return Some(answer),
+            Err(RecvTimeoutError::Disconnected) => return None,
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        if first < limit {
+            (self.tell.0)(&format!(
+                "Waiting for the {} (up to {} s). If it asks for a password where you cannot see \
+                 it, stop with Ctrl-C and use `ISH_CREDENTIAL_STORE=file` or the provider's key \
+                 variable.",
+                self.store,
+                limit.as_secs()
+            ));
+        }
+        result.recv_timeout(limit - first).ok()
+    }
+}
 
 /// A key held in memory: its debug form shows nothing of it.
 #[derive(Clone, Default)]
@@ -154,13 +207,14 @@ trait SystemStore: std::fmt::Debug + Send + Sync {
 /// password prompt nobody sees.
 fn within<T: Send + 'static>(
     limit: Duration,
+    waiting: Waiting,
     work: impl FnOnce() -> Result<T, Refusal> + Send + 'static,
 ) -> Result<T, Refusal> {
     ish_engine::blocking::off_the_worker(move || {
         let (done, result) = std::sync::mpsc::channel();
         std::thread::spawn(move || done.send(work()));
-        result
-            .recv_timeout(limit)
+        waiting
+            .answer(&result, limit)
             .unwrap_or(Err(Refusal::NoAnswer(limit)))
     })
 }
@@ -177,6 +231,7 @@ const GIVEN_UP: u8 = 2;
 fn in_turn<T: Send + 'static>(
     limit: Duration,
     turn: PathBuf,
+    waiting: Waiting,
     work: impl FnOnce() -> Result<T, Refusal> + Send + 'static,
 ) -> Result<T, Refusal> {
     ish_engine::blocking::off_the_worker(move || {
@@ -198,7 +253,7 @@ fn in_turn<T: Send + 'static>(
             drop(lock);
             done.send(answer)
         });
-        result.recv_timeout(limit).unwrap_or_else(|_| {
+        waiting.answer(&result, limit).unwrap_or_else(|| {
             let not_begun = state
                 .compare_exchange(WAITING, GIVEN_UP, Ordering::SeqCst, Ordering::SeqCst)
                 .is_ok();
@@ -220,6 +275,9 @@ pub struct Credentials {
     system: Option<&'static dyn SystemStore>,
     /// How long a change of the system's store is waited for ([`CHANGE_LIMIT`]).
     change_limit: Duration,
+    /// How long it is waited for before the person is told ([`NOTICE_AFTER`]), and how.
+    notice_after: Duration,
+    tell: Tell,
 }
 
 impl Credentials {
@@ -243,6 +301,8 @@ impl Credentials {
             folder,
             system: wanted.then(system::store).flatten(),
             change_limit: CHANGE_LIMIT,
+            notice_after: NOTICE_AFTER,
+            tell: Tell::standard_error(),
         }
     }
 
@@ -261,6 +321,15 @@ impl Credentials {
         let turn = folder.join(format!("system-{name}"));
         make_folder(&turn)?;
         Ok(turn)
+    }
+
+    /// What is said while `system` is slow to answer.
+    fn waiting(&self, system: &dyn SystemStore) -> Waiting {
+        Waiting {
+            store: system.name(),
+            after: self.notice_after,
+            tell: self.tell.clone(),
+        }
     }
 
     fn file(&self) -> Option<PathBuf> {
@@ -297,7 +366,9 @@ impl Credentials {
         let mut found = None;
         if let Some(system) = self.system {
             let asked = account.clone();
-            match within(READ_LIMIT, move || ask(system, &asked)) {
+            match within(READ_LIMIT, self.waiting(system), move || {
+                ask(system, &asked)
+            }) {
                 Ok(key) => found = key.map(|key| (key, Place::System(system.name()))),
                 Err(error) => {
                     refused = Some(format!("the {} could not be read: {error}", system.name()));
@@ -347,7 +418,7 @@ impl Credentials {
         if let Some(system) = self.system {
             let (asked, given) = (account.clone(), Secret::new(key.to_string()));
             let turn = self.turn(&account)?;
-            match in_turn(self.change_limit, turn, move || {
+            match in_turn(self.change_limit, turn, self.waiting(system), move || {
                 system.write(&asked, &given)
             }) {
                 Ok(()) => {
@@ -397,7 +468,9 @@ impl Credentials {
         if let Some(system) = self.system {
             let asked = account.clone();
             let turn = self.turn(&account)?;
-            match in_turn(self.change_limit, turn, move || system.remove(&asked)) {
+            match in_turn(self.change_limit, turn, self.waiting(system), move || {
+                system.remove(&asked)
+            }) {
                 Ok(true) => removed.push(Place::System(system.name())),
                 Ok(false) => {}
                 Err(error @ (Refusal::NoAnswer(_) | Refusal::Pending)) => {
@@ -486,11 +559,12 @@ impl Credentials {
         let Some(system) = self.system else {
             return Ok(None);
         };
-        let mut accounts: Vec<String> = within(READ_LIMIT, move || system.accounts())
-            .map_err(|error| format!("the {} could not be asked: {error}", system.name()))?
-            .iter()
-            .filter_map(|name| readable(name))
-            .collect();
+        let mut accounts: Vec<String> =
+            within(READ_LIMIT, self.waiting(system), move || system.accounts())
+                .map_err(|error| format!("the {} could not be asked: {error}", system.name()))?
+                .iter()
+                .filter_map(|name| readable(name))
+                .collect();
         accounts.sort();
         Ok((!accounts.is_empty()).then_some((system.name(), accounts)))
     }
@@ -657,7 +731,7 @@ fn write_file(path: &Path, keys: &BTreeMap<String, String>) -> Result<(), String
         file.write_all(serde_json::to_string(keys)?.as_bytes())?;
         file.sync_all()?;
         drop(file);
-        std::fs::rename(&beside, path)
+        ish_data_plane::paths::replace_file(&beside, path)
     })();
     if written.is_err() {
         let _ = std::fs::remove_file(&beside);
@@ -1040,6 +1114,8 @@ mod tests {
                 folder: Some(self.0.clone()),
                 system: None,
                 change_limit: CHANGE_LIMIT,
+                notice_after: NOTICE_AFTER,
+                tell: Tell::standard_error(),
             }
         }
         fn with(&self, system: &'static FakeStore) -> Credentials {
@@ -1047,6 +1123,8 @@ mod tests {
                 folder: Some(self.0.clone()),
                 system: Some(system),
                 change_limit: CHANGE_LIMIT,
+                notice_after: NOTICE_AFTER,
+                tell: Tell::standard_error(),
             }
         }
     }
@@ -1292,6 +1370,13 @@ mod tests {
         store.store("openai_chat", OPENAI, KEY).unwrap();
         std::fs::create_dir_all(&folder.0).unwrap();
         std::fs::write(folder.0.join(FILE), "not a key file").unwrap();
+        // whatever the umask is, only the contents are wrong with the file
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let own = std::fs::Permissions::from_mode(0o600);
+            std::fs::set_permissions(folder.0.join(FILE), own).unwrap();
+        }
         let error = store.remove("openai_chat", OPENAI).unwrap_err();
         assert!(error.contains("removed from the test keyring"), "{error}");
         assert!(error.contains("is not valid"), "{error}");
@@ -1366,13 +1451,63 @@ mod tests {
         assert!(store.read("openai_chat", OPENAI).unwrap().is_some());
     }
 
+    fn collected() -> (Tell, Arc<Mutex<Vec<String>>>) {
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let lines = told.clone();
+        let tell = Tell(Arc::new(move |line: &str| {
+            lines.lock().unwrap().push(line.to_string())
+        }));
+        (tell, told)
+    }
+
+    #[test]
+    fn a_store_that_answers_late_is_said_to_be_waited_for_once() {
+        let folder = Folder::new("late");
+        let system = FakeStore::new(None);
+        let (answer, held) = std::sync::mpsc::channel();
+        *system.held.lock().unwrap() = Some(held);
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let lines = told.clone();
+        let answer = Mutex::new(answer);
+        let mut store = folder.with(system);
+        store.notice_after = Duration::from_millis(20);
+        // the store answers only after the line was said
+        store.tell = Tell(Arc::new(move |line: &str| {
+            lines.lock().unwrap().push(line.to_string());
+            let _ = answer.lock().unwrap().send(());
+        }));
+        store.store("openai_chat", OPENAI, KEY).unwrap();
+        assert_eq!(
+            *told.lock().unwrap(),
+            [
+                "Waiting for the test keyring (up to 120 s). If it asks for a password where you \
+              cannot see it, stop with Ctrl-C and use `ISH_CREDENTIAL_STORE=file` or the \
+              provider's key variable."
+            ]
+        );
+        // a store that answers at once is not spoken of
+        let (tell, told) = collected();
+        store.tell = tell;
+        store.notice_after = Duration::from_secs(20);
+        store.store("anthropic", ANTHROPIC, KEY).unwrap();
+        assert!(store.read("anthropic", ANTHROPIC).unwrap().is_some());
+        assert!(told.lock().unwrap().is_empty());
+    }
+
     #[test]
     fn a_system_store_that_does_not_answer_is_given_up_on() {
         let (_hold, held) = std::sync::mpsc::channel::<()>();
-        let slow = within(Duration::from_millis(50), move || {
+        let (tell, told) = collected();
+        let waiting = Waiting {
+            store: "test keyring",
+            after: Duration::from_millis(10),
+            tell,
+        };
+        let slow = within(Duration::from_millis(50), waiting, move || {
             let _ = held.recv();
             Ok(())
         });
+        assert_eq!(told.lock().unwrap().len(), 1);
         assert_eq!(slow, Err(Refusal::NoAnswer(Duration::from_millis(50))));
     }
 
@@ -1593,24 +1728,40 @@ mod tests {
     fn the_system_store_takes_gives_and_removes_a_key() {
         let system = system::store().expect("a credential store");
         let account = format!("test-{} https://example.org", std::process::id());
-        assert_eq!(system.read(&account).unwrap(), None);
-        system
-            .write(&account, "not-a-real-key-000000000000")
-            .unwrap();
-        system
-            .write(&account, "not-a-real-key-111111111111")
-            .unwrap();
-        let read = system.read(&account);
-        let names = system.accounts();
-        let removed = system.remove(&account);
+        let waiting = || Waiting {
+            store: system.name(),
+            after: NOTICE_AFTER,
+            tell: Tell::standard_error(),
+        };
+        // Each call is waited for as the product waits, and named: one that waits for a prompt
+        // nobody sees fails the test and says which it was.
+        macro_rules! ask {
+            ($what:literal, |$system:ident, $account:ident| $call:expr) => {{
+                eprintln!("{}: {}", system.name(), $what);
+                let ($system, $account) = (system, account.clone());
+                within(READ_LIMIT, waiting(), move || $call)
+                    .unwrap_or_else(|refusal| panic!("{}: {refusal}", $what))
+            }};
+        }
+        assert_eq!(ask!("read", |system, account| system.read(&account)), None);
+        ask!("write", |system, account| system
+            .write(&account, "not-a-real-key-000000000000"));
+        ask!("write over it", |system, account| system
+            .write(&account, "not-a-real-key-111111111111"));
+        // The item is removed before anything is asserted about it.
+        eprintln!("{}: read and list", system.name());
+        let (asked, listed) = (account.clone(), system);
+        let read = within(READ_LIMIT, waiting(), move || listed.read(&asked));
+        let names = within(READ_LIMIT, waiting(), move || listed.accounts());
+        let removed = ask!("remove", |system, account| system.remove(&account));
         assert_eq!(
             read.unwrap().as_deref(),
             Some("not-a-real-key-111111111111")
         );
         assert!(names.unwrap().contains(&account));
-        assert!(removed.unwrap());
-        assert!(!system.accounts().unwrap().contains(&account));
-        assert_eq!(system.read(&account).unwrap(), None);
-        assert!(!system.remove(&account).unwrap());
+        assert!(removed);
+        assert!(!ask!("list", |system, _account| system.accounts()).contains(&account));
+        assert_eq!(ask!("read", |system, account| system.read(&account)), None);
+        assert!(!ask!("remove again", |system, account| system.remove(&account)));
     }
 }

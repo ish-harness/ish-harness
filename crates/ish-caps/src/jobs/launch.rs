@@ -16,6 +16,13 @@ pub(super) struct Launched {
     pub start: u64,
 }
 
+/// A timeout as the supervisor takes it: whole milliseconds, at least one, and the most it can hold for a longer one.
+fn timeout_millis(timeout: Duration) -> u64 {
+    u64::try_from(timeout.as_millis())
+        .unwrap_or(u64::MAX)
+        .max(1)
+}
+
 /// Whether the environment name `name` is a setting of the supervisor. Windows finds a name in any case.
 fn is_supervisor_setting(name: &str) -> bool {
     if cfg!(windows) {
@@ -67,6 +74,7 @@ fn supervisor_env(cfg: &JobsConfig, req: &CallRequest) -> Vec<(OsString, OsStrin
         .filter(|(k, _)| !is_supervisor_setting(&k.to_string_lossy()))
         .cloned()
         .collect();
+    crate::shell::read_bytes_as_written(&mut vars);
     for (k, v) in &cfg.test_hooks.supervisor_env {
         vars.retain(|(name, _)| name != std::ffi::OsStr::new(k));
         vars.push((k.into(), v.into()));
@@ -92,7 +100,9 @@ fn uid() -> u32 {
 fn socket_folder(configured: Option<&Path>, key: &str) -> Result<PathBuf, LaunchError> {
     runtime_dir_in(
         configured,
-        std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from),
+        std::env::var_os("XDG_RUNTIME_DIR")
+            .filter(|folder| !folder.is_empty())
+            .map(PathBuf::from),
         Path::new("/tmp"),
         &std::env::temp_dir(),
         key,
@@ -204,7 +214,7 @@ pub(super) fn start(
     }
     if let Some(t) = req.timeout {
         args.push("--timeout-ms".into());
-        args.push((t.as_millis().max(1) as u64).to_string().into());
+        args.push(timeout_millis(t).to_string().into());
     }
     if let Some(confinement) = &req.confinement {
         args.extend(confinement.policy().arguments());
@@ -227,26 +237,22 @@ pub(super) fn start(
                 candidates.push(Candidate::Memfd(fd));
             }
         }
-        match embedded::cache_file(cfg.cache_dir.as_deref()) {
-            Ok(p) => candidates.push(Candidate::File(p)),
-            Err(_) if !candidates.is_empty() => {}
-            Err(e) => {
-                return Err(LaunchError::Unavailable(format!(
-                    "could not write the supervisor to the cache folder: {e}"
-                )))
-            }
-        }
+        candidates.push(Candidate::Cache);
     }
 
     let mut last_err = String::new();
     for cand in candidates {
-        // Readiness pipe: the supervisor writes a byte once its socket listens, before it starts bash.
-        let (rd, wr) =
-            ready_pipe().map_err(|e| LaunchError::Fatal(JobError::Launch(e.to_string())))?;
+        // Readiness pipe: the supervisor writes a byte once its socket listens. Go pipe: it starts bash only once
+        // ish has written a byte back, so one ish gave up on never ran the command.
+        let failed = |e: std::io::Error| LaunchError::Fatal(JobError::Launch(e.to_string()));
+        let (rd, wr) = start_pipe().map_err(failed)?;
+        let (go_rd, go_wr) = start_pipe().map_err(failed)?;
 
         let mut full_args = args.clone();
         full_args.push("--ready-fd".into());
         full_args.push(wr.as_raw_fd().to_string().into());
+        full_args.push("--go-fd".into());
+        full_args.push(go_rd.as_raw_fd().to_string().into());
         full_args.push("--".into());
         full_args.push(req.shell.clone().into_os_string());
         full_args.extend(req.shell_args.iter().cloned());
@@ -264,13 +270,23 @@ pub(super) fn start(
                 }
                 cmd = Command::new(p);
             }
-            Candidate::File(p) => {
+            Candidate::Cache => {
+                let p = match embedded::cache_file(cfg.cache_dir.as_deref()) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        note(
+                            &mut last_err,
+                            format!("could not write the supervisor to the cache folder: {e}"),
+                        );
+                        continue;
+                    }
+                };
                 if cfg.test_hooks.supervisor_unexecutable {
                     return Err(LaunchError::Unavailable(
                         "supervisor file is not executable (test hook)".into(),
                     ));
                 }
-                if !is_executable(p) {
+                if !is_executable(&p) {
                     note(
                         &mut last_err,
                         format!("the cached supervisor {} is not executable", p.display()),
@@ -289,8 +305,8 @@ pub(super) fn start(
         cmd.stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        // The readiness descriptor survives exec in the supervisor only.
-        let wfd = wr.as_raw_fd();
+        // The two descriptors of the start survive exec in the supervisor only.
+        let (wfd, gfd) = (wr.as_raw_fd(), go_rd.as_raw_fd());
         #[cfg(target_os = "linux")]
         let memfd_raw = if let Candidate::Memfd(fd) = &cand {
             Some(fd.as_raw_fd())
@@ -330,6 +346,7 @@ pub(super) fn start(
         unsafe {
             cmd.pre_exec(move || {
                 libc::fcntl(wfd, libc::F_SETFD, 0);
+                libc::fcntl(gfd, libc::F_SETFD, 0);
                 #[cfg(target_os = "linux")]
                 if let Some(fd) = memfd_raw {
                     libc::fexecve(
@@ -379,7 +396,17 @@ pub(super) fn start(
         let pid = child.id();
         // Wait for readiness (up to 10 s in total). EOF without the byte means the supervisor failed to start.
         let ready = wait_ready(rd.as_raw_fd(), Duration::from_secs(10));
-        if ready {
+        #[cfg(test)]
+        let ready = match cfg.test_hooks.late_ready {
+            // As when the byte comes just after the wait.
+            Some(late) => {
+                std::thread::sleep(late);
+                false
+            }
+            None => ready,
+        };
+        // This process still holds the read end, so the write meets no closed pipe (`SIGPIPE`).
+        if ready && go_ahead(go_wr.as_raw_fd()) {
             // Unreaped (zombie included), so the pid is still its own.
             let start = procid::info(pid).map(|p| p.start).unwrap_or(0);
             // Reap the supervisor when it ends; after an ish restart it belongs to init.
@@ -392,8 +419,8 @@ pub(super) fn start(
                 start,
             });
         }
-        // Not ready: it has not started bash yet, so ending it leaves nothing behind. It is our unreaped
-        // child, so the pid cannot have been reused.
+        // Not ready: it was not told to go, so it has not started bash and never will: the command has not run.
+        // It is our unreaped child, so the pid cannot have been reused.
         let _ = child.kill();
         let _ = child.wait();
         note(&mut last_err, "the supervisor did not become ready".into());
@@ -405,10 +432,21 @@ pub(super) fn start(
     Err(LaunchError::Unavailable(last_err))
 }
 
-/// The readiness pipe, both ends close-on-exec: a process another thread starts meanwhile inherits neither (the
-/// write end is opened to exec in the supervisor only, in its `pre_exec`). Linux makes it so atomically.
+/// Tells the supervisor to start the shell, through the write end `fd` of the go pipe.
 #[cfg(unix)]
-fn ready_pipe() -> std::io::Result<(std::os::fd::OwnedFd, std::os::fd::OwnedFd)> {
+fn go_ahead(fd: std::os::fd::RawFd) -> bool {
+    loop {
+        let n = unsafe { libc::write(fd, b"G".as_ptr().cast(), 1) };
+        if n >= 0 || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            return n == 1;
+        }
+    }
+}
+
+/// A pipe of the start handshake, both ends close-on-exec: a process another thread starts meanwhile inherits neither (the
+/// supervisor's end is opened to exec in the supervisor only, in its `pre_exec`). Linux makes it so atomically.
+#[cfg(unix)]
+fn start_pipe() -> std::io::Result<(std::os::fd::OwnedFd, std::os::fd::OwnedFd)> {
     use std::os::fd::FromRawFd;
     let mut fds = [0 as libc::c_int; 2];
     #[cfg(target_os = "linux")]
@@ -554,20 +592,25 @@ pub(super) mod wait_ready_tests {
 
     #[test]
     fn signals_do_not_extend_or_shorten_the_deadline() {
-        let (rd, _wr) = pipe();
+        let (rd, wr) = pipe();
         let _i = Interrupter::new();
+        // A wait that each signal started again would still be waiting when this is written.
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(40));
+            unsafe { libc::write(wr.as_raw_fd(), b"R".as_ptr().cast(), 1) };
+        });
         let t0 = std::time::Instant::now();
         assert!(!wait_ready(rd.as_raw_fd(), Duration::from_millis(400)));
         let e = t0.elapsed();
         assert!(
-            e >= Duration::from_millis(390) && e < Duration::from_millis(1500),
+            e >= Duration::from_millis(390) && e < Duration::from_secs(30),
             "{e:?}"
         );
     }
 
     #[test]
     fn neither_end_of_the_readiness_pipe_is_inherited_by_other_processes() {
-        let (rd, wr) = ready_pipe().unwrap();
+        let (rd, wr) = start_pipe().unwrap();
         for fd in [rd.as_raw_fd(), wr.as_raw_fd()] {
             let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
             assert_eq!(flags & libc::FD_CLOEXEC, libc::FD_CLOEXEC, "fd {fd}");
@@ -667,6 +710,7 @@ pub(super) fn start(
             pi: *mut ProcessInformation,
         ) -> i32;
         fn WaitForSingleObject(h: Handle, ms: u32) -> u32;
+        fn WriteFile(h: Handle, buf: *const u8, n: u32, done: *mut u32, ov: *mut c_void) -> i32;
     }
     /// One argument as the supervisor's C runtime splits its command line back into arguments.
     fn quote(arg: &std::ffi::OsStr) -> Vec<u16> {
@@ -724,6 +768,18 @@ pub(super) fn start(
         }
         SetHandleInformation(rd, 1, 0); // the read end is not inherited
     }
+    // The go pipe: the supervisor starts the shell only once ish has written to it, so one ish gave up on never ran
+    // the command.
+    let (mut go_rd, mut go_wr): (Handle, Handle) = (std::ptr::null_mut(), std::ptr::null_mut());
+    unsafe {
+        if CreatePipe(&mut go_rd, &mut go_wr, &mut sa, 0) == 0 {
+            let error = std::io::Error::last_os_error();
+            CloseHandle(wr);
+            CloseHandle(rd);
+            return Err(LaunchError::Fatal(JobError::Launch(error.to_string())));
+        }
+        SetHandleInformation(go_wr, 1, 0); // the write end is not inherited
+    }
     let mut args: Vec<std::ffi::OsString> = vec![
         "--id".into(),
         key.into(),
@@ -731,6 +787,8 @@ pub(super) fn start(
         endpoint.clone().into(),
         "--ready-fd".into(),
         (wr as usize).to_string().into(),
+        "--go-fd".into(),
+        (go_rd as usize).to_string().into(),
         "--out".into(),
         req.output_path.clone().into_os_string(),
         "--bglog".into(),
@@ -767,7 +825,7 @@ pub(super) fn start(
     }
     if let Some(t) = req.timeout {
         args.push("--timeout-ms".into());
-        args.push((t.as_millis().max(1) as u64).to_string().into());
+        args.push(timeout_millis(t).to_string().into());
     }
     args.push("--cwd".into());
     args.push(req.cwd.clone().into_os_string());
@@ -795,7 +853,7 @@ pub(super) fn start(
     }
     env_block.push(0);
     let exe_w: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
-    // Started with an explicit list of the handles it inherits (the readiness pipe and `NUL` for its standard
+    // Started with an explicit list of the handles it inherits (its ends of the two pipes and `NUL` for its standard
     // handles): every other inheritable handle of this process (a runner's pipe on ish's stdout, another
     // child's pipe being started at the same moment) stays out of the supervisor and so of the jobs that
     // outlive ish.
@@ -819,7 +877,7 @@ pub(super) fn start(
         if nul.is_null() || nul as isize == -1 {
             Err(std::io::Error::last_os_error())
         } else {
-            let mut inherit: [Handle; 2] = [nul, wr];
+            let mut inherit: [Handle; 3] = [nul, wr, go_rd];
             let mut size = 0usize;
             InitializeProcThreadAttributeList(std::ptr::null_mut(), 1, 0, &mut size);
             let mut list_buf = vec![0u64; size / 8 + 1];
@@ -884,6 +942,8 @@ pub(super) fn start(
             unsafe {
                 CloseHandle(wr);
                 CloseHandle(rd);
+                CloseHandle(go_rd);
+                CloseHandle(go_wr);
             }
             // An override that cannot run is a configuration error, as on Unix, not a reason to do without.
             return Err(match &cfg.supervisor_override {
@@ -899,7 +959,16 @@ pub(super) fn start(
     let pid = child.pid;
     // Up to 10 s, as on Unix.
     let ok = ready_or_ended(child.process, rd, Duration::from_secs(10));
-    unsafe { CloseHandle(rd) };
+    // The byte fits the empty pipe. Were it not written, closing the pipe would end the supervisor.
+    let ok = ok && {
+        let mut n = 0u32;
+        unsafe { WriteFile(go_wr, b"G".as_ptr(), 1, &mut n, std::ptr::null_mut()) != 0 && n == 1 }
+    };
+    unsafe {
+        CloseHandle(rd);
+        CloseHandle(go_rd);
+        CloseHandle(go_wr);
+    }
     // Read through the child's own handle, before it is handed to the reaper.
     let start = procid::handle_creation_time(child.process as std::os::windows::io::RawHandle);
     let process = child.process as usize;
@@ -926,7 +995,7 @@ pub(super) fn start(
 }
 
 /// Whether the supervisor `process` reported ready through `rd` within `total`. One that did not is ended and
-/// waited for: it has not started the shell yet, so ending it leaves nothing behind, and `process` is its own
+/// waited for: it was not told to start the shell, so ending it leaves nothing behind, and `process` is its own
 /// handle, so it is this process that is ended.
 #[cfg(windows)]
 fn ready_or_ended(

@@ -38,7 +38,7 @@ fn offload_output_refuses_a_non_string_output() {
             "context.offload_output",
             json!({"output": 3, "directory": dir.to_string_lossy()})
         ),
-        "output must be a string"
+        "TypeError: output must be a string"
     );
 }
 
@@ -173,11 +173,11 @@ fn model_options_of_the_wrong_kind_are_refused_before_dispatch() {
     let base_url = format!("http://{}", listener.local_addr().unwrap());
     assert_eq!(
         run_error(model_with(&base_url, "retry_attempts", json!(1.5))),
-        "ModelConfigurationError: retry_attempts must be an integer"
+        "TypeError: model_config.retry_attempts must be an integer"
     );
     assert_eq!(
         run_error(model_with(&base_url, "max_output_tokens", json!(1.5))),
-        "ModelConfigurationError: max_output_tokens must be a positive 32-bit integer"
+        "TypeError: model_config.max_output_tokens must be an integer"
     );
     assert_eq!(
         run_error(model_with(&base_url, "extra_headers", json!([]))),
@@ -207,11 +207,13 @@ fn a_fractional_decision_retry_count_is_refused() {
                "questions": [{"type": "predicate", "name": "is_open", "instructions": "Is the ticket open?"}]}),
     );
     assert_eq!(envelope["ok"], false, "{envelope}");
-    assert_eq!(
-        envelope["error"], "ModelConfigurationError: retry_attempts must be an integer",
+    assert!(
+        envelope["error"]
+            .as_str()
+            .is_some_and(|error| error.ends_with("retry_attempts must be an integer")),
         "{envelope}"
     );
-    assert_eq!(envelope["code"], "unclassified_error", "{envelope}");
+    assert_eq!(envelope["code"], "invalid_type", "{envelope}");
     assert!(was_not_contacted(&listener), "the provider was contacted");
 }
 
@@ -321,8 +323,13 @@ fn a_fractional_worker_id_is_refused_by_agent_run() {
                "worker_id": 1.5}),
     );
     assert_eq!(envelope["ok"], false, "{envelope}");
-    assert_eq!(envelope["error"], "worker_id must be an integer or None");
-    assert_eq!(envelope["code"], "unclassified_error");
+    assert!(
+        envelope["error"]
+            .as_str()
+            .is_some_and(|error| error.ends_with("worker_id must be an integer")),
+        "{envelope}"
+    );
+    assert_eq!(envelope["code"], "invalid_type", "{envelope}");
 }
 
 #[test]

@@ -2,6 +2,9 @@
 //! (`ISH_SUPERVISOR_TEST_END_REFUSED`, which makes every end send nothing) must not reach the supervisor: only
 //! the test hooks set those. Its own test binary, since it sets the process environment.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_caps::jobs::{procid, CallRequest, JobController, JobState, JobsConfig};
 use std::ffi::OsString;
 use std::time::Duration;

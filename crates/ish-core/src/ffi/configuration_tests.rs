@@ -99,8 +99,8 @@ fn what_the_caller_sets_replaces_the_default() {
     assert_eq!(model["anthropic_prompt_caching"], true);
     // Anthropic takes no request without a limit.
     assert_eq!(model["max_output_tokens"], 8192);
-    // As a run caps it.
-    assert_eq!(found["max_turns"], 256);
+    // As a run takes it.
+    assert_eq!(found["max_turns"], 1000);
     assert_eq!(found["compaction"], false);
 }
 

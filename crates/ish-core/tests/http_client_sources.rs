@@ -1,6 +1,9 @@
 //! Every HTTPS client of the shipped crates is built from `ish_models::transport::client_builder`: one made
 //! another way would not trust the roots `SSL_CERT_FILE` and `SSL_CERT_DIR` name on macOS and Windows.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use std::path::{Path, PathBuf};
 
 fn sources(folder: &Path, out: &mut Vec<PathBuf>) {
@@ -61,9 +64,14 @@ fn every_client_starts_from_the_builder_that_reads_the_named_roots() {
             let text = shipped(&text);
             clients += text.matches("client_builder()").count();
             for (index, line) in text.lines().enumerate() {
-                let made = ["Client::builder()", "Client::new()", "ClientBuilder::new()"]
-                    .iter()
-                    .any(|made| line.contains(made));
+                let made = [
+                    "Client::builder()",
+                    "Client::new()",
+                    "Client::default()",
+                    "ClientBuilder::new()",
+                ]
+                .iter()
+                .any(|made| line.contains(made));
                 if made && !line.contains("let mut builder = Client::builder();") {
                     found.push(format!("{}:{}: {line}", file.display(), index + 1));
                 }

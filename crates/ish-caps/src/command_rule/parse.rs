@@ -4,7 +4,8 @@
 //! run and with which arguments, and refuses everything else: every expansion (`$x`, `$(…)`, backticks, globs,
 //! braces, `~`), process substitution, here-documents, redirections to files, assignments, functions, groups, loops, `&`,
 //! and every character that `bash`, `dash` or a locale might read in another way. A refusal is never an error for the
-//! user: the command is asked about.
+//! user: the command is asked about. Quoted text is read as UTF-8; the shell is started with a character set that reads
+//! it the same (`read_bytes_as_written` of [`crate::shell`], applied wherever one starts).
 //!
 //! The rule for changing this file: accept a form only when every shell the `bash` tool may use splits it into the
 //! same words. The tests compare accepted commands with what a real `bash` runs.

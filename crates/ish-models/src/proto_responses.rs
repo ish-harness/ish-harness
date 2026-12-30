@@ -192,6 +192,8 @@ impl<'a> CallKey<'a> {
 #[derive(Default)]
 pub(crate) struct ResponsesStream {
     text: String,
+    /// The text of the message items that were done, in case none of it came as deltas.
+    item_text: String,
     reasoning: Vec<ReasoningPart>,
     /// Function calls in the order they started.
     calls: Vec<PartialCall>,
@@ -202,6 +204,17 @@ pub(crate) struct ResponsesStream {
 }
 
 impl ResponsesStream {
+    /// The text of a message item.
+    fn message_text(item: &Value) -> String {
+        let parts = item.get("content").and_then(Value::as_array);
+        parts
+            .into_iter()
+            .flatten()
+            .filter(|part| part.get("type").and_then(Value::as_str) == Some("output_text"))
+            .filter_map(|part| part.get("text").and_then(Value::as_str))
+            .collect()
+    }
+
     /// The call an event names: by item id, then call id, then output index. A server may leave
     /// out the item id, so `output_item.added`, the argument events, `output_item.done` and the
     /// final response's output must still meet on one call.
@@ -373,6 +386,9 @@ impl StreamParser for ResponsesStream {
             }
             "response.output_item.done" => {
                 if let Some(item) = data.get("item") {
+                    if item.get("type").and_then(Value::as_str) == Some("message") {
+                        self.item_text.push_str(&Self::message_text(item));
+                    }
                     self.take_item(item, data.get("output_index").and_then(Value::as_u64));
                 }
             }
@@ -394,6 +410,23 @@ impl StreamParser for ResponsesStream {
                         if !known {
                             self.take_item(item, output_index);
                         }
+                    }
+                }
+                // A server may send no `output_text.delta`: the text is then in the message items only.
+                if self.text.is_empty() {
+                    let output = response.get("output").and_then(Value::as_array);
+                    let mut text: String = output
+                        .into_iter()
+                        .flatten()
+                        .filter(|item| item.get("type").and_then(Value::as_str) == Some("message"))
+                        .map(Self::message_text)
+                        .collect();
+                    if text.is_empty() {
+                        text = std::mem::take(&mut self.item_text);
+                    }
+                    if !text.is_empty() {
+                        self.text.push_str(&text);
+                        out.text.push(text);
                     }
                 }
                 let incomplete = response

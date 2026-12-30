@@ -9,7 +9,7 @@ Inputs (all Rust-owned or authored once, never per language):
   sdks/c/abi/facades.json                         handle kinds and classes (v2: which class owns which operation)
   crates/ish-core/schemas/value-types.json         host value types (named like the schemas: by title)
   sdks/conformance/operation_exposure.json         rust_internal operations (no public method)
-  sdks/generator/describe/runtime.json            the authored runtime description
+  crates/ish-core/schemas/sdk-runtime.json       the authored runtime description
   sdks/generator/targets/native_library.py        the native-library lookup (runtime.library)
 
 Every emitter reads api.json and nothing else. `--check` fails when the committed file differs.
@@ -17,6 +17,7 @@ Every emitter reads api.json and nothing else. `--check` fails when the committe
 
 from __future__ import annotations
 
+import copy
 import inspect
 import json
 import re
@@ -33,6 +34,9 @@ sys.path.insert(0, str(HERE.parent))
 from targets import native_library  # noqa: E402  (by package: the target modules csharp, go, java... never share a module name with the emitters)
 
 OUT = HERE / "api.json"
+# A generated mirror retained for tools that consume the description directly.
+RUNTIME_SOURCE = ROOT / "crates/ish-core/schemas/sdk-runtime.json"
+RUNTIME_MIRROR = HERE / "runtime.json"
 
 
 def _has_required_member(t: dict) -> bool:
@@ -43,6 +47,77 @@ def _has_required_member(t: dict) -> bool:
 
 def load(path: str):
     return json.loads((ROOT / path).read_text(encoding="utf-8"))
+
+
+class ValueProjection:
+    """The shared description projected into host value types, before any emitter spells them."""
+
+    def __init__(self, description: dict):
+        self.d = description
+        self.offer_empty_lists()
+        self.T = copy.deepcopy(self.d["types"])
+        self.add_host_options()
+        self.settle_agent_requests()
+        self.settle_names()
+
+
+    def offer_empty_lists(self) -> None:
+        """An unset `Vec` or map is an empty one, so a member whose empty list Rust tells from a missing one (`empty_is_a_value`) is an `Option`."""
+        self.d = d = {**self.d, "types": copy.deepcopy(self.d["types"]), "classes": copy.deepcopy(self.d["classes"])}
+        members = [f for t in d["types"].values() for f in t.get("fields") or []]
+        for c in d["classes"].values():
+            members += c["members"] + [o for m in c["methods"] + c["internal_methods"] for o in m["options"]["members"]]
+        for m in members:
+            if m.get("empty_is_a_value") and m["render"] == "plain":
+                m["render"], m["plain"] = "optional", False
+
+    def settle_names(self) -> None:
+        """A member whose wire key is another member's name (`subagents`: the definitions of a request that also has the host `subagents`) lives under its own name."""
+        for t in self.T.values():
+            fields = t.get("fields") or []
+            for f in fields:
+                if f.get("render") == "filled" and f.get("wire_type"):
+                    f["type"] = f["wire_type"]  # the class fills it: the value holds the id
+                if f.get("key") != f["name"] and any(g is not f and g["name"] == f.get("key") for g in fields):
+                    f["name_wins"] = True
+
+    def settle_agent_requests(self) -> None:
+        """The request of an agent method that sends the agent's own members (`members_key`) and the handle of its functions (`host_key`): the SDK fills both, and the method's
+        options that the description nests under a request member (`wire_parent`) are set flat on the request."""
+        for m in self.d["classes"]["Agent"]["methods"]:
+            call, t = m["call"], self.T.get(m["request"] or "")
+            if t is None or call["kind"] != "self_request" or not call.get("members_key"):
+                continue
+            for f in t["fields"]:
+                if f["key"] in (call["members_key"], call.get("host_key")):
+                    f["render"] = "filled"
+            for o in m["options"]["members"]:
+                parent = o.get("wire_parent")
+                if parent:
+                    f = next(f for f in t["fields"] if f["key"] == parent)
+                    if f["type"]["k"] == "type":
+                        continue  # a typed options struct (SessionHttpServerOptions, AgentSessionOptions) stays the request's `options` member, as in the other SDKs
+                    f.setdefault("flat", []).append(o["key"])
+
+    def add_host_options(self) -> None:
+        """A request type carries the host options of the methods that take it (cancellation, optional functions): the `_with` forms read them there."""
+        for c in self.d["classes"].values():
+            for m in c.get("methods", []) + c.get("internal_methods", []):
+                t = self.T.get(m["request"] or "")
+                if t is None:
+                    continue
+                for o in m["options"]["members"]:
+                    # an option whose name differs from its wire member (a handle option, `persistence` for `handle`) names the request's member
+                    if o["name"] != o["key"] and o.get("handle") and not any(f["name"] == o["name"] for f in t["fields"]):
+                        for f in t["fields"]:
+                            if f["key"] == o["key"] and f["name"] == o["key"]:
+                                f["name"] = o["name"]
+                for o in m["options"]["host"]:
+                    if any(f["name"] == o["name"] for f in t["fields"]):
+                        continue
+                    host = {"kind": o["kind"], **{k: v for k, v in o.items() if k in ("signature", "handler", "reserved")}}
+                    t["fields"].append({"key": o["name"], "name": o["name"], "type": {"k": "json"}, "required": False, "nullable": False,
+                                        "doc": "", "plain": True, "host": host, "hidden": True})
 
 
 def fn_short(fn: str) -> str:
@@ -112,6 +187,12 @@ def secret_members(types: dict, classes: dict) -> list[str]:
     return sorted({f"{name}.{m['key']}" for name, members in owners for m in members if m.get("secret")})
 
 
+def _needs_unset(member: dict) -> bool:
+    """A text, boolean or number whose empty, zero or false value Rust reads apart from none is never plain. A list, map or bytes member stays
+    plain: a language tells its empty value from an unset one (Go: nil), and the Rust projection makes it an `Option` (`offer_empty_lists`)."""
+    return bool(member.get("empty_is_a_value")) and member["type"].get("k") in ("string", "boolean", "integer", "number")
+
+
 def build() -> dict:
     manifest = load("sdks/c/abi/operations.json")
     catalog = load("crates/ish-core/schemas/operation-schemas.json")
@@ -121,13 +202,17 @@ def build() -> dict:
     facades = load("sdks/c/abi/facades.json")
     value_types = load("crates/ish-core/schemas/value-types.json")
     exposure = load("sdks/conformance/operation_exposure.json")
-    runtime = json.loads((HERE / "runtime.json").read_text(encoding="utf-8"))
+    runtime = load("crates/ish-core/schemas/sdk-runtime.json")
+    surface = load("crates/ish-core/schemas/sdk-surface.json")
+    description_policy = load("crates/ish-core/schemas/sdk-description.json")
+    runtime["agent"].update(surface["agent_type_members"])
     runtime["library"] = native_library.describe()  # the one lookup, defined once in targets/native_library.py
     runtime["json_codec"] |= {"max_depth": catalog["json_depth"]["written"], "read_depth": catalog["json_depth"]["read"]}
     ops = manifest["operations"]
     internal = set(exposure["rust_internal"])
 
-    M = TypeModel()
+    M = TypeModel(surface["member_representation"])
+    M.nonempty_strings = description_policy["nonempty_string_constraints"]
     M.handle_kinds = {k: {"class": v["class"]} for k, v in facades["handle_kinds"].items()}
     M.member_renames = facades["member_renames"]
     M.host_members = facades["host_members"]
@@ -148,6 +233,11 @@ def build() -> dict:
         res = M.root(base + "Response", entry["response_schema"], "response")
         entry_types[fn] = {"request": req["name"] if req else None, "response": res["name"] if res else None,
                            "required_order": list(entry.get("required_order", [])), "any_of": []}
+    # Entry points no SDK method is generated from: Rust alone reads their request types, to walk what a host sends.
+    walked = TypeModel(surface["member_representation"])
+    walked.nonempty_strings, walked.handle_kinds, walked.member_renames, walked.host_members = M.nonempty_strings, M.handle_kinds, M.member_renames, M.host_members
+    walked_requests = {fn: walked.root(pascal(fn_short(fn)) + "Request", entry["request_schema"], "request")["name"]
+                       for fn, entry in sorted(host["request_only_entry_points"].items())}
     # storage connector request: a union of the Storage* definitions
     storage = host["callbacks"]["storage"]["request_schema"]
     M.defs = storage.get("$defs", {})
@@ -168,6 +258,9 @@ def build() -> dict:
         M.root(vname, vschema, "response")
     # The payload of each kind of session event. An event carries it as a JSON object; the types are public, for a caller that reads one.
     event_payloads = {kind: M.payload(pascal(kind), schema)["name"] for kind, schema in catalog["events"].items()}
+    # The payload of each agent stream event that no session event of the same kind has.
+    for kind, schema in catalog["stream_events"].items():
+        M.payload("Stream" + pascal(kind), schema)
 
     if M.positional:
         raise SystemExit("type names the generator would derive from a position; name each with `title` (an inline object or string "
@@ -234,13 +327,10 @@ def build() -> dict:
     #  None:   a closed type has no `extra` in any SDK.
     for t in M.types.values():
         if t["kind"] == "struct":
-            t["extra"] = None if not t.get("open") else ("keep" if t.get("direction") == "response" else "send")
+            t["extra"] = None if not t.get("open") else M.representation["open_members_by_direction"][t["direction"]]
 
-    M.types["AbiVersion"] = {"kind": "struct", "name": "AbiVersion", "doc": "The ABI version of the native core.", "open": False, "root": None,
-                             "string_shorthand": None, "all_optional": False, "direction": "response",
-                             "fields": [{"key": "major", "name": "major", "type": {"k": "integer"}, "required": True, "nullable": False, "doc": "", "plain": False},
-                                        {"key": "minor", "name": "minor", "type": {"k": "integer"}, "required": True, "nullable": False, "doc": "", "plain": False}]}
-    entry_only = {"agent.run"} | set(host["entry_points"]["ish_ffi_call_with_handlers"]["operations"])
+    M.types["AbiVersion"] = description_policy["abi_version_type"]
+    entry_only = set(surface["entry_only_operations"]) | set(host["entry_points"]["ish_ffi_call_with_handlers"]["operations"])
     # The internal typed operation layer (what IshClient was): not public, reached by the classes, the kernels and the runners.
     operation_methods = []
     for op in ops:
@@ -296,7 +386,8 @@ def build() -> dict:
                                  "closed_notice": (e.get("completion_form") or {}).get("closed_notice")}
 
     error_classes: dict[str, dict] = {}
-    every_code = {**errors["codes"], **errors["host_codes"]}
+    # Preserve the constructor's original code when a host code becomes a Rust code.
+    every_code = {**errors["host_codes"], **errors["codes"]}
     if len(every_code) != len(errors["codes"]) + len(errors["host_codes"]):
         raise SystemExit("error-codes.json: a code is in both codes and host_codes")
     for code, t in errors["host_codes"].items():
@@ -325,6 +416,11 @@ def build() -> dict:
                 raise SystemExit(f"error {c['name']} details.{member}: x-ish-type {named!r} is not a struct type of the API")
     for code, t in every_code.items():
         error_classes[t["type"]]["codes"].append(code)
+    for name, cls in error_classes.items():
+        code = description_policy["default_error_codes"][name]
+        if code not in cls["codes"]:
+            raise SystemExit(f"{name}: default error code {code} is not a member of its class")
+        cls["default_code"] = code
     error_out = {"base": runtime["errors"]["base"], "classes": error_classes, "codes": {c: t["type"] for c, t in every_code.items()},
                  "host": {c: {"type": t["type"], "message": t["message"], "required": t["required"]} for c, t in errors["host_codes"].items()},
                  "callback_details": errors["callback_details"]}
@@ -343,9 +439,9 @@ def build() -> dict:
     own = {m["name"] for m in agent["members"]}
     runs = [me["options"]["members"] for me in agent["methods"] if me["request"] == "AgentRunRequest"]
     for f in (f for fields in [M.types["AgentRunRequest"]["fields"], *runs] for f in fields if f["name"] in own):
-        if f["type"]["k"] in ("list", "map"):
+        if f["type"]["k"] in M.representation["layer_empty_value_kinds"]:
             f["empty_is_a_value"] = True
-        elif f["type"]["k"] not in ("string", "json"):
+        elif f["type"]["k"] not in M.representation["layer_plain_kinds"]:
             f["plain"] = False
     M.types["AgentRunRequest"]["public_options_of"] = "Agent"
     # AgentStream has no class entry: the options of its `next` are the request of the pull, with the cancellation every cancellable call takes.
@@ -361,7 +457,8 @@ def build() -> dict:
     # How every generated SDK renders each data-type member (rules 20, 21; contract-description.md section 13):
     #  request-only types (the caller builds them): every member can be left unset, Rust refuses a missing required one; a member (required
     #    or not) is `plain` when its zero value can stand for "absent" (text, lists, maps, objects, any-JSON, enums, and numbers/bools whose
-    #    schema default is the zero value) and `optional` only for a number or bool whose zero is a meaningful value (no default / non-zero);
+    #    schema default is the zero value) and `optional` for a number or bool whose zero is a meaningful value (no default / non-zero) and for
+    #    any member Rust reads apart from an absent one when it is empty, zero or false (`x-ish-empty-is-a-value` in the schema);
     #  types Rust sends (response, both): `required` when the schema requires it and it is not nullable, else `optional`.
     for t in M.types.values():
         if t["kind"] != "struct":
@@ -370,7 +467,7 @@ def build() -> dict:
             if f.get("host"):
                 f["render"] = "optional"
             elif t.get("direction") == "request":
-                f["render"] = "required" if f["required"] and not f["nullable"] else ("plain" if f.get("plain") else "optional")
+                f["render"] = "required" if f["required"] and not f["nullable"] else ("plain" if f.get("plain") and not _needs_unset(f) else "optional")
                 if f["render"] == "plain" and f["type"]["k"] == "type" and _has_required_member(M.types[f["type"]["name"]]):
                     f["render"] = "optional"
             else:
@@ -392,7 +489,7 @@ def build() -> dict:
             return "required"
         if m["type"].get("k") == "type" and _has_required_member(M.types[m["type"]["name"]]):
             return "optional"
-        return "plain" if m.get("plain") else "optional"
+        return "plain" if m.get("plain") and not _needs_unset(m) else "optional"  # a member whose empty, zero or false value Rust reads apart from none is never plain
 
     for c in classes.values():
         for m in c["members"]:
@@ -408,7 +505,7 @@ def build() -> dict:
     # `null_sent` (runtime.json json_codec): a required member of any-JSON type is always sent, and the language's null given for it is sent
     # as JSON null (Rust stores or refuses it, as its schema says); every other member given as the language's null is left out, at any depth.
     def mark_null_sent(f: dict) -> None:
-        if f.get("type", {}).get("k") == "json" and f.get("render") == "required" and not f.get("host") and not f.get("handle"):
+        if f.get("type", {}).get("k") in M.representation["null_sent_kinds"] and f.get("render") == "required" and not f.get("host") and not f.get("handle"):
             f["null_sent"] = True
 
     for t in M.types.values():
@@ -478,75 +575,21 @@ def build() -> dict:
                 options = me["options"]["members"] if me["call"]["kind"] == "self_request" and c["name"] != "Agent" else []
                 me["held"] = [{"key": o["key"], "member": cm[o["key"]]} for o in options if o["key"] in cm]
 
-    # SDK-filled members: handle-derived members (`handle`, `handles`, `registered_handlers`, `*_handle`) that no public call, option or
-    # class member exposes are filled by the SDK from the class that holds the handle / the host functions it registered. They are never
-    # caller-facing, in all six SDKs: `render: "filled"` (the type does not carry them; the call sends them).
-    exposed: dict[str, set] = {}
-    for c in classes.values():
-        if c["internal"]:
+    # The core identifies members supplied by the owning class or its registered functions.
+    for name, type_ in M.types.items():
+        if type_["kind"] != "struct":
             continue
-        cr = c.get("creator") or {}
-        keys_c = {m.get("key") for m in c["members"]} | {m.get("name") for m in c["members"]}
-        if cr.get("request"):
-            exposed.setdefault(cr["request"], set()).update(keys_c)
-        for me in c["methods"]:
-            ks = {x.get("key") for x in [*me["params"], *me["options"]["members"], *me["options"]["host"]]}
-            ks |= {x.get("wire_parent") for x in me["options"]["members"] if x.get("wire_parent")}
-            ks |= keys_c
-            exposed.setdefault(me.get("request") or "", set()).update(ks)
-    # A value the caller carries inside a request (a type another type's member embeds: LifecycleObserver, returned by
-    # metrics.observer and passed in agent.run's lifecycle_observers) keeps its `handle`: it is data the caller passes back, not a member
-    # the class fills.
-    embedded: set = set()
-
-    def embeds(ty) -> None:
-        if isinstance(ty, dict):
-            if ty.get("k") == "type":
-                embedded.add(ty["name"])
-            for v in ty.values():
-                embeds(v)
-        elif isinstance(ty, list):
-            for v in ty:
-                embeds(v)
-
-    for t in M.types.values():
-        for f in t.get("fields", []):
-            embeds(f["type"])
-    handle_like = re.compile(r"^(handle|handles|registered_handlers|\w+_handle)$")
-    # The agent definition a call sends under `members_key` (Agent.start_session) is the class itself: the SDK fills it from the Agent.
-    agent_sent = {me["request"]: me["call"]["members_key"] for c in classes.values() for me in c["methods"]
-                  if me.get("request") and me["call"].get("members_key")}
-    host_sent = {me["request"]: me["call"]["host_key"] for c in classes.values() for me in c["methods"] if me.get("request") and me["call"].get("host_key")}
-    for n, t in M.types.items():
-        if t["kind"] != "struct":
-            continue
-        for f in t["fields"]:
-            k = f.get("key") or ""
-            if host_sent.get(n) == k:
-                f["render"] = "filled"
-                f["filled"] = True
-                f["shown"] = False
-                f["filled_by"] = "the functions of the agent the class holds"
-                continue
-            if agent_sent.get(n) == k and k not in exposed.get(n, set()):
-                f["render"] = "filled"
-                f["filled"] = True
-                f["shown"] = False
-                f["filled_by"] = "the agent definition the class holds"
-                continue
-            if handle_like.match(k) and k not in exposed.get(n, set()) and not (k == "handle" and n in embedded):
-                f["render"] = "filled"
-                f["filled"] = True
-                # never shown: not a member of the public type, not in its printed/serialised/debug form, not in `extra` - in every SDK
-                f["shown"] = False
-                f["filled_by"] = "the functions the call registered" if k == "registered_handlers" else "the class that holds the handle"
+        filled = description_policy["filled_members"].get(name, {})
+        for field in type_["fields"]:
+            if field.get("key") in filled:
+                field.update(render="filled", filled=True, shown=False, filled_by=filled[field["key"]])
 
     # `empty_unset` (runtime.json json_codec; rules 13 and 21): a plain text member is not set while it holds the empty string, so the empty
     # string given for it is never sent, like the language's null. (Go and Rust hold such a member as a plain string whose zero value is left
     # out; the SDKs whose member can also be null leave out both.) A text member that can be sent empty is rendered optional, not plain.
     # A required member is sent as the call writes it, the empty string included (a tool's `parameters`: "" means none, and Rust decides that).
     def mark_empty_unset(f: dict) -> None:
-        if f.get("type", {}).get("k") == "string" and f.get("render") == "plain" and not f.get("host") and not f.get("handle"):  # read once every member has its final rendering
+        if f.get("type", {}).get("k") in M.representation["empty_unset_kinds"] and f.get("render") == "plain" and not f.get("host") and not f.get("handle"):  # read once every member has its final rendering
             f["empty_unset"] = True
 
     for t in M.types.values():
@@ -559,7 +602,7 @@ def build() -> dict:
             for me in c[lst]:
                 for p in [*me["params"], *me["options"]["members"]]:
                     mark_empty_unset(p)
-    hidden_types = set(runtime["agent"].get("internal_types", [])) | {"ToolDescriptor", "HostSubagentDescriptor"}
+    hidden_types = set(runtime["agent"].get("internal_types", [])) | set(surface["internal_types"])
     # A type reachable from the public surface is public; a type that carries an internal type is internal itself (the design makes
     # ToolDescriptor and HostSubagentDescriptor internal: Tool/Subagent values replace them), so the request types of the internal
     # operations that take descriptors stop being public instead of exposing an internal type.
@@ -608,6 +651,13 @@ def build() -> dict:
         op_types[op]["public"] = bool(h and not h["internal"])
         op_types[op]["home"] = h
 
+    # Constructor requirements are authored in the core's SDK description.
+    for name, type_ in M.types.items():
+        required = description_policy["constructor_required"].get(name, [])
+        for field in type_.get("fields", []):
+            if field.get("key") in required:
+                field["constructor_required"] = True
+
     description = {
         "description_version": 2,
         "package_version": workspace_version(),
@@ -620,6 +670,7 @@ def build() -> dict:
         "classes": classes,
         "namespaces": namespaces,
         "entries": entries,
+        "walked_only": {"types": walked.types, "requests": walked_requests},
         "event_payloads": event_payloads,
         "notices": host["notices"],
         "errors": error_out,
@@ -685,6 +736,10 @@ def filled_cases(description: dict) -> str:
 
 
 def main(argv: list[str]) -> int:
+    runtime_text = RUNTIME_SOURCE.read_text(encoding="utf-8")
+    if "--check" in argv and (not RUNTIME_MIRROR.exists() or RUNTIME_MIRROR.read_text(encoding="utf-8") != runtime_text):
+        print("sdks/generator/describe/runtime.json is stale: run python3 sdks/generator/describe/build.py", file=sys.stderr)
+        return 1
     text = render(build())
     filled = filled_cases(json.loads(text))
     if "--check" in argv and (not FILLED_OUT.exists() or FILLED_OUT.read_text(encoding="utf-8") != filled):
@@ -696,6 +751,7 @@ def main(argv: list[str]) -> int:
             return 1
         print("api.json is current")
         return 0
+    RUNTIME_MIRROR.write_text(runtime_text, encoding="utf-8")
     OUT.write_text(text, encoding="utf-8")
     FILLED_OUT.write_text(filled, encoding="utf-8")
     d = json.loads(text)

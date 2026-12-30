@@ -1,4 +1,4 @@
-//! Concurrent tool execution with a per-path barrier (plan A.6).
+//! Concurrent tool execution with a per-path barrier.
 //!
 //! The calls of one reply are classified; each call waits only for the earlier
 //! calls it conflicts with. Results are stored by call index and committed to
@@ -14,9 +14,12 @@
 //!   another call on the same path when either of them changes it; the others
 //!   run together.
 
+use crate::session::SessionFiles;
 use futures::stream::{FuturesUnordered, StreamExt};
+use ish_data_plane::tool_backend::ToolBackend;
 use std::collections::VecDeque;
 use std::future::Future;
+use std::path::Path;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
@@ -27,9 +30,40 @@ pub enum CallClass {
     Path { path: String, mutates: bool },
 }
 
+/// The text two calls on one file are told apart by. A tool with a path rule of its own says which
+/// file `path` names; else a relative path is one below `folder`, the folder the session works in.
+pub(crate) fn path_in_session(
+    tool: &dyn ToolBackend,
+    files: &SessionFiles,
+    folder: Option<&Path>,
+    path: &str,
+) -> String {
+    if let SessionFiles::Sandbox(sandbox) = files {
+        if !path.starts_with('/') {
+            return format!("{}/{path}", sandbox.working_dir());
+        }
+    }
+    if let Some(Ok(named)) = tool.delegable_path(path) {
+        return named.to_string_lossy().into_owned();
+    }
+    match folder {
+        Some(folder) => folder.join(path).to_string_lossy().into_owned(),
+        None => path.to_string(),
+    }
+}
+
 /// Lexical path normalisation: collapse `.`, empty parts and `..` where they
-/// can be resolved without the file system.
+/// can be resolved without the file system. On Windows `\` separates as `/` does; where file
+/// systems usually ignore case (Windows, macOS) so does the comparison, which at worst makes two
+/// calls wait that need not.
 pub fn normalize_path(path: &str) -> Vec<String> {
+    let mut path = std::borrow::Cow::Borrowed(path);
+    if cfg!(windows) {
+        path = path.replace('\\', "/").into();
+    }
+    if cfg!(any(windows, target_os = "macos")) {
+        path = path.to_lowercase().into();
+    }
     let mut parts: Vec<String> = Vec::new();
     let absolute = path.starts_with('/');
     for part in path.split('/') {

@@ -9,6 +9,7 @@
 //! the table from a node's handler name to its callable. `workflow.condition.build` builds a predicate.
 
 use super::handles::UniversalHandleRegistry;
+use super::host_wire_shape::{refusal, unknown_option};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 
@@ -147,10 +148,7 @@ fn normalize_node(op: &str, node: &Value) -> Result<Map<String, Value>, String> 
         .keys()
         .find(|key| !NODE_MEMBERS.contains(&key.as_str()))
     {
-        return Err(refuse(
-            op,
-            &format!("node has an unknown member '{unknown}'"),
-        ));
+        return Err(refusal(unknown_option(unknown, "node", None)));
     }
     let mut normalized: Map<String, Value> = given
         .iter()
@@ -248,10 +246,7 @@ pub(super) fn check_condition(op: &str, condition: &Value) -> Result<(), String>
         .keys()
         .find(|key| !(["op", "path"].contains(&key.as_str()) || (!unary && *key == "value")))
     {
-        return Err(refuse(
-            op,
-            &format!("condition has an unexpected member '{extra}'"),
-        ));
+        return Err(refusal(unknown_option(extra, "condition", None)));
     }
     Ok(())
 }
@@ -561,13 +556,16 @@ mod tests {
             .to_owned()
     }
 
-    fn refused(reg: &UniversalHandleRegistry, op: &str, args: Value, needle: &str) {
-        let error = run(reg, op, args).unwrap_err();
-        assert!(
-            error.starts_with(crate::ffi::INVALID_ARGUMENT_PREFIX),
-            "{op}: {error}"
-        );
-        assert!(error.contains(needle), "{op}: {error}");
+    /// `op` refuses `args` with `invalid_argument` and `message`, read from the envelope a caller gets.
+    fn refused_as(reg: &UniversalHandleRegistry, op: &str, args: Value, message: &str) {
+        let envelope = crate::ffi::agent_run_error_envelope(run(reg, op, args).unwrap_err());
+        assert_eq!(envelope["code"], "invalid_argument", "{op}: {envelope}");
+        assert_eq!(envelope["error"], message, "{op}: {envelope}");
+    }
+
+    /// [`refused_as`] for a refusal whose message is the operation's name and `why`.
+    fn refused(reg: &UniversalHandleRegistry, op: &str, args: Value, why: &str) {
+        refused_as(reg, op, args, &format!("{op} {why}"));
     }
 
     #[test]
@@ -759,7 +757,7 @@ mod tests {
             &reg,
             "workflow.graph.create",
             json!({"entry": 4}),
-            "entry must be",
+            "entry must be a non-empty string",
         );
         refused(
             &reg,
@@ -782,11 +780,16 @@ mod tests {
             call.insert("handle".into(), json!(h));
             Value::Object(call)
         };
+        refused_as(
+            &reg,
+            "workflow.graph.add_node",
+            node(json!({"id": "a", "other": 1})),
+            "unknown option 'other'",
+        );
         for (bad, needle) in [
             (json!(null), "needs a non-empty string name"),
             (json!({"handler": "x"}), "needs a non-empty string name"),
             (json!({"id": " "}), "node needs a non-empty string id"),
-            (json!({"id": "a", "other": 1}), "unknown member 'other'"),
             (
                 json!({"id": "a", "kind": "loop"}),
                 "node kind must be step or map_fan_out",
@@ -855,7 +858,7 @@ mod tests {
             &reg,
             "workflow.graph.set_reducer",
             json!({"handle": h, "field": "f", "reducer": "avg"}),
-            "reducer must be replace",
+            "reducer must be replace, append, merge_object, sum, min or max",
         );
         refused(
             &reg,
@@ -917,7 +920,7 @@ mod tests {
                 json!({"source": "a", "target": "b"}),
                 "needs a non-empty string handle",
             );
-            refused(
+            refused_as(
                 &reg,
                 op,
                 json!({"handle": "workflow_graph_missing", "source": "a", "target": "b"}),
@@ -926,7 +929,7 @@ mod tests {
         }
         let h = draft(&reg, json!({}));
         assert!(crate::ffi::handles::close_registered_handle(&reg, &h).unwrap());
-        refused(
+        refused_as(
             &reg,
             "workflow.graph.build",
             json!({"handle": h}),
@@ -983,8 +986,14 @@ mod tests {
     fn conditions_refuse_every_malformed_input() {
         let reg = UniversalHandleRegistry::default();
         for (args, needle) in [
-            (json!({}), "is not a condition"),
-            (json!({"op": "between", "path": "p"}), "is not a condition"),
+            (
+                json!({}),
+                "op '' is not a condition (a comparison, exists, is_empty, all, any or not)",
+            ),
+            (
+                json!({"op": "between", "path": "p"}),
+                "op 'between' is not a condition (a comparison, exists, is_empty, all, any or not)",
+            ),
             (
                 json!({"op": "eq"}),
                 "condition needs a non-empty string path",
@@ -1021,22 +1030,24 @@ mod tests {
             (json!({"op": "not"}), "condition must be an object"),
             (
                 json!({"op": "not", "condition": {"all": [], "any": []}}),
-                "exactly one of all, any, not or op",
+                "condition has exactly one of all, any, not or op",
             ),
             (
                 json!({"op": "not", "condition": {"all": [], "op": "eq"}}),
-                "exactly one of all, any, not or op",
+                "condition has exactly one of all, any, not or op",
             ),
             (
                 json!({"op": "not", "condition": {"all": 1}}),
-                "all and any need an array",
-            ),
-            (
-                json!({"op": "not", "condition": {"op": "eq", "path": "p", "extra": 1}}),
-                "unexpected member 'extra'",
+                "condition all and any need an array",
             ),
         ] {
             refused(&reg, "workflow.condition.build", args, needle);
         }
+        refused_as(
+            &reg,
+            "workflow.condition.build",
+            json!({"op": "not", "condition": {"op": "eq", "path": "p", "extra": 1}}),
+            "unknown option 'extra'",
+        );
     }
 }

@@ -1,4 +1,4 @@
-//! The session job host backed by the job supervisor (B.0): sessions list, end and, after a restart, take over
+//! The session job host backed by the job supervisor: sessions list, end and, after a restart, take over
 //! the background jobs their turns' `bash` calls started under per-call supervisors.
 //!
 //! A turn runs under [`ish_caps::jobs::with_job_owner`] with its session id, so each job the turn starts carries

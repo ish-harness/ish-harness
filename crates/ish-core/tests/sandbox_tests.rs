@@ -1,3 +1,6 @@
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 #[test]
 fn test_local_sandbox_file_operations_and_traversal_guard() {
     use ish_caps::os_sandbox::LocalSandbox;

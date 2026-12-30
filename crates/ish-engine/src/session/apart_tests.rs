@@ -485,3 +485,34 @@ async fn an_open_session_is_not_loaded_with_another_folder() {
     load(&other).await.unwrap();
     assert_eq!(mounted(), [other.to_string_lossy()]);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn telling_of_a_stored_session_makes_no_folder_for_hooks() {
+    for form in FORMS {
+        let place = place(form, vec![], json!({}));
+        let session = place.session("auto").await;
+        let id = session.id().to_string();
+        session.close().await;
+        let copies = place.root.join("data/hook-files");
+        std::fs::remove_dir_all(&copies).unwrap();
+        place.host.info(&id).unwrap();
+        assert!(!copies.exists());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn telling_of_a_stored_session_registers_no_folder_for_the_process() {
+    use ish_caps::own_program::commands_can_change;
+    for form in FORMS {
+        let place = place(form, vec![], json!({}));
+        let session = place.session("auto").await;
+        let id = session.id().to_string();
+        session.close().await;
+        std::fs::remove_dir_all(place.root.join("data/hook-files")).unwrap();
+        // ish's own folder: no command writes in it
+        let own = place.root.join("data/settings.json");
+        assert!(!commands_can_change(&own));
+        place.host.info(&id).unwrap();
+        assert!(!commands_can_change(&own), "a look registered the folder");
+    }
+}

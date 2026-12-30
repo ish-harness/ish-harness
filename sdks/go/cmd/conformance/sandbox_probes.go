@@ -61,6 +61,8 @@ func (a *appSandbox) execute(request types.SandboxCommand) (types.SandboxCommand
 		return types.SandboxCommandResult{}, isherrors.NewSandboxUnavailableError("there is no box", isherrors.SandboxUnavailableDetails{})
 	case strings.Contains(command, "lost the box"):
 		return types.SandboxCommandResult{}, isherrors.NewSandboxGoneError("the box is gone")
+	case strings.Contains(command, "stop the work"):
+		return types.SandboxCommandResult{}, isherrors.NewCancelledError("the work was stopped", isherrors.CancelledDetails{})
 	case strings.Contains(command, "wait for the second"):
 		select {
 		case <-a.second:
@@ -172,7 +174,7 @@ func simpleSandboxBackend(_ *IshClient, _ map[string]any) (map[string]any, error
 	app := newAppSandbox()
 	backend, err := ish.NewSandboxBackend(ish.SandboxBackendOptions{
 		Execute: app.execute, UploadFiles: app.upload, DownloadFiles: app.download,
-		WorkingDir: "/work", Close: app.close,
+		WorkingDir: new("/work"), Close: app.close,
 	})
 	if err != nil {
 		return nil, err
@@ -213,7 +215,9 @@ func simpleSandboxBackend(_ *IshClient, _ map[string]any) (map[string]any, error
 	out["unavailable"] = sandboxFailure(err)
 	_, err = sandbox.Execute("lost the box")
 	out["gone"] = sandboxFailure(err)
-	_, err = sandbox.ExecuteWith("the second", types.SandboxExecuteRequest{SessionID: "nobody"})
+	_, err = sandbox.Execute("stop the work")
+	out["cancelled"] = sandboxFailure(err)
+	_, err = sandbox.ExecuteWith("the second", types.SandboxExecuteRequest{SessionID: new("nobody")})
 	out["unknown_session"] = sandboxFailure(err)["code"]
 
 	app.lock.Lock()
@@ -236,6 +240,8 @@ func simpleSandboxBackend(_ *IshClient, _ map[string]any) (map[string]any, error
 	out["agent"] = answer.Content
 	_, err = agent("no box today").Run("Build it.")
 	out["agent_without_a_box"] = sandboxFailure(err)["code"]
+	_, err = agent("stop the work").Run("Build it.")
+	out["agent_cancelled"] = sandboxFailure(err)["code"]
 	out["agent_ran_in_app"] = app.commandWith(before, "build it", "") != nil
 	if err := backend.Close(); err != nil {
 		return nil, err
@@ -267,8 +273,8 @@ func containerSession() (map[string]any, error) {
 	agent := ish.Agent{Sandbox: sandbox, ModelHandler: func(types.HostModelRequest, *types.ModelChunks) (types.ModelResponse, error) {
 		return types.ModelResponse{Content: new("done")}, nil
 	}}
-	_, refused := agent.StartSessionWith(types.AgentSessionOptions{Cwd: folder, Sandbox: new(types.SandboxModeOff)})
-	session, err := agent.StartSessionWith(types.AgentSessionOptions{Cwd: folder, Sandbox: new(types.SandboxModeContainer)})
+	_, refused := agent.StartSessionWith(types.AgentSessionOptions{Cwd: new(folder), Sandbox: new(types.SandboxModeOff)})
+	session, err := agent.StartSessionWith(types.AgentSessionOptions{Cwd: new(folder), Sandbox: new(types.SandboxModeContainer)})
 	if err != nil {
 		return nil, err
 	}
@@ -300,7 +306,7 @@ type sandboxSessions struct {
 func newSandboxSessions(folder string, options ish.SandboxBackendOptions) (here *sandboxSessions, err error) {
 	app := newAppSandbox()
 	here = &sandboxSessions{app: app, mark: filepath.Join(folder, "ran-here"), names: map[any]any{nil: nil}}
-	options.Execute, options.UploadFiles, options.DownloadFiles, options.Close, options.WorkingDir = app.execute, app.upload, app.download, app.close, "/work"
+	options.Execute, options.UploadFiles, options.DownloadFiles, options.Close, options.WorkingDir = app.execute, app.upload, app.download, app.close, new("/work")
 	if here.backend, err = ish.NewSandboxBackend(options); err != nil {
 		return nil, err
 	}
@@ -457,9 +463,9 @@ func sessionsOfTheirOwn(folder string) (map[string]any, error) {
 	out["written"] = string(app.files["/work/two.txt"])
 	app.downloadedFor = nil
 	app.lock.Unlock()
-	_, err = here.sandbox.DownloadFilesWith([]string{"/work/two.txt"}, types.SandboxDownloadFilesRequest{SessionID: oneID})
+	_, err = here.sandbox.DownloadFilesWith([]string{"/work/two.txt"}, types.SandboxDownloadFilesRequest{SessionID: new(oneID)})
 	here.must(err)
-	_, err = here.sandbox.ExecuteWith("asked directly", types.SandboxExecuteRequest{SessionID: twoID})
+	_, err = here.sandbox.ExecuteWith("asked directly", types.SandboxExecuteRequest{SessionID: new(twoID)})
 	here.must(err)
 	_, err = here.sandbox.Execute("outside a session")
 	here.must(err)
@@ -472,7 +478,7 @@ func sessionsOfTheirOwn(folder string) (map[string]any, error) {
 	out["closed_before"] = here.who(&app.closed)
 	here.must(one.Close())
 	out["closed_with_one"] = here.who(&app.closed)
-	_, err = here.sandbox.ExecuteWith("too late", types.SandboxExecuteRequest{SessionID: oneID})
+	_, err = here.sandbox.ExecuteWith("too late", types.SandboxExecuteRequest{SessionID: new(oneID)})
 	out["closed_session"] = sandboxFailure(err)["code"]
 	again, err := here.agent.LoadSession(oneID)
 	if err != nil {
@@ -560,14 +566,14 @@ func simpleSandboxContainerOptions(_ *IshClient, _ map[string]any) (map[string]a
 	_, refused := open.ExecuteWith("true", types.SandboxExecuteRequest{Network: new(false)})
 	return map[string]any{
 		"network_off_with_a_network": refusal(ish.SandboxOptions{Network: new(false)}, types.ContainerOptions{Image: "img:1", Network: new(true)}),
-		"network_off_without_one": "accepted",
-		"command_network_off":     sandboxFailure(refused),
-		"shared_workspace":     refusal(ish.SandboxOptions{}, types.ContainerOptions{Image: "img:1", Scope: new(types.SandboxScopeShared), MountWorkspace: new(true)}),
-		"session":              session,
-		"with_root_dir":        refusal(ish.SandboxOptions{RootDir: new("/x")}, types.ContainerOptions{Image: "img:1"}),
-		"with_folder_limit":    refusal(ish.SandboxOptions{MaxMemoryBytes: new(1)}, types.ContainerOptions{Image: "img:1"}),
-		"key_in_environment":   refusal(ish.SandboxOptions{}, types.ContainerOptions{Image: "img:1", Environment: map[string]string{"OPENAI_API_KEY": "x"}}),
-		"no_image":             refusal(ish.SandboxOptions{}, types.ContainerOptions{}),
-		"relative_working_dir": refusal(ish.SandboxOptions{}, types.ContainerOptions{Image: "img:1", WorkingDir: "work"}),
+		"network_off_without_one":    "accepted",
+		"command_network_off":        sandboxFailure(refused),
+		"shared_workspace":           refusal(ish.SandboxOptions{}, types.ContainerOptions{Image: "img:1", Scope: new(types.SandboxScopeShared), MountWorkspace: new(true)}),
+		"session":                    session,
+		"with_root_dir":              refusal(ish.SandboxOptions{RootDir: new("/x")}, types.ContainerOptions{Image: "img:1"}),
+		"with_folder_limit":          refusal(ish.SandboxOptions{MaxMemoryBytes: new(1)}, types.ContainerOptions{Image: "img:1"}),
+		"key_in_environment":         refusal(ish.SandboxOptions{}, types.ContainerOptions{Image: "img:1", Environment: map[string]string{"OPENAI_API_KEY": "x"}}),
+		"no_image":                   refusal(ish.SandboxOptions{}, types.ContainerOptions{}),
+		"relative_working_dir":       refusal(ish.SandboxOptions{}, types.ContainerOptions{Image: "img:1", WorkingDir: new("work")}),
 	}, nil
 }

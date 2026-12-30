@@ -428,6 +428,9 @@ fn marked_view(text: &str, full: Option<&Path>, reader: &str) -> String {
             .nth(count)
             .map_or(text.len(), |(index, _)| index)
     };
+    if let Some(full) = full {
+        crate::output_cap::note_stored(&full.display().to_string(), text.as_bytes());
+    }
     let rest = match full {
         Some(full) => format!(
             "full output: {} \u{2014} use {reader} with offset to see more",

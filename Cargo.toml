@@ -24,6 +24,8 @@ rusqlite = { version = "0.41", features = ["bundled", "fallible_uint", "backup"]
 uuid = { version = "1.8", features = ["v4", "fast-rng"] }
 chrono = { version = "0.4", features = ["serde"] }
 sha2 = "0.10"
+subtle = "2.6"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 hex = "0.4"
 dashmap = "6.0"
 parking_lot = "0.12"
@@ -37,7 +39,7 @@ url = "2.5.9"
 encoding_rs = "0.8"
 regex = "1.10"
 tracing = "0.1"
-wasmtime = { version = "50.0.3", default-features = false, features = ["cranelift", "runtime", "std", "wat"] }
+wasmtime = { version = "50.0.3", default-features = false, features = ["async", "cranelift", "runtime", "std", "wat"] }
 wasmtime-wasi = { version = "50.0.3", default-features = false, features = ["p1"] }
 
 [profile.release]

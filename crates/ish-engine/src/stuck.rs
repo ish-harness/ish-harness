@@ -1,4 +1,4 @@
-//! Stuck guard (plan A.9).
+//! Stuck guard.
 //!
 //! A call's fingerprint is its tool, its arguments and a hash of its result.
 //! When the same fingerprint occurs [`STUCK_THRESHOLD`] times in a row the
@@ -38,7 +38,7 @@ pub struct Fingerprint {
 impl Fingerprint {
     pub fn new(tool: &str, arguments: &serde_json::Value, result: &str) -> Self {
         let mut hasher = Sha256::new();
-        hasher.update(result.as_bytes());
+        hasher.update(ish_caps::output_cap::without_stored_paths(result).as_bytes());
         Self {
             tool: tool.to_string(),
             arguments: ish_data_plane::canonical_json::to_string(arguments),
@@ -87,10 +87,27 @@ impl StuckGuard {
     /// gets for it. Every answered call goes through here: one that ran, and one that was
     /// rejected before it could (an unknown tool, arguments that do not parse or do not fit).
     pub fn answer(&mut self, tool: &str, arguments: &serde_json::Value, result: &mut String) {
-        if let Some(nudge) = self.record(Fingerprint::new(tool, arguments, result)) {
-            result.push_str("\n\n");
-            result.push_str(&nudge);
-        }
+        let nudge = self.record(Fingerprint::new(tool, arguments, result));
+        append(result, nudge);
+    }
+
+    /// [`Self::answer`] for a result the run cut: the calls are compared by `whole`, the result before the cut.
+    pub fn answer_cut(
+        &mut self,
+        tool: &str,
+        arguments: &serde_json::Value,
+        whole: &str,
+        result: &mut String,
+    ) {
+        let nudge = self.record(Fingerprint::new(tool, arguments, whole));
+        append(result, nudge);
+    }
+}
+
+fn append(result: &mut String, nudge: Option<String>) {
+    if let Some(nudge) = nudge {
+        result.push_str("\n\n");
+        result.push_str(&nudge);
     }
 }
 
@@ -171,5 +188,22 @@ mod tests {
         let f = || fp("bash", json!({}), "r");
         let outs: Vec<_> = (0..50).map(|_| g.record(f())).collect();
         assert_eq!(outs.iter().filter(|o| o.is_some()).count(), 1);
+    }
+
+    #[test]
+    fn the_same_long_output_stored_under_two_names_is_the_same_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let sandbox = ish_caps::LocalSandbox::new(dir.path().to_str().unwrap())
+            .with_output_dir(dir.path().join("outputs"));
+        let stored = |text: &str| sandbox.store_and_cap("t", text.as_bytes()).unwrap().0;
+        let long = "x".repeat(20_000);
+        let (first, second) = (stored(&long), stored(&long));
+        assert_ne!(first, second, "each call has its own file");
+        let of = |result: &str| fp("bash", json!({}), result);
+        assert_eq!(of(&first), of(&second));
+        // the two differ only in what was cut away
+        let mut middle = long.clone();
+        middle.replace_range(10_000..10_001, "y");
+        assert_ne!(of(&first), of(&stored(&middle)));
     }
 }

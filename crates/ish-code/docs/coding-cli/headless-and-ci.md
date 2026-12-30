@@ -45,7 +45,7 @@ Every setting has a flag and an `ISH_*` variable of the same meaning; the flag w
 | `--isolated` | | off | The host's statement that the run is inside a container. Checked: refused unless `/.dockerenv`, `/run/.containerenv` or a docker, containerd, kubepods or podman cgroup path exists; `--isolated=force` skips the check for VMs. |
 | `--sandbox` | `ISH_SANDBOX` | `off` for `run` and `eval` | `workspace` (commands write only in the workspace and have no network), `workspace_network`, `container`, `container_network` or `off`. Where the system has no sandbox the run goes on without (not for `container` and `container_network`) and `warnings` says `sandbox: not_enforced`. See [the command sandbox](./sandboxing-and-safety.md#command-sandbox). |
 | `--sandbox-image` | `ISH_SANDBOX_IMAGE` | `buildpack-deps:bookworm` | The image of `--sandbox container` and `container_network`; an error without one of them. When no container can be started the run ends with exit code 2 and `sandbox_unavailable`, and nothing runs. See [commands in a container](./sandboxing-and-safety.md#commands-in-a-container). |
-| `"<prompt>"` or `--task-file PATH` | | none | Use one, not both. |
+| `"<prompt>"` or `--task-file PATH` | | none | Use one, not both. A prompt that begins with `-` goes last, after `--`: `ish code run [options] -- "- fix the list"`. |
 | `--workspace`, `-w` | | current directory | Root for the workspace tools. |
 | `--mode` | | `auto` | `auto` or `readonly` (`ask` needs a terminal and is refused). Each mode has one spelling; any other value is exit status 2. |
 | `--output-format` | | `text` | `json` prints one line, the JSON result. |

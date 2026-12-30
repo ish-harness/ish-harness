@@ -2,6 +2,9 @@
 //! recorded identities, one that does not answer in time changes nothing until a job is ended through its
 //! identities, and a process that cannot be looked at is never taken for gone.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 #[allow(unused_imports)]
 use ish_caps::jobs::{
     procid, CallRequest, JobController, JobError, JobInfo, JobState, JobsConfig, PersistedCall,
@@ -667,6 +670,8 @@ async fn what_several_calls_left_running_is_ended_together() {
     for (pid, start) in procs {
         assert_ne!(procid::start_time(pid), Some(start), "{pid} still runs");
     }
-    // It asks three times: what runs, end it, what still runs.
-    assert!(took < DELAY * (CALLS as u32), "{took:?}");
+    // It asks three times: what runs, end it, what still runs. The first bound shows that the replies were late.
+    // One time asked one supervisor after the other, and the two others together, would take CALLS + 2 delays.
+    assert!(took >= DELAY * 2, "{took:?}");
+    assert!(took < DELAY * (CALLS as u32 + 2), "{took:?}");
 }

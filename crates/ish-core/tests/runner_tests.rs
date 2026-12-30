@@ -1,3 +1,6 @@
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use async_trait::async_trait;
 use serde_json::json;
 use std::sync::{
@@ -235,7 +238,7 @@ async fn duplicate_read_only_tool_calls_commit_in_order() {
         .await
         .unwrap();
     assert_eq!(result.tool_calls_count, 2);
-    // Free calls, also several to the same tool, run together (A.6); the history keeps the call order.
+    // Free calls, also several to the same tool, run together; the history keeps the call order.
     assert_eq!(peak.load(Ordering::SeqCst), 2);
 }
 
@@ -302,7 +305,11 @@ async fn direct_return_keeps_full_answer_in_the_tool_message() {
         .iter()
         .find(|message| message.role == "tool")
         .unwrap();
-    assert!(tool_message.text().contains("verified specialist report"));
+    assert!(
+        tool_message.text().contains(&report),
+        "{}",
+        tool_message.text()
+    );
 }
 
 #[tokio::test]
@@ -924,6 +931,14 @@ async fn test_runner_fatal_error_propagation() {
         async fn call(&self, _args: serde_json::Value) -> Result<String, String> {
             Err("FatalPythonError::CustomError::Tool crashed unexpectedly".into())
         }
+        async fn call_classified(
+            &self,
+            args: serde_json::Value,
+        ) -> Result<String, ish_data_plane::tool_backend::ToolCallError> {
+            self.call(args)
+                .await
+                .map_err(ish_data_plane::tool_backend::ToolCallError::Fatal)
+        }
     }
 
     let responses = vec![ModelResponse {
@@ -1070,7 +1085,7 @@ async fn test_runner_max_steps_exceeded() {
         .run("tr_max".into(), None, "Run infinite".into())
         .await
         .unwrap();
-    // The last allowed turn asks for a summary and runs no tool (A.4): one tool run of two turns.
+    // The last allowed turn asks for a summary and runs no tool: one tool run of two turns.
     assert_eq!(res.tool_calls_count, 1);
 }
 
@@ -1154,6 +1169,29 @@ async fn test_runner_circuit_breaker_and_budget_enforcement() {
         .history
         .iter()
         .any(|m| m.role == "tool" && m.text().contains("third identical call")));
+
+    // The token budget: the first answer spends more than it, so the run ends before a second request.
+    let model = Arc::new(MockModel::new(vec![
+        make_mock_resp(None, vec![tc]),
+        make_mock_resp(Some("a second request was made"), vec![]),
+    ]));
+    let cfg = RunnerConfig {
+        max_total_tokens: Some(5),
+        on_budget_exceeded: "raise".into(),
+        ..Default::default()
+    };
+    let runner = CoreRunner::with_config(
+        model,
+        vec![Arc::new(TestEchoTool)],
+        5,
+        ArtifactBarrierConfig::default(),
+        cfg,
+    );
+    let error = runner
+        .run("tr_budget".into(), None, "Test budget".into())
+        .await
+        .unwrap_err();
+    assert!(error.contains("Token budget of 5 exceeded"), "{error}");
 }
 
 #[test]
@@ -1194,7 +1232,9 @@ fn test_agents_md_memory_and_two_tier_prompt() {
     std::fs::write(&md_path, "# Project Rules\nAlways run cargo test.").unwrap();
 
     let ag_mem = AgentsMdMemory::new(md_path.to_str().unwrap());
-    ag_mem.append_pitfall("Never block async runtime", "tokio");
+    ag_mem
+        .append_pitfall("Never block async runtime", "tokio")
+        .expect("the pitfall is written");
     let loaded = ag_mem.load();
     assert!(loaded.contains("# Project Rules"));
     assert!(loaded.contains("- Never block async runtime (tokio)"));
@@ -1709,7 +1749,7 @@ fn make_mock_resp(content: Option<&str>, tool_calls: Vec<ToolCall>) -> ModelResp
 }
 
 #[tokio::test]
-async fn test_phase4_tool_normalization_and_parallel_unfolding() {
+async fn test_phase4_tool_normalization_and_unfolding() {
     let call_log = Arc::new(parking_lot::Mutex::new(Vec::new()));
     let tool = Arc::new(MockUnfoldableTool {
         name: "process_item".to_string(),
@@ -2112,4 +2152,47 @@ async fn test_phase5_bounded_backpressure_and_safe_cancellation() {
         assert!(!v.contains("tenant"));
         assert!(!v.contains("session"));
     }
+
+    // 7. Safe cancellation: a run cancelled while a tool works ends as cancelled and asks the model no more.
+    struct CancelsItsRun(tokio_util::sync::CancellationToken);
+    #[async_trait]
+    impl ToolBackend for CancelsItsRun {
+        fn name(&self) -> &str {
+            "cancels"
+        }
+        fn description(&self) -> &str {
+            "Cancels the run that calls it"
+        }
+        async fn call(&self, _arguments: serde_json::Value) -> Result<String, String> {
+            self.0.cancel();
+            Ok("cancelled".into())
+        }
+    }
+    let token = tokio_util::sync::CancellationToken::new();
+    let call = ToolCall {
+        id: "c_cancel".into(),
+        name: "cancels".into(),
+        arguments: json!({}),
+    };
+    let runner = CoreRunner::new(
+        Arc::new(MockModel::new(vec![
+            make_mock_resp(None, vec![call]),
+            make_mock_resp(Some("a second request was made"), vec![]),
+        ])),
+        vec![Arc::new(CancelsItsRun(token.clone()))],
+        5,
+        ArtifactBarrierConfig::default(),
+    );
+    let result = runner
+        .run_with_source_data_cancellable(
+            "tr_cancel".into(),
+            None,
+            "Test cancel".into(),
+            Default::default(),
+            Some(token),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.stop_reason, ish_core::types::StopReason::Cancelled);
+    assert_ne!(result.content, "a second request was made");
 }

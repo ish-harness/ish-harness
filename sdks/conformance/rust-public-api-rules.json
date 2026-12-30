@@ -321,6 +321,30 @@
     },
     {
       "crate": "ish_data_plane",
+      "source": "folder_file.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "skills.|memory.|session."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "mask_budget.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "server."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "request_members.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
       "source": "paths.rs",
       "reason": "platform-path-normalization"
     },
@@ -1485,6 +1509,18 @@
     }
   ],
   "type_links": {
+    "SubagentEnded": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "StreamSubagent": {
+      "kind": "operation_group",
+      "id": "agent."
+    },
+    "SubagentCompaction": {
+      "kind": "operation_group",
+      "id": "session.|agent."
+    },
     "AvailableCommands": {
       "kind": "operation_group",
       "id": "session."

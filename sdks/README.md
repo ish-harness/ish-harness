@@ -133,6 +133,19 @@ Rust owns the socket: it binds, accepts, reads, admits, routes, keeps connection
 clients that leave, frames responses and event streams, and delivers the approval webhook. The SDK only runs the
 callbacks Rust calls, under its native cancellation, and serves stream producers one item per pull.
 
+A client that shuts down its sending side after the request (a half-close) is still answered. It has left when its
+connection is reset or a write to it fails. A closed connection looks like a half-close until something is written, so
+after the end of a client's input the server writes to it, first after 100 ms and then less often, up to every
+`keepalive_seconds`:
+
+- before a response or event, a `100 Continue` interim response, which HTTP/1.1 clients pass over (some limit how many
+  they take);
+- in an event stream, a comment line;
+- in NDJSON, a space, which JSON allows before the next record; a stream that ends with no further record ends with
+  spaces on a line of their own;
+- to HTTP/1.0, which has no interim responses, the first nine bytes of the response, one at a time: a client that
+  closes later than that during a silent run is noticed only when the answer is written.
+
 The optional `ish-server` binary is a separate Control Plane service rather than an agent HTTP server.
 
 ## Sessions while a turn runs
@@ -190,7 +203,11 @@ same in all six SDKs, and the shared conformance suite checks them in every SDK.
 | Process exit with async work in flight | exits when `main` returns | stays alive until in-flight async work finishes | exits when `main` returns | exits when `main` returns | exits when `main` returns | exits when `main` returns | Await or close your work before exiting; Rust behaviour is the same |
 | Invalid characters in C-string arguments (operation name, error code, library path) | raises Python's `UnicodeEncodeError` | escaped, then refused by Rust | refused by Rust | refused by Rust | refused by Rust | not representable | Invalid characters in JSON text are refused by Rust in all six |
 | Async results from blocking handlers | awaitables | real `Promise`s only | a `*Future` returned as `any` | a `Task` or `ValueTask` returned as `object` | a `CompletionStage` returned as `Object` | cannot compile | A blocking call refuses it through Rust's `async_handler_in_sync_call` error; an async call awaits it, and the model reads what it gave |
-| Cleanup syntax | `with` / `async with` | `using` / `Symbol.dispose` | `defer Close()` | `using` / `IDisposable` | try-with-resources / `AutoCloseable`; also around a `for` loop over a stream: Java does not tell an `Iterable` that the loop was left early, so without it such a stream is released by the garbage collector | `Drop` | `close` is the same Rust call: closing twice does nothing, and using a closed object raises the same catalogue error |
+| Cleanup syntax | `with` / `async with` | `using` / `Symbol.dispose` | `defer Close()` | `using` / `IDisposable` | try-with-resources / `AutoCloseable`; also around a `for` loop over a stream: Java does not tell an `Iterable` that the loop was left early, so without it such a stream is released by the garbage collector | `Drop`; a `for` loop over `&mut stream` that is left early keeps the stream open, and its run going, until the stream is dropped | `close` is the same Rust call: closing twice does nothing, and using a closed object raises the same catalogue error |
+
+A close that fails: an explicit close hands its failure to the caller in the language's way (raise, or returned error); a close the language runs for you where it cannot hand on an error (C# `using`/`Dispose`, Rust `Drop`, a loop that is left) is Rust's warning. Java does not tell a stream that a `for` loop over it was left early: without try-with-resources the stream stays open until it is closed or collected.
+
+In Python and TypeScript a callback may be an async function. In C#, Java, Go and Rust each callback of a run is called on a thread of its own, so it may wait for asynchronous work inside itself; that blocks neither the run, nor other callbacks, nor a cancel.
 
 Anything not in this table is a difference to fix, not a language idiom.
 
@@ -275,6 +292,10 @@ sandbox = Sandbox(container=ContainerOptions(image="python:3.12-slim"))
 agent = Agent(model="openai:gpt-4o", preset="coding", sandbox=sandbox)
 ```
 
+The `coding` preset puts the workspace's `AGENTS.md`, `CLAUDE.md` and `.agents/AGENTS.md` into the system prompt. A workspace may be a cloned repository, so a file is read
+only when it is a regular file in the workspace folder once every link is resolved (`AGENTS.md` may link to `CLAUDE.md`, not out of the folder), and only its first 256 KiB.
+The run warns of a file that is left out (`instructions_not_loaded`) or cut (`instructions_cut`).
+
 The container starts with the first command or file. It has no network unless `network` is true, sees no folder of the machine unless `mounts` names it, and gets no variable
 that `environment` does not name. The image needs a POSIX shell and the usual small programs. Each session has a container of its own; `scope="shared"` uses one for all.
 `Sandbox.close()` removes the containers.
@@ -320,7 +341,7 @@ calls that were given up and never returned, the functions are not called any mo
 What to know before you rely on it:
 
 - The agent loop, the model calls and the keys stay in the application's process. The application's own tools, MCP servers and hooks act on the machine, not in the sandbox.
-- Nothing falls back to the machine. Without an engine, or when a function raises `SandboxUnavailableError`, the run ends with `sandbox_unavailable`; `sandbox_gone` says that a sandbox was lost with its files.
+- Nothing falls back to the machine. Without an engine, or when a function raises `SandboxUnavailableError`, the run ends with `sandbox_unavailable`; `sandbox_gone` says that a sandbox was lost with its files. A function that raises a cancellation (`stream_cancelled`) ends the run with it.
 - Put no secret into a sandbox: a command in it can read it, and send it when there is a network. A sandbox does not stop prompt injection; it limits what an injected command reaches.
 - With a writable mount, commands can change and delete what is in that folder. `session.info().sandbox.write_roots` lists those folders.
 - The boundary is the container engine's or the application's provider's. ish does not test attempts to break out of it.

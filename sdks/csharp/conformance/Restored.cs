@@ -234,6 +234,11 @@ internal static partial class Runner
                     "data_policy.engine.unmask",
                     Js.Obj(("handle", policy), ("masker_handle", masker), ("value", Js.Obj(("a", Js.Clone(reference))))),
                     replace);
+                var unmaskedOpaque = invokeWithEngine(
+                    "data_policy.engine.unmask",
+                    Js.Obj(("handle", policy), ("masker_handle", masker), ("value", Js.Obj(("token", "[SECRET:forged]"))),
+                        ("fail_closed", true), ("opaque_paths", Js.Arr(Js.Arr("token")))),
+                    null);
                 foreach (var handle in new[] { masker, policy })
                 {
                     Host.Invoke("handle.close", Js.Obj(("handle", handle)));
@@ -258,7 +263,8 @@ internal static partial class Runner
                     ("engine_denial_code", denial?.Code),
                     ("engine_denial_message", denial?.Message),
                     ("unmasked_without_engine", Js.Clone(Js.At(unmasked, "value"))), ("unmasked_with_engine", Js.Clone(Js.At(unmaskedEngine, "value"))),
-                    ("unmask_engine_payloads", Js.ArrOf(unmaskPayloads)));
+                    ("unmask_engine_payloads", Js.ArrOf(unmaskPayloads)),
+                    ("unmasked_opaque", Js.Clone(Js.At(unmaskedOpaque, "value"))));
             }
             case "policy_rule_json":
             {

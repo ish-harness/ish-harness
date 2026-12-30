@@ -10,6 +10,7 @@
 //! objects. A failed run's error envelope maps to the SDK's generated typed error by its code.
 
 use super::handles::UniversalHandleRegistry;
+use super::host_wire_shape::{refusal, unknown_option};
 use serde_json::{json, Map, Value};
 
 /// Providers Rust runs itself when a host model object reports one of them as its configuration.
@@ -66,23 +67,28 @@ fn object_or_empty(value: Option<&Value>, name: &str) -> Result<Map<String, Valu
     match value {
         None | Some(Value::Null) => Ok(Map::new()),
         Some(Value::Object(map)) => Ok(map.clone()),
-        Some(_) => Err(format!(
+        Some(_) => Err(crate::ffi::invalid_type(format!(
             "agent.host_runner.prepare {name} must be an object"
-        )),
+        ))),
     }
 }
 
 /// The provider configuration Rust runs for a host model object, or `None` when the host must
 /// serve the model itself. `config` is what the object reported (`None` when it reported nothing
-/// usable); a timeout override applies to a single-provider or default configuration only.
-pub fn resolve_host_model_config(config: Option<&Value>, timeout: Option<&Value>) -> Option<Value> {
-    // A model given by name is the schema's string shorthand for `{"name": ...}`: Rust's model.
+/// usable); a timeout override applies to a single-provider or default configuration only. A model
+/// string that names no model is refused as `agent.run`'s `model` is.
+pub fn resolve_host_model_config(
+    config: Option<&Value>,
+    timeout: Option<&Value>,
+) -> Result<Option<Value>, String> {
+    // A model given by name (`provider:name`, or a name alone) is Rust's model, read as every model string is.
     let mut config = match config {
         Some(Value::Object(config)) => config.clone(),
         Some(Value::String(name)) if !name.is_empty() => {
-            Map::from_iter([("name".to_string(), Value::String(name.clone()))])
+            let config = super::agent_definition::model_configuration(name)?;
+            config.as_object().cloned().unwrap_or_default()
         }
-        _ => return None,
+        _ => return Ok(None),
     };
     if let Some(timeout) = timeout.filter(|value| !value.is_null()) {
         let single = config.is_empty()
@@ -102,8 +108,8 @@ pub fn resolve_host_model_config(config: Option<&Value>, timeout: Option<&Value>
     // from the model name and endpoint (model.provider.resolve).
     let inferred = !config.contains_key("provider")
         && (config.contains_key("model") || config.contains_key("name"));
-    (truthy(config.get("providers")) || rust_provider || inferred || defaults_only)
-        .then_some(Value::Object(config))
+    let rust = truthy(config.get("providers")) || rust_provider || inferred || defaults_only;
+    Ok(rust.then_some(Value::Object(config)))
 }
 
 /// The `agent.run` tool descriptor of one host tool, from the attributes the host read off it.
@@ -156,7 +162,9 @@ fn prepare(args: &Value) -> Result<Value, String> {
         let seconds = (!value.is_boolean()).then(|| value.as_f64()).flatten();
         super::validate_runner_execution_options(
             &Value::Null,
-            Some(seconds.ok_or("timeout must be a positive finite number")?),
+            Some(seconds.ok_or_else(|| {
+                crate::ffi::invalid_argument("timeout must be a positive finite number")
+            })?),
         )?;
     }
     // `config_text` is a host's raw configuration text; as in 0.1.2, text that is not a JSON
@@ -182,7 +190,7 @@ fn prepare(args: &Value) -> Result<Value, String> {
         }
     });
     let mut request = object_or_empty(config_text.as_ref().or(args.get("config")), "config")?;
-    let model = resolve_host_model_config(args.get("model_config"), timeout);
+    let model = resolve_host_model_config(args.get("model_config"), timeout)?;
     let host_model = model.is_none();
     let host_options = match args.get("host_model_options") {
         Some(options @ Value::Object(_)) if truthy(args.get("host_model_provider")) => {
@@ -219,9 +227,7 @@ fn prepare(args: &Value) -> Result<Value, String> {
     }
     for (key, handle) in object_or_empty(args.get("handles"), "handles")? {
         if !HANDLE_FIELDS.contains(&key.as_str()) {
-            return Err(format!(
-                "agent.host_runner.prepare handles has unknown field {key:?}"
-            ));
+            return Err(refusal(unknown_option(&key, "handles", None)));
         }
         // A policy engine the host passes with the run answers the data policy: its native handle is not sent.
         let superseded = key == "data_policy_handle" && truthy(args.get("has_policy_engine"));
@@ -229,7 +235,12 @@ fn prepare(args: &Value) -> Result<Value, String> {
             request.insert(key, handle);
         }
     }
-    if truthy(args.get("speculative_draft_model")) {
+    // A host draft the configuration already writes stays as written, for the run to judge.
+    let written = request
+        .get("speculative_draft_model")
+        .and_then(|draft| draft.get("host"))
+        .is_some_and(|host| !host.is_null() && *host != json!(false));
+    if truthy(args.get("speculative_draft_model")) && !written {
         request.insert("speculative_draft_model".into(), json!({"host": true}));
     }
     let mut tools = match request.get("tools") {
@@ -377,32 +388,45 @@ mod tests {
     fn model_config_decides_rust_or_host_model() {
         let single = json!({"provider": "openai_chat", "model": "m"});
         assert_eq!(
-            resolve_host_model_config(Some(&single), Some(&json!(7.5))),
+            resolved(Some(&single), Some(&json!(7.5))),
             Some(json!({"provider": "openai_chat", "model": "m", "timeout": 7.5}))
         );
         assert_eq!(
-            resolve_host_model_config(Some(&json!({})), Some(&json!(4))),
+            resolved(Some(&json!({})), Some(&json!(4))),
             Some(json!({"timeout": 4}))
         );
         let cascade = json!({"providers": [{"model": "a", "timeout": 120.0}]});
         assert_eq!(
-            resolve_host_model_config(Some(&cascade), Some(&json!(4.0))),
+            resolved(Some(&cascade), Some(&json!(4.0))),
             Some(cascade.clone())
         );
+        assert_eq!(resolved(Some(&json!({"provider": "custom"})), None), None);
         assert_eq!(
-            resolve_host_model_config(Some(&json!({"provider": "custom"})), None),
-            None
+            resolved(Some(&json!("anthropic:claude-x")), None),
+            Some(json!({"name": "claude-x", "provider": "anthropic"}))
         );
+        assert_eq!(resolved(Some(&json!({"providers": []})), None), None);
+        assert_eq!(resolved(None, Some(&json!(1.0))), None);
         assert_eq!(
-            resolve_host_model_config(Some(&json!({"providers": []})), None),
-            None
-        );
-        assert_eq!(resolve_host_model_config(None, Some(&json!(1.0))), None);
-        assert_eq!(
-            resolve_host_model_config(Some(&json!("gpt-4o-mini")), Some(&json!(3))),
+            resolved(Some(&json!("gpt-4o-mini")), Some(&json!(3))),
             Some(json!({"name": "gpt-4o-mini", "timeout": 3}))
         );
-        assert_eq!(resolve_host_model_config(Some(&json!("")), None), None);
+        assert_eq!(resolved(Some(&json!("")), None), None);
+        // what names no model is refused in the words of `agent.run`'s `model`
+        for name in ["anthropic:", "openai: ", " "] {
+            let refused = prepare(&json!({"model_config": name})).unwrap_err();
+            let run = super::super::normalize_agent_request(&json!({"model": name}));
+            assert_eq!(refused, run.unwrap_err(), "{name:?}");
+        }
+        // every string that names a model is still taken
+        for name in ["m", "llama3:8b", "openai:m", "openai_chat:m", "gemini:m"] {
+            assert!(resolved(Some(&json!(name)), None).is_some(), "{name}");
+        }
+        assert!(resolved(Some(&json!("openai_responses:m")), None).is_some());
+    }
+
+    fn resolved(config: Option<&Value>, timeout: Option<&Value>) -> Option<Value> {
+        resolve_host_model_config(config, timeout).unwrap()
     }
 
     #[test]

@@ -1,6 +1,11 @@
 //! A stub model server (OpenAI Chat Completions wire) and a runner for the `ish` binary.
 #![allow(dead_code)]
 
+/// A user's folder of its own for every test program that takes this module: `serve` in the program itself reads the
+/// user's settings file.
+#[path = "../../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};

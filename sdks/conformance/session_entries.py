@@ -14,8 +14,20 @@ A row: `row` (its name), `steps`, and, only where an entry point has no such thi
 `end_job`, `close`, `load`). `shows` names the events whose payloads the expectation holds; of the others it holds the kinds. `beside`
 names the kinds that something beside the turn writes (the watcher of background jobs), so that their place among the turn's events is
 not fixed: they are compared after the others. `on` gives the `steps` of a system where the product offers something else by design
-(like the case's `expected_on`). A new event kind or control is one more row. `forms: false`, on a row of ACP alone: its client
+(like the case's `expected_on`). A new event kind or control is one more row. `agent`: members that the agent of this row has beside the case's (`subagent_definitions`);
+rows with the same `agent` share a runner, so that what one adds changes no other row's requests. `forms: false`, on a row of ACP alone: its client
 does not announce that it shows forms (`elicitation`).
+
+What only one of the three has is a row of that entry point alone. Of ACP: `client` (the client capabilities its client announces
+in `initialize`, and in `answers` the `fs/*` and `terminal/*` requests the agent has to make, in order, each with what the client
+answers: `{"result": ...}`, `{"error": ...}` or null for never; the row then holds the requests, exactly), `mcp_servers` (the MCP
+servers `session/new` passes, and the step `load` passes those it names: `stdio` is the suite's stand-in as a command, `http` the
+mock's endpoint; the row, like one with `mcp_offers`, then holds the MCP tools each model request offered), `auth` (the row holds `authMethods` of `initialize`)
+and the step `authenticate` (its whole answer). A row that does not `close` its session leaves it open beside the next row's. Of HTTP: the step
+`reconnect` (drops the event stream and follows on with the header `Last-Event-ID`) and `resumed_after` (both the header and
+`?after=` give, from that sequence on, the part of the log that follows it). `files` are written to the workspace before the
+session starts, and `disk` names the files whose content the row holds afterwards. `auth_env_names` of a case is what its agent's
+`serve_acp` is given, `environment` what the runner has in its variables.
 
 `keyless`: the agent's model is given no API key and no endpoint, so it has the provider's own and, the harness starting every runner
 without the provider's variables, no key: a turn ends before any request is sent.
@@ -56,6 +68,7 @@ import own_home  # noqa: E402
 WAIT_SECONDS = 20
 ENTRIES = ("sdk", "http", "acp")
 ROW_OPTIONS = {"additional_folders", "commands", "interactive", "settings_files"}  # the members of a row's `options` that all six runners hand on
+MCP_STAND_IN = Path(__file__).resolve().parent / "fixtures" / "mcp_stdio_server.py"
 STATE_KINDS = ("available_commands", "session_info_changed", "usage", "plan", "plan_presented")  # what says how a session is now (Rust's list)
 AUTH_TOKEN = "conformance"  # what every runner gives `Agent.serve_http`
 #: Members whose value is another one in every run. What they are is not lost: `check_log` holds the ones that have to agree to it.
@@ -88,6 +101,10 @@ class Entry:
         self.requests_before = 0  # the model requests of the rows before this one
         self.options = {}  # what the row's session is started with beside its folder
         self.answered = []  # what the row's reading controls answered
+        self.script = []  # the requests the agent still has to make of an ACP client, each with its answer
+        self.requested = []  # the requests it made
+        self.mcp = []  # the MCP servers the row's `session/new` passes
+        self.mock_url = None
         self.calls_file = Path(storage) / "calls"
 
     def until(self, kind):
@@ -171,6 +188,24 @@ class Entry:
             time.sleep(0.01)
         self.answered.append({"job_output": {name: answer[name] for name in ("text", "position", "next_position", "end", "state")}})
 
+    def remove_rule(self):
+        """The one rule of the session's answers: it is the one the event told of, `rules` lists it, it is removed by its id,
+        and a second removal finds nothing."""
+        told = self.last("rules_changed", "rule")
+        listed = self.listed_rules()
+        if [rule["rule_id"] for rule in listed] != [told["rule_id"]]:
+            raise AssertionError(f"rules lists {listed}, not the rule {told}")
+        self.delete_rule(told["rule_id"])
+        try:
+            self.delete_rule(told["rule_id"])
+        except Refused as refused:
+            if refused.code != "item_not_found":
+                raise AssertionError(f"removing a removed rule was refused, but not with item_not_found: {refused}") from refused
+        else:
+            raise AssertionError("removing a removed rule was not refused")
+        if self.listed_rules():
+            raise AssertionError("rules still lists the removed rule")
+
     def last(self, kind, member):
         return next(event["payload"][member] for event in reversed(self.log) if event["kind"] == kind)
 
@@ -222,11 +257,20 @@ class SdkEntry(Entry):
             raise AssertionError(f"the event stream ended after {[event['kind'] for event in self.log]}")
         self.log.append(event)
 
-    def start(self):
-        self.session_id = self.call("start", cwd=self.folder, **self.options)
+    def specs(self, names):
+        """The stand-in MCP servers of `names` as a program gives them: a command, or the mock's endpoint over HTTP."""
+        stand_in = {"stdio": {"transport": "stdio", "command": sys.executable, "args": [str(MCP_STAND_IN)]},
+                    "http": {"transport": "http", "url": f"{self.mock_url}/mcp"}}
+        return [{"name": f"{name}_tools", **stand_in[name]} for name in names]
 
-    def load(self):
-        self.call("load", session_id=self.session_id)
+    def start(self):
+        servers = {"mcp_servers": self.specs(self.mcp)} if self.mcp else {}
+        self.session_id = self.call("start", cwd=self.folder, **self.options, **servers)
+
+    def load(self, mcp=None):
+        """`mcp` None: the load names no list; otherwise the list it names, which may be empty."""
+        servers = {} if mcp is None else {"mcp_servers": self.specs(mcp)}
+        self.call("load", session_id=self.session_id, **servers)
 
     def prompt(self, text):
         self.call("prompt", text=text)
@@ -248,6 +292,22 @@ class SdkEntry(Entry):
 
     def set_mode(self, mode):
         self.call("set_mode", mode=mode)
+        self.read_controls()
+
+    def read_controls(self):
+        """The handle's other controls, so that a case that switches the mode, with functions of its own or without, calls each
+        of them: what can be read, and a refusal of what is not there. Neither changes the session."""
+        self.call("config")
+        self.call("jobs")
+        for call, members, code in (("set_config", {"key": "no_such_option", "value": "x"}, "unknown_option"),
+                                    ("end_job", {"job_id": "no_such_job"}, "job_not_found")):
+            try:
+                self.call(call, **members)
+            except Refused as refused:
+                if refused.code != code:
+                    raise AssertionError(f"{call} was refused, but not with {code}: {refused}") from refused
+            else:
+                raise AssertionError(f"{call} of what is not there was not refused")
 
     def set_config(self, key, value):
         self.call("set_config", key=key, value=value)
@@ -255,14 +315,24 @@ class SdkEntry(Entry):
     def answer_question(self, *selected):
         self.call("answer_question", request_id=self.last("question_requested", "request_id"), selected=list(selected))
 
-    def answer_plan(self, decision, mode):
-        self.call("answer_plan", request_id=self.last("plan_presented", "request_id"), decision=decision, mode=mode)
+    def answer_in_words(self, text):
+        self.call("answer_question", request_id=self.last("question_requested", "request_id"), text=text)
+
+    def answer_plan(self, decision, mode=None, text=None):
+        given = {name: value for name, value in (("mode", mode), ("text", text)) if value is not None}
+        self.call("answer_plan", request_id=self.last("plan_presented", "request_id"), decision=decision, **given)
 
     def restore_checkpoint(self, restore):
         self.call("restore_checkpoint", checkpoint_id=self.last("checkpoint_created", "checkpoint_id"), restore=restore)
 
     def clear_checkpoint_files(self):
         self.call("clear_checkpoint_files")
+
+    def listed_rules(self):
+        return self.call("rules")
+
+    def delete_rule(self, rule_id):
+        self.call("delete_rule", rule_id=rule_id)
 
     def add_folder(self):
         self.call("add_folder", path=self.other_folder())
@@ -306,16 +376,39 @@ class SdkEntry(Entry):
         return self.call("job_output", job_id=job)
 
 
+    # A program that sends back what a session told it: the runner reads the parts as the SDK's type and passes them on.
+    def enqueue_parts(self, parts, message_id):
+        self.call("enqueue_parts", parts=parts, message_id=message_id)
+
+    def resend_queued(self, message_id, text):
+        """The queued parts, and what `update_queued` answers to them with only the text part changed."""
+        self.answered.append(self.call("resend_queued", message_id=message_id, text=text))
+
+    def resend_restored(self):
+        """The prompt the last checkpoint gives back, and the `turn_start` prompt of `prompt_parts` with it."""
+        self.answered.append(self.call("resend_restored"))
+
+    def update_parts(self, message_id, parts):
+        self.call("update_parts", message_id=message_id, parts=parts)
+
+    def prompt_parts(self, parts):
+        self.call("prompt_parts", parts=parts)
+
+    def reach(self, kind):
+        """As `until`, for a turn whose stream the program does not hold."""
+        self.until(kind)
+
+
 class HttpEntry(Entry):
     def __init__(self, *arguments):
         super().__init__(*arguments)
         self.port = self.line(self.lines())["port"]
         self.events = self.turn = None
 
-    def ask(self, method, path, body=None, stream=False):
+    def ask(self, method, path, body=None, stream=False, headers=None):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=WAIT_SECONDS)
         connection.request(method, "/api/sessions" + path, None if body is None else json.dumps(body),
-                           {"Content-Type": "application/json", "Authorization": f"Bearer {AUTH_TOKEN}"})
+                           {"Content-Type": "application/json", "Authorization": f"Bearer {AUTH_TOKEN}", **(headers or {})})
         answer = connection.getresponse()
         if answer.status not in (200, 201):
             said = answer.read().decode()
@@ -351,6 +444,25 @@ class HttpEntry(Entry):
     def follow(self, after=0):
         self.events = self.ask("GET", f"/{self.session_id}/events?after={after}", stream=True)
 
+    def reconnect(self):
+        """Drops the event stream, with whatever of it was not read yet, and follows on from the last event read."""
+        last = self.log[-1]["sequence"]
+        self.events.close()
+        self.events = self.ask("GET", f"/{self.session_id}/events", stream=True, headers={"Last-Event-ID": str(last)})
+        self.answered.append({"reconnected_with_last_event_id": last})
+
+    def resumed_after(self, after):
+        """A reader that says `after` in the header, and one that says it in the query, get the part of the log that follows it."""
+        follows = [event for event in self.log if event["sequence"] > after]
+        for how, path, headers in (("Last-Event-ID", "events", {"Last-Event-ID": str(after)}), ("?after=", f"events?after={after}", None)):
+            stream = self.ask("GET", f"/{self.session_id}/{path}", stream=True, headers=headers)
+            got = [self.frame(stream) for _ in follows]
+            stream.close()
+            if got != follows:
+                raise AssertionError(f"a reader that resumes with {how} after {after} does not get what follows:\n{json.dumps(got)}\n"
+                                     f"{json.dumps(follows)}")
+        self.answered.append({"resumed_after": after, "got": [[event["sequence"], event["kind"]] for event in follows]})
+
     def start(self):
         self.session_id = self.ask("POST", "", {"options": {"cwd": self.folder, **self.options}})["session_id"]
         self.follow()
@@ -379,14 +491,24 @@ class HttpEntry(Entry):
     def set_mode(self, mode):
         self.ask("PUT", f"/{self.session_id}/mode", {"mode": mode})
 
+    def listed_rules(self):
+        return self.ask("GET", f"/{self.session_id}/rules")["rules"]
+
+    def delete_rule(self, rule_id):
+        self.ask("DELETE", f"/{self.session_id}/rules/{rule_id}")
+
     def set_config(self, key, value):
         self.ask("PATCH", f"/{self.session_id}/config", {"key": key, "value": value})
 
     def answer_question(self, *selected):
         self.ask("POST", f"/{self.session_id}/questions/{self.last('question_requested', 'request_id')}", {"selected": list(selected)})
 
-    def answer_plan(self, decision, mode):
-        self.ask("POST", f"/{self.session_id}/plans/{self.last('plan_presented', 'request_id')}", {"decision": decision, "mode": mode})
+    def answer_in_words(self, text):
+        self.ask("POST", f"/{self.session_id}/questions/{self.last('question_requested', 'request_id')}", {"text": text})
+
+    def answer_plan(self, decision, mode=None, text=None):
+        given = {name: value for name, value in (("mode", mode), ("text", text)) if value is not None}
+        self.ask("POST", f"/{self.session_id}/plans/{self.last('plan_presented', 'request_id')}", {"decision": decision, **given})
 
     def restore_checkpoint(self, restore):
         checkpoint = self.last("checkpoint_created", "checkpoint_id")
@@ -441,15 +563,27 @@ class HttpEntry(Entry):
 
 
 class AcpEntry(Entry):
-    def __init__(self, *arguments, forms=True):
+    def __init__(self, *arguments, forms=True, capabilities=None):
         super().__init__(*arguments)
         self.received, self.answers, self.asked, self.count, self.prompted = self.lines(), {}, {}, 0, None
+        self.taken_back = set()  # requests of the agent's that this client answered with a method of ish's own
         self.resumed = 0
         self.messages = acp_messages.Messages()
-        capabilities = {"elicitation": {"form": {}}} if forms else {}  # without it a question is no request the client can answer
-        version = self.request("initialize", protocolVersion=1, clientCapabilities=capabilities)["protocolVersion"]
+        announced = {"elicitation": {"form": {}}} if forms else {}  # without it a question is no request the client can answer
+        announced.update(capabilities or {})
+        self.initialized = self.request("initialize", protocolVersion=1, clientCapabilities=announced)
+        version = self.initialized["protocolVersion"]
         if version != 1:
             raise AssertionError(f"the agent speaks version {version} of the protocol")
+
+    def typed_prompts(self, later):
+        """The session's first prompt, and `later`, each read by the SDK under test as the typed `turn_start` payload."""
+        read = self.reader({"do": "typed_prompts", "session_id": self.session_id, "later": later})
+        # a type a caller may also send holds the members it does not know in `extra` (Python and TypeScript read
+        # the payload as it is): either way the member has to be there
+        read["later"] = [{**{name: v for name, v in part.items() if name != "extra"}, **(part.get("extra") or {})}
+                         for part in read["later"]]
+        self.answered.append(read)
 
     def write(self, value):
         self.messages.check(True, value)
@@ -497,8 +631,14 @@ class AcpEntry(Entry):
                     location["path"] = os.path.relpath(location["path"], self.folder)
             self.deliver(event)
             self.asked[event["payload"]["request_id"]] = message["id"]
+        elif method == "$/cancel_request":
+            if params["requestId"] not in self.taken_back:
+                raise AssertionError(f"a request that this client did not answer elsewhere is taken back: {message}")
+            self.taken_back.remove(params["requestId"])
         elif method == "_ish/session_event":
             self.deliver(params["event"])
+        elif method.startswith(("fs/", "terminal/")):
+            self.client_request(message)
         else:
             raise AssertionError(f"an ACP message this client does not know: {message}")
 
@@ -508,12 +648,42 @@ class AcpEntry(Entry):
         if "event" in carrier:
             self.deliver(carrier["event"])
 
+    def client_request(self, message):
+        """A request of the agent's for a file or a terminal of the client's: the next one of the row's script, which answers it."""
+        method, params = message["method"], dict(message["params"])
+        if params.pop("sessionId", None) != self.session_id:
+            raise AssertionError(f"{method} is not of the row's session {self.session_id}: {message}")
+        for name in ("path", "cwd"):
+            if name in params:  # the system's separators, which the storage directory has too
+                params[name] = params[name].replace(os.sep, "/")
+        if "command" in params and Path(params["command"]).stem in ("bash", "sh"):  # which shell, the system says
+            params["command"] = "<shell>"
+        self.requested.append([method, params])
+        if not self.script or self.script[0][0] != method:
+            raise AssertionError(f"the agent asks {method} {params}, the row's script goes on with {self.script[:1]}")
+        answer = self.script.pop(0)[1]
+        if answer is not None:  # null: a client that never answers
+            self.write({"jsonrpc": "2.0", "id": message["id"], **answer})
+
+    def authenticate(self, method_id):
+        sent = self.send("authenticate", methodId=method_id)
+        while sent not in self.answers:
+            self.receive()
+        answer = self.answers.pop(sent)
+        self.answered.append({"authenticate": method_id, **{name: answer[name] for name in ("result", "error") if name in answer}})
+
+    def mcp_servers(self, names):
+        stand_in = {"stdio": {"command": sys.executable, "args": [str(MCP_STAND_IN)], "env": []},
+                    "http": {"type": "http", "url": f"{self.mock_url}/mcp", "headers": []}}
+        return [{"name": f"{name}_tools", **stand_in[name]} for name in names]
+
     def start(self):
         folders = self.options.get("additional_folders", [])
-        self.session_id = self.request("session/new", cwd=self.folder, mcpServers=[], additionalDirectories=folders)["sessionId"]
+        self.session_id = self.request("session/new", cwd=self.folder, mcpServers=self.mcp_servers(self.mcp),
+                                       additionalDirectories=folders)["sessionId"]
 
-    def load(self):
-        self.request("session/load", sessionId=self.session_id, cwd=self.folder, mcpServers=[])
+    def load(self, mcp=()):
+        self.request("session/load", sessionId=self.session_id, cwd=self.folder, mcpServers=self.mcp_servers(mcp))
 
     def resume(self):
         """ACP tells a client that resumes what holds now, with the events that said so; it replays nothing."""
@@ -537,7 +707,8 @@ class AcpEntry(Entry):
 
     def prompt(self, text):
         self.settle()
-        self.prompted = self.send("session/prompt", sessionId=self.session_id, prompt=[{"type": "text", "text": text}])
+        blocks = text if isinstance(text, list) else [{"type": "text", "text": text}]
+        self.prompted = self.send("session/prompt", sessionId=self.session_id, prompt=blocks)
 
     def deliver(self, event):
         """What `session/resume` says of the session again is not a second event of the log."""
@@ -563,14 +734,27 @@ class AcpEntry(Entry):
         request = self.asked.pop(self.last("permission_requested", "request_id"))
         self.write({"jsonrpc": "2.0", "id": request, "result": {"outcome": {"outcome": "selected", "optionId": option}}})
 
-    def answer_question(self, *selected):
+    def answer_form(self, content):
         request = self.asked.pop(self.last("question_requested", "request_id"))
-        self.write({"jsonrpc": "2.0", "id": request, "result": {"action": "accept", "content": {"choice": selected[0]}}})
+        self.write({"jsonrpc": "2.0", "id": request, "result": {"action": "accept", "content": content}})
 
-    def answer_plan(self, decision, mode):
-        """ACP has one permission-style option per way to answer a plan."""
-        request = self.asked.pop(self.last("plan_presented", "request_id"))
-        option = {("approved", "auto"): "approve_auto", ("approved", "ask"): "approve_ask"}[(decision, mode)]
+    def answer_question(self, *selected):
+        """The form of a question with `multiple` takes a list, that of any other one id."""
+        self.answer_form({"choice": list(selected) if self.last("question_requested", "multiple") else selected[0]})
+
+    def answer_in_words(self, text):
+        self.answer_form({"text": text})
+
+    def answer_plan(self, decision, mode=None, text=None):
+        """ACP has one permission-style option per way to answer a plan, and none that asks for changes: that answer is ish's
+        own method, and the request that asked is then taken back (`$/cancel_request`)."""
+        presented = self.last("plan_presented", "request_id")
+        request = self.asked.pop(presented)
+        if decision == "changes_requested":
+            self.taken_back.add(request)
+            self.request("_ish/session/plan/answer", sessionId=self.session_id, request_id=presented, decision=decision, text=text)
+            return
+        option = {("approved", "auto"): "approve_auto", ("approved", "ask"): "approve_ask", ("rejected", None): "reject"}[(decision, mode)]
         self.write({"jsonrpc": "2.0", "id": request, "result": {"outcome": {"outcome": "selected", "optionId": option}}})
 
     def restore_checkpoint(self, restore):
@@ -579,6 +763,12 @@ class AcpEntry(Entry):
 
     def clear_checkpoint_files(self):
         self.request("_ish/session/checkpoints/clear_files", sessionId=self.session_id)
+
+    def listed_rules(self):
+        return self.request("_ish/session/rules/list", sessionId=self.session_id)["rules"]
+
+    def delete_rule(self, rule_id):
+        self.request("_ish/session/rules/remove", sessionId=self.session_id, rule_id=rule_id)
 
     def add_folder(self):
         self.request("_ish/session/folders/add", sessionId=self.session_id, path=self.other_folder())
@@ -746,7 +936,9 @@ def run_row(entry, row, case, errors):
     if unknown := set(row.get("options", {})) - ROW_OPTIONS:
         raise AssertionError(f"not every runner hands on the options {sorted(unknown)}")
     entry.forget()
-    entry.answered = []
+    entry.answered, entry.requested = [], []
+    entry.script = list(row.get("client", {}).get("answers", []))
+    entry.mcp = row.get("mcp_servers", [])
     with entry.state.lock:
         entry.requests_before = len(entry.state.requests)
     for left in Path(entry.folder).iterdir():  # no row finds another one's files
@@ -759,6 +951,8 @@ def run_row(entry, row, case, errors):
         entry.options["additional_folders"] = [os.path.join(entry.storage, name) for name in entry.options["additional_folders"]]
         for folder in entry.options["additional_folders"]:
             os.mkdir(folder)
+    for name, content in row.get("files", {}).items():
+        Path(entry.folder, name).write_text(content, encoding="utf-8")
     entry.start()
     for name, *arguments in row["steps"]:
         if name == "signal":
@@ -785,6 +979,8 @@ def run_row(entry, row, case, errors):
                 source = entry.session_id
             getattr(entry, name)(*arguments)
     entry.settle()
+    if entry.script:
+        raise AssertionError(f"the agent did not ask the client for {[name for name, _ in entry.script]}")
     for event in entry.log:
         if event["kind"] == "session_forked" and event["payload"]["from_session_id"] != source:
             raise AssertionError(f"the copy of {source} says it is one of {event['payload']['from_session_id']}")
@@ -798,6 +994,16 @@ def run_row(entry, row, case, errors):
     seen = {"model_requests": len(requests)}
     if entry.answered:
         seen["answers"] = comparable(entry.answered, entry.storage)
+    if entry.requested:
+        seen["client_requests"] = comparable(entry.requested, entry.storage.replace(os.sep, "/"))
+    if "mcp_servers" in row or row.get("mcp_offers"):
+        seen["mcp_offered"] = [[tool["function"]["name"] for tool in request.get("tools", []) if "mcp" in tool["function"]["name"]]
+                               for request in requests]
+    if row.get("auth"):
+        seen["auth_methods"] = entry.initialized["authMethods"]
+    if "disk" in row:
+        paths = {name: Path(entry.folder, name) for name in row["disk"]}
+        seen["disk"] = {name: path.read_text(encoding="utf-8") if path.exists() else None for name, path in paths.items()}
     if "tools" in case:
         seen["calls"] = entry.calls()
         if "model" not in case:
@@ -806,15 +1012,22 @@ def run_row(entry, row, case, errors):
     return sorted(log, key=lambda event: event[0] in row.get("beside", [])), seen
 
 
-def run_entry(sdk, case, name, tools, settings_files=False, forms=True):
+def acp_server(row):
+    """What the ACP server a row runs on is started and initialized with: rows that differ in it have one of their own."""
+    return (bool(row.get("options", {}).get("settings_files")), row.get("forms", True),
+            json.dumps(row.get("client", {}).get("capabilities", {}), sort_keys=True))
+
+
+def run_entry(sdk, case, name, tools, server_of=(False, True, "{}"), place=None):
     """The logs of the rows of `case` that entry point `name` has, each with what the model and the agent's functions saw of it, in one
     process of the SDK's runner. An ACP client cannot ask for the settings files, the server is started with them: the rows that want
-    them (`settings_files`) have a server of their own, as do those whose client announces no `forms`."""
-    rows = [row for row in case["rows"] if name in row.get("entries", ENTRIES)
-            and (name != "acp" or (bool(row.get("options", {}).get("settings_files")), row.get("forms", True)) == (settings_files, forms))]
+    them (`settings_files`) have a server of their own, as do those whose client announces no `forms` or other capabilities
+    (`server_of`, see `acp_server`)."""
+    settings_files, forms, capabilities = server_of
+    rows = [row for row in case["rows"] if name in row.get("entries", ENTRIES) and (name != "acp" or acp_server(row) == server_of)]
     if not rows:
         return {}
-    place = f"{name}{'-settings' if settings_files else ''}{'' if forms else '-without-forms'}"
+    place = place or name
     storage = str(Path(case["storage_path"]) / place)
     os.makedirs(os.path.join(storage, "workspace"))
     storage = os.path.realpath(storage)
@@ -829,6 +1042,7 @@ def run_entry(sdk, case, name, tools, settings_files=False, forms=True):
            "PYTHONPATH": str(tools.ROOT / "sdks" / "python" / "src"), "ISH_CONFORMANCE_CASE_JSON": json.dumps(served, separators=(",", ":"))}
     env.update(own_home.variables(os.path.join(storage, "home")))
     tools.scrub_credentials(env)
+    env.update(case.get("environment", {}))
     env.pop("ISH_CONFORMANCE_CASE_FILE", None)
     errors_path = Path(case["storage_path"]) / f"{place}.stderr"
     errors = open(errors_path, "wb")
@@ -836,7 +1050,11 @@ def run_entry(sdk, case, name, tools, settings_files=False, forms=True):
                                 stderr=errors, start_new_session=os.name != "nt")
     row = None
     try:
-        entry, logs = CLIENTS[name](process, state, storage, **({} if forms else {"forms": False})), {}
+        announced = {"forms": forms, "capabilities": json.loads(capabilities)} if name == "acp" else {}
+        entry, logs = CLIENTS[name](process, state, storage, **announced), {}
+        entry.mock_url = url
+        if name == "acp":
+            entry.reader = lambda call: ask_sdk(sdk, case, served, env, tools, call, errors)
         for row in rows:
             logs[row["row"]] = run_row(entry, row, case, errors_path)
         row = None
@@ -857,15 +1075,38 @@ def run_entry(sdk, case, name, tools, settings_files=False, forms=True):
         server.server_close()
 
 
+def ask_sdk(sdk, case, served, env, tools, call, errors):
+    """One call of the SDK entry, in a process of its own over the same store."""
+    env = {**env, "ISH_CONFORMANCE_CASE_JSON": json.dumps({**served, "entry": "sdk"}, separators=(",", ":"))}
+    process = tools._tool_Popen(tools.command_for(sdk, case), cwd=tools.ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=errors, start_new_session=os.name != "nt")
+    try:
+        entry = SdkEntry(process, None, served["storage_path"])
+        answer = entry.call(call.pop("do"), **call)
+        process.stdin.close()
+        if process.wait(timeout=WAIT_SECONDS) != 0:
+            raise AssertionError(f"the runner that reads the session exited {process.returncode}")
+        return answer
+    finally:
+        if process.poll() is None:
+            tools.kill_tree(process)
+
+
 def run_session_entries(sdk, case, tools):
     """Every row through its entry points. Returns the observation: for each row the kinds of its log, the payloads of the events it
     shows, the number of requests the model received and, for an agent with functions of its own, their calls and the tools offered.
     `tools` is run.py's module (its mock model and its way to start a runner)."""
     system = tools.this_system()
     case = {**case, "rows": [{**row, **row.get("on", {}).get(system, {})} for row in case["rows"]]}
-    logs = {name: run_entry(sdk, case, name, tools) for name in ENTRIES}
-    logs["acp"].update(run_entry(sdk, case, "acp", tools, settings_files=True))
-    logs["acp"].update(run_entry(sdk, case, "acp", tools, forms=False))
+    logs = {name: {} for name in ENTRIES}
+    # rows whose agent has more than the case's (their `agent`) run in runners of their own
+    for number, agent in enumerate(sorted({json.dumps(row.get("agent", {}), sort_keys=True) for row in case["rows"]})):
+        of_agent = {**case, **json.loads(agent), "rows": [row for row in case["rows"] if json.dumps(row.get("agent", {}), sort_keys=True) == agent]}
+        for name in ENTRIES:
+            if name != "acp":
+                logs[name].update(run_entry(sdk, of_agent, name, tools, place=f"{name}-{number}"))
+        for index, server_of in enumerate(sorted({acp_server(row) for row in of_agent["rows"] if "acp" in row.get("entries", ENTRIES)})):
+            logs["acp"].update(run_entry(sdk, of_agent, "acp", tools, server_of, f"acp-{number}-{index}"))
     observed = {}
     for row in case["rows"]:
         name, entries = row["row"], row.get("entries", ENTRIES)

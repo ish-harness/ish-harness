@@ -771,10 +771,13 @@ fn a_file_with_an_attribute_is_not_replaced() {
             0,
         )
     };
-    if set != 0 {
-        eprintln!("this file system has no user attributes");
-        return;
-    }
+    assert_eq!(
+        set,
+        0,
+        "no user attribute could be set, so nothing was tested (is the temporary folder on a file system without \
+         them? set TMPDIR to one that has them): {}",
+        std::io::Error::last_os_error()
+    );
     assert_eq!(
         tracker.back(checkpoint, true),
         pairs(&[("f.txt", "unavailable")])
@@ -1217,7 +1220,7 @@ fn a_folder_the_session_no_longer_has_is_not_written() {
     assert_eq!(space.read("f.txt").unwrap(), "agent\n");
 }
 
-/// Thousands of files: the preview reads each once, and the restore ends in reasonable time.
+/// Thousands of files are all previewed and all go back.
 #[test]
 fn many_files_go_back() {
     let space = repo();
@@ -1236,14 +1239,11 @@ fn many_files_go_back() {
             space.write(&format!("many/{}/{file}.txt", file % 40), "after\n");
         }
     });
-    let began = std::time::Instant::now();
     assert_eq!(
         tracker.preview(checkpoint, &all()).unwrap().files.len(),
         2000
     );
-    let previewed = began.elapsed();
     let report = tracker.restore(checkpoint, &all()).unwrap();
-    eprintln!("preview {previewed:?}, with restore {:?}", began.elapsed());
     assert!(report
         .files
         .iter()

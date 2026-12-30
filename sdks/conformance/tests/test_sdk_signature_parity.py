@@ -46,6 +46,24 @@ def findings(**changes):
 
 
 class SignatureParityTests(unittest.TestCase):
+    def test_a_public_handle_on_a_class_is_reported_and_no_field_is_excused_for_ending_in_handle(self):
+        def handles(name: str | None) -> list:
+            with tempfile.TemporaryDirectory() as directory, unittest.mock.patch.object(gate, "CLASS_MEMBERS_ALL", gate.CLASS_MEMBERS_ALL | {"thing"}), \
+                    unittest.mock.patch.dict(gate.HANDLE_FIELDS, {"thing": {"handle", "thinghandle"}}):
+                for sdk, lines in LOCKS.items():
+                    extra = [f"ish.values: field Thing.{name}: str"] if sdk == "python" and name else []
+                    (Path(directory) / f"{sdk}.txt").write_text("\n".join(lines + extra) + "\n", encoding="utf-8")
+                return [r for r in gate.run(Path(directory)).rows if r["feature"].startswith("Thing") and "handle" in r["feature"].lower()]
+
+        # a field only one SDK declares needs parity, whatever its name ends in
+        self.assertTrue(handles("native_handle"))
+        self.assertTrue(handles("handle_id"))
+        # the handle's own names are private state: declared in a public lock at all, they are a finding
+        self.assertTrue(handles("thing_handle"))
+        self.assertTrue(handles("handle"))
+        # a handle no lock declares needs no parity
+        self.assertEqual(handles(None), [])
+
     def test_a_function_that_may_be_left_out_has_each_languages_form(self):
         function = "function: Callable"
         forms = {
@@ -327,18 +345,25 @@ class SignatureParityTests(unittest.TestCase):
             async_rows = [r for r in gate.run(Path(directory)).rows if r["rule"] == "async-form" and r["feature"] == "Subagent.is" and r["sdks"] == ["java"]]
         self.assertTrue(async_rows, async_rows)
 
-    def test_java_root_error_accepts_raw_details_and_rejects_missing_or_non_json(self):
-        self.assertEqual(self.committed_findings(feature=lambda r: r["rule"] == "error-class" and r["sdks"] == ["java"]), [])
+    def test_every_root_error_has_the_raw_details_and_none_has_details(self):
+        self.assertEqual(self.committed_findings(feature=lambda r: r["rule"] == "error-class"), [])
         real = Path(__file__).resolve().parents[2] / "generator" / "api"
-        for new_line, want in [("", "root error has no details"), ("IshError: public int getRawDetails()", "details is int, not JSON")]:
+        raw = "IshError: public Map<String, JsonNode> getRawDetails()"
+        for sdk, old, new, want in [
+            ("java", raw, "", "root error has no rawdetails"),
+            ("java", raw, "IshError: public int getRawDetails()", "rawdetails is int, not JSON"),
+            ("java", raw, raw + "\nIshError: public Map<String, JsonNode> getDetails()", "has details, but no record"),
+            ("go", "func errors.(*RunnerClosedError) Error() string", "func errors.(*RunnerClosedError) Error() string\nfield errors.RunnerClosedError.Details map[string]any", "has details, but no record"),
+        ]:
             with tempfile.TemporaryDirectory() as directory:
                 for lock in real.glob("*.txt"):
                     text = lock.read_text(encoding="utf-8")
-                    if lock.stem == "java":
-                        text = text.replace("IshError: public Map<String, JsonNode> getRawDetails()", new_line)
+                    if lock.stem == sdk:
+                        self.assertIn(old, text)
+                        text = text.replace(old, new)
                     (Path(directory) / lock.name).write_text(text, encoding="utf-8")
-                rows = [r for r in gate.run(Path(directory)).rows if r["rule"] == "error-class" and r["sdks"] == ["java"]]
-            self.assertTrue(any(want in r["detail"] for r in rows), (new_line, rows))
+                rows = [r for r in gate.run(Path(directory)).rows if r["rule"] == "error-class" and r["sdks"] == [sdk]]
+            self.assertTrue(any(want in r["detail"] for r in rows), (new, rows))
 
     def test_bytes_and_runnable_canonicalisation(self):
         import sdk_signature_model as ssm
@@ -592,7 +617,7 @@ class HostFormTests(unittest.TestCase):
 
 
 class EagerConstructionTests(unittest.TestCase):
-    """0.2.1 (plan D.3): a handle is built by its constructor, which takes the required members positionally, then ONE options value: Python
+    """0.2.1: a handle is built by its constructor, which takes the required members positionally, then ONE options value: Python
     `**options`, C# optional named parameters, TypeScript/Go/Rust/Java `<Type>Options` (declared by those four only). The handle used is the real
     `DocumentIndex` of api.json (`source` required; format_hint, full_read_chars, max_output_chars, max_read_lines optional)."""
 

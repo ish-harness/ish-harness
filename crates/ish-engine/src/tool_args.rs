@@ -1,4 +1,4 @@
-//! Tool-call arguments as models write them (plan A.2).
+//! Tool-call arguments as models write them.
 //!
 //! Each tool's published schema names one argument per parameter. Models emit
 //! variants (`file_path`, `cmd`, `old_str`, ...). The variants are accepted

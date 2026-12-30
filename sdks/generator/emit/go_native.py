@@ -30,6 +30,7 @@ PLAIN = {
     "ish_ffi_cancellation_token_is_cancelled_id": "TokenIsCancelledID",
     "ish_ffi_cancellation_token_live_count": "TokenLiveCount",
     "ish_ffi_spawn_completion": "SpawnCompletion",
+    "ish_ffi_host_stream_wait": "HostStreamWait",
 }
 
 
@@ -93,6 +94,7 @@ def native_files(d: dict, header_text: str) -> dict[str, str]:
         "ish_ffi_cancellation_token_live_count": ("uint64_t ish_go_cancellation_token_live_count(IshLib *lib)", "return lib->ish_ffi_cancellation_token_live_count();"),
         "ish_ffi_spawn_completion": ("int32_t ish_go_spawn_completion(IshLib *lib, const char *entry, const char *payload, uintptr_t user, uint64_t token_id, uint32_t timeout_ms, uint32_t handlers)",
                                      "return lib->ish_ffi_spawn_completion(entry, payload, NULL, (ish_completion_callback)goIshCompletion, (void *)user, token_id, timeout_ms, handlers);"),
+        "ish_ffi_host_stream_wait": ("char *ish_go_host_stream_wait(IshLib *lib, const char *request)", "return lib->ish_ffi_host_stream_wait(request, NULL, NULL, NULL);"),
     }
     for name in PLAIN:
         _ret, params = funcs[name]
@@ -100,7 +102,8 @@ def native_files(d: dict, header_text: str) -> dict[str, str]:
         expect = {"ish_ffi_abi_version": 0, "ish_ffi_abi_check": 2, "ish_ffi_union_variant": 2, "ish_ffi_envelope_normalize": 1, "ish_ffi_error_details": 2, "ish_ffi_host_error": 2,
                                    "ish_ffi_call": 2, "ish_ffi_callback_complete": 2, "ish_ffi_callback_fail": 2, "ish_ffi_callback_answers_later": 1, "ish_ffi_callback_on_loop": 2,
                   "ish_ffi_callback_chunk": 2, "ish_ffi_cancellation_token_create": 0, "ish_ffi_cancellation_token_cancel_id": 1,
-                  "ish_ffi_cancellation_token_release": 1, "ish_ffi_cancellation_token_is_cancelled_id": 1, "ish_ffi_cancellation_token_live_count": 0, "ish_ffi_spawn_completion": 8}[name]
+                  "ish_ffi_cancellation_token_release": 1, "ish_ffi_cancellation_token_is_cancelled_id": 1, "ish_ffi_cancellation_token_live_count": 0, "ish_ffi_spawn_completion": 8,
+                  "ish_ffi_host_stream_wait": 4}[name]
         if len(params) != expect:
             raise SystemExit(f"ish.h changed {name}: {len(params)} parameters, the Go binding expects {expect}")
     for name in retained:
@@ -285,6 +288,9 @@ void ish_go_free(IshLib *lib, char *response) {{
                               "func (l *Lib) HostError(code, detailsJSON string) (string, bool) {\n"
                               "\tcCode, cDetails := C.CString(code), C.CString(detailsJSON)\n\tdefer C.free(unsafe.Pointer(cCode))\n\tdefer C.free(unsafe.Pointer(cDetails))\n"
                               "\treturn l.take(C.ish_go_host_error(l.p, cCode, cDetails))\n}\n\n")
+        elif name == "ish_ffi_host_stream_wait":
+            go_methods.append("// HostStreamWait wraps ish_ffi_host_stream_wait, with nothing to cancel: the answer envelope, false for a NULL answer.\nfunc (l *Lib) HostStreamWait(request string) (string, bool) {\n"
+                              "\tcRequest := C.CString(request)\n\tdefer C.free(unsafe.Pointer(cRequest))\n\treturn l.take(C.ish_go_host_stream_wait(l.p, cRequest))\n}\n\n")
         elif name == "ish_ffi_call":
             go_methods.append("// Call wraps ish_ffi_call: the answer envelope, false for a NULL answer.\nfunc (l *Lib) Call(operation, payload string) (string, bool) {\n"
                               "\tcOperation, cPayload := C.CString(operation), C.CString(payload)\n\tdefer C.free(unsafe.Pointer(cOperation))\n\tdefer C.free(unsafe.Pointer(cPayload))\n"
@@ -341,7 +347,6 @@ var CompletionDispatch func(user uintptr, id uint64, name, args string)
 
 //export goIshCompletion
 func goIshCompletion(id C.uint64_t, name *C.char, args *C.char, user unsafe.Pointer) {
-	defer func() { _ = recover() }() // a panic must never cross the cgo boundary
 	CompletionDispatch(uintptr(user), uint64(id), C.GoString(name), C.GoString(args))
 }
 

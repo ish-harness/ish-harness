@@ -127,6 +127,15 @@
         "_ish/session_event"
       ]
     },
+    "subagent": {
+      "live": [
+        "not sent"
+      ],
+      "live_with_every_capability": [],
+      "replay": [
+        "not sent"
+      ]
+    },
     "compaction": {
       "live": [],
       "live_with_every_capability": [

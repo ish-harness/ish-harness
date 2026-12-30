@@ -266,7 +266,9 @@ fn remove_if_unused(folder: &Path, now: SystemTime, started: Instant) -> io::Res
     if cfg!(not(unix)) && held {
         fs::remove_file(&lock_path)?;
     }
-    fs::remove_dir(folder)
+    fs::remove_dir(folder)?;
+    crate::output_mask::forget_removed();
+    Ok(())
 }
 
 /// Whether neither `folder` nor an entry directly in it changed in the last `age`. A time in the future counts

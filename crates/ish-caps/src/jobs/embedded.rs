@@ -30,8 +30,8 @@ pub enum Candidate {
     /// Linux: a memory file reopened read-only, executed with `fexecve`.
     #[cfg(target_os = "linux")]
     Memfd(std::os::fd::OwnedFd),
-    /// A verified file in the cache dir.
-    File(PathBuf),
+    /// A verified file in the cache dir, written only when it comes to be tried.
+    Cache,
 }
 
 pub fn cache_root(configured: Option<&Path>) -> PathBuf {
@@ -54,6 +54,8 @@ pub fn cache_root_with(
     if let Some(p) = configured {
         return p.to_path_buf();
     }
+    // An empty variable is an unset one: it would name the current folder.
+    let var = |name: &str| var(name).filter(|value| !value.is_empty());
     if let Some(p) = var("ISH_CACHE_DIR") {
         return PathBuf::from(p);
     }

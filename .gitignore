@@ -108,6 +108,8 @@ generated/conformance/results*.json
 /sdks/c/abi/operations.json
 /sdks/c/include/ish.h
 /sdks/conformance/runners/python_dispatch.py
+# full values of every request and response type, for the SDKs' member tests
+/sdks/conformance/member_samples/
 /sdks/conformance/rust/src/dispatch.rs
 /crates/ish-harness/src/*.rs
 /crates/ish-harness/tests/generated_*.rs

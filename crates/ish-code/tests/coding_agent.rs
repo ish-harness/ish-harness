@@ -1,3 +1,6 @@
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_code::agent::{create_coding_agent, CodingAgentOptions};
 use ish_data_plane::types::{ModelResponse, ToolCall};
 use ish_models::{MockModel, ModelBackend};

@@ -1,11 +1,14 @@
 //! A `bash` call whose future is dropped before it returns (the run was cancelled, the caller's own timeout, a
-//! panic) is cancelled at its supervisor as a timeout would cancel it (B.0): the call's own process group (its
+//! panic) is cancelled at its supervisor as a timeout would cancel it: the call's own process group (its
 //! foreground command and its `&` commands) is stopped; a process that left the group survives as a job that
 //! is listed and can be ended (Linux; on macOS such a process is untracked, on Windows the call's Job Object
 //! ends every process). End-all, a run's end and session close also reach a call that never returned.
 //!
 //! Every process a case starts is checked by pid and start time and killed by the case's guard if a failure
 //! leaves it behind.
+
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
 
 #[cfg(target_os = "linux")]
 use ish_caps::jobs::JobEvent;
@@ -41,6 +44,9 @@ fn have_perl() -> bool {
 }
 
 struct Env {
+    /// The supervisors' sockets: in /tmp, since a socket's path has to be short and macOS temp paths are long.
+    #[cfg(unix)]
+    _short: tempfile::TempDir,
     dir: tempfile::TempDir,
     cfg: JobsConfig,
 }
@@ -50,11 +56,25 @@ fn env(isolated: bool) -> Env {
     let mut cfg = JobsConfig::new(dir.path().join("jobs"), isolated);
     cfg.supervisor_override = None;
     cfg.cache_dir = Some(dir.path().join("cache"));
-    // Short socket folder: macOS temp paths are long.
-    let short = PathBuf::from(format!("/tmp/ish-cb-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&short);
-    cfg.runtime_dir = Some(short);
-    Env { dir, cfg }
+    #[cfg(unix)]
+    let short = tempfile::Builder::new()
+        .prefix("ish-cb-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    #[cfg(unix)]
+    {
+        cfg.runtime_dir = Some(short.path().to_path_buf());
+    }
+    #[cfg(windows)]
+    {
+        cfg.runtime_dir = Some(dir.path().join("run"));
+    }
+    Env {
+        #[cfg(unix)]
+        _short: short,
+        dir,
+        cfg,
+    }
 }
 
 #[cfg(target_os = "linux")]

@@ -22,8 +22,38 @@ function sdk_calls(agent, on) {
     return session.id();
   };
   return {
+    enqueue_parts: (call) => on(session, "enqueue", call.parts, { message_id: call.message_id }),
+    resend_queued: async (call) => {
+      const read = (await on(session, "queue")).messages[0].parts;
+      const parts = [{ ...read[0], text: call.text }, ...read.slice(1)];
+      const updated = await on(session, "updateQueued", call.message_id, { parts });
+      return { queued: read, updated: updated.parts };
+    },
+    resend_restored: async () => {
+      const last = (await on(session, "checkpoints")).checkpoints[0].checkpoint_id;
+      const prompt = (await on(session, "restoreCheckpoint", last, "conversation")).conversation.prompt;
+      const stream = await on(session, "promptParts", prompt);
+      let started;
+      let event;
+      while ((event = await on(stream, "next"))) if (event.event_type === "turn_start") started = event.data.prompt;
+      return { restored: prompt, started };
+    },
+    update_parts: (call) => on(session, "updateQueued", call.message_id, { parts: call.parts }),
+    prompt_parts: (call) => on(session, "promptParts", call.parts),
+    typed_prompts: async (call) => {
+      await opened(on(agent, "loadSession", call.session_id), 0);
+      let event;
+      do event = await on(events, "next"); while (event.kind !== "turn_start");
+      const read = (data) => /** @type {import("../../typescript/dist/types.js").TurnStart} */ (data).prompt;
+      const answer = { stored: read(event.payload), later: read(call.later) };
+      await on(session, "close");
+      return answer;
+    },
     start: ({ do: _name, ...options }) => opened(on(agent, "startSession", options)),
-    load: (call) => opened(on(agent, "loadSession", call.session_id), call.after_sequence),
+    load: (call) => {
+      const options = call.mcp_servers === undefined ? [] : [{ mcp_servers: call.mcp_servers }];
+      return opened(on(agent, "loadSession", call.session_id, ...options), call.after_sequence);
+    },
     event: () => on(events, "next"),
     prompt: async (call) => { turn = await on(session, "prompt", call.text); },
     turn_event: () => on(turn, "next"),
@@ -31,13 +61,16 @@ function sdk_calls(agent, on) {
     answer_permission: (call) => on(session, "answerPermission", call.request_id, call.option_id),
     set_mode: (call) => on(session, "setMode", call.mode),
     set_config: (call) => on(session, "setConfig", call.key, call.value),
-    answer_question: (call) => on(session, "answerQuestion", call.request_id, { selected: call.selected }),
-    answer_plan: (call) => on(session, "answerPlan", call.request_id, call.decision, { mode: call.mode }),
+    answer_question: (call) => on(session, "answerQuestion", call.request_id, { selected: call.selected, text: call.text }),
+    answer_plan: (call) => on(session, "answerPlan", call.request_id, call.decision, { mode: call.mode, text: call.text }),
     restore_checkpoint: (call) => on(session, "restoreCheckpoint", call.checkpoint_id, call.restore),
     clear_checkpoint_files: () => on(session, "clearCheckpointFiles"),
     enqueue: (call) => on(session, "enqueue", [{ type: "text", text: call.text }], { delivery: call.delivery, message_id: call.message_id }),
+    rules: () => on(session, "rules"),
+    delete_rule: (call) => on(session, "deleteRule", call.rule_id),
     add_folder: (call) => on(session, "registerFolder", call.path),
     set_trust: (call) => on(session, "setTrust", call.path, call.decision, call.content_hash),
+    config: () => on(session, "config"),
     jobs: () => on(session, "jobs"),
     end_job: (call) => on(session, "endJob", call.job_id),
     set_title: (call) => on(session, "setTitle", call.title),
@@ -106,9 +139,10 @@ export async function run_session_entries(test_case) {
     tools: (test_case.tools ?? []).map((tool) => functions.tool(tool)),
     secret_masker,
     skills,
+    subagent_definitions: test_case.subagent_definitions,
   });
   if (test_case.entry === "acp") {
-    await on(agent, "serveAcp", { settings_files: test_case.settings_files });
+    await on(agent, "serveAcp", { settings_files: test_case.settings_files, auth_env_names: test_case.auth_env_names });
     return;
   }
   const lines = asynchronous ? createInterface({ input: process.stdin }) : read_lines();

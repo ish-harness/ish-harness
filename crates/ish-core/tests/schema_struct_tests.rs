@@ -8,6 +8,9 @@
 //! The tests of this file check the central types by hand. `types` checks every other one and fails for a serialised Rust
 //! type or a named schema type nobody accounted for; `details` does the same for the `details` object of every error.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_caps::jobs::{JobInfo, JobState, Tracking};
 use ish_data_plane::types::{
     AgentResult, ChatMessage, CostRateProvenance, MessagePart, ModelUsage, StopReason, ToolCall,
@@ -178,7 +181,9 @@ fn compare(
                         ));
                     }
                 }
-                if exhaustive {
+                // A `PromptPart` is one object for several kinds, and "the members a kind does not have are absent":
+                // no single part has them all. The check of what Rust writes against it has every one of them written.
+                if exhaustive && schema["title"] != "PromptPart" {
                     for key in properties.keys() {
                         if !members.contains_key(key) {
                             errors.push(format!("{path}.{key} is a schema property a fully populated value does not serialise"));
@@ -421,8 +426,6 @@ fn warning_stop_reason_and_verification_match_their_schema() {
         true,
     );
     let default = serde_json::to_value(VerificationReport::default()).unwrap();
-    let mut default = default;
-    default["status"] = json!("not_configured");
     check(
         "RunVerification(default)",
         &default,

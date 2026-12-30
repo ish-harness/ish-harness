@@ -148,6 +148,19 @@ async fn a_session_of_another_agent_is_not_found_by_any_route() {
             "{method} {path}"
         );
     }
+    let before = json!(store.load_state("theirs").unwrap().unwrap());
+    let log = json!(store.events_after("theirs", 0, 100).unwrap());
+    for (operation, request) in super::routes::tests::every_request("theirs") {
+        let (status, body) = json(&api, request).await;
+        let code = body["code"].as_str();
+        assert_eq!(
+            (status, code),
+            (404, Some("session_not_found")),
+            "{operation}: {body}"
+        );
+    }
+    assert_eq!(json!(store.load_state("theirs").unwrap().unwrap()), before);
+    assert_eq!(json!(store.events_after("theirs", 0, 100).unwrap()), log);
     let found = ok(
         &api,
         "POST",

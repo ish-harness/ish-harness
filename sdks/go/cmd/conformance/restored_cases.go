@@ -6,6 +6,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -297,13 +298,13 @@ func restoredDataPolicyEngine(client *IshClient, create func(string, map[string]
 	// (with and without a host engine): so does Go.
 	target := "summarize"
 	policy, err := ish.NewDataPolicy(ish.DataPolicyOptions{
-		Rules:       []types.RegisterAccessRule{{AgentPattern: "worker", SourceToolPattern: "fetch", TargetToolPattern: &target, Mode: "deny"}},
+		Rules:       []types.RegisterAccessRule{{AgentPattern: ptr("worker"), SourceToolPattern: ptr("fetch"), TargetToolPattern: &target, Mode: ptr("deny")}},
 		DefaultMode: new("allow"), MaskSecrets: true,
 	})
 	if err != nil {
 		return nil, err
 	}
-	policyHandle, err := policy.DataPolicyHandle()
+	policyHandle, err := core.HandleOf(policy)
 	if err != nil {
 		return nil, err
 	}
@@ -318,7 +319,7 @@ func restoredDataPolicyEngine(client *IshClient, create func(string, map[string]
 			_ = maskerObject.Close()
 		}
 	}()
-	masker, err := maskerObject.SecretMaskerHandle()
+	masker, err := core.HandleOf(maskerObject)
 	if err != nil {
 		return nil, err
 	}
@@ -384,6 +385,11 @@ func restoredDataPolicyEngine(client *IshClient, create func(string, map[string]
 	if err != nil {
 		return nil, err
 	}
+	forged := map[string]any{"token": "[SECRET:forged]"}
+	unmaskedOpaque, err := policy.UnmaskWith(maskerObject, types.DataPolicyEngineUnmaskRequest{Value: forged, FailClosed: true, OpaquePaths: [][]any{{"token"}}})
+	if err != nil {
+		return nil, err
+	}
 	// The masker and the policy are each closed by id here (one handle.close each); the policy class then closes again
 	// when it drops (deferred): the masker once, the policy twice, as every other runner.
 	maskerClosed = true
@@ -412,5 +418,6 @@ func restoredDataPolicyEngine(client *IshClient, create func(string, map[string]
 		"engine_denial_message":   denialMessage,
 		"unmasked_without_engine": unmasked["value"], "unmasked_with_engine": unmaskedEngine["value"],
 		"unmask_engine_payloads": unmaskPayloads,
+		"unmasked_opaque":        unmaskedOpaque,
 	}, nil
 }

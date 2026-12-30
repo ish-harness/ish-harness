@@ -382,6 +382,7 @@ fn a_leading_tilde_is_the_home_folder_and_an_error_without_one() {
         expand_home(Path::new("x/~"), home).unwrap(),
         Path::new("x/~")
     );
+    assert!(expand_home(Path::new("~/m.db"), Some("".into())).is_err());
     let error = expand_home(Path::new("~/m.db"), None).unwrap_err();
     assert!(error.contains("home directory unavailable"), "{error}");
 }

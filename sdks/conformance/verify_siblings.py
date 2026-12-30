@@ -53,6 +53,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+import own_home  # noqa: E402
+
 LANGS = ["python", "typescript", "go", "csharp", "java", "rust"]
 # what go and cargo call a program they build
 EXE = ".exe" if sys.platform == "win32" else ""
@@ -190,8 +193,10 @@ def run(ctx: Ctx, name: str, cmd: list[str], cwd: Path, env: dict[str, str] | No
             ctx.cargo_lock.acquire()
         try:
             environment = env or ctx.env()
-            process = subprocess.run([program(str(cmd[0]), environment.get("PATH")), *cmd[1:]], cwd=cwd, env=environment,
-                                     text=True, encoding="utf-8", errors="replace", capture_output=True, timeout=timeout, input=stdin)
+            # every program has a user's folder of its own: none may read or write the caller's
+            with own_home.fresh(environment) as isolated:
+                process = subprocess.run([program(str(cmd[0]), isolated.get("PATH")), *cmd[1:]], cwd=cwd, env=isolated,
+                                         text=True, encoding="utf-8", errors="replace", capture_output=True, timeout=timeout, input=stdin)
         finally:
             if is_cargo:
                 ctx.cargo_lock.release()

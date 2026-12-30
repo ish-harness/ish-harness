@@ -222,7 +222,7 @@ fn the_tools_and_the_applications_calls_work_through_its_functions_alone() {
     data("sandbox.execute", on(json!({"command": "true"})));
     close(&[&sandbox]);
     assert_eq!(app.asked("close"), [json!({"session_id": null})]);
-    for _ in 0..100 {
+    for _ in 0..3000 {
         if app.closed.load(Ordering::SeqCst) {
             return;
         }
@@ -258,7 +258,11 @@ fn a_wrong_answer_or_a_failed_function_fails_the_call_and_runs_nothing_here() {
         assert_eq!(answer["ok"], false, "{answer}");
         assert!(answer["error"].as_str().unwrap().contains(told), "{answer}");
     }
-    for (code, other) in [("sandbox_unavailable", false), ("sandbox_gone", true)] {
+    for (code, other) in [
+        ("sandbox_unavailable", false),
+        ("sandbox_gone", true),
+        ("stream_cancelled", false),
+    ] {
         let report = json!({"message": "no box", "code": code}).to_string();
         app.answer("execute", Err(report));
         let answer = run();
@@ -313,6 +317,29 @@ fn bash_model(command: &str) -> Model {
         chat_tool_call_reply("bash", &json!({"command": command})),
         chat_reply("done", 3, 2),
     ])
+}
+
+#[test]
+fn a_cancellation_a_sandbox_function_reports_ends_the_run_with_its_code() {
+    let root = tempfile::tempdir().unwrap();
+    let app = App::new(root.path());
+    let (backend, sandbox) = app.sandbox("shared");
+    let report = json!({"message": "stopped by the app", "code": "stream_cancelled"});
+    app.answer("execute", Err(report.to_string()));
+    let model = bash_model("echo hi");
+    let tools = data("sandbox.tools", json!({"handle": sandbox}))["tools"].clone();
+    let answer = call(
+        "agent.run",
+        json!({
+            "user_prompt": "go",
+            "model_config": {"provider": "openai_chat", "name": "fixture", "base_url": model.url, "api_key": "fixture"},
+            "tools": tools,
+        }),
+    );
+    assert_eq!(answer["ok"], false, "{answer}");
+    assert_eq!(answer["code"], "stream_cancelled", "{answer}");
+    assert_eq!(model.requests.lock().unwrap().len(), 1);
+    close(&[&sandbox, &backend]);
 }
 
 #[test]
@@ -406,6 +433,84 @@ fn the_prompt_of_a_session_is_about_the_folder_it_works_in() {
     assert!(prompt.contains("Rule of the app."), "{prompt}");
     assert!(!prompt.contains("Rule of the start folder."), "{prompt}");
     close(&[&session, &sandbox, &backend]);
+}
+
+/// The instruction files of a sandbox are read as those of a folder here are: a link that stays in the folder is
+/// followed, one that leaves it, a pipe and more than the most a file may give are not.
+#[cfg(unix)]
+#[test]
+fn the_instruction_files_of_a_sandbox_stay_in_its_folder() {
+    use std::os::unix::fs::symlink;
+    let most = crate::engine::presets::MAX_INSTRUCTION_FILE_BYTES;
+    let root = tempfile::tempdir().unwrap();
+    let app = App::new(root.path());
+    let (backend, sandbox) = app.sandbox("shared");
+    let start = root.path().join("none/workspace");
+    let prompt_of = |folder: &str| {
+        let model = Model::scripted(vec![chat_reply("done", 3, 2)]);
+        let agent = json!({
+            "name": "apart",
+            "preset": "coding",
+            "sandbox_handle": sandbox,
+            "model_config": {"provider": "openai_chat", "name": "fixture", "base_url": model.url, "api_key": "fixture"},
+        });
+        let options = json!({"cwd": format!("/workspace/{folder}")});
+        let opened = data("session.start", json!({"agent": agent, "options": options}));
+        let session = opened["handle"].as_str().unwrap().to_string();
+        let turn = data("session.prompt", json!({"handle": session, "text": "go"}));
+        let stream = turn["stream"].as_str().unwrap();
+        let mut warnings = String::new();
+        loop {
+            let next = data("agent.stream.advance", super::stream::behind(stream));
+            if next["event"].is_null() {
+                break;
+            }
+            let shown = next["event"].to_string();
+            if shown.contains("instructions_") {
+                warnings.push_str(&shown);
+            }
+        }
+        close(&[&session]);
+        let prompt = model.requests.lock().unwrap()[0].clone();
+        (prompt, warnings)
+    };
+
+    std::fs::create_dir_all(&start).unwrap();
+    std::fs::write(start.join("outside.md"), "Not of the folder.").unwrap();
+    let within = start.join("within");
+    std::fs::create_dir_all(within.join("docs")).unwrap();
+    std::fs::write(within.join("CLAUDE.md"), "Rule behind a link.").unwrap();
+    std::fs::write(within.join("docs/AGENTS.md"), "a".repeat(most + 1)).unwrap();
+    symlink("CLAUDE.md", within.join("AGENTS.md")).unwrap();
+    symlink("docs", within.join(".agents")).unwrap();
+    let (prompt, warnings) = prompt_of("within");
+    assert_eq!(prompt.matches("Rule behind a link.").count(), 2);
+    assert!(prompt.contains(&"a".repeat(most)) && !prompt.contains(&"a".repeat(most + 1)));
+    assert!(
+        warnings.contains("instruction file '.agents/AGENTS.md' is cut"),
+        "{warnings}"
+    );
+
+    let out = start.join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    symlink("../outside.md", out.join("AGENTS.md")).unwrap();
+    let pipe = std::process::Command::new("mkfifo")
+        .arg(out.join("CLAUDE.md"))
+        .status()
+        .unwrap();
+    assert!(pipe.success());
+    symlink("..", out.join(".agents")).unwrap();
+    std::fs::write(start.join("AGENTS.md"), "Not of the folder either.").unwrap();
+    let (prompt, warnings) = prompt_of("out");
+    assert!(!prompt.contains("Not of the folder"), "{prompt}");
+    for said in [
+        "'AGENTS.md' is not loaded: it is a link that leads out of the folder",
+        "'CLAUDE.md' is not loaded: it is not a regular file",
+        "'.agents/AGENTS.md' is not loaded: it is a link that leads out of the folder",
+    ] {
+        assert!(warnings.contains(said), "{said}: {warnings}");
+    }
+    close(&[&sandbox, &backend]);
 }
 
 /// The change of a finished `write` or `edit` is the sandbox's, though this machine has a file of the same name that
@@ -652,10 +757,19 @@ async fn calls_that_were_just_cancelled_do_not_stop_the_next_one() {
 async fn a_cancelled_call_asks_the_application_to_end_the_command() {
     let (slow, sandbox) = Slow::open();
     let call = sandbox.tool_bash("sleep 4711", None, None);
-    assert!(tokio::time::timeout(Duration::from_millis(300), call)
-        .await
-        .is_err());
-    for _ in 0..200 {
+    // Given up only once the command has reached the application's function.
+    let reached = async {
+        while slow.seen.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::select! {
+        _ = call => panic!("the command ended by itself"),
+        given_up = tokio::time::timeout(Duration::from_secs(60), reached) => {
+            given_up.expect("the command never reached the application");
+        }
+    }
+    for _ in 0..6000 {
         if slow.seen.lock().unwrap().len() > 1 {
             break;
         }
@@ -733,7 +847,7 @@ async fn artifacts_are_looked_for_through_the_applications_functions() {
     let wrote = separate.tool_bash("mkdir -p a; echo x >'a/it'\\''s.md'", None, None);
     wrote.await.unwrap();
     let paths = ["a/it's.md", "/workspace/a/it's.md", "none"];
-    let missing = separate.missing(&paths.map(String::from)).await;
+    let missing = separate.missing(&paths.map(String::from)).await.unwrap();
     assert_eq!(missing, ["none"]);
     tokio::task::spawn_blocking(move || close(&[&sandbox, &backend]))
         .await

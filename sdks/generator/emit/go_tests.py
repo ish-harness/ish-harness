@@ -35,8 +35,6 @@ class TestsMixin:
                 methods += ["Close", "CloseAsync"]
             if c["kind"] == "stream":
                 methods += ["Events", "Close", "CloseAsync"]
-            if c["kind"] == "handle" and c.get("handle_kind"):
-                methods.append(n + "Handle")
             if c["kind"] == "static":
                 subject = f"ish.{n}"
             elif c["kind"] == "value" and (c.get("creator") or {}).get("kind") != "borrowed":
@@ -45,8 +43,8 @@ class TestsMixin:
                 subject = f"&ish.{n}{{}}"
             rows.append(f"\t\t{{{json.dumps(n)}, reflect.TypeOf({subject}), []string{{{', '.join(json.dumps(x) for x in sorted(set(methods)))}}}}},\n")
         functions = [c["name"] + pascal_words(m["name"]) for c in self.public_classes() for m in c.get("methods", []) if m["call"]["kind"] == "connector"]
-        refs = "".join(f"\t_ = ish.{f}\n" for f in functions)
-        refs += "".join(f"\t_ = ish.{f}With\n" for f in functions)
+        refs = "".join(f"\t_ = ish.{f}\n\t_ = ish.{f}With\n" for f in functions)
+        refs += "".join(f"\tvar _ core.{n} = (*ish.{n})(nil)\n" for n in self.handle_classes())  # accepted by members of that type
         null_type, null_key = self.null_probe()
         return (BANNER + f'''
 package ish_test
@@ -104,15 +102,13 @@ func TestAMemberRustSentAsNullIsWrittenBackAsNullAndAnAbsentOneStaysAbsent(t *te
 		t.Fatalf("an absent member written back = %q, %v", written, err)
 	}}
 }}
-// An error code outside the catalogue is the catalogue's envelope_malformed host error, never a silent base-class error.
-func TestACodeOutsideTheCatalogueIsTheCataloguesMalformedEnvelope(t *testing.T) {{
-	for _, code := range []*string{{new("not_in_the_catalogue")}} {{
-		raised := isherrors.NewError("boom", code, nil, nil)
-		var native *isherrors.NativeCallError
-		if !errors.As(raised, &native) || native.Code() == nil || *native.Code() != "envelope_malformed" {{
-			t.Fatalf("code %v raised %T %v, want envelope_malformed", code, raised, raised)
-		}}
-	}}
+// An unknown native error code is normalized by Rust.
+func TestAnUnknownCodeIsUnclassified(t *testing.T) {{
+    _, raised := core.OpenEnvelope(`{{"ok":false,"error":"x","code":"not_in_the_catalogue"}}`, true)
+    var base *isherrors.Error
+    if !errors.As(raised, &base) || base.Code() == nil || *base.Code() != "unclassified_error" || base.Message() != "x" {{
+        t.Fatalf("unexpected error: %T %v", raised, raised)
+    }}
 }}
 
 // TestLoaderNulByteWorksBeforeLibraryLoads verifies the loader renders nul_byte locally without a loaded library.

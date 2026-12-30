@@ -15,7 +15,7 @@ use ish_data_plane::events::{
 };
 use ish_engine::acp::{serve_acp, AcpError, AcpServerConfig};
 use ish_engine::session::commands::WorkspaceCommands;
-use ish_engine::session::features::{workspace_skills, Features};
+use ish_engine::session::features::{folders_skills, Features};
 use ish_engine::session::{
     sandbox_option, CommandPlaces, SandboxJobs, SessionContext, SessionFactory, SessionFiles,
     SessionHost, SessionHostConfig, SessionStore, SignIn, SupervisedJobs, TurnAgent, TurnBuild,
@@ -24,6 +24,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncWrite};
+use tokio_util::sync::CancellationToken;
 
 /// How the process environment is read (a test passes its own).
 pub type EnvFn = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -51,12 +52,8 @@ struct CodingSessionFactory {
 
 /// The `--mode` a server's sessions start in.
 fn start_mode(options: &Options) -> Result<Mode, String> {
-    Mode::parse(options.mode.trim()).ok_or_else(|| {
-        format!(
-            "Unsupported permission mode '{}'. Choose from: 'auto', 'ask', 'readonly'.",
-            options.mode
-        )
-    })
+    Mode::parse(options.mode.trim())
+        .ok_or_else(|| crate::agent::unsupported_mode(&options.mode, true))
 }
 
 fn invalid(message: impl Into<String>) -> UiError {
@@ -368,6 +365,7 @@ impl SessionFactory for CodingSessionFactory {
         options.skills = features.skills == Some(true);
         options.session_outputs = Some(build.outputs.clone());
         options.job_controller = self.jobs.clone();
+        options.added_folders = build.folders.iter().map(PathBuf::from).collect();
         // Those of a container are confined there. On this machine the session confines its commands itself, as it
         // says at each of them.
         options.container = match &self.container {
@@ -428,7 +426,9 @@ impl SessionFactory for CodingSessionFactory {
         let mode = agent_mode(context.mode.unwrap_or(self.mode));
         // A read-only turn has no tool to activate one with.
         // (The session leaves them out while its option `skills` is off.)
-        let skills = (mode != "readonly").then(|| workspace_skills(&folder));
+        let added = context.folders.iter().map(PathBuf::from);
+        let folders: Vec<PathBuf> = std::iter::once(folder.clone()).chain(added).collect();
+        let skills = (mode != "readonly").then(|| folders_skills(&folders));
         Arc::new(FolderCommands {
             context: first_context(&folder.to_string_lossy(), mode),
             skills: skills.unwrap_or_default(),
@@ -616,9 +616,14 @@ pub(crate) fn sandbox_line(
         .or_else(|| ish_caps::confine::notice(mode, setting, limits))
 }
 
-pub(crate) fn open_store(options: &Options) -> Result<SessionStore, String> {
+/// The store of the sessions, in the config folder or else the user's data folder; the user's settings file and the
+/// answers about trust are kept beside it.
+pub(crate) fn open_store(
+    options: &Options,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<SessionStore, String> {
     // `SessionStore::open` creates the folder itself, readable by its owner only.
-    let path = match &options.flags.config_dir {
+    let path = match crate::config::config_dir(&options.flags, env) {
         Some(dir) => dir.join("sessions.db"),
         None => ish_engine::session::default_store_path(),
     };
@@ -647,13 +652,14 @@ async fn serve_on<R, W>(
     env: EnvFn,
     store: SessionStore,
     model: Option<Arc<dyn ish_models::ModelBackend>>,
+    stop: &CancellationToken,
 ) -> Result<(), String>
 where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
 {
     let host = host(options, Arc::clone(&env), store, model, None)?;
-    serve_host(reader, writer, host, env, CLOSE_DEADLINE).await
+    serve_host(reader, writer, host, env, CLOSE_DEADLINE, stop).await
 }
 
 /// Closes the sessions of `host`.
@@ -670,13 +676,14 @@ pub(crate) async fn close(host: &SessionHost, deadline: std::time::Duration) {
     }
 }
 
-/// [`serve_on`] over `host`, whose sessions get `close_deadline` to close after the client left.
+/// [`serve_on`] over `host`, whose sessions get `close_deadline` to close after the client left or `stop` was cancelled.
 async fn serve_host<R, W>(
     reader: R,
     writer: W,
     host: SessionHost,
     env: EnvFn,
     close_deadline: std::time::Duration,
+    stop: &CancellationToken,
 ) -> Result<(), String>
 where
     R: AsyncRead + Unpin + Send + 'static,
@@ -684,15 +691,19 @@ where
 {
     let config =
         AcpServerConfig::new(host.clone()).with_env_lookup(Arc::new(move |name| env(name)));
-    let served = serve_acp(reader, writer, config).await;
+    let served = crate::headless::until_stopped(stop, serve_acp(reader, writer, config))
+        .await
+        .unwrap_or(Ok(()));
     close(&host, close_deadline).await;
     served.map_err(|e| e.to_string())
 }
 
-/// Serves ACP on stdin and stdout until the client disconnects.
-pub async fn serve_stdio(options: &Options) -> Result<(), String> {
-    let store = open_store(options)?;
+/// Serves ACP on stdin and stdout until the client disconnects or a signal says to end; `Ok(true)` for a signal.
+pub async fn serve_stdio(options: &Options) -> Result<bool, String> {
     let env: EnvFn = Arc::new(|name| std::env::var(name).ok());
+    let store = open_store(options, &*env)?;
+    let stop = CancellationToken::new();
+    let interrupted = crate::headless::stop_on_signal(stop.clone());
     serve_on(
         tokio::io::stdin(),
         tokio::io::stdout(),
@@ -700,8 +711,10 @@ pub async fn serve_stdio(options: &Options) -> Result<(), String> {
         env,
         store,
         None,
+        &stop,
     )
-    .await
+    .await?;
+    Ok(interrupted.load(std::sync::atomic::Ordering::SeqCst))
 }
 
 /// Serves ACP on the given streams with an in-memory session store (tests drive this).
@@ -716,12 +729,13 @@ where
     W: AsyncWrite + Unpin + Send + 'static,
 {
     let store = SessionStore::open_in_memory().expect("in-memory session store");
-    serve_on(reader, writer, options, env, store, None)
+    let stop = CancellationToken::new();
+    serve_on(reader, writer, options, env, store, None, &stop)
         .await
         .map_err(|message| AcpError::Io(std::io::Error::other(message)))
 }
 
-/// Serves ACP on the given streams as `serve-acp` does (the session store of `--config-dir`, else
+/// Serves ACP on the given streams as `serve-acp` does (the session store of the config folder, else
 /// the default one), with `model` answering every turn (tests drive this).
 pub async fn serve_with_model<R, W>(
     reader: R,
@@ -734,8 +748,9 @@ where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
 {
-    let store = open_store(options)?;
-    serve_on(reader, writer, options, env, store, Some(model)).await
+    let store = open_store(options, &*env)?;
+    let stop = CancellationToken::new();
+    serve_on(reader, writer, options, env, store, Some(model), &stop).await
 }
 
 #[cfg(test)]
@@ -970,13 +985,12 @@ mod tests {
         });
         let (client, server) = tokio::io::duplex(1 << 16);
         let (server_read, server_write) = tokio::io::split(server);
-        let serving = tokio::spawn(serve_host(
-            server_read,
-            server_write,
-            host.clone(),
-            env_of(&[]),
-            std::time::Duration::from_secs(2),
-        ));
+        let (served_host, env) = (host.clone(), env_of(&[]));
+        let serving = tokio::spawn(async move {
+            let stop = CancellationToken::new();
+            let limit = std::time::Duration::from_secs(2);
+            serve_host(server_read, server_write, served_host, env, limit, &stop).await
+        });
         let (client_read, mut client_write) = tokio::io::split(client);
         let mut lines = tokio::io::BufReader::new(client_read).lines();
         let cwd = std::env::temp_dir().to_string_lossy().into_owned();
@@ -1049,7 +1063,7 @@ mod tests {
                 .map(str::to_string),
         )
         .unwrap();
-        open_store(&options).unwrap();
+        open_store(&options, &|_| None).unwrap();
         let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(mode, 0o700, "{mode:o}");

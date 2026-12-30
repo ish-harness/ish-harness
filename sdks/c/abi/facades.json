@@ -424,9 +424,11 @@
           "approved_actions",
           "resume_checkpoint",
           "checkpoint_run_id",
-          "stream_handle",
           "trace_id",
           "trace_context"
+        ],
+        "hidden": [
+          "stream_handle"
         ]
       },
       "methods": [
@@ -576,7 +578,7 @@
           "positional": false
         }
       ],
-      "doc": "One AG-UI event value: validate it or format it as a server-sent event."
+      "doc": "One event of an agent in ish's own format, not the AG-UI protocol's: validate it or format it as a server-sent event."
     },
     "AguiStream": {
       "kind": "handle",
@@ -601,7 +603,7 @@
       ],
       "internal_methods": [],
       "excluded": {},
-      "doc": "An AG-UI event stream."
+      "doc": "A queue of agent events in ish's own format, not the AG-UI protocol's."
     },
     "ApprovalSession": {
       "kind": "handle",
@@ -1640,7 +1642,7 @@
         "mcp.server.dispatch": "Rust calls it inside mcp.server.handle (dispatch, completion and error answers); hosts never sequence an MCP request themselves.",
         "mcp.server.error": "Rust calls it inside mcp.server.handle (dispatch, completion and error answers); hosts never sequence an MCP request themselves."
       },
-      "doc": "An MCP server whose tools are host functions."
+      "doc": "An MCP server whose tools are host functions. An MCP client asks and decides itself, so a tool that sets requires_approval, requires_skill or skills is refused with invalid_argument. So is one with exposed_to_model false: a tool an MCP client must not see is not registered. These members of a tool have no effect on a served one: operation, base_payload, arguments_field, secret_inputs, raw_handles, read_only, return_direct, max_result_chars, parallel_safe, mutates, staged, unfoldable, unfold_strategy, result_text_field, result_parts_field, entity_type, output_schema."
     },
     "Memory": {
       "kind": "handle",

@@ -13,8 +13,49 @@ pub(super) fn validate_target(
     allow_private_hosts: bool,
 ) -> Result<ValidatedHttpTarget, String> {
     validate_target_with(url, allow_private_hosts, |host, port| {
+        #[cfg(test)]
+        if let Some(addresses) = test_names::lookup(host, port) {
+            return Ok(addresses);
+        }
         (host, port).to_socket_addrs().map(Iterator::collect)
     })
+}
+
+/// Whether [`validate_target`] of `url` looks a name up; else its answer is there at once.
+pub(super) fn looks_a_name_up(url: &Url) -> bool {
+    let host = url.host_str().unwrap_or_default();
+    let address = host.trim_start_matches('[').trim_end_matches(']');
+    matches!(url.scheme(), "http" | "https")
+        && !host.is_empty()
+        && address.parse::<IpAddr>().is_err()
+}
+
+/// Names that only the tests of this crate know, so that they can hold a lookup and see how often
+/// one is made.
+#[cfg(test)]
+pub(super) mod test_names {
+    use std::net::SocketAddr;
+    use std::sync::Arc;
+
+    type Answer = Arc<dyn Fn(u16) -> Vec<SocketAddr> + Send + Sync>;
+
+    static NAMES: parking_lot::Mutex<Vec<(String, Answer)>> = parking_lot::Mutex::new(Vec::new());
+
+    pub(in crate::ffi) fn name(
+        host: &str,
+        answer: impl Fn(u16) -> Vec<SocketAddr> + Send + Sync + 'static,
+    ) {
+        NAMES.lock().push((host.to_owned(), Arc::new(answer)));
+    }
+
+    pub(super) fn lookup(host: &str, port: u16) -> Option<Vec<SocketAddr>> {
+        let answer = NAMES
+            .lock()
+            .iter()
+            .find(|(name, _)| name == host)
+            .map(|(_, answer)| answer.clone())?;
+        Some(answer(port))
+    }
 }
 
 /// [`validate_target`] with the name lookup given (`resolve(host, port)`).
@@ -24,15 +65,15 @@ fn validate_target_with(
     resolve: impl Fn(&str, u16) -> std::io::Result<Vec<SocketAddr>>,
 ) -> Result<ValidatedHttpTarget, String> {
     if !matches!(url.scheme(), "http" | "https") {
-        return Err("URL must use http or https".into());
+        return Err(crate::ffi::invalid_argument("URL must use http or https"));
     }
     let host = url
         .host_str()
-        .ok_or_else(|| "URL must include a host".to_string())?;
+        .ok_or_else(|| crate::ffi::invalid_argument("URL must include a host"))?;
     let host_for_lookup = host.trim_start_matches('[').trim_end_matches(']');
     let port = url
         .port_or_known_default()
-        .ok_or_else(|| "URL must include a valid port".to_string())?;
+        .ok_or_else(|| crate::ffi::invalid_argument("URL must include a valid port"))?;
     let addresses = if let Ok(ip) = host_for_lookup.parse::<IpAddr>() {
         vec![SocketAddr::new(ip, port)]
     } else {
@@ -71,10 +112,13 @@ pub(super) fn validate_redirect(
     validate_target(url, allow_private_hosts)
 }
 
+/// The client of a validated target. It uses no proxy: a proxy (the environment's) resolves the name
+/// itself, which would get past the address check and the pin.
 pub(super) fn pin_builder(
     builder: reqwest::ClientBuilder,
     target: &ValidatedHttpTarget,
 ) -> reqwest::ClientBuilder {
+    let builder = builder.no_proxy();
     let Some(host) = target.url.host_str() else {
         return builder;
     };
@@ -233,6 +277,45 @@ mod tests {
             assert_eq!(body, "pinned", "{host}");
         }
         server.join().unwrap();
+    }
+
+    /// A proxy resolves the name of what it is asked for itself, so a pinned client goes to the
+    /// validated address directly, whatever proxy the builder or the environment names.
+    #[test]
+    fn a_pinned_client_uses_no_proxy() {
+        use std::io::{Read, Write};
+        fn serve_once(answer: &'static str) -> u16 {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap() == 1 {
+                    head.push(byte[0]);
+                }
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                    answer.len()
+                );
+                stream.write_all(reply.as_bytes()).unwrap();
+            });
+            port
+        }
+        let (port, proxy) = (serve_once("pinned"), serve_once("proxy"));
+        let url = Url::parse(&format!("http://pinned.invalid:{port}/hook")).unwrap();
+        let lookup = table(&[("pinned.invalid", "127.0.0.1")]);
+        let target = validate_target_with(url.clone(), true, &lookup).unwrap();
+        let proxied = reqwest::Client::builder()
+            .proxy(reqwest::Proxy::all(format!("http://127.0.0.1:{proxy}")).unwrap());
+        let client = pin_builder(proxied, &target).build().unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let body =
+            runtime.block_on(async { client.get(url).send().await.unwrap().text().await.unwrap() });
+        assert_eq!(body, "pinned");
     }
 
     #[test]

@@ -7,8 +7,8 @@ use super::{in_force, info, Session, SessionHost};
 use crate::settings::ContentHash;
 use ish_caps::workspace::Folder;
 use ish_data_plane::events::{
-    kind, payload, rfc3339, FolderTrust, FoldersChanged, FoldersView, ItemKind, Rule, RuleChange,
-    RulesChanged, SetTrust, TrustDecision, TrustState, UiError,
+    kind, payload, rfc3339, warning_code, FolderTrust, FoldersChanged, FoldersView, ItemKind, Rule,
+    RuleChange, RulesChanged, SetTrust, TrustDecision, TrustState, UiError, Warning,
 };
 use ish_data_plane::paths::canonicalize;
 use std::path::Path;
@@ -282,8 +282,7 @@ impl Session {
             })?
             .0;
         if added {
-            self.read_settings()?;
-            self.sandbox_changed();
+            self.after_folder_change();
         }
         Ok(view)
     }
@@ -302,8 +301,24 @@ impl Session {
             events.push(self.folders_changed(state, self.own_files_in(state)));
             Ok(self.folders_view(state))
         })?;
-        self.read_settings()?;
-        self.sandbox_changed();
+        self.after_folder_change();
         Ok(view)
+    }
+
+    /// What follows from a stored change of the folders. The change stands, so a failure is told, not returned.
+    fn after_folder_change(&self) {
+        if let Err(error) = self.read_settings() {
+            let warning = Warning::new(
+                warning_code::SETTINGS_FILE_INVALID,
+                format!(
+                    "The folders are changed, but the settings cannot be read: {}",
+                    error.message
+                ),
+            );
+            self.emit(kind::WARNING, payload(&warning));
+        }
+        self.sandbox_changed();
+        // (A folder's skills are commands.)
+        self.announce_commands();
     }
 }

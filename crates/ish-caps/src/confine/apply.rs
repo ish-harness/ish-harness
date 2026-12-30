@@ -265,6 +265,10 @@ mod linux {
     #[rustfmt::skip]
     mod nr {
         pub const WRITE: u32 = 1;      pub const OPEN: u32 = 2;         pub const CLOSE: u32 = 3;
+        pub const SHMAT: u32 = 30;     pub const SHMCTL: u32 = 31;      pub const SHMDT: u32 = 67;
+        pub const SEMOP: u32 = 65;     pub const SEMCTL: u32 = 66;      pub const SEMTIMEDOP: u32 = 220;
+        pub const MSGSND: u32 = 69;    pub const MSGRCV: u32 = 70;      pub const MSGCTL: u32 = 71;
+        pub const MQ_UNLINK: u32 = 241;
         pub const SHMGET: u32 = 29;    pub const SOCKET: u32 = 41;      pub const SOCKETPAIR: u32 = 53;
         pub const CLONE: u32 = 56;     pub const SEMGET: u32 = 64;      pub const MSGGET: u32 = 68;
         pub const TRUNCATE: u32 = 76;  pub const CHDIR: u32 = 80;
@@ -285,6 +289,10 @@ mod linux {
         pub const CLOSE: u32 = 57;     pub const WRITE: u32 = 64;       pub const CAPGET: u32 = 90;
         pub const CAPSET: u32 = 91;    pub const UNSHARE: u32 = 97;     pub const PRCTL: u32 = 167;
         pub const GETEUID: u32 = 175;  pub const GETEGID: u32 = 177;    pub const MQ_OPEN: u32 = 180;
+        pub const MQ_UNLINK: u32 = 181;  pub const MSGCTL: u32 = 187;  pub const MSGRCV: u32 = 188;
+        pub const MSGSND: u32 = 189;   pub const SEMCTL: u32 = 191;     pub const SEMTIMEDOP: u32 = 192;
+        pub const SEMOP: u32 = 193;    pub const SHMCTL: u32 = 195;     pub const SHMAT: u32 = 196;
+        pub const SHMDT: u32 = 197;
         pub const MSGGET: u32 = 186;   pub const SEMGET: u32 = 190;     pub const SHMGET: u32 = 194;
         pub const SOCKET: u32 = 198;   pub const SOCKETPAIR: u32 = 199; pub const ADD_KEY: u32 = 217;
         pub const REQUEST_KEY: u32 = 218; pub const KEYCTL: u32 = 219;  pub const CLONE: u32 = 220;
@@ -823,6 +831,9 @@ mod linux {
 
     /// The entries that hold everything in `folder` but the `hidden` paths. A link is left out (what it names
     /// is found where it lies), and so is what cannot be listed (nothing in it can be read then either).
+    /// One rule for each entry is the price of hiding a path, since allowing the folder would allow that path
+    /// too. A rule is for the file, not its name: one renamed over an entry, or made there later, cannot be read
+    /// by the commands that already run.
     fn beside(folder: &Path, hidden: &[PathBuf], out: &mut Vec<PathBuf>) {
         let Ok(entries) = fs::read_dir(folder) else {
             return;
@@ -987,15 +998,26 @@ mod linux {
             on(number, &unknown);
         }
 
-        // Other doors: the user's keys, and memory and queues shared with other processes.
+        // Other doors: the user's keys, and memory, semaphores and queues shared with other processes, to
+        // make them and to use those there are: a System V one needs only its number.
         for number in [
             nr::ADD_KEY,
             nr::REQUEST_KEY,
             nr::KEYCTL,
             nr::SHMGET,
+            nr::SHMAT,
+            nr::SHMCTL,
+            nr::SHMDT,
             nr::SEMGET,
+            nr::SEMOP,
+            nr::SEMTIMEDOP,
+            nr::SEMCTL,
             nr::MSGGET,
+            nr::MSGSND,
+            nr::MSGRCV,
+            nr::MSGCTL,
             nr::MQ_OPEN,
+            nr::MQ_UNLINK,
         ] {
             on(number, &no);
         }
@@ -1061,5 +1083,54 @@ mod linux {
         }
         out.push(step(RETURN, 0, 0, ALLOW));
         out
+    }
+
+    #[cfg(test)]
+    mod filter_tests {
+        use super::*;
+
+        /// What the filter answers for system call `number` with all arguments 0, as the kernel reads the rules.
+        fn answer(filter: &[[u8; 8]], number: u32) -> u32 {
+            let (mut at, mut loaded) = (0, 0u32);
+            loop {
+                let [a, b, yes, no, c, d, e, f] = filter[at];
+                let (code, k) = (u16::from_ne_bytes([a, b]), u32::from_ne_bytes([c, d, e, f]));
+                at += 1;
+                let jump = |taken: bool| usize::from(if taken { yes } else { no });
+                match code {
+                    LOAD => loaded = [number, nr::ARCH].get(k as usize / 4).copied().unwrap_or(0),
+                    EQUAL => at += jump(loaded == k),
+                    ANY_BIT => at += jump(loaded & k != 0),
+                    AND => loaded &= k,
+                    RETURN => return k,
+                    #[cfg(target_arch = "x86_64")]
+                    AT_LEAST => at += jump(loaded >= k),
+                    other => panic!("unknown rule {other:#x}"),
+                }
+            }
+        }
+
+        /// The numbers of the kernel's headers: System V shared memory, semaphores and queues (making and
+        /// using them), and POSIX queues.
+        #[cfg(target_arch = "x86_64")]
+        const SHARED: [u32; 14] = [29, 30, 31, 67, 64, 65, 66, 220, 68, 69, 70, 71, 240, 241];
+        #[cfg(target_arch = "aarch64")]
+        const SHARED: [u32; 14] = [
+            194, 196, 195, 197, 190, 193, 191, 192, 186, 189, 188, 187, 180, 181,
+        ];
+
+        #[test]
+        fn memory_and_queues_shared_with_other_processes_are_refused() {
+            for (network, abi) in [(false, 1), (true, 6)] {
+                let filter = filter(network, abi);
+                for number in SHARED {
+                    assert_eq!(answer(&filter, number), refuse(EPERM), "{number}");
+                }
+                // what every command calls is let through
+                for number in [nr::WRITE, nr::CLOSE, nr::CHDIR, nr::GETEUID] {
+                    assert_eq!(answer(&filter, number), ALLOW, "{number}");
+                }
+            }
+        }
     }
 }

@@ -1,6 +1,9 @@
 //! What a call that comes back from a host tool, and says no run, is masked with. A program of its own: the
 //! tools at work are those of the process.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_caps::jobs::{current_run_masker, with_job_run, with_output_masker, HostCallbackAtWork};
 use ish_data_plane::masking::SecretMasker;
 use ish_data_plane::redact::Redactor;

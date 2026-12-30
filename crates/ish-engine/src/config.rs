@@ -35,24 +35,15 @@ impl Default for ModelLimits {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub enum TerminationPolicy {
-    /// Immediate exit on empty tool calls (legacy / minimalist default).
-    #[default]
-    ImmediateOnEmptyTools,
-    /// Requires an explicit completion token or state barrier before halting.
-    ExplicitFinality,
-}
-
 #[derive(Clone)]
 pub struct RunnerConfig {
     pub max_turns: usize,
-    /// Compaction on the window trigger `T = W - R - M` (A.8); default on.
+    /// Compaction on the window trigger `T = W - R - M`; default on.
     pub compaction: bool,
     /// Optional fixed ceiling `K` (`compaction_ceiling`): `T = min(W - R - M, K)`.
     pub compaction_ceiling: Option<usize>,
     /// One follow-up asking to check every stated requirement, once per run
-    /// (A.10); default off.
+    ///; default off.
     pub finish_gate: bool,
     pub model_limits: ModelLimits,
     /// Optional model context limit. When set, runner history is compacted
@@ -62,7 +53,7 @@ pub struct RunnerConfig {
     /// Optional largest configured completion limit used to reserve reply
     /// capacity before context compaction.
     pub context_max_output_tokens: Option<usize>,
-    /// The stuck guard (A.9): default on; nudges, never stops the run.
+    /// The stuck guard: default on; nudges, never stops the run.
     pub enable_circuit_breaker: bool,
     /// Identical consecutive calls (same tool, arguments and result) that earn the nudge.
     pub circuit_breaker_threshold: usize,
@@ -105,6 +96,8 @@ pub struct RunnerConfig {
     /// Optional provider-backed model used for one read-only tool prefetch.
     /// Host model objects remain owned by their language adapter.
     pub speculative_draft_model: Option<Arc<dyn ModelBackend>>,
+    /// The `timeout` of the run's model, which the model of a sub-agent or a draft takes when it sets none.
+    pub model_timeout: Option<f64>,
     pub speculative_gate: String,
     pub artifact_barrier: Option<ArtifactBarrierConfig>,
     /// Where the files are that the agent's tools change ([`crate::workplace`]).
@@ -150,7 +143,11 @@ pub struct RunnerConfig {
     /// concurrent worker invocations.
     pub worker_id: Option<i64>,
     pub guardrails: GuardrailStages,
-    pub guardrail_config_error: Option<String>,
+    /// A member of the run that cannot be read: the run is refused (`invalid_argument`).
+    pub request_config_error: Option<String>,
+    /// Why the store a run keeps in memory could not be made. No fault of the request: the run is
+    /// refused without a code that says so.
+    pub local_store_error: Option<String>,
     pub cost_config_error: Option<String>,
     /// JSON Schema for the final assistant response when a host requests a
     /// typed result. The host still materializes the validated JSON value.
@@ -158,7 +155,6 @@ pub struct RunnerConfig {
     /// Number of repair turns allowed after the initial invalid response.
     pub structured_output_retries: usize,
     pub structured_output_config_error: Option<String>,
-    pub termination_policy: TerminationPolicy,
     /// Who stores this run's history at its safe points and sends messages into it. For this run
     /// alone: a subagent's run and a speculative draft have none.
     pub safe_points: Option<crate::steering::SharedSafePoints>,
@@ -414,6 +410,8 @@ pub(crate) async fn verification_report(
     config: &RunnerConfig,
     content: &str,
     budget_exit: bool,
+    on_event: &mut Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
+    warnings: &mut Vec<crate::types::Warning>,
 ) -> VerificationReport {
     let structured_output_configured = config.structured_output_schema.is_some();
     let structured_output_validated = if budget_exit {
@@ -431,15 +429,26 @@ pub(crate) async fn verification_report(
         .filter(|barrier| barrier.enabled)
         .map(|barrier| barrier.expected_artifacts.clone())
         .unwrap_or_default();
-    let missing_artifacts = match &config.artifact_barrier {
+    let checked = match &config.artifact_barrier {
         Some(barrier) => barrier.find_missing().await,
-        None => Vec::new(),
+        None => Ok(Vec::new()),
     };
+    let unchecked = checked.is_err();
+    let missing_artifacts = checked.unwrap_or_else(|why| {
+        let message = format!("the expected artifacts could not be checked: {why}");
+        crate::turn_loop::emit_warning(
+            on_event,
+            warnings,
+            crate::types::Warning::new("artifacts_not_checked".to_string(), message),
+        );
+        Vec::new()
+    });
     let configured = structured_output_configured || !expected_artifacts.is_empty();
     VerificationReport {
         status: if !configured {
             "not_configured".to_string()
         } else if structured_output_configured && !structured_output_validated
+            || unchecked
             || !missing_artifacts.is_empty()
         {
             "incomplete".to_string()
@@ -451,6 +460,29 @@ pub(crate) async fn verification_report(
         expected_artifacts,
         missing_artifacts,
     }
+}
+
+/// A keyword that only annotates a schema, as the generators of schemas write them: it constrains no
+/// reply, so it is let through. Every other keyword the check of a reply does not read is refused, for
+/// what it asked for would not be checked.
+fn is_annotation(keyword: &str) -> bool {
+    keyword.starts_with("x-")
+        || matches!(
+            keyword,
+            "$comment" | "contentEncoding" | "contentMediaType" | "discriminator"
+        )
+}
+
+/// A whole number that is not negative, written as `5` or as `5.0`.
+fn whole_number(value: &serde_json::Value) -> Option<u64> {
+    value.as_u64().or_else(|| {
+        value
+            .as_f64()
+            .filter(|number| {
+                number.fract() == 0.0 && (0.0..=9_007_199_254_740_992.0).contains(number)
+            })
+            .map(|number| number as u64)
+    })
 }
 
 fn validate_structured_schema_definition(schema: &serde_json::Value) -> Result<(), String> {
@@ -495,6 +527,62 @@ fn validate_structured_schema_definition(schema: &serde_json::Value) -> Result<(
         "multipleOf",
     ];
 
+    type Fits = fn(&serde_json::Value) -> bool;
+    fn schema_node(value: &serde_json::Value) -> bool {
+        value.is_object() || value.is_boolean()
+    }
+    // A keyword whose value cannot be read would constrain nothing.
+    const KEYWORD_VALUES: &[(&[&str], &str, Fits)] = &[
+        (&["$ref"], "a string", serde_json::Value::is_string),
+        (
+            &["$defs", "definitions", "properties", "patternProperties"],
+            "an object",
+            serde_json::Value::is_object,
+        ),
+        (&["required"], "an array of strings", |value| {
+            value
+                .as_array()
+                .is_some_and(|items| items.iter().all(serde_json::Value::is_string))
+        }),
+        (
+            &["enum", "allOf", "anyOf", "oneOf"],
+            "an array",
+            serde_json::Value::is_array,
+        ),
+        (&["items"], "a schema or an array of schemas", |value| {
+            schema_node(value) || value.is_array()
+        }),
+        (
+            &["additionalItems", "additionalProperties"],
+            "a schema",
+            schema_node,
+        ),
+        (
+            &[
+                "minItems",
+                "maxItems",
+                "minProperties",
+                "maxProperties",
+                "minLength",
+                "maxLength",
+            ],
+            "a non-negative integer",
+            |value| whole_number(value).is_some(),
+        ),
+        (
+            &["minimum", "maximum", "multipleOf"],
+            "a number",
+            serde_json::Value::is_number,
+        ),
+        // A boolean is the draft-4 form, which says whether `minimum` or `maximum` is exclusive.
+        (
+            &["exclusiveMinimum", "exclusiveMaximum"],
+            "a number or a boolean",
+            |value| value.is_number() || value.is_boolean(),
+        ),
+        (&["uniqueItems"], "a boolean", serde_json::Value::is_boolean),
+    ];
+
     fn visit(
         schema: &serde_json::Value,
         root: &serde_json::Value,
@@ -511,7 +599,10 @@ fn validate_structured_schema_definition(schema: &serde_json::Value) -> Result<(
                 Err("schema nodes must be objects or booleans".to_string())
             };
         };
-        if let Some(keyword) = object.keys().find(|key| !SUPPORTED.contains(&key.as_str())) {
+        if let Some(keyword) = object
+            .keys()
+            .find(|key| !SUPPORTED.contains(&key.as_str()) && !is_annotation(key))
+        {
             return Err(format!("unsupported JSON Schema constraint '{keyword}'"));
         }
         if object.contains_key("format")
@@ -562,6 +653,13 @@ fn validate_structured_schema_definition(schema: &serde_json::Value) -> Result<(
             regex::Regex::new(pattern)
                 .map_err(|error| format!("invalid JSON Schema pattern: {error}"))?;
         }
+        for (keywords, wanted, fits) in KEYWORD_VALUES {
+            for keyword in *keywords {
+                if object.get(*keyword).is_some_and(|value| !fits(value)) {
+                    return Err(format!("JSON Schema {keyword} must be {wanted}"));
+                }
+            }
+        }
         if let Some(reference) = object.get("$ref").and_then(serde_json::Value::as_str) {
             if visited_refs.insert(reference.to_string()) {
                 let Some(target) = reference
@@ -606,22 +704,157 @@ fn validate_structured_schema_definition(schema: &serde_json::Value) -> Result<(
         Ok(())
     }
 
-    visit(schema, schema, &mut std::collections::HashSet::new(), 0)
+    visit(schema, schema, &mut std::collections::HashSet::new(), 0)?;
+    refuse_reference_cycles(schema)
+}
+
+/// The most `$ref`, `allOf`, `anyOf` and `oneOf` in a row that a reply is checked through: none of them
+/// takes a step into the value, and the check of a reply ends after this many steps.
+const MAX_SCHEMA_STEPS: usize = 64;
+
+/// The most checks of a reply that are open at once, over all the levels of the value: each is a frame of
+/// the stack.
+const MAX_CHECK_NESTING: usize = 512;
+
+/// How deep a check of a reply is.
+#[derive(Clone, Copy, Default)]
+struct Depth {
+    /// `$ref`, `allOf`, `anyOf` and `oneOf` followed since the last step into the value.
+    steps: usize,
+    /// All the checks that are open.
+    nesting: usize,
+}
+
+impl Depth {
+    /// Of a check of the same value.
+    fn in_place(self) -> Self {
+        Self {
+            steps: self.steps + 1,
+            nesting: self.nesting + 1,
+        }
+    }
+
+    /// Of a check of a member or an item of the value.
+    fn into_value(self) -> Self {
+        Self {
+            steps: 0,
+            nesting: self.nesting + 1,
+        }
+    }
+}
+
+/// The nodes `node` leads to without a step into the value.
+fn in_place<'a>(
+    node: &'a serde_json::Value,
+    root: &'a serde_json::Value,
+) -> impl Iterator<Item = &'a serde_json::Value> {
+    let reference = node.get("$ref").and_then(serde_json::Value::as_str);
+    let target = reference
+        .and_then(|reference| reference.strip_prefix('#'))
+        .and_then(|pointer| root.pointer(pointer));
+    let branches = ["allOf", "anyOf", "oneOf"]
+        .into_iter()
+        .filter_map(|keyword| node.get(keyword)?.as_array())
+        .flatten();
+    target.into_iter().chain(branches)
+}
+
+/// Refuses a `$ref` that leads back to where it started through `$ref`, `allOf`, `anyOf` and `oneOf`
+/// alone, whose validation would not end, and a chain of more than [`MAX_SCHEMA_STEPS`] of them,
+/// which no reply could be checked against. A chain is followed without recursion, however long.
+fn refuse_reference_cycles(root: &serde_json::Value) -> Result<(), String> {
+    // the longest chain from each node that was followed to its end
+    let mut longest = std::collections::HashMap::new();
+    // every node, since any of them may be where a cycle or a chain begins
+    let mut nodes = vec![root];
+    while let Some(node) = nodes.pop() {
+        match node {
+            serde_json::Value::Object(members) => nodes.extend(members.values()),
+            serde_json::Value::Array(items) => nodes.extend(items),
+            _ => {}
+        }
+        if longest.contains_key(&std::ptr::from_ref(node)) {
+            continue;
+        }
+        let mut open = std::collections::HashSet::from([std::ptr::from_ref(node)]);
+        // each with what is left to follow from it and the longest chain found so far
+        let mut chain = vec![(node, in_place(node, root).peekable(), 0)];
+        while let Some((node, left, found)) = chain.last_mut() {
+            let Some(&next) = left.peek() else {
+                let (node, steps) = (std::ptr::from_ref(*node), *found);
+                if steps > MAX_SCHEMA_STEPS {
+                    return Err(format!(
+                        "a JSON Schema may follow at most {MAX_SCHEMA_STEPS} '$ref', 'allOf', 'anyOf' \
+                         and 'oneOf' in a row"
+                    ));
+                }
+                open.remove(&node);
+                longest.insert(node, steps);
+                chain.pop();
+                continue;
+            };
+            if let Some(steps) = longest.get(&std::ptr::from_ref(next)) {
+                *found = (*found).max(steps + 1);
+                left.next();
+            } else if open.insert(std::ptr::from_ref(next)) {
+                // it stays the next one, and is counted once it was followed
+                chain.push((next, in_place(next, root).peekable(), 0));
+            } else {
+                return Err(
+                    "a JSON Schema $ref cycle must pass through a keyword such as 'properties' or 'items'"
+                        .to_string(),
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn validate_structured_schema(
     value: &serde_json::Value,
     schema: &serde_json::Value,
 ) -> Vec<String> {
+    /// What was found for a schema node and a place of the value; `None` while it is being looked for.
+    type Checked = std::collections::HashMap<
+        (*const serde_json::Value, *const serde_json::Value),
+        Option<Vec<String>>,
+    >;
+
+    // Once for each pair: branches that refer to the same schema would otherwise double the work at
+    // every level.
     fn check(
         value: &serde_json::Value,
         schema: &serde_json::Value,
         root: &serde_json::Value,
         path: &str,
-        depth: usize,
+        depth: Depth,
+        checked: &mut Checked,
     ) -> Vec<String> {
-        if depth > 64 {
+        let pair = (std::ptr::from_ref(schema), std::ptr::from_ref(value));
+        match checked.get(&pair) {
+            Some(Some(errors)) => return errors.clone(),
+            Some(None) => return vec![format!("{path}: the schema refers to itself")],
+            None => {}
+        }
+        checked.insert(pair, None);
+        let errors = check_node(value, schema, root, path, depth, checked);
+        checked.insert(pair, Some(errors.clone()));
+        errors
+    }
+
+    fn check_node(
+        value: &serde_json::Value,
+        schema: &serde_json::Value,
+        root: &serde_json::Value,
+        path: &str,
+        depth: Depth,
+        checked: &mut Checked,
+    ) -> Vec<String> {
+        if depth.steps > MAX_SCHEMA_STEPS {
             return vec![format!("{path}: schema reference depth exceeded")];
+        }
+        if depth.nesting > MAX_CHECK_NESTING {
+            return vec![format!("{path}: value nests too deeply for its schema")];
         }
         if schema == true {
             return Vec::new();
@@ -674,6 +907,7 @@ pub(crate) fn validate_structured_schema(
                 "multipleOf",
             ]
             .contains(&keyword.as_str())
+                && !is_annotation(keyword)
         }) {
             return vec![format!(
                 "{path}: unsupported JSON Schema constraint '{keyword}'"
@@ -688,14 +922,14 @@ pub(crate) fn validate_structured_schema(
             else {
                 return vec![format!("{path}: unresolved schema reference '{reference}'")];
             };
-            errors.extend(check(value, target, root, path, depth + 1));
+            errors.extend(check(value, target, root, path, depth.in_place(), checked));
         }
 
         for keyword in ["allOf", "anyOf", "oneOf"] {
             if let Some(branches) = object.get(keyword).and_then(serde_json::Value::as_array) {
                 let outcomes: Vec<Vec<String>> = branches
                     .iter()
-                    .map(|branch| check(value, branch, root, path, depth + 1))
+                    .map(|branch| check(value, branch, root, path, depth.in_place(), checked))
                     .collect();
                 let matching = outcomes.iter().filter(|errors| errors.is_empty()).count();
                 let valid = match keyword {
@@ -771,90 +1005,88 @@ pub(crate) fn validate_structured_schema(
                             child,
                             root,
                             &format!("{path}.{key}"),
-                            depth + 1,
+                            depth.into_value(),
+                            checked,
                         ));
                     }
                 }
             }
+            // Each expression is compiled once, for the keys it matches and for those it leaves over.
+            let mut patterns = Vec::new();
             if let Some(pattern_properties) = object
                 .get("patternProperties")
                 .and_then(serde_json::Value::as_object)
             {
                 for (pattern, child_schema) in pattern_properties {
                     match regex::Regex::new(pattern) {
-                        Ok(regex) => {
-                            for (key, child_value) in properties {
-                                if regex.is_match(key) {
-                                    errors.extend(check(
-                                        child_value,
-                                        child_schema,
-                                        root,
-                                        &format!("{path}.{key}"),
-                                        depth + 1,
-                                    ));
-                                }
-                            }
-                        }
+                        Ok(regex) => patterns.push((regex, child_schema)),
                         Err(error) => errors.push(format!(
                             "{path}: invalid patternProperties expression '{pattern}': {error}"
                         )),
                     }
                 }
             }
-            if object.get("additionalProperties") == Some(&serde_json::Value::Bool(false)) {
-                for key in properties.keys() {
-                    let pattern_matched = object
-                        .get("patternProperties")
-                        .and_then(serde_json::Value::as_object)
-                        .is_some_and(|patterns| {
-                            patterns.keys().any(|pattern| {
-                                regex::Regex::new(pattern).is_ok_and(|regex| regex.is_match(key))
-                            })
-                        });
-                    if !declared.is_some_and(|declared| declared.contains_key(key))
-                        && !pattern_matched
-                    {
+            for (regex, child_schema) in &patterns {
+                for (key, child_value) in properties {
+                    if regex.is_match(key) {
+                        errors.extend(check(
+                            child_value,
+                            child_schema,
+                            root,
+                            &format!("{path}.{key}"),
+                            depth.into_value(),
+                            checked,
+                        ));
+                    }
+                }
+            }
+            // `additionalProperties` speaks for the keys that neither of the two above names.
+            let additional = properties.iter().filter(|(key, _)| {
+                !declared.is_some_and(|declared| declared.contains_key(*key))
+                    && !patterns.iter().any(|(regex, _)| regex.is_match(key))
+            });
+            match object.get("additionalProperties") {
+                Some(serde_json::Value::Bool(false)) => {
+                    for (key, _) in additional {
                         errors.push(format!("{path}.{key}: additional property is not allowed"));
                     }
                 }
-            } else if let Some(extra_schema) = object
-                .get("additionalProperties")
-                .filter(|schema| schema.is_object() || schema.is_boolean())
-            {
-                for (key, child_value) in properties {
-                    if !declared.is_some_and(|declared| declared.contains_key(key)) {
+                Some(extra_schema @ serde_json::Value::Object(_)) => {
+                    for (key, child_value) in additional {
                         errors.extend(check(
                             child_value,
                             extra_schema,
                             root,
                             &format!("{path}.{key}"),
-                            depth + 1,
+                            depth.into_value(),
+                            checked,
                         ));
                     }
                 }
+                _ => {}
             }
             if object
                 .get("minProperties")
-                .and_then(serde_json::Value::as_u64)
+                .and_then(whole_number)
                 .is_some_and(|min| properties.len() < min as usize)
             {
                 errors.push(format!("{path}: object has fewer than minProperties"));
             }
             if object
                 .get("maxProperties")
-                .and_then(serde_json::Value::as_u64)
+                .and_then(whole_number)
                 .is_some_and(|max| properties.len() > max as usize)
             {
                 errors.push(format!("{path}: object has more than maxProperties"));
             }
         }
         if let Some(items) = value.as_array() {
-            if let Some(min) = object.get("minItems").and_then(serde_json::Value::as_u64) {
+            if let Some(min) = object.get("minItems").and_then(whole_number) {
                 if items.len() < min as usize {
                     errors.push(format!("{path}: array has fewer than minItems"));
                 }
             }
-            if let Some(max) = object.get("maxItems").and_then(serde_json::Value::as_u64) {
+            if let Some(max) = object.get("maxItems").and_then(whole_number) {
                 if items.len() > max as usize {
                     errors.push(format!("{path}: array has more than maxItems"));
                 }
@@ -876,7 +1108,8 @@ pub(crate) fn validate_structured_schema(
                             item_schema,
                             root,
                             &format!("{path}[{index}]"),
-                            depth + 1,
+                            depth.into_value(),
+                            checked,
                         ));
                     }
                     if items.len() > tuple_schemas.len() {
@@ -897,7 +1130,8 @@ pub(crate) fn validate_structured_schema(
                                         additional_schema,
                                         root,
                                         &format!("{path}[{index}]"),
-                                        depth + 1,
+                                        depth.into_value(),
+                                        checked,
                                     ));
                                 }
                             }
@@ -911,7 +1145,8 @@ pub(crate) fn validate_structured_schema(
                             item_schema,
                             root,
                             &format!("{path}[{index}]"),
-                            depth + 1,
+                            depth.into_value(),
+                            checked,
                         ));
                     }
                 }
@@ -921,14 +1156,14 @@ pub(crate) fn validate_structured_schema(
             let length = text.chars().count() as u64;
             if object
                 .get("minLength")
-                .and_then(serde_json::Value::as_u64)
+                .and_then(whole_number)
                 .is_some_and(|min| length < min)
             {
                 errors.push(format!("{path}: string is shorter than minLength"));
             }
             if object
                 .get("maxLength")
-                .and_then(serde_json::Value::as_u64)
+                .and_then(whole_number)
                 .is_some_and(|max| length > max)
             {
                 errors.push(format!("{path}: string is longer than maxLength"));
@@ -965,17 +1200,22 @@ pub(crate) fn validate_structured_schema(
             }
         }
         if let Some(number) = value.as_f64() {
+            let exclusive = |keyword| object.get(keyword) == Some(&serde_json::Value::Bool(true));
             if object
                 .get("minimum")
                 .and_then(serde_json::Value::as_f64)
-                .is_some_and(|bound| number < bound)
+                .is_some_and(|bound| {
+                    number < bound || (number == bound && exclusive("exclusiveMinimum"))
+                })
             {
                 errors.push(format!("{path}: value violates minimum"));
             }
             if object
                 .get("maximum")
                 .and_then(serde_json::Value::as_f64)
-                .is_some_and(|bound| number > bound)
+                .is_some_and(|bound| {
+                    number > bound || (number == bound && exclusive("exclusiveMaximum"))
+                })
             {
                 errors.push(format!("{path}: value violates maximum"));
             }
@@ -1004,7 +1244,14 @@ pub(crate) fn validate_structured_schema(
         errors
     }
 
-    check(value, schema, schema, "$", 0)
+    check(
+        value,
+        schema,
+        schema,
+        "$",
+        Depth::default(),
+        &mut Checked::new(),
+    )
 }
 
 impl Default for RunnerConfig {
@@ -1038,6 +1285,7 @@ impl Default for RunnerConfig {
             secret_masker: None,
             wal_logger: None,
             speculative_draft_model: None,
+            model_timeout: None,
             speculative_gate: "read_only".to_string(),
             artifact_barrier: None,
             files: Default::default(),
@@ -1058,19 +1306,59 @@ impl Default for RunnerConfig {
             context_publish_excluded_tools: Vec::new(),
             worker_id: None,
             guardrails: GuardrailStages::default(),
-            guardrail_config_error: None,
+            request_config_error: None,
+            local_store_error: None,
             cost_config_error: None,
             structured_output_schema: None,
             structured_output_retries: 1,
             structured_output_config_error: None,
-            termination_policy: TerminationPolicy::ImmediateOnEmptyTools,
             safe_points: None,
             meter: None,
         }
     }
 }
 
+/// The store made for a run that keeps its records in memory, or why there is none.
+fn local_store<S>(
+    made: Result<S, impl std::fmt::Display>,
+    error: &mut Option<String>,
+) -> Option<S> {
+    made.map_err(|cause| {
+        *error = Some(format!(
+            "Could not create local in-memory persistence: {cause}"
+        ));
+    })
+    .ok()
+}
+
 impl RunnerConfig {
+    /// The refusal of a run for a member of its request that could not be read, as far as no model is
+    /// needed to know it.
+    pub fn refused_members(&self) -> Result<(), crate::CoreRunnerError> {
+        if let Some(error) = self.request_config_error.as_deref() {
+            return Err(crate::CoreRunnerError::RequestConfiguration(
+                error.to_string(),
+            ));
+        }
+        if let Some(error) = self.cost_validation_error() {
+            return Err(crate::CoreRunnerError::CostConfiguration(error.clone()));
+        }
+        if let Some(error) = self.local_store_error.as_deref() {
+            return Err(crate::CoreRunnerError::Other(error.to_string()));
+        }
+        Ok(())
+    }
+
+    /// The refusal of a run for a `structured_output_schema` no reply could be checked against.
+    pub fn refused_output_schema(&self) -> Result<(), crate::CoreRunnerError> {
+        match self.structured_output_config_error.as_deref() {
+            Some(error) => Err(crate::CoreRunnerError::StructuredOutputConfiguration(
+                error.to_string(),
+            )),
+            None => Ok(()),
+        }
+    }
+
     pub(crate) fn cost_validation_error(&self) -> Option<String> {
         if let Some(error) = &self.cost_config_error {
             return Some(error.clone());
@@ -1151,18 +1439,21 @@ impl RunnerConfig {
         if let Ok(mut val) = serde_json::from_str::<serde_json::Value>(json_str) {
             if let Err(error) = crate::agent_presets::apply_agent_preset(&mut val) {
                 return Self {
-                    guardrail_config_error: Some(error),
+                    request_config_error: Some(error),
                     ..Self::default()
                 };
             }
-            let (mut guardrails, mut guardrail_config_error) = match val.get("guardrails") {
+            let (mut guardrails, guardrails_error) = match val.get("guardrails") {
                 None => (GuardrailStages::default(), None),
                 Some(raw) => match serde_json::from_value::<GuardrailStages>(raw.clone()) {
                     Ok(mut stages) => {
                         stages.normalize();
                         (stages, None)
                     }
-                    Err(error) => (GuardrailStages::default(), Some(error.to_string())),
+                    Err(error) => (
+                        GuardrailStages::default(),
+                        Some(format!("guardrails: {error}")),
+                    ),
                 },
             };
             let cost_config_error = validate_cost_config(&val).err();
@@ -1180,9 +1471,14 @@ impl RunnerConfig {
                         Some("structured_output_schema must be a JSON object".to_string()),
                     ),
                 };
-            let pol = val.get("data_plane_policy").and_then(|v| {
-                serde_json::from_value::<crate::permissions::NativeDataPlanePolicy>(v.clone()).ok()
-            });
+            let mut request_config_error = crate::request_members::check(&val)
+                .err()
+                .map(|refusal| crate::request_members::of_type(&refusal).1.to_string())
+                .or(guardrails_error);
+            // What `check` refused is left unset: the run does not start.
+            let pol = crate::request_members::data_plane_policy(&val)
+                .ok()
+                .flatten();
             // Absent: resolve when source data is given (initial or inherited); the schema declares no default.
             let resolve_source_data_in_rust = val
                 .get("resolve_source_data_in_rust")
@@ -1196,14 +1492,19 @@ impl RunnerConfig {
                                 .is_some_and(|entries| !entries.is_empty())
                         })
                 });
+            // The request's `timeout` is the run's model's, before the one its configuration has.
+            let model_timeout = [val.get("timeout"), val.pointer("/model/timeout")]
+                .into_iter()
+                .flatten()
+                .find_map(serde_json::Value::as_f64);
             let speculative_draft_model = val
                 .get("speculative_draft_model")
-                .filter(|value| !value.is_null())
-                .map(crate::speculative::draft_model);
+                .filter(|value| !crate::speculative::unset_model(value))
+                .map(|draft| crate::speculative::draft_model(draft, model_timeout));
             let speculative_draft_model = match speculative_draft_model {
                 Some(Ok(model)) => Some(model),
                 Some(Err(error)) => {
-                    guardrail_config_error.get_or_insert_with(|| error.clone());
+                    request_config_error.get_or_insert(error);
                     None
                 }
                 None => None,
@@ -1217,23 +1518,16 @@ impl RunnerConfig {
                 val.get("sovereign").and_then(|value| value.as_bool()),
                 std::env::var("ISH_SOVEREIGN").ok().as_deref(),
             );
-            let masker = val
-                .get("known_secrets")
-                .and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok())
+            let masker = crate::request_members::known_secrets(&val)
+                .ok()
+                .flatten()
                 .map(crate::permissions::SecretMasker::new)
                 .or_else(|| sovereign.then(crate::permissions::SecretMasker::default));
+            let mut local_store_error = None;
             let local_persistence = if sovereign
                 || val.get("preset").and_then(|value| value.as_str()) == Some("nano")
             {
-                match SqliteWalLogger::in_memory() {
-                    Ok(logger) => Some(logger),
-                    Err(error) => {
-                        guardrail_config_error.get_or_insert_with(|| {
-                            format!("Could not create local in-memory persistence: {error}")
-                        });
-                        None
-                    }
-                }
+                local_store(SqliteWalLogger::in_memory(), &mut local_store_error)
             } else {
                 None
             };
@@ -1251,6 +1545,30 @@ impl RunnerConfig {
                             .unwrap_or(2) as usize,
                     )
                 });
+            let delegation = ["delegation", "max_depth"]
+                .iter()
+                .any(|name| val.get(name).is_some_and(|value| !value.is_null()))
+                .then(|| {
+                    crate::subagents::run_delegation_state(
+                        &agent_name,
+                        val.get("delegation"),
+                        val.get("max_depth").and_then(serde_json::Value::as_i64),
+                    )
+                })
+                .transpose()
+                .unwrap_or_else(|refusal| {
+                    request_config_error.get_or_insert(refusal.message);
+                    None
+                });
+            let startup_warnings = match val.get("startup_warnings") {
+                None | Some(serde_json::Value::Null) => Vec::new(),
+                Some(warnings) => serde_json::from_value(warnings.clone()).unwrap_or_else(|_| {
+                    request_config_error.get_or_insert_with(|| {
+                        "startup_warnings must be an array of warnings".to_string()
+                    });
+                    Vec::new()
+                }),
+            };
             Self {
                 max_turns: match val.get("max_turns") {
                     Some(serde_json::Value::Null) => usize::MAX,
@@ -1336,18 +1654,7 @@ impl RunnerConfig {
                 spent: val
                     .get("spent")
                     .and_then(|value| ish_data_plane::approvals::RunSpent::parse(value).ok()),
-                delegation: ["delegation", "max_depth"]
-                    .iter()
-                    .any(|name| val.get(name).is_some_and(|value| !value.is_null()))
-                    .then(|| {
-                        crate::subagents::run_delegation_state(
-                            &agent_name,
-                            val.get("delegation"),
-                            val.get("max_depth").and_then(serde_json::Value::as_i64),
-                        )
-                        .ok()
-                    })
-                    .flatten(),
+                delegation,
                 usage_scope: val
                     .pointer("/delegation/usage_scope")
                     .and_then(|v| v.as_str())
@@ -1357,10 +1664,7 @@ impl RunnerConfig {
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false),
                 resolve_source_data_in_rust,
-                startup_warnings: val
-                    .get("startup_warnings")
-                    .and_then(|v| serde_json::from_value(v.clone()).ok())
-                    .unwrap_or_default(),
+                startup_warnings,
                 sanitize_literal_arguments: val
                     .get("sanitize_literal_arguments")
                     .and_then(|v| v.as_bool())
@@ -1368,6 +1672,7 @@ impl RunnerConfig {
                 secret_masker: masker,
                 wal_logger: local_persistence,
                 speculative_draft_model,
+                model_timeout,
                 speculative_gate: val
                     .get("speculative_gate")
                     .and_then(|value| value.as_str())
@@ -1402,7 +1707,8 @@ impl RunnerConfig {
                 context_publish_excluded_tools: Vec::new(),
                 worker_id: val.get("worker_id").and_then(|v| v.as_i64()),
                 guardrails: std::mem::take(&mut guardrails),
-                guardrail_config_error,
+                request_config_error,
+                local_store_error,
                 cost_config_error,
                 structured_output_schema,
                 structured_output_retries: val
@@ -1411,16 +1717,13 @@ impl RunnerConfig {
                     .unwrap_or(1)
                     .min(5) as usize,
                 structured_output_config_error,
-                termination_policy: match val.get("termination_policy").and_then(|v| v.as_str()) {
-                    Some("explicit") | Some("ExplicitFinality") => {
-                        TerminationPolicy::ExplicitFinality
-                    }
-                    _ => TerminationPolicy::ImmediateOnEmptyTools,
-                },
                 ..Default::default()
             }
         } else {
-            Self::default()
+            Self {
+                request_config_error: Some("the run configuration is not valid JSON".to_string()),
+                ..Self::default()
+            }
         }
     }
 }
@@ -1521,7 +1824,44 @@ mod compaction_config_tests {
     }
 
     #[test]
-    fn artifact_barrier_retries_clamp_negative_values() {
+    fn a_wrong_preset_draft_model_or_guardrail_is_a_fault_of_the_request() {
+        for request in [
+            r#"{"preset":"future"}"#,
+            r#"{"preset":7}"#,
+            r#"{"speculative_draft_model":{"providers":[]}}"#,
+            r#"{"speculative_draft_model":5}"#,
+            r#"{"guardrails":5}"#,
+        ] {
+            let config = RunnerConfig::from_json(request);
+            assert!(
+                matches!(
+                    config.refused_members(),
+                    Err(crate::CoreRunnerError::RequestConfiguration(_))
+                ),
+                "{request}: {:?}",
+                config.refused_members()
+            );
+        }
+    }
+
+    #[test]
+    fn a_store_that_cannot_be_made_is_not_the_callers_fault() {
+        let mut config = RunnerConfig::default();
+        let store: Option<()> =
+            super::local_store(Err::<(), _>("disk gone"), &mut config.local_store_error);
+        assert!(store.is_none());
+        let refused = config.refused_members().unwrap_err();
+        assert_eq!(
+            refused,
+            crate::CoreRunnerError::Other(
+                "Could not create local in-memory persistence: disk gone".into()
+            )
+        );
+        assert_eq!(refused.abi_error_details().0, None);
+    }
+
+    #[test]
+    fn a_negative_number_of_artifact_retries_is_refused() {
         let config = RunnerConfig::from_json(
             r#"{
                 "artifact_barrier":true,
@@ -1529,9 +1869,12 @@ mod compaction_config_tests {
                 "max_artifact_retries":-1
             }"#,
         );
-        let barrier = config.artifact_barrier.unwrap();
-        assert_eq!(barrier.expected_artifacts, ["required.txt"]);
-        assert_eq!(barrier.max_retries, 2);
+        assert_eq!(
+            config.refused_members(),
+            Err(crate::CoreRunnerError::RequestConfiguration(
+                "max_artifact_retries must be a non-negative integer".into()
+            ))
+        );
     }
 }
 
@@ -1547,5 +1890,229 @@ mod literal_sanitization_config_tests {
             RunnerConfig::from_json(r#"{"sanitize_literal_arguments":true}"#)
                 .sanitize_literal_arguments
         );
+    }
+}
+
+#[cfg(test)]
+mod schema_reference_tests {
+    use super::{validate_structured_schema, validate_structured_schema_definition};
+    use serde_json::{json, Value};
+
+    #[test]
+    fn a_schema_keyword_that_cannot_be_read_is_refused() {
+        for (schema, keyword) in [
+            (json!({"properties": 5}), "properties"),
+            (json!({"$defs": 5}), "$defs"),
+            (json!({"patternProperties": 5}), "patternProperties"),
+            (json!({"required": "a"}), "required"),
+            (json!({"required": [7]}), "required"),
+            (json!({"enum": 5}), "enum"),
+            (json!({"anyOf": 5}), "anyOf"),
+            (json!({"items": 7}), "items"),
+            (json!({"additionalProperties": 7}), "additionalProperties"),
+            (json!({"maxLength": "3"}), "maxLength"),
+            (json!({"minimum": "3"}), "minimum"),
+            (json!({"uniqueItems": "yes"}), "uniqueItems"),
+            (json!({"$ref": 7}), "$ref"),
+        ] {
+            let refused = validate_structured_schema_definition(&schema);
+            assert!(
+                refused.as_ref().is_err_and(|error| error.contains(keyword)),
+                "{schema}: {refused:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_key_a_pattern_matches_is_no_additional_property() {
+        for additional in [json!({"type": "string"}), json!(true), json!(false)] {
+            let schema = json!({"type": "object", "properties": {"id": {"type": "integer"}},
+                "patternProperties": {"^x_": {"type": "integer"}},
+                "additionalProperties": additional});
+            let errors = validate_structured_schema(&json!({"id": 1, "x_count": 42}), &schema);
+            assert!(errors.is_empty(), "{additional}: {errors:?}");
+            // The pattern still checks its keys, and a key nothing names is still additional.
+            let errors = validate_structured_schema(&json!({"x_count": "no", "y": 7}), &schema);
+            assert!(
+                errors.iter().any(|error| error.starts_with("$.x_count:")),
+                "{errors:?}"
+            );
+            assert_eq!(
+                errors.iter().any(|error| error.starts_with("$.y:")),
+                additional != json!(true),
+                "{additional}: {errors:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_forms_a_schema_generator_writes_are_accepted() {
+        for schema in [
+            json!({"type": "array", "items": true, "additionalItems": false}),
+            json!({"type": "array", "items": {"type": "string"}, "minItems": 1.0, "maxItems": 5.0}),
+            json!({"type": "object", "additionalProperties": true, "required": []}),
+            json!({"type": "object", "additionalProperties": {"type": "integer"},
+                "minProperties": 0.0, "maxProperties": 2}),
+            json!({"type": ["string", "null"], "minLength": 0.0, "maxLength": 5.0}),
+            json!({"const": null}),
+            json!({"const": 5}),
+            json!({"const": {"a": [1, "b", false]}}),
+            json!({"type": "number", "minimum": 1, "exclusiveMinimum": true,
+                "maximum": 2.5, "exclusiveMaximum": false}),
+            json!({"title": "T", "description": "d", "default": 5, "examples": [1],
+                "$comment": "c", "x-order": ["a"], "discriminator": {"propertyName": "kind"},
+                "contentEncoding": "base64", "contentMediaType": "text/plain"}),
+        ] {
+            let accepted = validate_structured_schema_definition(&schema);
+            assert!(accepted.is_ok(), "{schema}: {accepted:?}");
+        }
+    }
+
+    #[test]
+    fn a_bound_written_in_any_form_is_checked() {
+        for (schema, value, holds) in [
+            (json!({"maxLength": 2.0}), json!("abc"), false),
+            (json!({"minItems": 2.0}), json!([1]), false),
+            (
+                json!({"minimum": 1, "exclusiveMinimum": true}),
+                json!(1),
+                false,
+            ),
+            (
+                json!({"minimum": 1, "exclusiveMinimum": false}),
+                json!(1),
+                true,
+            ),
+            (
+                json!({"maximum": 1, "exclusiveMaximum": true}),
+                json!(1),
+                false,
+            ),
+            (
+                json!({"x-order": ["a"], "type": "string"}),
+                json!("a"),
+                true,
+            ),
+        ] {
+            let errors = validate_structured_schema(&value, &schema);
+            assert_eq!(errors.is_empty(), holds, "{schema} {value}: {errors:?}");
+        }
+    }
+
+    #[test]
+    fn a_constraint_that_would_not_be_checked_is_refused() {
+        for keyword in ["not", "if", "prefixItems", "contains", "dependentRequired"] {
+            let refused = validate_structured_schema_definition(&json!({ keyword: {} }));
+            assert!(
+                refused.as_ref().is_err_and(|error| error.contains(keyword)),
+                "{keyword}: {refused:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_reference_cycle_that_takes_no_step_into_the_value_is_refused() {
+        for schema in [
+            json!({"anyOf": [{"$ref": "#"}, {"$ref": "#"}]}),
+            json!({"oneOf": [{"$ref": "#"}, {"type": "string"}]}),
+            json!({"$ref": "#/$defs/a", "$defs": {
+                "a": {"allOf": [{"$ref": "#/$defs/b"}]},
+                "b": {"anyOf": [{"$ref": "#/$defs/a"}]},
+            }}),
+            json!({"type": "object", "properties": {"x": {"$ref": "#/properties/x"}}}),
+        ] {
+            let refused = validate_structured_schema_definition(&schema);
+            assert!(
+                refused.as_ref().is_err_and(|error| error.contains("cycle")),
+                "{schema}: {refused:?}"
+            );
+        }
+        let tree = json!({"$ref": "#/$defs/node", "$defs": {"node": {
+            "type": "object",
+            "properties": {"children": {"type": "array", "items": {"$ref": "#/$defs/node"}}},
+            "anyOf": [{"required": ["children"]}, {"type": "object"}],
+        }}});
+        validate_structured_schema_definition(&tree).unwrap();
+        let value = json!({"children": [{"children": []}, {}]});
+        assert!(validate_structured_schema(&value, &tree).is_empty());
+        assert!(!validate_structured_schema(&json!({"children": [1]}), &tree).is_empty());
+    }
+
+    /// A check of a reply follows 64 steps that take none into the value, and no more: a longer chain is
+    /// refused when it is defined, however long, on a stack of the usual size.
+    #[test]
+    fn a_chain_of_references_longer_than_a_reply_can_be_checked_through_is_refused() {
+        // Defined from its end, so that looking at the definitions in order never goes deep. From the root
+        // to the end are `steps`: into the branch, and a reference for each of the others.
+        let chain = |steps: usize| {
+            let references = steps - 2;
+            let mut defs = serde_json::Map::new();
+            defs.insert(format!("a{references}"), json!({"type": "string"}));
+            for at in (0..references).rev() {
+                let next = json!({"$ref": format!("#/$defs/a{}", at + 1)});
+                defs.insert(format!("a{at}"), next);
+            }
+            json!({"$defs": Value::Object(defs), "allOf": [{"$ref": "#/$defs/a0"}]})
+        };
+        let longest = chain(64);
+        validate_structured_schema_definition(&longest).unwrap();
+        assert!(validate_structured_schema(&json!("x"), &longest).is_empty());
+        for steps in [65, 100_000] {
+            let refused = validate_structured_schema_definition(&chain(steps));
+            assert!(
+                refused
+                    .as_ref()
+                    .is_err_and(|error| error.contains("at most 64")),
+                "{steps}: {refused:?}"
+            );
+        }
+    }
+
+    /// Each level refers twice to the next, which is 2^30 ways down to the last.
+    #[test]
+    fn a_schema_that_branches_at_every_level_is_checked_once_for_each_level() {
+        let mut levels = serde_json::Map::new();
+        for level in 0..30 {
+            let next = json!({"$ref": format!("#/$defs/l{}", level + 1)});
+            levels.insert(format!("l{level}"), json!({"anyOf": [next.clone(), next]}));
+        }
+        levels.insert("l30".into(), json!({"type": "string"}));
+        let schema = json!({"$ref": "#/$defs/l0", "$defs": Value::Object(levels)});
+        validate_structured_schema_definition(&schema).unwrap();
+        assert!(validate_structured_schema(&json!("x"), &schema).is_empty());
+        assert!(!validate_structured_schema(&json!(1), &schema).is_empty());
+    }
+
+    #[test]
+    fn steps_into_the_value_do_not_count_as_references_followed() {
+        let tree = json!({"type": "object", "properties": {
+            "children": {"type": "array", "items": {"$ref": "#"}},
+        }});
+        validate_structured_schema_definition(&tree).unwrap();
+        let nested = |leaf: Value| (0..40).fold(leaf, |child, _| json!({"children": [child]}));
+        let errors = validate_structured_schema(&nested(json!({})), &tree);
+        assert!(errors.is_empty(), "{errors:?}");
+        let errors = validate_structured_schema(&nested(json!(1)), &tree);
+        assert!(
+            errors.iter().any(|error| error.contains("wrong JSON type")),
+            "{errors:?}"
+        );
+    }
+
+    /// A schema that was not checked when it was defined still ends the check of a reply.
+    #[test]
+    fn references_that_take_no_step_into_the_value_still_end() {
+        let looping = json!({"$ref": "#"});
+        let errors = validate_structured_schema(&json!(1), &looping);
+        assert!(errors[0].contains("refers to itself"), "{errors:?}");
+        let mut defs = serde_json::Map::new();
+        for at in 0..100 {
+            let next = json!({"$ref": format!("#/$defs/a{}", at + 1)});
+            defs.insert(format!("a{at}"), next);
+        }
+        defs.insert("a100".into(), json!({"type": "string"}));
+        let chain = json!({"$ref": "#/$defs/a0", "$defs": Value::Object(defs)});
+        let errors = validate_structured_schema(&json!("x"), &chain);
+        assert!(errors[0].contains("depth exceeded"), "{errors:?}");
     }
 }

@@ -280,14 +280,20 @@ mod tests {
             })
         };
         let mut at = 0;
-        while !writer.is_finished() || at < 20_000 {
+        while at < 20_000 {
+            // Asked before the read: what a finished writer wrote is all there for it.
+            let done = writer.is_finished();
             let read = read_log(&log, at, 50).unwrap();
             let end = read.start + read.bytes.len() as u64;
             assert_eq!(read.bytes, text(read.start, end), "at {}", read.start);
             assert!(read.start >= at);
+            if done && end == at {
+                break;
+            }
             at = end;
         }
         writer.join().unwrap();
+        assert_eq!(at, 20_000);
     }
 
     #[test]

@@ -129,6 +129,10 @@ pub enum AcpError {
 /// Serve ACP until `reader` ends (the client disconnected) or writing to `writer` fails (the client
 /// can no longer hear the server, though it may keep the input open). Running turns are
 /// cancelled; the stored logs stay, and [`AcpServerConfig::close_sessions`] says what becomes of the sessions.
+///
+/// A client that left closed both ends: what was still to be said to it (that a turn was cancelled or
+/// a session closed) finds nobody to read it, and that is no error. Output that breaks while the input
+/// stays open is one.
 pub async fn serve_acp<R, W>(reader: R, writer: W, config: AcpServerConfig) -> Result<(), AcpError>
 where
     R: AsyncRead + Unpin + Send + 'static,
@@ -155,6 +159,7 @@ where
     let mut reader = BufReader::new(reader);
     let mut read_error = None;
     let mut stalled = false;
+    let mut input_ended = false;
     let mut buffer = Vec::new();
     let mut head = Vec::new();
     loop {
@@ -171,7 +176,10 @@ where
             _ = writer_failed.cancelled() => break,
         };
         match read {
-            Ok(Message::End) => break,
+            Ok(Message::End) => {
+                input_ended = true;
+                break;
+            }
             Ok(Message::TooLong) => {
                 let skipped = RpcError::new(
                     jsonrpc::INVALID_REQUEST,
@@ -225,9 +233,41 @@ where
         }
     };
     match (read_error, written) {
-        (Some(error), _) | (None, Err(error)) => Err(AcpError::Io(error)),
+        (Some(error), _) => Err(AcpError::Io(error)),
+        // (The output may break before the end of the input was read.)
+        (None, Err(error))
+            if peer_gone(&error) && (input_ended || input_ends(&mut reader).await) =>
+        {
+            Ok(())
+        }
+        (None, Err(error)) => Err(AcpError::Io(error)),
         (None, Ok(())) => Ok(()),
     }
+}
+
+/// How long the input of a client that no longer reads may take to end for the client to have left.
+const LEAVING: Duration = Duration::from_millis(500);
+
+/// Whether a write failed because the other end is closed.
+fn peer_gone(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset};
+    matches!(
+        error.kind(),
+        BrokenPipe | ConnectionAborted | ConnectionReset
+    )
+}
+
+/// Whether the input ends within [`LEAVING`]; what is left of it is read and dropped.
+async fn input_ends<R: tokio::io::AsyncBufRead + Unpin>(reader: &mut R) -> bool {
+    let rest = async {
+        loop {
+            match reader.fill_buf().await.map(<[u8]>::len) {
+                Ok(0) | Err(_) => break,
+                Ok(read) => reader.consume(read),
+            }
+        }
+    };
+    tokio::time::timeout(LEAVING, rest).await.is_ok()
 }
 
 /// What [`read_message`] read.
@@ -680,7 +720,8 @@ impl Server {
             }
             other if ext::operation(other).is_some() => {
                 let server = self.clone();
-                tokio::spawn(async move {
+                // (Waited for at the disconnect: it may load a session the connection closes.)
+                self.spawn(async move {
                     let result = match server.open_for(&name, &params).await {
                         Ok(()) => ext::call(&server.host, &name, params).await,
                         Err(error) => Err(error),
@@ -912,13 +953,13 @@ impl Server {
         let files = self.host.factory().files();
         let cwd = cwd_param(params, &files)?;
         let mcp_servers = match params.get("mcpServers") {
-            // a resume may leave them out
-            None | Some(Value::Null) if resumed => Vec::new(),
-            _ => Self::mcp_servers(params)?,
+            // left out of a resume, the session keeps those it has
+            None | Some(Value::Null) if resumed => None,
+            _ => Some(Self::mcp_servers(params)?),
         };
         let options = LoadOptions {
             cwd: Some(cwd),
-            mcp_servers: Some(mcp_servers),
+            mcp_servers,
             settings: client_settings(params, &files, self.settings_files)?,
         };
         let loaded = self

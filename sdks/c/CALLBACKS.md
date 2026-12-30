@@ -113,6 +113,14 @@ plain text through its result pointer.
   `notify` of a call that returned (not even `__ish_cancel` for a request a
   detached Rust thread abandons afterwards); a persistence connector's `notify`
   stays in use until `__ish_storage_closed`.
+- A persistence connector gets one request `__ish_storage_close` when its store
+  closes, unless its open options say `"close_function": false` (the host has
+  nothing to do at the close; Rust then sends only `__ish_storage_closed`). Answer it like any other request (`null` when the close succeeded, or
+  the failure). Only a `handle.close` that dropped the last reference waits for
+  the answer, at most `callback_timeout_ms` where that is set, and reports the
+  failure. A `handle.release`, or a released object that held the store, returns
+  at once: the request comes from a thread of Rust's own, a failure is only
+  logged, and it can arrive after the call that dropped the store returned.
 - Rust threads outlive every call (the shared runtime, the WASI epoch ticker),
   so libish_core pins itself in memory on the first `ish_ffi_abi_version` or
   `ish_ffi_call`: a host that unloads it (koffi does at every Node.js exit and

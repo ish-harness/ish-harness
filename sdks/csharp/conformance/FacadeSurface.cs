@@ -521,6 +521,23 @@ internal static partial class Runner
                     ("observer_handle_matches", Js.Str(Js.At(observer, "handle")) == exporter),
                     ("preset_name", Js.Clone(Js.At(preset, "preset"))), ("preset_endpoint", Js.Clone(Js.At(preset, "endpoint"))), ("preset_headers", presetHeaders));
             }
+            case "otel_exporter_memory_limit":
+            {
+                // More tool spans than an exporter keeps in memory: the oldest are dropped and counted.
+                var opened = handleOf(Host.Invoke("otel.exporter.create", Js.Obj(("service_name", "conformance-otel-limit"), ("export_to_memory", true))));
+                var count = int.Parse(Js.At(testCase, "span_count")!.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture);
+                for (var number = 0; number < count; number++)
+                {
+                    var context = Js.Obj(("trace_id", "0123456789abcdef0123456789abcdef"), ("span_id", "0123456789abcdef"),
+                        ("entity_type", "tool"), ("entity_name", $"tool-{number}"), ("duration_ms", 1));
+                    Host.Invoke("otel.exporter.on_lifecycle", Js.Obj(("handle", opened), ("request", Js.Obj(("event", "after_tool"), ("context", context)))));
+                }
+                var answer = Host.Invoke("otel.exporter.spans", Js.Obj(("handle", opened)));
+                Host.Invoke("handle.close", Js.Obj(("handle", opened)));
+                var spans = Js.At(answer, "spans")!.AsArray();
+                return Js.Obj(("kept", spans.Count), ("dropped", Js.Clone(Js.At(answer, "dropped"))),
+                    ("first_name", Js.Clone(Js.At(spans[0], "name"))), ("last_name", Js.Clone(Js.At(spans[spans.Count - 1], "name"))));
+            }
             case "otel_exporter_telemetry":
             {
                 // Model and tool success/error spans, in the standard and the GenAI convention, kept in memory; and one span

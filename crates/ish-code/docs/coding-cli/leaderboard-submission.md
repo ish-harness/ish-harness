@@ -35,5 +35,6 @@ and version. Adding a board needs no code change.
    scripts/leak_scan.py <task-list> --tarball ish-<version>-<target>.tar.gz --ish ./ish
    ```
 
-   A match means task names, task text or answers are present in what you would ship: stop and report it.
+   A match means task names, task text or answers are present in what you would ship: stop and report it. Exit status
+   2 or 3 means the scan did not run to its end: fix the input and run it again.
 8. **Record** the board, the date, the `ish` version and the sha256 of the tarball with the submission.

@@ -2,6 +2,9 @@
 //! it writes, and what it leaves behind: run in this process with a scripted model, so it runs
 //! the same on every platform and needs no signal.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use async_trait::async_trait;
 use ish_code::cli::parse_options_from;
 use ish_code::headless::{run_with_model, run_with_model_interruptible};
@@ -61,6 +64,8 @@ enum Step {
 struct Scripted {
     steps: Mutex<Vec<Step>>,
     calls: AtomicUsize,
+    /// How many of the calls asked for the summary of a compaction.
+    summary_calls: AtomicUsize,
 }
 
 impl Scripted {
@@ -68,14 +73,19 @@ impl Scripted {
         Arc::new(Self {
             steps: Mutex::new(steps),
             calls: AtomicUsize::new(0),
+            summary_calls: AtomicUsize::new(0),
         })
     }
 }
 
 #[async_trait]
 impl ModelBackend for Scripted {
-    async fn generate(&self, _history: &[ChatMessage]) -> Result<ModelResponse, String> {
+    async fn generate(&self, history: &[ChatMessage]) -> Result<ModelResponse, String> {
         self.calls.fetch_add(1, Ordering::SeqCst);
+        let asked = "Reply with the summary only.";
+        if history.iter().any(|message| message.text().contains(asked)) {
+            self.summary_calls.fetch_add(1, Ordering::SeqCst);
+        }
         let step = {
             let mut steps = self.steps.lock().unwrap();
             (!steps.is_empty()).then(|| steps.remove(0))
@@ -218,10 +228,11 @@ async fn a_failed_summary_call_is_a_provider_error() {
     ]);
     let exit = bounded(run_with_model(
         options(&base.0, &["--context-window", "32768"]),
-        Some(model),
+        Some(model.clone()),
         &env,
     ))
     .await;
+    assert!(model.summary_calls.load(Ordering::SeqCst) > 0);
     let result = read_json(&base.0.join("logs/result.json"));
     assert_eq!(result["error"]["code"], "provider_error", "{result}");
     assert_eq!(exit, 3);
@@ -393,4 +404,30 @@ async fn a_trajectory_that_cannot_be_written_is_a_warning_of_the_result() {
             .contains("the trajectory was not fully written")),
         "{result}"
     );
+}
+
+#[tokio::test]
+async fn a_run_that_cannot_begin_leaves_no_task_waiting_for_its_signals() {
+    let base = scratch("no-trajectory");
+    std::fs::create_dir_all(base.0.join("trajectory.json")).unwrap();
+    let alive = || {
+        tokio::runtime::Handle::current()
+            .metrics()
+            .num_alive_tasks()
+    };
+    let before = alive();
+    let exit = bounded(run_with_model(
+        options(&base.0, &[]),
+        Some(Scripted::new(Vec::new())),
+        &env,
+    ))
+    .await;
+    assert_eq!(exit, 2);
+    for _ in 0..1_000 {
+        if alive() == before {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("{} tasks more than before the run", alive() - before);
 }

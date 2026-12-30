@@ -4,11 +4,13 @@ import java.lang.ref.Cleaner;
 import io.github.ishharness.internal.Wire;
 import io.github.ishharness.internal.Kernel;
 import io.github.ishharness.internal.Native;
+import java.util.HashMap;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 
 /**
  * The cancellation primitive of the Java SDK: a call (and every handler of it) observes it; cancelling it cancels the call. It owns one Rust token:
@@ -18,94 +20,107 @@ import java.util.concurrent.TimeUnit;
 public final class Cancellation {
   private static final Cleaner CLEANER = Cleaner.create();
 
-  private final CompletableFuture<Void> signal = new CompletableFuture<>();
-  private final List<Runnable> listeners = new ArrayList<>();
-  private boolean fired;
+  private final Map<Long, Runnable> listeners = new HashMap<>();
+  private long subscriptions;
   private Native lib;
   private long id;
+  private final long parent;
+
   private Cleaner.Cleanable cleanable;
-  private long parent;
 
   /** A cancellation nobody has fired. */
-  public Cancellation() {}
+  public Cancellation() { this(0); }
 
   /** The cancellation a handler receives: its own token (fired by the notice of its request) and the token of its call. */
   Cancellation(long parent) {
     this.parent = parent;
+    if (parent != 0) tokenId();
   }
 
   /** The id of the Rust token, created on first use. */
   synchronized long tokenId() {
     if (id == 0) {
       lib = Kernel.load();
-      id = lib.tokenCreate();
-      cleanable = CLEANER.register(this, new Release(lib, id));
+      id = Wire.readEnvelope(lib.unionVariant("ChildToken", Long.toUnsignedString(parent))).path("id").longValue();
+      subscriptions = Wire.readEnvelope(lib.unionVariant("HostListeners", "{\"action\":\"new\",\"token\":" + Long.toUnsignedString(id) + "}")).path("id").longValue();
+      cleanable = CLEANER.register(this, new Release(lib, id, subscriptions));
     }
     return id;
   }
 
-  /** Releases the Rust token now (the cancellation is then not cancelled). */
+  /** Releases the Rust token now, its cell included (the cancellation is then not cancelled). */
   synchronized void release() {
     Optional.ofNullable(cleanable).ifPresent(Cleaner.Cleanable::clean);
   }
 
-  /** Fires the cancellation. Idempotent. */
-  public void cancel() {
-    long token = tokenId();
-    List<Runnable> toRun;
-    synchronized (this) {
-      lib.tokenCancel(token);
-      if (fired) {
-        return;
-      }
-      fired = true;
-      toRun = List.copyOf(listeners);
-      listeners.clear();
-    }
-    signal.complete(null);
-    for (Runnable action : toRun) {
-      action.run();
+  /** Releases the id of the Rust token at the end of a request: whoever keeps the Cancellation still reads and cancels it. */
+  synchronized void releaseId() {
+    Optional.of(id).filter(minted -> minted != 0).ifPresent(minted -> lib.tokenRelease(minted));
+  }
+
+  private JsonNode command(String action, Long subscription) {
+    ObjectNode request = Wire.object().put("action", action).put("id", subscriptions);
+    if (subscription != null) request.put("subscription", subscription);
+    try {
+      return Wire.readEnvelope(lib.unionVariant("HostListeners", Wire.text(request)));
+    } finally {
+      java.lang.ref.Reference.reachabilityFence(this);
     }
   }
 
-  /** Whether the cancellation fired: Rust's token state, read through the native call. */
+  /** Fires the cancellation. Idempotent. */
+  public void cancel() { fire(Runnable::run); }
+
+  /** Cancels the token and gives each callback registered on it to `run`. */
+  void fire(java.util.function.Consumer<Runnable> run) {
+    tokenId();
+    List<Runnable> fired = new ArrayList<>();
+    synchronized (this) {
+      for (JsonNode key : command("cancel", null).path("subscriptions")) {
+        fired.add(listeners.remove(key.longValue()));
+      }
+    }
+    fired.forEach(run);
+  }
+
+  /** Whether the cancellation fired: Rust's token state. */
   public boolean isCancelled() {
     long token = tokenId();
-    return lib.tokenIsCancelled(token) || (parent != 0 && lib.tokenIsCancelled(parent));
+    try {
+      return lib.tokenIsCancelled(token);
+    } finally {
+      java.lang.ref.Reference.reachabilityFence(this);
+    }
   }
 
   /** Runs `action` when the cancellation fires (at once when it already has); returns an unsubscribe handle. */
   public Runnable onCancel(Runnable action) {
-    boolean already;
+    tokenId();
+    Long key;
     synchronized (this) {
-      already = fired || isCancelled();
-      if (!already) {
-        listeners.add(action);
-      }
+      JsonNode id = command("add", null).path("subscription");
+      key = id.isNull() ? null : id.longValue();
+      if (key != null) listeners.put(key, action);
     }
-    if (already) {
-      action.run();
-      return () -> {};
-    }
+    if (key == null) { action.run(); return () -> {}; }
     return () -> {
       synchronized (this) {
-        listeners.remove(action);
+        command("remove", key);
+        listeners.remove(key);
       }
     };
   }
 
-  /**
-   * Waits until the cancellation fires or `timeout` seconds pass (no timeout: the longest wait); whether it fired. Rust decides how long the wait
-   * lasts (`ish_ffi_union_variant("WaitTimeout", ..)`): a negative or non-finite timeout is its invalid_argument error and a timeout beyond the
-   * longest delay a host timer accepts waits that long.
-   */
+  /** Waits until cancellation or the Rust-validated timeout elapses. */
   public boolean %%WAIT%%(Double timeout) {
-    long limit = Wire.waitMilliseconds(timeout);
-    if (isCancelled()) {
-      return true; // read once: the call may end meanwhile
+    long limit = Wire.readEnvelope(Kernel.load().unionVariant("WaitTimeout", Wire.text(Wire.real(timeout)))).path("milliseconds").longValue();
+    tokenId();
+    ObjectNode request = Wire.object().put("action", "wait").put("id", subscriptions).put("milliseconds", limit);
+    try {
+      return Wire.readEnvelope(lib.unionVariant("HostListeners", Wire.text(request))).booleanValue();
+    } finally {
+      java.lang.ref.Reference.reachabilityFence(this);
     }
-    signal.copy().completeOnTimeout(null, limit, TimeUnit.MILLISECONDS).join();
-    return isCancelled();
   }
 
   /** Waits until the cancellation fires (the longest wait); whether it fired. The same as `%%WAIT%%(null)`. */
@@ -117,15 +132,20 @@ public final class Cancellation {
   private static final class Release implements Runnable {
     private final Native lib;
     private final long id;
+    private final long subscriptions;
 
-    Release(Native lib, long id) {
+    Release(Native lib, long id, long subscriptions) {
       this.lib = lib;
       this.id = id;
+      this.subscriptions = subscriptions;
     }
 
     @Override
     public void run() {
-      lib.tokenRelease(id);
+      io.github.ishharness.internal.Errors.unheard(() -> {
+        Wire.readEnvelope(lib.unionVariant("HostListeners", "{\"action\":\"dispose\",\"id\":" + Long.toUnsignedString(subscriptions) + "}"));
+        lib.tokenRelease(id);
+      });
     }
   }
 }

@@ -1,5 +1,4 @@
-//! Token counting for the compaction trigger and the reply limit (plan A.8,
-//! rules C and P).
+//! Token counting for the compaction trigger and the reply limit.
 //!
 //! `C` is the prompt count the provider reported for the previous request plus
 //! an estimate of only what was appended since. Text counts as its UTF-8 byte
@@ -375,6 +374,7 @@ impl TokenLedger {
         }
         self.mandatory = None;
         self.mandatory = Some(share(self.mandatory_or_bound(history, layout)));
+        self.after_compaction = None;
         self.last_reported = reported;
         self.last_len = history.len();
     }

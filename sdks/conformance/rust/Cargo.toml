@@ -11,7 +11,7 @@ panic = "abort"
 
 [features]
 # `--no-default-features --features wasm,native-tls` builds the runner the `library: without_server` cases use. The TLS stack is a feature of
-# every crate that makes HTTPS calls (B.0): the runner links the same one the SDKs and the shared library are built with (`native-tls`).
+# every crate that makes HTTPS calls: the runner links the same one the SDKs and the shared library are built with (`native-tls`).
 default = ["server", "wasm", "native-tls"]
 server = ["ish-harness/server", "ish-core/server"]
 wasm = ["ish-harness/wasm", "ish-core/wasm"]

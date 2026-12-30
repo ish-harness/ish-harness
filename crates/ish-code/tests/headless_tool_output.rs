@@ -4,6 +4,9 @@
 //! end of the run, and the result then names none of its files.
 //! The file modes and owners checked here are Unix's (the umask and owner checks are Unix-only).
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use async_trait::async_trait;
 use ish_code::cli::parse_options_from;
 use ish_code::headless::run_with_model;

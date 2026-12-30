@@ -10,10 +10,10 @@ namespaces (rule 15); `wire` (types only the internal layer names), `handlers` a
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 
+from build import ValueProjection
 from rust_agent import AgentMixin
 from rust_classes import ClassesMixin
 from rust_types import TypesMixin
@@ -25,77 +25,15 @@ HERE = Path(__file__).resolve().parent
 
 class Emitter(TypesMixin, ClassesMixin, ValuesMixin, AgentMixin):
     def __init__(self, d: dict):
-        self.d = d
-        self.offer_empty_lists()
-        self.T = copy.deepcopy(self.d["types"])
-        self.add_host_options()
-        self.settle_agent_requests()
-        self.settle_names()
+        projection = ValueProjection(d)
+        self.d, self.T = projection.d, projection.T
         self.ops = d["operations"]
         self.recursive = self._recursive()
-
-    def offer_empty_lists(self) -> None:
-        """An unset `Vec` or map is an empty one, so a member whose empty list Rust tells from a missing one (`empty_is_a_value`) is an `Option`."""
-        self.d = d = {**self.d, "types": copy.deepcopy(self.d["types"]), "classes": copy.deepcopy(self.d["classes"])}
-        members = [f for t in d["types"].values() for f in t.get("fields") or []]
-        for c in d["classes"].values():
-            members += c["members"] + [o for m in c["methods"] + c["internal_methods"] for o in m["options"]["members"]]
-        for m in members:
-            if m.get("empty_is_a_value") and m["render"] == "plain":
-                m["render"], m["plain"] = "optional", False
-
-    def settle_names(self) -> None:
-        """A member whose wire key is another member's name (`subagents`: the definitions of a request that also has the host `subagents`) lives under its own name."""
-        for t in self.T.values():
-            fields = t.get("fields") or []
-            for f in fields:
-                if f.get("render") == "filled" and f.get("wire_type"):
-                    f["type"] = f["wire_type"]  # the class fills it: the value holds the id
-                if f.get("key") != f["name"] and any(g is not f and g["name"] == f.get("key") for g in fields):
-                    f["name_wins"] = True
-
-    def settle_agent_requests(self) -> None:
-        """The request of an agent method that sends the agent's own members (`members_key`) and the handle of its functions (`host_key`): the SDK fills both, and the method's
-        options that the description nests under a request member (`wire_parent`) are set flat on the request."""
-        for m in self.d["classes"]["Agent"]["methods"]:
-            call, t = m["call"], self.T.get(m["request"] or "")
-            if t is None or call["kind"] != "self_request" or not call.get("members_key"):
-                continue
-            for f in t["fields"]:
-                if f["key"] in (call["members_key"], call.get("host_key")):
-                    f["render"] = "filled"
-            for o in m["options"]["members"]:
-                parent = o.get("wire_parent")
-                if parent:
-                    f = next(f for f in t["fields"] if f["key"] == parent)
-                    if f["type"]["k"] == "type":
-                        continue  # a typed options struct (SessionHttpServerOptions, AgentSessionOptions) stays the request's `options` member, as in the other SDKs
-                    f.setdefault("flat", []).append(o["key"])
-
-    def add_host_options(self) -> None:
-        """A request type carries the host options of the methods that take it (cancellation, optional functions): the `_with` forms read them there."""
-        for c in self.d["classes"].values():
-            for m in c.get("methods", []) + c.get("internal_methods", []):
-                t = self.T.get(m["request"] or "")
-                if t is None:
-                    continue
-                for o in m["options"]["members"]:
-                    # an option whose name differs from its wire member (a handle option, `persistence` for `handle`) names the request's member
-                    if o["name"] != o["key"] and o.get("handle") and not any(f["name"] == o["name"] for f in t["fields"]):
-                        for f in t["fields"]:
-                            if f["key"] == o["key"] and f["name"] == o["key"]:
-                                f["name"] = o["name"]
-                for o in m["options"]["host"]:
-                    if any(f["name"] == o["name"] for f in t["fields"]):
-                        continue
-                    host = {"kind": o["kind"], **{k: v for k, v in o.items() if k in ("signature", "handler", "reserved")}}
-                    t["fields"].append({"key": o["name"], "name": o["name"], "type": {"k": "json"}, "required": False, "nullable": False,
-                                        "doc": "", "plain": True, "host": host, "hidden": True})
 
     # ---- handlers ----
     def handlers_rs(self) -> str:
         kinds = self.d["runtime"]["handlers"]["kinds"]
-        out = [BANNER, "#![allow(clippy::all, missing_docs, dead_code, unused_imports)]\n\nuse crate::errors::{decode_failed, encode_failed, Error};\nuse crate::runtime::{decode, encode_value, persistence_hook, require, subagent_name, Cancellation, Json, ModelChunks, Route, Work};\nuse crate::types::*;\nuse crate::wire::*;\nuse serde::Serialize;\nuse serde_json::Map;\nuse std::collections::BTreeMap;\nuse std::future::Future;\nuse std::sync::Arc;\n\n"]
+        out = [BANNER, "#![allow(clippy::all, missing_docs, dead_code, unused_imports)]\n\nuse crate::errors::{decode_failed, encode_failed, Error};\nuse crate::runtime::{decode, encode_value, require, Cancellation, Json, ModelChunks, Route, Work};\nuse crate::types::*;\nuse crate::wire::*;\nuse serde::Serialize;\nuse serde_json::Map;\nuse std::collections::{BTreeMap, HashMap};\nuse std::future::Future;\nuse std::sync::Arc;\n\n"]
 
         def pty(t):
             if t is None:
@@ -134,21 +72,20 @@ class Emitter(TypesMixin, ClassesMixin, ValuesMixin, AgentMixin):
             out.append(f"impl {n} {{\n    #[allow(dead_code)]\n    pub(crate) fn route(self) -> Route {{\n        Arc::new(move |name, args, cancel, id| {{\n            let _ = (name, id);\n            {body}\n        }})\n    }}\n}}\n\n")
         out.append("""impl ToolHandler {
     /// A route serving every callback name from a table of handlers (a name not in the table is not registered).
-    pub(crate) fn table(map: BTreeMap<String, ToolHandler>) -> Route {
+    pub(crate) fn table(map: HashMap<String, ToolHandler>) -> Route {
         Arc::new(move |name, args, cancel, _id| {
-            map.get(name).ok_or_else(|| require("handler", "not_registered", Some(name))).map_or_else(|e| Work::Ready(Err(e)), |handler| handler.work(name.to_string(), args, cancel))
+            let asked = serde_json::json!({"field": "name", "subject": "handler", "names": map.keys().collect::<Vec<_>>(), "arguments": {"name": name}});
+            crate::runtime::selected(map.values(), &asked)
+                .map_or_else(|e| Work::Ready(Err(e)), |(name, handler)| handler.work(name, args, cancel))
         })
     }
 
-    /// A route for one reserved callback name whose requests pick the handler by the member `read` takes from their arguments.
-    pub(crate) fn selected(map: BTreeMap<String, ToolHandler>, read: fn(&Json) -> Option<String>, subject: &'static str) -> Route {
+    /// A route for one reserved callback name whose requests pick the handler by the member `field` of their arguments.
+    pub(crate) fn selected(map: BTreeMap<String, ToolHandler>, field: String, subject: String) -> Route {
         Arc::new(move |_name, args, cancel, _id| {
-            let key = read(&args);
-            let found = key.as_ref().and_then(|name| map.get(name));
-            match (found, key) {
-                (Some(handler), Some(key)) => handler.work(key, args, cancel),
-                (_, key) => Work::Ready(Err(require(subject, "not_registered", key.as_deref()))),
-            }
+            let asked = ish_core::ffi::selection_request(&field, &subject, map.keys(), &args);
+            crate::runtime::selected(map.values(), &asked)
+                .map_or_else(|e| Work::Ready(Err(e)), |(name, handler)| handler.work(name, args, cancel))
         })
     }
 }
@@ -166,11 +103,8 @@ pub(crate) fn {n}_function_async<R: Serialize + 'static, F: Future<Output = Resu
 """ for n, f in ((n, FUNCTIONS[n]) for n in ("lifecycle", "policy")))
         return both + """/// The arguments of a tool call: a JSON object, none when the call had no arguments (Rust refuses anything else before it reaches a host function).
 fn arguments(value: Json) -> Result<Map<String, Json>, Error> {
-    match value {
-        Json::Object(members) => Ok(members),
-        Json::Null => Ok(Map::new()),
-        other => Ok(serde_json::from_value::<Map<String, Json>>(other)?),
-    }
+    let value = crate::runtime::union_answer("ToolArguments", &value.to_string())?;
+    Ok(serde_json::from_value(value)?)
 }
 
 pub(crate) fn tool_function<R: Serialize + 'static>(function: impl Fn(Map<String, Json>, Cancellation) -> Result<R, Error> + Send + Sync + 'static) -> ToolHandler {
@@ -213,7 +147,7 @@ pub(crate) fn storage_close_function(function: impl Fn() -> Result<(), Error> + 
     # ---- files ----
     def ops_rs(self) -> str:
         """The operation names the runtime asks Rust for, spelled outside the runtime (the runtime itself is operation-agnostic)."""
-        used = {"HOST_STATE_REQUIRE": "host.state.require", "HANDLE_CLOSE": "handle.close", "HANDLE_RELEASE": self.d["runtime"]["finalizers"]["operation"], "AGENT_REQUEST_LAYER": "agent.request.layer"}
+        used = {"HANDLE_RELEASE": self.d["runtime"]["finalizers"]["operation"], "AGENT_REQUEST_LAYER": "agent.request.layer"}
         missing = [v for v in used.values() if v not in self.ops]
         if missing:
             raise SystemExit(f"rust emitter: the runtime uses operations the ABI does not have: {missing}")
@@ -221,7 +155,7 @@ pub(crate) fn storage_close_function(function: impl Fn() -> Result<(), Error> + 
         return BANNER + "//! The operation names the runtime asks Rust for.\n\n" + rows
 
     def operations_rs(self) -> str:
-        """The typed layer over the native bridge: one function per operation (request in, response out), the SDK's internal operation layer."""
+        """The typed layer over the native bridge: one function per operation (request in, response out)."""
         rows = []
         for m in self.d["operation_methods"]:
             if m["op"] == "agent.run":
@@ -233,7 +167,7 @@ pub(crate) fn storage_close_function(function: impl Fn() -> Result<(), Error> + 
                 rows.append(f"pub(crate) fn {fn}(request: &{rq}) -> Result<{rs}, Error> {{\n    decode(native_call({json.dumps(m['op'])}, &encode(&encode_value(request)?)?)?)\n}}\n\n")
             else:
                 rows.append(f"pub(crate) fn {fn}() -> Result<{rs}, Error> {{\n    decode(native_call({json.dumps(m['op'])}, &encode(&Json::Object(serde_json::Map::new()))?)?)\n}}\n\n")
-        return (BANNER + "#![allow(clippy::all, dead_code, unused_imports)]\n//! The operation layer: one typed function per operation of the core (the SDK reaches every operation through it or its classes).\n\n"
+        return (BANNER + "#![allow(clippy::all, dead_code, unused_imports)]\n//! The operation layer: one typed function per operation of the core (nothing calls it: check_sdk_ops_generated.py reads its operation names).\n\n"
                 "use crate::errors::Error;\nuse crate::runtime::{decode, encode, encode_value, native_call, Json};\nuse crate::types::*;\nuse crate::wire::*;\n\n" + "".join(rows))
 
     def conformance_rs(self) -> str:
@@ -299,45 +233,31 @@ pub fn call_with_handlers(
                 continue  # a type the SDK keeps internal: the payload goes to Rust unchanged
             q = f"ish_harness::types::{rq}" if rq else "serde_json::Value"
             r = f"ish_harness::types::{rs}" if rs else "serde_json::Value"
-            arms.append(f"        {json.dumps(m['op'])} => Some(typed::<{q}, {r}>(operation, payload)),\n")
-        filled = ", ".join(json.dumps(k) for k in sorted({f["key"] for t in self.d["types"].values() for f in t.get("fields", []) if f.get("render") == "filled"}))
+            arms.append(f"        {json.dumps(m['op'])} => Some(typed::<{q}, {r}>(operation, payload, refused)),\n")
         return (BANNER + """#![allow(clippy::all)]
 //! Typed dispatch of the conformance runner: an operation name and a JSON payload become one typed call of the SDK's public request type and its
 //! typed response again as JSON. The runner owns this table; the runner's `host` module owns the native bridge.
 
-use crate::host::{from_json, native, to_json};
+use crate::host::{answered, built, from_json, native, sent, to_json, Failed};
 use ish_harness::errors::Error;
 use serde_json::Value as Json;
 
-/// The members a class fills (handle ids, registered handlers): never members of a typed value, so a payload's own pass through.
-const FILLED_KEYS: &[&str] = &[""" + filled + """];
-
-/// A payload the SDK's typed request cannot hold (a value of another JSON type than the member declares), and an operation the SDK has no
-/// typed call for, go to Rust unchanged, so that Rust's own answer or refusal is observed.
+/// An operation the SDK has no typed call for, and a payload a case wants refused that no typed request can hold, go to Rust as written.
 pub fn raw(operation: &str, payload: &Json) -> Result<Json, Error> {
     native(operation, payload)
 }
 
-fn typed<Q: serde::Serialize + serde::de::DeserializeOwned, R: serde::Serialize + serde::de::DeserializeOwned>(operation: &str, payload: Json) -> Result<Json, Error> {
-    let Ok(request) = serde_json::from_value::<Q>(payload.clone()) else {
-        return raw(operation, &payload);
-    };
-    let mut sent = to_json(&request)?;
-    if let (Some(members), Some(given)) = (sent.as_object_mut(), payload.as_object()) {
-        for (key, value) in given {
-            if FILLED_KEYS.contains(&key.as_str()) {
-                members.insert(key.clone(), value.clone());
-            }
-        }
-    }
-    let answer = native(operation, &sent)?;
+fn typed<Q: serde::Serialize + serde::de::DeserializeOwned, R: serde::Serialize + serde::de::DeserializeOwned>(operation: &str, payload: Json, refused: bool) -> Result<Json, Failed> {
+    let request: Q = built(from_json(payload.clone()))?;
+    let body = built(sent(operation, &payload, to_json(&request)?, refused))?;
+    let answer = native(operation, &body)?;
     // The typed response must decode (its shape is checked); the answer handed back is Rust's own, with the handles a typed value never shows.
-    let _checked: R = from_json(answer.clone())?;
+    answered::<R>(operation, &answer);
     Ok(answer)
 }
 
 /// The answer of the typed call of `operation`; None when the runner has no typed call for it.
-pub fn call(operation: &str, payload: Json) -> Option<Result<Json, Error>> {
+pub fn call(operation: &str, payload: Json, refused: bool) -> Option<Result<Json, Failed>> {
     match operation {
 """ + "".join(arms) + """        _ => None,
     }
@@ -386,7 +306,7 @@ def _render_files(description: dict) -> dict[str, str]:
     runtime = (HERE / "rust" / "runtime.rs").read_text(encoding="utf-8")
     return {
         "lib.rs": e.lib_rs(),
-        "runtime.rs": BANNER + runtime.replace("%%REDACTED%%", description["runtime"]["debug_text"]["placeholder"]).replace("%%BLOCKING_CALL_MASK%%", str(description["runtime"]["session"]["blocking_call_mask"]))
+        "runtime.rs": BANNER + runtime.replace("%%BLOCKING_CALL_MASK%%", str(description["runtime"]["session"]["blocking_call_mask"]))
         .replace("%%MAX_DEPTH%%", str(description["runtime"]["json_codec"]["max_depth"])),
         "ops.rs": e.ops_rs(),
         "operations.rs": e.operations_rs(),

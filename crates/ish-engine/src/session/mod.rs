@@ -59,7 +59,7 @@ mod turn;
 pub mod user_hooks;
 
 pub use apart::programs_here;
-pub use call::{call, call_host};
+pub use call::{call, call_host, prompt_parts};
 pub(crate) use call::{call_from, reads_record};
 pub use import::ImportReport;
 pub use ish_caps::mcp::AddressGuard;
@@ -225,6 +225,10 @@ pub trait SessionFactory: Send + Sync {
     fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
         Vec::new()
     }
+    /// Why the sessions have no `model` option, where the definition's model is not one a client can change.
+    fn fixed_model(&self) -> Option<&str> {
+        None
+    }
     /// Makes the agent and nothing else: no request, no file, no counter. A build may be thrown
     /// away without a turn: the first message of a sender the session does not know builds once,
     /// only to learn which secrets to hide in it, and an approved plan builds the turn again.
@@ -291,6 +295,14 @@ pub trait SessionFactory: Send + Sync {
     fn takes_file_model(&self) -> bool {
         false
     }
+    /// Why `model` names no model a turn could call: it is refused where it is set.
+    fn check_model(&self, _model: &str) -> Result<(), String> {
+        Ok(())
+    }
+    /// Whether a blank model name may be set: a host where it stands for the model it chooses.
+    fn takes_blank_model(&self) -> bool {
+        false
+    }
     /// Variables that hold a secret besides [`Self::auth_env_names`]: no hook and no command gets them.
     fn secret_env_names(&self) -> Vec<String> {
         Vec::new()
@@ -331,6 +343,11 @@ pub trait SessionFactory: Send + Sync {
     /// the place to drop what the factory keeps only while a session is live. The session's locks
     /// are held: it must not call the session.
     fn session_closed(&self, _id: &str) {}
+    /// The `agent` options of a session about to be created, refused whole, at any depth, for a member that is
+    /// not declared or has another type. A stored session is not asked: it loads with what it was created with.
+    fn check_new_agent(&self, _agent: Option<&Value>) -> Result<(), UiError> {
+        Ok(())
+    }
     /// A server's policy on what a client may ask for, checked on the parsed options before a
     /// session is created or loaded (whatever route or spelling reached it): its `agent` options,
     /// its working folder and the MCP servers it will start. The answer is the folder the session
@@ -354,6 +371,10 @@ pub trait SessionFactory: Send + Sync {
 pub trait ClientBackend: Send + Sync {
     fn has_fs(&self) -> bool;
     fn has_terminal(&self) -> bool;
+    /// How long a read that nothing waits for but a question to the user may take.
+    fn answer_wait(&self) -> std::time::Duration {
+        crate::acp::ANSWER_WAIT
+    }
     async fn read_text_file(
         &self,
         session_id: &str,
@@ -447,15 +468,22 @@ fn live_hosts() -> &'static Mutex<HashSet<String>> {
 }
 
 /// Held by every handle of a session host; with the last one the host leaves [`live_hosts`] and
-/// gives up the marks of its sessions, as a process that ends does.
+/// gives up its sessions and their marks, as a process that ends does. A session somebody still holds
+/// is closed: its readers get the rest of the log and end, and it takes no change.
 struct HostLife(String, Weak<HostInner>);
 
 impl Drop for HostLife {
     fn drop(&mut self) {
         live_hosts().lock().remove(&self.0);
         if let Some(host) = self.1.upgrade() {
-            for session in host.live.lock().values() {
+            // The host holds its sessions and each of them holds the host: unless they are let go here, both stay
+            // for good, with the store's files open. (Dropped outside the lock.)
+            let sessions = std::mem::take(&mut *host.live.lock());
+            for session in sessions.values() {
+                session.closed.store(true, Ordering::SeqCst);
+                session.closing.cancel();
                 session.open_mark.lock().take();
+                session.shutdown.cancel();
             }
         }
     }
@@ -1110,6 +1138,7 @@ impl SessionHost {
         for server in &options.mcp_servers {
             server.validate()?;
         }
+        self.factory.check_new_agent(options.agent.as_ref())?;
         let cwd = self.factory.admit(
             options.agent.as_ref(),
             options.cwd.as_deref(),
@@ -1187,6 +1216,12 @@ impl SessionHost {
         mcp_servers: Option<Vec<McpServerSpec>>,
     ) -> Result<LoadedSession, UiError> {
         self.load(id, mcp_servers.into(), None, false).await
+    }
+
+    /// Tests only: hold the load lock of `id`, so that a load of it waits.
+    #[cfg(test)]
+    pub(crate) async fn hold_load(&self, id: &str) -> Box<dyn std::any::Any + Send> {
+        Box::new(self.inner.lock_session(id).await)
     }
 
     /// [`Self::load_session`] with everything a load can change. With a `cwd` the session works
@@ -1536,7 +1571,14 @@ impl SessionHost {
         if !deleting {
             in_force::refuse_own_files_inside(&*self.factory, &self.inner.store, id, &state)?;
         }
-        let replaced = self.apply_definition(id, &mut state);
+        let had = |state: &SessionState| {
+            (
+                state.config.get("model").cloned(),
+                state.config.get("effort").cloned(),
+            )
+        };
+        let (model, effort) = had(&state);
+        let mut replaced = self.apply_definition(id, &mut state);
         // What waited when the session ended waits for the user to go on; no turn takes it.
         state.queue.no_turn();
         state.queue.hold(queue::HoldReason::Reloaded);
@@ -1562,6 +1604,18 @@ impl SessionHost {
             let context = info::context(Some(id), &state, None);
             let options = self.factory.config_options(&context);
             read.configure(&mut state, &options, &*self.factory);
+        }
+        // (also where no settings file could be read)
+        let of_files = read.as_ref().and_then(|read| read.effort(&*self.factory));
+        let context = info::context(Some(id), &state, None);
+        if state.config.get("model") != model.as_ref() {
+            fit_effort(&*self.factory, &context, &mut state, of_files);
+        }
+        // Another model took the effort with it: said with the model, or for itself.
+        let (now_model, now_effort) = had(&state);
+        let said = replaced.iter().any(|key| key == "model" || key == "effort");
+        if now_model != model && now_effort != effort && !said {
+            replaced.push("effort".into());
         }
         // A sandbox apart knows its folders before the session says what confines it.
         self.inner.jobs.opened(id, &state.all_folders());
@@ -1659,12 +1713,22 @@ impl SessionHost {
                 .contains(&option.key)
                 .then(|| state.config.get(&option.key))
                 .flatten()
-                .filter(|value| option.validate(value).is_ok());
+                .filter(|value| option.validate(value).is_ok())
+                .filter(|value| model_reads(&*self.factory, &option.key, value))
+                // An empty model was the default of another definition where this one names a model.
+                .filter(|value| {
+                    let empty = option.key == "model" && value.as_str() == Some("");
+                    !empty || *value == &option.value || self.factory.takes_blank_model()
+                });
             let value = chosen.cloned().unwrap_or_else(|| option.value.clone());
             if chosen.is_none() && state.config_set.remove(&option.key) {
                 replaced.push(option.key.clone());
             }
             config.insert(option.key, value);
+        }
+        // A model chosen while the definition offered one is said as ignored, as one no longer listed is.
+        if self.factory.fixed_model().is_some() && state.config_set.contains("model") {
+            replaced.push("model".into());
         }
         state.config_set.retain(|key| config.contains_key(key));
         state.config = config;
@@ -2787,6 +2851,8 @@ impl Session {
                 child_sequence: event.child_sequence,
             })
             .collect();
+        #[cfg(test)]
+        events.iter().for_each(crate::event_schemas::session);
         let unstored = |mut events: Vec<CoreEvent>, last: u64| {
             for event in &mut events {
                 event.event_id = String::new();
@@ -2929,6 +2995,11 @@ impl Session {
             Some(message) => ui_store_error_text(message),
             None => closed_refusal(&self.id),
         }
+    }
+
+    /// What cancels the turn that runs now.
+    pub(crate) fn turn_cancel(&self) -> Option<CancellationToken> {
+        self.active.lock().as_ref().map(|turn| turn.cancel.clone())
     }
 
     /// The store refused an event: stop the turn and close the session (reason `store_failed`),
@@ -3275,6 +3346,10 @@ impl Session {
         self.refuse_closed()?;
         let mut options = self.config();
         let Some(index) = options.iter().position(|o| o.key == key) else {
+            let fixed = (key == "model").then(|| self.factory().fixed_model().map(str::to_string));
+            if let Some(why) = fixed.flatten() {
+                return Err(UiError::new(UiErrorCode::InvalidArgument, why));
+            }
             return Err(UiError::new(
                 UiErrorCode::UnknownOption,
                 format!("unknown option '{key}'"),
@@ -3289,14 +3364,41 @@ impl Session {
                 .check_mode(apart::asked_mode(&value))?;
         }
         options[index].validate(&value)?;
+        // No name is no model: the next turn would call another than `config()` says. An empty one is taken where
+        // it says something: it is what the factory offers, or stands for its default.
+        let blank = value.as_str().is_some_and(|name| name.trim().is_empty());
+        let means = || {
+            let factory = self.factory();
+            let context = self.context_of(&self.state.lock().clone());
+            let own = factory.config_options(&context);
+            factory.takes_blank_model()
+                || own
+                    .iter()
+                    .any(|own| own.key == "model" && own.value == value)
+        };
+        if key == "model" && blank && !(value.as_str() == Some("") && means()) {
+            return Err(options[index].refused());
+        }
+        if let Some(model) = value.as_str().filter(|_| key == "model" && !blank) {
+            let read = self.factory().check_model(model);
+            read.map_err(|why| UiError::new(UiErrorCode::InvalidArgument, why))?;
+        }
         if key == "sandbox" && value.as_str() == Some(SandboxMode::Off.as_str()) {
             self.allow_unconfined(unconfined)?;
         }
+        let switched = key == "model" && options[index].value != value;
         options[index].value = value.clone();
         self.commit(|state, events| {
             state.config.insert(key.to_string(), value.clone());
             // the client's choice: it outlives a load under a definition with another default
             state.config_set.insert(key.to_string());
+            if switched {
+                let read = self.settings_read();
+                let factory = self.factory();
+                let of_files = read.as_deref().and_then(|read| read.effort(&*factory));
+                let context = self.context_of(state);
+                fit_effort(&*factory, &context, state, of_files);
+            }
             // from the held state: another option changed meanwhile is listed with its new value
             let all = self.config_of(state);
             events.push((
@@ -4117,7 +4219,8 @@ impl Session {
             self.emit_with(
                 kind::TOOL_END,
                 json!({"id": call.payload_str("id"), "name": call.payload_str("name"),
-                       "status": "interrupted", "kind": call.payload.get("kind"),
+                       "status": "interrupted",
+                       "kind": call.payload.get("kind").cloned().unwrap_or(json!("other")),
                        "locations": call.payload.get("locations").cloned().unwrap_or(json!([])),
                        "result": interrupted_call()}),
                 call.parent_tool_call_id.clone(),
@@ -4458,6 +4561,79 @@ fn mode_of(state: &SessionState) -> Mode {
     Mode::parse(&state.mode).unwrap_or(Mode::Auto)
 }
 
+/// The efforts `model` takes; `None`: not known.
+fn efforts_of(
+    factory: &dyn SessionFactory,
+    context: &SessionContext,
+    model: &str,
+) -> Option<Vec<&'static str>> {
+    let (api, model) = factory.called_model(context, model)?;
+    ish_models::effort::offered(&api, &model)
+}
+
+/// Whether `value` of the option `key`, stored or of a settings file, can be the option's: for `model`, whether it
+/// names one.
+pub(super) fn model_reads(factory: &dyn SessionFactory, key: &str, value: &Value) -> bool {
+    let model = value
+        .as_str()
+        .filter(|model| key == "model" && !model.is_empty());
+    model.is_none_or(|model| !model.trim().is_empty() && factory.check_model(model).is_ok())
+}
+
+/// Whether the model of `state` takes the effort `value`; also where the model's efforts are not known.
+fn takes_effort(
+    factory: &dyn SessionFactory,
+    context: &SessionContext,
+    state: &SessionState,
+    value: &Value,
+) -> bool {
+    let options = factory.config_options(context);
+    let model = options.iter().find(|option| option.key == "model");
+    let model = state.config.get("model").or(model.map(|o| &o.value));
+    let model = model.and_then(Value::as_str).unwrap_or_default();
+    let Some(taken) = efforts_of(factory, context, model) else {
+        return true;
+    };
+    // `off` and `minimal` are other names of two that are offered
+    value.as_str().is_some_and(|value| {
+        let value = match value {
+            "off" => "none",
+            "minimal" => "low",
+            value => value,
+        };
+        taken.contains(&value)
+    })
+}
+
+/// For a model or an effort that was just put in `state`: resets an effort the model does not take, to that of the settings files (`of_files`), else of the
+/// definition, else `default`, the first the model takes. It is no choice of the client any more.
+fn fit_effort(
+    factory: &dyn SessionFactory,
+    context: &SessionContext,
+    state: &mut SessionState,
+    of_files: Option<&str>,
+) {
+    let options = factory.config_options(context);
+    let Some(effort) = options.iter().find(|option| option.key == "effort") else {
+        return;
+    };
+    let current = state.config.get("effort").unwrap_or(&effort.value);
+    if takes_effort(factory, context, state, current) {
+        return;
+    }
+    let takes = |value: &Value| takes_effort(factory, context, state, value);
+    let of_files = of_files.map(|value| json!(value));
+    let wanted = [of_files, Some(effort.value.clone()), Some(json!("default"))];
+    let wanted = wanted
+        .into_iter()
+        .flatten()
+        .find(|value| takes(value) && effort.validate(value).is_ok());
+    if let Some(wanted) = wanted {
+        state.config.insert("effort".into(), wanted);
+        state.config_set.remove("effort");
+    }
+}
+
 /// The options of a session in `state` with their values. `effort` offers what the model of the next turn takes, and the
 /// value it has, which may be from before another model was chosen.
 fn options_of(
@@ -4473,8 +4649,7 @@ fn options_of(
     }
     let model = options.iter().find(|option| option.key == "model");
     let model = model.and_then(|option| option.value.as_str());
-    let called = factory.called_model(context, model.unwrap_or_default());
-    let offered = called.and_then(|(api, model)| ish_models::effort::offered(&api, &model));
+    let offered = efforts_of(factory, context, model.unwrap_or_default());
     let effort = options.iter_mut().find(|option| option.key == "effort");
     if let (Some(offered), Some(option)) = (offered, effort) {
         let current = option.value.clone();
@@ -4508,6 +4683,8 @@ impl SessionFactory for ClosedFactory {
 pub struct FnSessionFactory {
     /// Beside `sandbox`, which every session has.
     pub options: Vec<ConfigOption>,
+    /// See [`SessionFactory::fixed_model`].
+    pub fixed_model: Option<String>,
     pub build: BuildFn,
     /// See [`SessionFactory::workspace`].
     pub workspace: Arc<dyn commands::WorkspaceCommands>,
@@ -4532,8 +4709,9 @@ pub struct FnSessionFactory {
     pub files: SessionFiles,
     /// The agent's name, for [`SessionFactory::rules_owner`]; else the one of `info`.
     pub rules_owner: Option<String>,
-    /// The API of [`SessionFactory::called_model`], where every turn calls the model its option names.
-    pub model_api: Option<String>,
+    /// The API and the name a turn calls with the `model` option's value, or why it names no model:
+    /// [`SessionFactory::called_model`] and [`SessionFactory::check_model`].
+    pub model_reader: Option<ModelReader>,
 }
 
 /// Where the files are that a session's tools change, for the change a finished call shows.
@@ -4566,6 +4744,8 @@ impl SessionFiles {
     }
 }
 
+pub type ModelReader = Arc<dyn Fn(&str) -> Result<(String, String), String> + Send + Sync>;
+
 pub type FolderFn = Arc<dyn Fn(&str) -> Result<String, UiError> + Send + Sync>;
 
 impl FnSessionFactory {
@@ -4574,6 +4754,7 @@ impl FnSessionFactory {
     ) -> Self {
         Self {
             options: Vec::new(),
+            fixed_model: None,
             build: Arc::new(build),
             workspace: Arc::new(commands::NoWorkspace),
             auth_env_names: Vec::new(),
@@ -4588,12 +4769,21 @@ impl FnSessionFactory {
             folder: None,
             files: SessionFiles::Machine,
             rules_owner: None,
-            model_api: None,
+            model_reader: None,
         }
     }
 }
 
 impl SessionFactory for FnSessionFactory {
+    fn fixed_model(&self) -> Option<&str> {
+        self.fixed_model.as_deref()
+    }
+    fn check_model(&self, model: &str) -> Result<(), String> {
+        match &self.model_reader {
+            Some(read) => read(model).map(drop),
+            None => Ok(()),
+        }
+    }
     fn config_options(&self, context: &SessionContext) -> Vec<ConfigOption> {
         let sandbox = sandbox_option(context.sandbox.unwrap_or(self.places.sandbox));
         self.options.iter().cloned().chain([sandbox]).collect()
@@ -4620,7 +4810,7 @@ impl SessionFactory for FnSessionFactory {
         (self.build)(build)
     }
     fn called_model(&self, _context: &SessionContext, model: &str) -> Option<(String, String)> {
-        Some((self.model_api.clone()?, model.to_string()))
+        self.model_reader.as_ref()?(model).ok()
     }
     fn workspace(&self, _context: &SessionContext) -> Arc<dyn commands::WorkspaceCommands> {
         self.workspace.clone()
@@ -4696,6 +4886,8 @@ mod store_wait_tests;
 pub(crate) mod tests;
 #[cfg(test)]
 mod turn_order_tests;
+#[cfg(test)]
+mod two_sessions_tests;
 #[cfg(all(test, unix))]
 mod wire_tests;
 

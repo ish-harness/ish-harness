@@ -3,6 +3,7 @@
 use super::open_mark;
 use super::pause::Ask;
 use super::store::{CheckpointFiles, SessionState, SessionSummary};
+use super::ConfigOption;
 use super::{ui_store_error, Session, SessionContext, SessionFiles, SessionHost};
 use ish_data_plane::events::{
     rfc3339, CommandRules, FolderTrust, FoldersView, ListRequest, ListedSession, OptionsInForce,
@@ -95,26 +96,31 @@ fn files_bytes(files: CheckpointFiles) -> u64 {
 }
 
 impl SessionHost {
-    /// What the settings files would give the sandbox of the stored session `id`.
-    fn sandbox_of_stored(
+    /// What an open session would know of the stored session `id` from its folders, the trust store and the platform,
+    /// and what the settings files would give its sandbox. Nothing is opened or changed.
+    fn read_of_stored(
         &self,
         id: &str,
         state: &SessionState,
-    ) -> Option<ish_data_plane::events::SandboxMode> {
+        options: &mut [ConfigOption],
+    ) -> (Live, Option<ish_data_plane::events::SandboxMode>) {
         let factory = self.factory();
-        if !matches!(factory.files(), SessionFiles::Machine) {
-            return None;
+        let read =
+            crate::session::in_force::InForce::look(id, &**factory, self.store(), state).ok();
+        // (a list the program was started with counts before that of the files)
+        if let (Some(read), false) = (&read, factory.given("models")) {
+            read.offer_models(options, &**factory);
         }
-        let read = crate::session::in_force::InForce::read(
-            id,
-            &**factory,
-            self.store(),
-            state,
-            None,
-            None,
-        )
-        .ok()?;
-        read.sandbox_mode(state.unconfined_allowed, super::mode_of(state))
+        let live = Live {
+            trust: read.iter().flat_map(|read| read.trust()).collect(),
+            excluded: super::in_force::own_files_in(&**factory, self.store(), state),
+            reads_commands: read.as_ref().is_some_and(|read| read.reads_commands()),
+            ..Live::default()
+        };
+        let sandbox = read
+            .filter(|_| matches!(factory.files(), SessionFiles::Machine))
+            .and_then(|read| read.sandbox_mode(state.unconfined_allowed, super::mode_of(state)));
+        (live, sandbox)
     }
 
     /// `session.info` of a session, open here or only stored.
@@ -133,11 +139,11 @@ impl SessionHost {
                 let stored = self.store().load_state(id).map_err(ui_store_error)?;
                 let state = stored.ok_or_else(|| UiError::session_not_found(id))?;
                 let context = context(Some(id), &state, None);
-                let options = super::options_of(&**self.factory(), &context, &state);
+                let mut options = super::options_of(&**self.factory(), &context, &state);
                 // what this machine can confine may be tried out here for the first time, by a process
-                let of_settings = crate::blocking::off_the_worker(|| {
+                let (live, of_settings) = crate::blocking::off_the_worker(|| {
                     ish_caps::confine::status();
-                    self.sandbox_of_stored(id, &state)
+                    self.read_of_stored(id, &state, &mut options)
                 });
                 let sandbox = super::sandbox::of_stored(
                     &**self.factory(),
@@ -146,7 +152,7 @@ impl SessionHost {
                     &state,
                     of_settings,
                 );
-                (state, Live::default(), options, sandbox)
+                (state, live, options, sandbox)
             }
         };
         let outputs = open_mark::outputs(self.store(), id).bytes();

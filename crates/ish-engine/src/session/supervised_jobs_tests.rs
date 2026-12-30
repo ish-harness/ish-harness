@@ -318,6 +318,11 @@ const SECRET: &str = "sk-madeUpForTestOnly0123456789";
 
 /// Neither the session file, nor its log of writes, nor a file kept beside them holds `SECRET`.
 fn assert_not_stored(dir: &std::path::Path) {
+    // SQLite removes its log and index files when the last connection closes, which may be one that
+    // is still being closed: with one of its own open, every file that is listed can be read.
+    let held = rusqlite::Connection::open(dir.join("sessions.db")).unwrap();
+    held.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(()))
+        .unwrap();
     let mut folders = vec![dir.to_path_buf()];
     let mut seen = 0;
     while let Some(folder) = folders.pop() {
@@ -722,7 +727,7 @@ async fn processes_that_could_not_be_ended_are_a_warning_of_their_session() {
     assert_eq!(warnings[0]["pids"], serde_json::json!([7]));
 }
 
-// ───────────── a `bash` call cancelled or closed while it runs (B.0) ─────────────
+// ───────────── a `bash` call cancelled or closed while it runs ─────────────
 
 /// Kills the recorded processes that are still the recorded ones when a case ends, a failure included.
 #[derive(Default)]
@@ -1198,8 +1203,12 @@ fn a_job_that_ended_while_ish_was_away_keeps_its_exit_code() {
     drop(first);
     assert_eq!(out.jobs.len(), 1, "{:?}", out.jobs);
     let job = &out.jobs[0];
-    let ended_at = Instant::now() + Duration::from_secs(4);
-    while job.procs.iter().any(|&(pid, start)| alive(pid, start)) && Instant::now() < ended_at {
+    let waited_long = Instant::now() + Duration::from_secs(60);
+    while job.procs.iter().any(|&(pid, start)| alive(pid, start)) {
+        assert!(
+            Instant::now() < waited_long,
+            "the job did not end within 60 s"
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
     let record = JobRecord {

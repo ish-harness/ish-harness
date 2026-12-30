@@ -1,5 +1,8 @@
 //! An unset required object member is absent on the wire (Rust answers invalid_argument): no default object is made for it.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_harness::types::EvalRunGetRequest;
 use serde_json::json;
 

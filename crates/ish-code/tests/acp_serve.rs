@@ -4,6 +4,9 @@
 //! session starts in (`--mode`), `session/close` and `session/delete`, what a disconnect ends, and
 //! that a starting server keeps every stored session.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use async_trait::async_trait;
 use ish_code::cli::parse_options_from;
 use ish_data_plane::types::{ChatMessage, ModelResponse, ToolCall};
@@ -79,6 +82,8 @@ fn call(id: &str, name: &str, arguments: Value) -> ModelResponse {
 struct Script {
     replies: Mutex<Vec<ModelResponse>>,
     offered: Mutex<Vec<Vec<String>>>,
+    /// The text of each request's history.
+    asked: Mutex<Vec<String>>,
 }
 
 impl Script {
@@ -86,6 +91,7 @@ impl Script {
         Arc::new(Self {
             replies: Mutex::new(replies),
             offered: Mutex::new(Vec::new()),
+            asked: Mutex::new(Vec::new()),
         })
     }
 }
@@ -117,6 +123,8 @@ impl ModelBackend for Script {
             .collect();
         names.sort();
         self.offered.lock().unwrap().push(names);
+        let asked = serde_json::to_string(history).unwrap();
+        self.asked.lock().unwrap().push(asked);
         self.generate(history).await
     }
 }
@@ -668,5 +676,119 @@ async fn serve_acp_offers_and_runs_the_commands_and_the_skills_of_the_folder() {
             .collect();
         assert_eq!(offers, [count]);
     }
+    client.disconnect().await;
+}
+
+fn skill(folder: &Path, name: &str, description: &str) {
+    let skill = folder.join(".ish/skills").join(name);
+    std::fs::create_dir_all(&skill).unwrap();
+    let text = format!("---\nname: {name}\ndescription: {description}\n---\nDo it.\n");
+    std::fs::write(skill.join("SKILL.md"), text).unwrap();
+}
+
+/// The skills and descriptions of the last list of commands the client was sent.
+fn offered_skills(client: &Client) -> Vec<(String, String)> {
+    let mut updates = client.seen.iter().map(|m| &m["params"]["update"]);
+    let offer = updates
+        .rfind(|update| update["sessionUpdate"] == "available_commands_update")
+        .expect("the commands are offered");
+    let commands = offer["availableCommands"].as_array().unwrap();
+    let text = |value: &Value| value.as_str().unwrap().to_string();
+    let commands = commands
+        .iter()
+        .map(|command| (text(&command["name"]), text(&command["description"])));
+    let built_in = ["undo", "compact", "plan", "context", "status", "skills"];
+    commands
+        .filter(|(name, _)| !built_in.contains(&name.as_str()))
+        .collect()
+}
+
+/// Skills and instruction files are those of every folder of the session, those of an untrusted
+/// folder too; of two skills of one name `cwd`'s is kept, then that of the folder added first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn serve_acp_reads_the_skills_and_instructions_of_the_added_folders() {
+    let dir = Scratch::new("folders");
+    let ws = dir.ws();
+    let [first, second] = ["first", "second"].map(|name| {
+        let folder = dir.0.join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("AGENTS.md"), format!("rules of {name}")).unwrap();
+        let folder = folder.canonicalize().unwrap();
+        skill(&folder, "shared", &format!("shared of {name}"));
+        skill(&folder, name, &format!("only in {name}"));
+        skill(&folder, "both", &format!("both of {name}"));
+        folder
+    });
+    std::fs::write(ws.join("AGENTS.md"), "rules of the workspace").unwrap();
+    skill(&ws, "shared", "shared of the workspace");
+    let model = Script::new(Vec::new());
+    let mut client = connect(&dir, &["--skills"], model.clone(), refuse_everything()).await;
+    let answer = client
+        .request(
+            "session/new",
+            json!({"cwd": ws.to_string_lossy(), "mcpServers": [],
+                   "additionalDirectories": [first.to_string_lossy()]}),
+        )
+        .await;
+    let session = answer["result"]["sessionId"].as_str().unwrap().to_string();
+    let pair = |name: &str, description: &str| (name.to_string(), description.to_string());
+    let at_start = [
+        pair("shared", "shared of the workspace"),
+        pair("both", "both of first"),
+        pair("first", "only in first"),
+    ];
+    let prompted = |model: &Script| model.asked.lock().unwrap().last().unwrap().clone();
+    client.prompt(&session, "go").await;
+    assert_eq!(offered_skills(&client), at_start);
+    let asked = prompted(&model);
+    let at = |text: &str| {
+        asked
+            .find(text)
+            .unwrap_or_else(|| panic!("{text}: {asked}"))
+    };
+    assert!(at("rules of the workspace") < at("Instructions of the added workspace folder"));
+    assert!(at("Instructions of the added workspace folder") < at("rules of first"));
+    assert!(asked.contains("only in first") && !asked.contains("rules of second"));
+
+    let folder = |path: &Path| json!({"sessionId": session, "path": path.to_string_lossy()});
+    let answer = client
+        .request("_ish/session/folders/add", folder(&second))
+        .await;
+    assert!(answer["error"].is_null(), "{answer}");
+    let mut with_both = at_start.to_vec();
+    with_both.push(pair("second", "only in second"));
+    // Before any turn: the change of folders lists the commands again.
+    let listed = client.seen.len();
+    while offered_skills(&client) != with_both {
+        client.read().await;
+        assert!(
+            client.seen.len() < listed + 20,
+            "{:?}",
+            offered_skills(&client)
+        );
+    }
+    client.prompt(&session, "go").await;
+    assert_eq!(offered_skills(&client), with_both);
+    let asked = prompted(&model);
+    assert!(
+        asked.contains("rules of second") && asked.contains("only in second"),
+        "{asked}"
+    );
+
+    let answer = client
+        .request("_ish/session/folders/remove", folder(&first))
+        .await;
+    assert!(answer["error"].is_null(), "{answer}");
+    client.prompt(&session, "go").await;
+    assert_eq!(
+        offered_skills(&client),
+        [
+            pair("shared", "shared of the workspace"),
+            pair("both", "both of second"),
+            pair("second", "only in second"),
+        ]
+    );
+    let asked = prompted(&model);
+    assert!(!asked.contains("rules of first") && !asked.contains("only in first"));
     client.disconnect().await;
 }

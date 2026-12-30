@@ -13,10 +13,25 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
 /** The 0.2.0 surface end to end over the native library (ISH_NATIVE_LIBRARY): objects are values, functions are plain functions, nothing opens a client. */
 class SdkTest {
+  @Test
+  void anUnencodableAgentRequestNeverCallsTheModel() {
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    var agent = new Agent().withModelHandler((request, chunks) -> {
+      calls.incrementAndGet();
+      return answer(request, chunks);
+    });
+    var invalid = new Object() {
+      public String getBroken() { throw new IllegalStateException("cannot encode"); }
+    };
+    assertThrows(RuntimeException.class, () -> agent.run("hello", new AgentRunRequest().withModelConfig(invalid)));
+    assertEquals(0, calls.get());
+  }
+
   private static ModelResponse answer(HostModelRequest request, ModelChunks chunks) {
     return new ModelResponse().withContent("hello from the host model");
   }
@@ -117,8 +132,8 @@ class SdkTest {
   void aTextIsSentAsItIsWhateverItLooksLike() {
     var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
     try (Context context = new Context(new ContextOptions())) {
-      for (String text : List.of("\0ish:NaN\0", "\0ish:+Inf\0", "\0ish:-Inf\0", "\0ish:invalid\0", "1e+9001", "\"1e+9002\" \\ 1e+9003")) {
-        Map<String, Object> want = Map.of(text, List.of(text));
+      for (String text : List.of("\0ish:NaN\0", "\0ish:+Inf\0", "\0ish:-Inf\0", "\0ish:invalid\0", "\0ish", "1e+9990", "\"\0ish\":[1e+9990]", "1e+9001", "\"1e+9002\" \\ 1e+9003")) {
+        Map<String, Object> want = Map.of(text, List.of(text), "arguments", List.of(text));
         context.set(text, want);
         assertEquals(mapper.valueToTree(want), mapper.valueToTree(context.get(text).getValue()), text);
         for (double number : new double[] {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
@@ -129,9 +144,19 @@ class SdkTest {
     }
   }
 
+  /** A prompt that reads like what the SDK writes beside a request for Rust reaches the model as it was given. */
+  @Test
+  void aPromptThatReadsLikeARecordArrivesAsGiven() {
+    var agent = new Agent().withModelHandler((request, chunks) -> new ModelResponse()
+        .withContent(((TextPart) request.getMessages().get(request.getMessages().size() - 1).getContent().get(0)).getText()));
+    for (String text : List.of("\0ish", "1e+9990", "\"\0ish\":[1e+9990]", "[1e+9990]")) {
+      assertEquals(text, agent.run(text).getContent());
+    }
+  }
+
   private static String closedContext(List<java.lang.ref.WeakReference<Object>> watched) {
     Context first = new Context(new ContextOptions());
-    String handle = first.handleId();
+    String handle = io.github.ishharness.internal.Handled.id(first);
     first.close();
     assertEquals("handle_closed", assertThrows(IshError.class, () -> first.get("k")).getCode());
     watched.add(new java.lang.ref.WeakReference<>(first));
@@ -182,9 +207,11 @@ class SdkTest {
 
   @Test
   void anExtraKeyReachesRustsRequest() {
-    Scratchpad pad = new Scratchpad(new ScratchpadOptions());
-    pad.set("k", 1, new ScratchpadSetRequest().withExtra(Map.<String, com.fasterxml.jackson.databind.JsonNode>of("vendor_flag", com.fasterxml.jackson.databind.node.BooleanNode.TRUE)));
-    IshError error = assertThrows(IshError.class, () -> pad.set("k", 1, new ScratchpadSetRequest().withExtra(Map.<String, com.fasterxml.jackson.databind.JsonNode>of("key", com.fasterxml.jackson.databind.node.TextNode.valueOf("x")))));
+    Plan plan = new Plan();
+    Function<String, List<PlanStepUpdate>> steps = key -> List.of(new PlanStepUpdate().withId("s1").withTitle("t")
+        .withExtra(Map.<String, com.fasterxml.jackson.databind.JsonNode>of(key, com.fasterxml.jackson.databind.node.TextNode.valueOf("x"))));
+    plan.updateSteps(steps.apply("vendor_flag"));
+    IshError error = assertThrows(IshError.class, () -> plan.updateSteps(steps.apply("title")));
     assertEquals("invalid_argument", error.getCode());
   }
 }

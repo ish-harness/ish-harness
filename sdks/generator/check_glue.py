@@ -332,6 +332,15 @@ def without_caller_wait_timer(lang: str, text: str) -> str:
 # Banned everywhere, declared glue files included.
 _RETRY = (r"\b(for|while)\b[^\n]*\b(retr(y|ies)|backoff|attempts?)\w*\b",
           r"\b(retr(y|ies)|backoff|attempts?)\w*\s*(\+\+|--|\+=|-=|\*=)", r"(\+\+|--)\s*(retr(y|ies)|backoff|attempts?)\w*\b")
+# No SDK writes to the program's streams: a warning is Rust's to write, and a program cannot turn an SDK's own line off.
+PRINTING = {
+    "go": r'\bfmt\.Print\w*\(|\bos\.Std(err|out)\b|(?<![\w.])print(ln)?\(',
+    "csharp": r'\bConsole\.(Error|Out|Write\w*)\b',
+    "java": r'\bSystem\.(err|out)\b|\.printStackTrace\(',
+    "typescript": r'\bconsole\.\w+\(|\bprocess\.std(err|out)\b',
+    "rust": r'\b(e?print(ln)?|dbg)!',
+    "go-c": r'\b(puts|fputs|printf|fprintf)\s*\(',
+}
 ALWAYS_BANNED = {
     "go": [("retry/backoff loop", p) for p in _RETRY]
     + [("regular expression", r'"regexp"|\bregexp\.'),
@@ -350,6 +359,8 @@ ALWAYS_BANNED = {
     + [("regular expression", r"\b(?:regcomp|regexec)\s*\("),
        ("path traversal or normalisation", r'"\.\."|\brealpath\s*\(')],
 }
+for _lang, _pattern in PRINTING.items():
+    ALWAYS_BANNED[_lang].append(("print of its own", _pattern))
 # Status-code decisions are the HTTP adapter's alone (it writes the status Rust chose); banned in every other file.
 STATUS_DECISION = {
     "go": r"\bhttp\.Status[A-Z]\w+|\b[sS]tatus\w*\s*(==|!=|<=|>=|<|>)\s*[1-5]\d\d\b",

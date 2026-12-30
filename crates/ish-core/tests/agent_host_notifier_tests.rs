@@ -2,6 +2,9 @@
 //! `ish_ffi_host_quiesce` waits for the one being sent and drops the queued ones. Quiescing holds for
 //! the whole process and for good, so this test has a test binary of its own.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_core::ffi::{
     ish_ffi_agent_host_open_completion, ish_ffi_call, ish_ffi_free, ish_ffi_host_quiesce,
     ish_ffi_spawn_completion,

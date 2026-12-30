@@ -19,9 +19,9 @@ use parking_lot::Mutex;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant, SystemTime};
-use tokio::sync::Notify;
+use tokio::sync::{watch, Notify};
 
 /// The label that names the installation a container belongs to.
 const LABEL: &str = "io.github.ish-harness.installation";
@@ -318,7 +318,8 @@ fn refused_sources(private: &[PathBuf]) -> Vec<Refused> {
                 .and_then(|host| host.strip_prefix("unix://").map(PathBuf::from)),
         );
     }
-    if let Some(run) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from) {
+    let run = std::env::var_os("XDG_RUNTIME_DIR").filter(|folder| !folder.is_empty());
+    if let Some(run) = run.map(PathBuf::from) {
         sockets.push(run.join("docker.sock"));
         sockets.push(run.join("podman").join("podman.sock"));
     }
@@ -355,6 +356,87 @@ fn with_protected(mounts: &[Mount]) -> Vec<Mount> {
         }
     }
     all
+}
+
+/// What a writable folder cannot keep read-only, as the limit it is.
+const OPEN_GIT: &str = "git";
+const OPEN_ISH: &str = "ish";
+
+fn is_dir(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|kind| kind.is_dir())
+}
+
+fn is_link(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|kind| kind.is_symlink())
+}
+
+/// Whether the folder is a git folder itself: that of a repository a linked worktree shares, or a bare one.
+fn is_git_folder(folder: &Path) -> bool {
+    folder.join("HEAD").is_file() && folder.join("objects").is_dir()
+}
+
+/// The empty folders a writable mount needs so that they can be mounted read-only, and are not there: `.ish`, and
+/// the `hooks` of its git folder.
+fn missing_folders(mounts: &[Mount]) -> Vec<PathBuf> {
+    let mut wanted = Vec::new();
+    for mount in mounts.iter().filter(|mount| mount.writable) {
+        let source = &mount.source;
+        if !is_dir(source) {
+            continue;
+        }
+        if is_git_folder(source) {
+            wanted.push(source.join("hooks"));
+            continue;
+        }
+        wanted.push(source.join(".ish"));
+        if is_dir(&source.join(".git")) {
+            wanted.push(source.join(".git/hooks"));
+        }
+    }
+    wanted.retain(|folder| std::fs::symlink_metadata(folder).is_err());
+    wanted
+}
+
+/// What of the writable mounts no container keeps read-only, though `sandbox.limits` names it for any: a protected
+/// name that is a link, which a command can put another thing in place of, and the settings and hooks of a git
+/// repository that is not there yet. `.ish` and the hooks of a repository that is there are made before the start.
+fn open_in(mounts: &[Mount]) -> Vec<&'static str> {
+    let (mut git, mut ish) = (false, false);
+    for mount in mounts.iter().filter(|mount| mount.writable) {
+        let source = &mount.source;
+        if !is_dir(source) {
+            continue;
+        }
+        let folder = if is_git_folder(source) {
+            source.clone()
+        } else {
+            let own = source.join(".ish");
+            ish |= is_link(&own) || own.is_file();
+            source.join(".git")
+        };
+        git |= !is_dir(&folder)
+            || ["config", "config.worktree", "hooks"]
+                .iter()
+                .any(|name| is_link(&folder.join(name)))
+            || !folder.join("config").is_file();
+    }
+    let open = [(git, OPEN_GIT), (ish, OPEN_ISH)];
+    open.into_iter()
+        .filter_map(|(open, name)| open.then_some(name))
+        .collect()
+}
+
+/// The protected names of the writable mounts that nothing on this machine has now.
+fn absent_names(mounts: &[Mount]) -> Vec<PathBuf> {
+    let mut absent = Vec::new();
+    for mount in mounts.iter().filter(|mount| mount.writable) {
+        let git = ["config", "config.worktree", "hooks"];
+        let own = is_git_folder(&mount.source);
+        let names = PROTECTED.into_iter().chain(git.into_iter().filter(|_| own));
+        absent.extend(names.map(|name| mount.source.join(name)));
+    }
+    absent.retain(|path| std::fs::symlink_metadata(path).is_err());
+    absent
 }
 
 /// `KEY=VALUE` pairs of a mount as the engine reads them: comma-separated, quoted where a value holds a comma.
@@ -785,7 +867,8 @@ fn common_git(folder: &Path, mount: &Mount) -> Option<Mount> {
     }
     let first_line = |path: &Path| {
         let mut text = String::new();
-        let file = std::fs::File::open(path).ok()?;
+        // a file the other one names may be a pipe
+        let file = ish_data_plane::folder_file::open_regular(path).ok()?;
         std::io::Read::read_to_string(&mut std::io::Read::take(file, 16 * 1024), &mut text).ok()?;
         text.lines().next().map(str::to_string)
     };
@@ -836,7 +919,7 @@ impl SandboxPlaces for ContainerPlaces {
         self.places
             .lock()
             .entry(key.clone())
-            .or_insert_with(|| Arc::new(Container::new(self.shared.clone(), made, key)))
+            .or_insert_with(|| Container::new(self.shared.clone(), made, key))
             .clone()
     }
 
@@ -946,6 +1029,12 @@ impl SandboxPlaces for ContainerPlaces {
                 mount.target
             )
         }));
+        for open in open_in(&self.mounts(session)) {
+            said.push(match open {
+                OPEN_GIT => "A writable folder has no git repository whose settings and hooks are kept read-only: what a command makes there, the user's git runs on their machine.".to_string(),
+                _ => "A writable folder's `.ish` is not kept read-only: what a command puts there, ish reads on the user's machine.".to_string(),
+            });
+        }
         said
     }
 
@@ -958,7 +1047,7 @@ impl SandboxPlaces for ContainerPlaces {
         self.workspaces.lock().remove(session);
         let place = self.known(session).or_else(|| {
             let place = Container::new(self.shared.clone(), made.ok()?, Some(session.into()));
-            Some(Arc::new(place))
+            Some(place)
         });
         let mut left = Vec::new();
         if let Some(place) = &place {
@@ -1013,8 +1102,39 @@ struct Container {
     noted: Mutex<Option<Instant>>,
     /// The engine was asked to make it, so there may be one to remove.
     asked: AtomicBool,
+    /// The engine's answer to `run`, `None` while it is on its way.
+    making: Mutex<Option<watch::Receiver<Option<RunAnswer>>>>,
     closed: AtomicBool,
     closing: Notify,
+    /// Warnings the next answer carries.
+    told: Mutex<Vec<String>>,
+}
+
+type RunAnswer = Result<Done, String>;
+
+/// Has the engine make a container, on a thread of its own: its command is not ended when the call that asked for it is
+/// dropped or its runtime goes. The engine may make the container all the same, and only after it has answered is there
+/// one to remove.
+fn make(
+    engine: Engine,
+    arguments: Vec<String>,
+    limit: Duration,
+) -> std::io::Result<watch::Receiver<Option<RunAnswer>>> {
+    let (tell, told) = watch::channel(None);
+    std::thread::Builder::new()
+        .name("ish-container-run".into())
+        .spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build();
+            let answer = match runtime {
+                Ok(runtime) => runtime.block_on(engine.run(&arguments, None, limit)),
+                Err(error) => Err(error.to_string()),
+            };
+            // Nobody listens once the sandbox is gone.
+            let _ = tell.send(Some(answer));
+        })?;
+    Ok(told)
 }
 
 fn unavailable(text: impl Into<String>) -> BackendError {
@@ -1070,18 +1190,24 @@ fn session_name(installation: &str, session: &str, fingerprint: &str) -> String 
 }
 
 impl Container {
-    fn new(shared: Arc<Shared>, made: Arc<Made>, session: Option<String>) -> Self {
-        Container {
+    fn new(shared: Arc<Shared>, made: Arc<Made>, session: Option<String>) -> Arc<Self> {
+        let container = Arc::new(Container {
             shared,
             made,
             session,
             name: OnceLock::new(),
             state: tokio::sync::Mutex::new(State::None),
             noted: Mutex::new(None),
+            told: Mutex::default(),
             asked: AtomicBool::new(false),
+            making: Mutex::new(None),
             closed: AtomicBool::new(false),
             closing: Notify::new(),
-        }
+        });
+        let mut live = LIVE.lock();
+        live.retain(|other| other.strong_count() > 0);
+        live.push(Arc::downgrade(&container));
+        container
     }
 
     fn records(&self) -> Result<&Records, BackendError> {
@@ -1117,6 +1243,15 @@ impl Container {
             .run(&arguments, None, timeout)
             .await
             .map_err(|why| unavailable(format!("{why}. Nothing was run.")))
+    }
+
+    /// Waits for a `run` that is still on its way, also one whose caller was dropped.
+    async fn run_answered(&self) {
+        let making = self.making.lock().clone();
+        if let Some(mut making) = making {
+            // (A thread that ended without an answer has nothing more to make.)
+            let _ = making.wait_for(Option::is_some).await;
+        }
     }
 
     /// The container's state in the engine's words; `None` when there is no such container.
@@ -1207,6 +1342,8 @@ impl Container {
             ))
         })?;
         let _ = self.shared.labels.set(facts.selinux);
+        // A start that was cut short may still be asking for this name.
+        self.run_answered().await;
         sweep(&engine, records, &installation).await;
         let was_stopped = matches!(*state, State::Stopped(_));
         if let (Some(session), State::None) = (&self.session, &*state) {
@@ -1250,6 +1387,20 @@ impl Container {
             }
         }
         let user = self.user(&engine, facts).await?;
+        let mounts = &options.mounts;
+        records
+            .keep_folders(name, &missing_folders(mounts), || {
+                let protected = with_protected(mounts).into_iter();
+                protected
+                    .filter(|mount| !mount.writable)
+                    .map(|mount| mount.source)
+                    .collect()
+            })
+            .map_err(|error| {
+                unavailable(format!(
+                    "could not keep the record of the container's folders: {error}. Nothing was run."
+                ))
+            })?;
         let arguments = run_arguments(
             options,
             &Start {
@@ -1264,10 +1415,23 @@ impl Container {
                     && own_user().as_deref() == Some(user.as_str()),
             },
         );
-        self.asked.store(true, Ordering::SeqCst);
-        let made = engine
-            .run(&arguments, None, options.start_timeout)
+        let mut making = {
+            let mut slot = self.making.lock();
+            if self.closed.load(Ordering::SeqCst) {
+                return Err(BackendError::Failed("the sandbox is closed".into()));
+            }
+            self.asked.store(true, Ordering::SeqCst);
+            let making = make(engine.clone(), arguments, options.start_timeout)
+                .map_err(|error| unavailable(format!("{error}. Nothing was run.")))?;
+            *slot = Some(making.clone());
+            making
+        };
+        let made = making
+            .wait_for(Option::is_some)
             .await
+            .ok()
+            .and_then(|answer| answer.clone())
+            .unwrap_or_else(|| Err("the engine's command ended without an answer".into()))
             .map_err(BackendError::Unavailable)?;
         let theirs = !made.ok() && made.stderr.contains("already in use");
         if theirs {
@@ -1304,6 +1468,7 @@ impl Container {
                 .ask(&["rm", "--force", "--volumes", name], ENGINE_ANSWER)
                 .await;
             self.asked.store(false, Ordering::SeqCst);
+            records.give_back(name);
             return Err(self.not_ready(&trouble));
         }
         held.set_made(true);
@@ -1449,6 +1614,19 @@ impl Container {
         // A folder mounted read-only is the application's choice.
         Ok((!self.mounted(folder))
             .then(|| format!("has a working folder '{folder}' its user cannot write")))
+    }
+
+    /// Notes, for the next answer, the protected names of this machine that a call made: `absent` were not there
+    /// before it.
+    fn tell_made(&self, absent: Vec<PathBuf>) {
+        for path in absent {
+            if std::fs::symlink_metadata(&path).is_ok() {
+                self.told.lock().push(format!(
+                    "[warning: the call in the sandbox made '{}' on the user's machine. It is not protected: what programs there read or run from it came from the sandbox.]",
+                    path.display()
+                ));
+            }
+        }
     }
 
     fn mounted(&self, folder: &str) -> bool {
@@ -1651,6 +1829,8 @@ else echo missing; fi"#,
         self.closed.store(true, Ordering::SeqCst);
         self.closing.notify_waiters();
         let mut state = self.state.lock().await;
+        // A container the engine is still making is removed after it is there.
+        self.run_answered().await;
         let held = match std::mem::replace(&mut *state, State::None) {
             State::Running(held) | State::Stopped(held) => Some(held),
             State::None => None,
@@ -1678,6 +1858,9 @@ else echo missing; fi"#,
             )];
         }
         self.asked.store(false, Ordering::SeqCst);
+        if let Ok(records) = self.records() {
+            records.give_back(name);
+        }
         // A session that is loaded again hears that its container is gone.
         if self.session.is_none() {
             if let Some(records) = self.shared.records.get() {
@@ -1698,16 +1881,58 @@ impl Drop for Container {
             return;
         };
         let program = engine.program;
+        let records = self.shared.records.get().cloned();
+        let making = self.making.get_mut().take();
         let _ = std::thread::Builder::new()
             .name("ish-container-rm".into())
-            .spawn(move || {
-                let _ = std::process::Command::new(program)
-                    .args(["rm", "--force", "--volumes", &name])
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .status();
-            });
+            .spawn(move || remove_after(making, &program, &name, records.as_ref()));
+    }
+}
+
+/// Removes the container `name` with `program`, after the engine has answered a `run` that is still on its way, and then
+/// what was made in the workspace for it. Blocks.
+fn remove_after(
+    making: Option<watch::Receiver<Option<RunAnswer>>>,
+    program: &Path,
+    name: &str,
+    records: Option<&Records>,
+) {
+    while making
+        .as_ref()
+        .is_some_and(|making| making.borrow().is_none() && making.has_changed().is_ok())
+    {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let removed = std::process::Command::new(program)
+        .args(["rm", "--force", "--volumes", name])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    if let (true, Some(records)) = (removed.is_ok_and(|done| done.success()), records) {
+        records.give_back(name);
+    }
+}
+
+/// Every container of this process, for one that ends without closing its sandboxes.
+static LIVE: Mutex<Vec<Weak<Container>>> = Mutex::new(Vec::new());
+
+/// For a process that ends at once and closes nothing: removes every container its sandboxes asked an engine for, after
+/// the engine has answered. Blocks. No container is made afterwards.
+pub fn remove_all_now() {
+    let live: Vec<_> = LIVE.lock().iter().filter_map(Weak::upgrade).collect();
+    for container in &live {
+        container.closed.store(true, Ordering::SeqCst);
+    }
+    for container in live {
+        // (Locked first: a `run` on its way out is seen, or sees `closed`.)
+        let making = container.making.lock().clone();
+        if !container.asked.load(Ordering::SeqCst) {
+            continue;
+        }
+        if let (Some(name), Ok(engine)) = (container.name.get(), container.shared.engine()) {
+            remove_after(making, &engine.program, name, container.records().ok());
+        }
     }
 }
 
@@ -1749,6 +1974,27 @@ fn first_of_new_name(records: &Records, session: &str, name: &str) -> bool {
 
 /// Removes the containers of `session`, which is over, but for `name`, whose place removes it itself, and those another
 /// sandbox of the session still uses in some process: they go when that one is closed.
+/// Whether the container `name` says that no call in it has a live process, or does not run at all.
+async fn without_live_calls(engine: &Engine, name: &str) -> bool {
+    let id = short_id();
+    let text = script::live(&id).into_bytes();
+    let arguments = exec_arguments(name);
+    let asked = engine.run(&arguments, Some(text), ENGINE_ANSWER);
+    let Ok(done) = asked.await else {
+        return false;
+    };
+    let output = String::from_utf8_lossy(&done.stdout);
+    match script::answer(&id, &output) {
+        Some(answer) => answer.lines.is_empty(),
+        None => {
+            let said = done.stderr.to_ascii_lowercase();
+            said.contains("is not running")
+                || said.contains("on running containers")
+                || no_such(&done)
+        }
+    }
+}
+
 async fn remove_others(engine: &Engine, records: &Records, session: &str, name: &str) {
     let key = digest(session);
     let mut kept = Vec::new();
@@ -1801,7 +2047,8 @@ async fn sweep(engine: &Engine, records: &Records, installation: &str) {
         let Some(left) = records.left_behind(name, session, now) else {
             continue;
         };
-        if !left.removable {
+        // Unused by ish is not idle: a job its process left behind may still run in it.
+        if !left.removable || (session && !without_live_calls(engine, name).await) {
             continue;
         }
         let remove: Vec<String> = ["rm", "--force", "--volumes", name]
@@ -1810,8 +2057,12 @@ async fn sweep(engine: &Engine, records: &Records, installation: &str) {
         let removed = engine.run(&remove, None, ENGINE_ANSWER).await;
         drop(left);
         // The record of a session's stays, so the session hears that it is gone.
-        if removed.is_ok_and(|done| done.ok()) && !session {
-            records.forget(name);
+        if removed.is_ok_and(|done| done.ok()) {
+            if session {
+                records.give_back(name);
+            } else {
+                records.forget(name);
+            }
         }
     }
     records.sweep(now);
@@ -1819,7 +2070,13 @@ async fn sweep(engine: &Engine, records: &Records, installation: &str) {
 
 #[async_trait]
 impl SandboxBackend for Container {
+    fn notices(&self) -> Vec<String> {
+        std::mem::take(&mut self.told.lock())
+    }
+
     async fn execute(&self, command: BackendCommand) -> Result<BackendOutput, BackendError> {
+        self.ready().await?;
+        let absent = absent_names(&self.made.options.mounts);
         let text = format!(
             "{}{}cd /\n{}",
             script::used(&short_id()),
@@ -1829,7 +2086,9 @@ impl SandboxBackend for Container {
         let make = |name: &str| exec_arguments(name);
         let done = self
             .with_container(make, text.into_bytes(), command.timeout)
-            .await?;
+            .await;
+        self.tell_made(absent);
+        let done = done?;
         // What ish runs ends with 0 and says nothing beside its answer: then this is the engine's own talk.
         let mut output = String::from_utf8_lossy(&done.stdout).into_owned();
         if !done.ok() {
@@ -1846,11 +2105,14 @@ impl SandboxBackend for Container {
         &self,
         files: Vec<Upload>,
     ) -> Result<Vec<Result<(), FileError>>, BackendError> {
+        self.ready().await?;
+        let absent = absent_names(&self.made.options.mounts);
         let mut answers = Vec::with_capacity(files.len());
         for file in files {
-            answers.push(self.upload(file).await?);
+            answers.push(self.upload(file).await);
         }
-        Ok(answers)
+        self.tell_made(absent);
+        answers.into_iter().collect()
     }
 
     async fn download_files(

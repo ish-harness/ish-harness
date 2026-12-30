@@ -20,6 +20,7 @@ public final class ConformanceRunner {
     PrintStream stderr = new PrintStream(new FileOutputStream(FileDescriptor.err), true, StandardCharsets.UTF_8);
     String output;
     try {
+      Host.selfCheck();
       Ctx c = CaseSetup.start();
       if (c.kind.equals("session_entries")) {
         SessionEntries.run(c.testCase, stdout); // it answers run.py on standard output itself

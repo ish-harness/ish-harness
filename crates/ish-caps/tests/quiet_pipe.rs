@@ -2,6 +2,9 @@
 //! and does not ignore the signal has it.
 #![cfg(unix)]
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use std::io::Write;
 use std::process::{Command, Stdio};
 

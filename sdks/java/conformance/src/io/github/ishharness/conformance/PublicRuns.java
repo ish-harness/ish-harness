@@ -135,6 +135,10 @@ final class PublicRuns {
         List<Tool> tools = new ArrayList<>();
         member.getValue().forEach(tool -> tools.add(toolOf(tool)));
         agent = agent.withTools(tools);
+      } else if (member.getKey().equals("subagent_definitions")) {
+        List<SubagentDefinition> definitions = new ArrayList<>();
+        member.getValue().forEach(item -> definitions.add(Host.typed(SubagentDefinition.class, item)));
+        agent = agent.withSubagentDefinitions(definitions);
       } else if (member.getKey().equals("mcp_clients")) {
         agent = agent.withMcpClients(clients);
       } else {
@@ -181,9 +185,19 @@ final class PublicRuns {
     ObjectNode out = Host.F.objectNode();
     try (AgentSession session = agent.startSession()) {
       ArrayNode contents = out.putArray("contents");
+      ArrayNode kinds = out.putArray("kinds");
+      ArrayNode typed = out.putArray("typed");
       for (JsonNode prompt : prompts) {
         try (AgentStream stream = session.prompt(prompt.asText())) {
-          stream.forEach(event -> { });
+          for (StreamEvent event : stream) {
+            String kind = event.getEventType();
+            JsonNode payload = Host.toJson(event.getData());
+            if (kind.equals("subagent")) typed.add(Host.toJson(Host.typed(SubagentEnded.class, payload)));
+            if (kind.equals("compaction")) {
+              typed.add(Host.F.objectNode().put("archive_id", Host.typed(CompactionEnded.class, payload).getArchiveId()));
+            }
+            if (kinds.isEmpty() || !kinds.get(kinds.size() - 1).asText().equals(kind)) kinds.add(kind);
+          }
           contents.add(stream.result().getContent());
         }
       }
@@ -198,7 +212,9 @@ final class PublicRuns {
         ((ObjectNode) step).remove("timestamp");
       }
       out.put("timed", timed);
-      out.set("trajectory", trajectory);
+      // the session's id is its own in every run
+      out.set("trajectory", Host.MAPPER.readTree(
+          Host.MAPPER.writeValueAsString(trajectory).replace(trajectory.path("session_id").asText(), "$session")));
     }
     return out;
   }

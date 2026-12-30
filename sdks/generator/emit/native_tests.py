@@ -378,7 +378,7 @@ func TestTheLookupOutcomeIsTheSameInEverySDK(t *testing.T) {{
 				}}
 				refused, ok := core.LoaderHostError(failure).(*isherrors.NativeLibraryError)
 				var root *isherrors.Error
-				if !ok || !errors.As(refused, &root) || codeOf(refused.Code()) != "library_not_found" || refused.Message() != strings.ReplaceAll(message, "{{path}}", text) || len(root.Details) != 1 || root.Details["path"] != text {{
+				if !ok || !errors.As(refused, &root) || codeOf(refused.Code()) != "library_not_found" || refused.Message() != strings.ReplaceAll(message, "{{path}}", text) || len(sent(root.RawDetails())) != 1 || sent(root.RawDetails())["path"] != text {{
 					t.Fatalf("Locate(%q) refused with %v", configured, refused)
 				}}
 			case "nul_byte":
@@ -393,7 +393,7 @@ func TestTheLookupOutcomeIsTheSameInEverySDK(t *testing.T) {{
 				if failure != nil {{
 					refused, ok := core.LoaderHostError(failure).(*isherrors.NativeLibraryError)
 					var root *isherrors.Error
-					if !ok || !errors.As(refused, &root) || codeOf(refused.Code()) != "library_not_found" || !slices.ContainsFunc(files, func(name string) bool {{ return root.Details["path"] == name }}) {{
+					if !ok || !errors.As(refused, &root) || codeOf(refused.Code()) != "library_not_found" || !slices.ContainsFunc(files, func(name string) bool {{ return sent(root.RawDetails())["path"] == name }}) {{
 						t.Fatalf("Locate(%q) refused with %v, want the bundled copy or library_not_found naming a platform file name", configured, failure)
 					}}
 				}} else if !filepath.IsAbs(path) || !slices.Contains(files, filepath.Base(path)) {{
@@ -506,7 +506,7 @@ func TestALibraryThatCannotAnswerFailsTheAbiCheckAndIsNeverAskedToWordIt(t *test
 	}}
 	for _, c := range cases {{
 		t.Run(c.code, func(t *testing.T) {{
-			command := exec.Command(os.Args[0], "-test.run=^TestTheSilentLibraryProbe$", "-test.v")
+			command := exec.Command(os.Args[0], "-test.run=^TestTheSilentLibraryProbe$", "-test.v", "-test.timeout=1m") // a child that waits forever fails with its goroutines
 			command.Env = append(os.Environ(), native.Env+"="+silentLibrary(t, c.normalized), "ISH_SILENT_LIBRARY_PROBE=1")
 			output, _ := command.CombinedOutput()
 			if want := "PROBE " + c.code + " " + c.message + "\\n"; !strings.Contains(string(output), want) {{
@@ -1212,7 +1212,7 @@ public static class GeneratedLibraryLookupTests
             catch (IshException refused)
             {{
                 Check.That(refused.Code == "library_not_found", "code " + refused.Code);
-                Check.That(refused.Details.Count == 1 && refused.Details["path"].GetString() == text, "details of " + text);
+                Check.That(refused.RawDetails.Count == 1 && refused.RawDetails["path"].GetString() == text, "details of " + text);
                 Check.That(refused.Message == Message.Replace("{{path}}", text), "message " + refused.Message);
                 return;
             }}
@@ -1241,7 +1241,7 @@ public static class GeneratedLibraryLookupTests
             }}
             catch (IshException refused)
             {{
-                Check.That(refused.Code == "library_not_found" && Files.Contains(refused.Details["path"].GetString()), "Locate refused with " + refused.Code);
+                Check.That(refused.Code == "library_not_found" && Files.Contains(refused.RawDetails["path"].GetString()), "Locate refused with " + refused.Code);
                 return;
             }}
             Check.That(Path.IsPathFullyQualified(found) && Files.Contains(Path.GetFileName(found)), "Locate answered no absolute path of a platform file: " + found);
@@ -1280,7 +1280,7 @@ public static class GeneratedLibraryLookupTests
             var own = Check.Throws<Exception>(() => System.Runtime.InteropServices.NativeLibrary.Load(file), "the system loader").Message.TrimEnd().Split('\\n')[^1];
             var refused = Check.Throws<IshException>(() => Library.Open(file), "a file that is not a library");
             Check.Equal("library_load_failed", refused.Code, "code");
-            Check.Equal(file, refused.Details["path"].GetString(), "details.path");
+            Check.Equal(file, refused.RawDetails["path"].GetString(), "details.path");
             Check.That(own.Trim() != "" && refused.InnerException is { } cause && cause.Message.Contains(own), $"the cause holds the loader's text {own}: {refused.InnerException}");
         }
         finally

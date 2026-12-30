@@ -2,6 +2,9 @@
 //! what ish asks of an engine, that the tools work through it as they do in a folder of this machine, and that a call
 //! fails when the engine does. Whether a real engine keeps a container closed is not shown here.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_caps::backend::{
     ContainerOptions, ContainerPlaces, EngineKind, Sandbox, SeparateSandbox, SeparateSettings,
     SANDBOX_UNAVAILABLE,
@@ -23,6 +26,14 @@ fn install(from: impl AsRef<std::path::Path>, to: impl AsRef<std::path::Path>) {
     std::fs::copy(from, to).unwrap();
 }
 
+#[tokio::test]
+async fn a_timeout_past_the_longest_is_the_longest() {
+    let e = Engine::new();
+    let sandbox = e.sandbox(|_| {});
+    let ran = sandbox.execute("echo hi", Some(1e300)).await.unwrap();
+    assert_eq!(ran, ("hi\n".to_string(), Some(0)));
+}
+
 struct Engine {
     home: tempfile::TempDir,
     program: PathBuf,
@@ -39,6 +50,17 @@ impl Engine {
         });
         install(built, &program);
         Engine { home, program }
+    }
+
+    /// The processes still running "in" a container.
+    #[cfg(unix)]
+    fn left(&self) -> String {
+        let done = std::process::Command::new(&self.program)
+            .arg("left")
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{done:?}");
+        String::from_utf8(done.stdout).unwrap()
     }
 
     fn set(&self, file: &str, text: &str) {
@@ -177,6 +199,7 @@ mod inside {
     use ish_caps::file_tools::EditSpec;
     use ish_caps::jobs::with_job_owner;
     use ish_caps::{LocalSandbox, ToolSelection};
+    use ish_data_plane::events::SandboxLimit;
     use ish_data_plane::tool_backend::{ToolBackend, ToolCallContext, ToolCallError};
     use serde_json::json;
     use std::time::{Duration, Instant};
@@ -314,6 +337,134 @@ mod inside {
         );
         sandbox.close().await;
         assert!(project.path().join("a.txt").exists());
+    }
+
+    /// A sandbox whose one writable mount is `project`, at `/project`.
+    fn on_project(engine: &Engine, project: &Path) -> SeparateSandbox {
+        engine.sandbox(|o| {
+            o.mounts = vec![Mount {
+                source: project.into(),
+                target: "/project".into(),
+                writable: true,
+            }];
+            o.working_dir = "/project".into();
+        })
+    }
+
+    fn read_only_targets(engine: &Engine) -> Vec<String> {
+        let calls = engine.calls();
+        let run = calls.iter().rev().find(|call| call[0] == "run").unwrap();
+        let mounts = run.iter().filter(|a| a.starts_with("type=bind"));
+        mounts
+            .filter(|mount| mount.ends_with(",readonly"))
+            .map(|mount| {
+                let target = mount.split(",target=").nth(1).unwrap();
+                target.trim_end_matches(",readonly").to_string()
+            })
+            .collect()
+    }
+
+    /// `.ish` and the hooks of a repository that are not there are made, so that they can be read-only, and go with
+    /// the last container that has them, unless something was put in them.
+    #[tokio::test]
+    async fn protected_folders_that_are_not_there_are_made_and_go_with_the_last_container() {
+        let engine = Engine::new();
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        std::fs::create_dir_all(project.join(".git")).unwrap();
+        std::fs::write(project.join(".git/config"), "").unwrap();
+        let first = on_project(&engine, &project);
+        let second = on_project(&engine, &project);
+        first.tool_bash("true", None, None).await.unwrap();
+        assert_eq!(
+            read_only_targets(&engine),
+            [
+                "/project/.ish",
+                "/project/.git/config",
+                "/project/.git/hooks"
+            ]
+        );
+        second.tool_bash("true", None, None).await.unwrap();
+        assert_eq!(read_only_targets(&engine).len(), 3);
+        let note = first.prompt_note();
+        assert!(!note.contains("not kept read-only"), "{note}");
+        first.close().await;
+        assert!(project.join(".ish").is_dir(), "the other container has it");
+        assert!(project.join(".git/hooks").is_dir());
+        std::fs::write(project.join(".git/hooks/pre-commit"), "mine").unwrap();
+        second.close().await;
+        assert!(!project.join(".ish").exists());
+        assert!(
+            project.join(".git/hooks/pre-commit").exists(),
+            "not empty now"
+        );
+    }
+
+    /// Without a repository there is nothing to keep its hooks in: the limit and the note say so, and a call that
+    /// makes a protected name is told of.
+    #[tokio::test]
+    async fn a_repository_a_command_makes_is_said_to_be_unprotected_and_told_of() {
+        let engine = Engine::new();
+        let project = tempfile::tempdir().unwrap();
+        let sandbox = on_project(&engine, project.path());
+        // The limits name both for any writable folder; the note says which holds here and why.
+        assert!(sandbox
+            .confinement(None)
+            .limits
+            .contains(&SandboxLimit::GitConfigWritable));
+        let note = sandbox.prompt_note();
+        assert!(note.contains("no git repository"), "{note}");
+        let quiet = sandbox
+            .tool_bash("echo hi > a.txt", None, None)
+            .await
+            .unwrap();
+        assert!(!quiet.contains("[warning"), "{quiet}");
+        assert_eq!(read_only_targets(&engine), ["/project/.ish"]);
+        let made = sandbox
+            .tool_bash(
+                "mkdir -p .git/hooks && : > .git/hooks/pre-commit",
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        let hooks = project.path().canonicalize().unwrap().join(".git/hooks");
+        let named = format!("made '{}' on the user's machine", hooks.display());
+        assert!(made.contains(&named), "{made}");
+        let again = sandbox.tool_bash("true", None, None).await.unwrap();
+        assert!(!again.contains("[warning"), "{again}");
+        // What a file tool's call made is told of with the next answer.
+        sandbox.tool_write(".git/config", "x").await.unwrap();
+        let next = sandbox.tool_bash("true", None, None).await.unwrap();
+        assert!(
+            next.contains(".git/config' on the user's machine"),
+            "{next}"
+        );
+        sandbox.close().await;
+        assert!(!project.path().join(".ish").exists());
+    }
+
+    /// A protected name that is a link is not mounted, since a command can put another thing in its place: it is a
+    /// limit of the sandbox.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_protected_name_that_is_a_link_is_said_to_be_open() {
+        let engine = Engine::new();
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        std::fs::create_dir_all(project.join(".git/hooks")).unwrap();
+        std::fs::write(dir.path().join("elsewhere"), "").unwrap();
+        std::os::unix::fs::symlink(dir.path().join("elsewhere"), project.join(".git/config"))
+            .unwrap();
+        std::os::unix::fs::symlink(dir.path(), project.join(".ish")).unwrap();
+        let sandbox = on_project(&engine, &project);
+        let note = sandbox.prompt_note();
+        assert!(note.contains("no git repository"), "{note}");
+        assert!(note.contains("`.ish` is not kept read-only"), "{note}");
+        sandbox.tool_bash("true", None, None).await.unwrap();
+        assert_eq!(read_only_targets(&engine), ["/project/.git/hooks"]);
+        sandbox.close().await;
+        assert!(project.join(".ish").is_symlink(), "a link is left alone");
     }
 
     /// With `mount_workspace` a session works in its folders of the machine, under their own names, and in no others.
@@ -494,16 +645,46 @@ mod inside {
             "ended\n"
         );
 
-        let work = sandbox.tool_bash("rm pid; echo $$ >pid; sleep 60", None, None);
-        assert!(tokio::time::timeout(Duration::from_secs(2), work)
-            .await
-            .is_err());
-        tokio::time::sleep(Duration::from_secs(3)).await;
-        assert_eq!(
-            sandbox.tool_bash(alive, None, None).await.unwrap(),
-            "ended\n"
-        );
+        let work = sandbox.tool_bash("echo $$ >new && mv new running; sleep 60", None, None);
+        // Cancelled (dropped) only once the command says that it runs.
+        let runs = async {
+            let asked = "test -s running && echo yes || echo no";
+            while sandbox.tool_bash(asked, None, None).await.unwrap() != "yes\n" {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        tokio::select! {
+            ended = work => panic!("the command ended by itself: {ended:?}"),
+            seen = tokio::time::timeout(Duration::from_secs(30), runs) => seen.expect("the command never ran"),
+        }
+        let alive = "kill -0 $(cat running) 2>/dev/null && echo alive || echo ended";
+        let cancelled = Instant::now();
+        while sandbox.tool_bash(alive, None, None).await.unwrap() != "ended\n" {
+            assert!(cancelled.elapsed() < Duration::from_secs(30), "it goes on");
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
         assert_eq!(engine.count("restart"), 0);
+        sandbox.close().await;
+    }
+
+    /// A file larger than one answer of a container may be is searched like any other, alone or in a folder.
+    #[tokio::test]
+    async fn grep_searches_a_file_larger_than_one_download() {
+        let engine = Engine::new();
+        let sandbox = engine.sandbox(|_| {});
+        // 700,000 lines of 100 bytes (70 MB, over the 64 MiB brought out at once), then the one that matches.
+        sandbox
+            .tool_bash(
+                "mkdir logs && yes \"$(printf '%099d' 7)\" | head -n 700000 >logs/big && echo needle >>logs/big",
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        for path in ["logs/big", "logs"] {
+            let found = sandbox.tool_grep("needle", path, true).await.unwrap();
+            assert_eq!(found, "logs/big:700001: needle", "{path}");
+        }
         sandbox.close().await;
     }
 
@@ -569,6 +750,24 @@ case $s in ''|Z*) echo ended;; *) echo alive;; esac"#;
         sandbox.close().await;
     }
 
+    /// The engine makes a container it was asked for also when nobody waits for its answer any more.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_close_while_the_container_is_made_leaves_none_behind() {
+        let engine = Engine::new();
+        let sandbox = engine.sandbox(|_| {});
+        engine.set("slow-run", "700");
+        let close = async {
+            until("it is asked for", || engine.count("run") == 1).await;
+            assert_eq!(sandbox.close().await, Vec::<String>::new());
+        };
+        let call = owned("s", sandbox.tool_bash("echo in", None, None));
+        let (read, ()) = tokio::join!(call, close);
+        assert!(read.is_err(), "{read:?}");
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert_eq!(engine.containers(), Vec::<String>::new());
+    }
+
     /// A start that is cut short before the container was made ready: the next use makes it ready first.
     #[tokio::test]
     async fn a_start_that_was_cut_short_is_finished_by_the_next_use() {
@@ -589,6 +788,46 @@ case $s in ''|Z*) echo ended;; *) echo alive;; esac"#;
         assert_eq!(ask().await.unwrap(), "in\n");
         assert_eq!((engine.count("run"), engine.count("rm")), (1, 0));
         sandbox.close().await;
+    }
+
+    /// A call dropped while the engine is still making the container: the engine goes on with it, and the close removes
+    /// what it made.
+    #[tokio::test]
+    async fn a_call_dropped_while_the_container_is_made_leaves_none() {
+        let engine = Engine::new();
+        let sandbox = engine.sandbox(|_| {});
+        engine.set("slow-run", "1000");
+        tokio::select! {
+            _ = owned("s", sandbox.tool_bash("echo in", None, None)) => panic!("not cut short"),
+            () = until("it is asked for", || engine.count("run") == 1) => {}
+        }
+        sandbox.close().await;
+        assert_eq!(engine.count("run-answered"), 1);
+        assert_eq!(engine.containers(), Vec::<String>::new());
+        let calls = engine.calls();
+        let at = |name: &str| calls.iter().position(|call| call[0] == name);
+        assert!(at("run-answered") < at("rm"), "{calls:?}");
+    }
+
+    /// The same when the runtime of the call goes and the sandbox is dropped without its close.
+    #[test]
+    fn a_sandbox_dropped_with_its_runtime_while_its_container_is_made_leaves_none() {
+        let engine = Engine::new();
+        let sandbox = engine.sandbox(|_| {});
+        engine.set("slow-run", "1000");
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let call = sandbox.clone();
+        runtime.spawn(async move { call.tool_bash("echo in", None, None).await });
+        runtime.block_on(until("it is asked for", || engine.count("run") == 1));
+        drop(runtime);
+        drop(sandbox);
+        tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(until("it is removed", || {
+                engine.count("run-answered") == 1
+                    && engine.count("rm") == 1
+                    && engine.containers().is_empty()
+            }));
     }
 
     /// The user of an image may make no folder at its top: the engine puts the working folder there, once, for that user,
@@ -702,7 +941,9 @@ case $s in ''|Z*) echo ended;; *) echo alive;; esac"#;
         assert!(std::fs::read_to_string(&run)
             .unwrap()
             .starts_with("two\nmore\n"));
+        assert!(!engine.left().is_empty(), "the loop runs until the close");
         sandbox.close().await;
+        assert_eq!(engine.left(), "", "the loop outlived its container");
     }
 
     #[tokio::test]
@@ -738,6 +979,36 @@ case $s in ''|Z*) echo ended;; *) echo alive;; esac"#;
         assert_eq!(engine.count("run"), 1);
         assert_eq!(engine.count("start"), 1);
         sandbox.close().await;
+    }
+
+    /// A background job outlives the process that started it: the container it runs in is not idle while it does.
+    #[tokio::test]
+    async fn a_left_container_with_a_live_job_is_not_removed() {
+        let engine = Engine::new();
+        // Another path of the engine for each: what a process does once with an engine happens again.
+        let process = |number: u32| {
+            let program = engine.home.path().join(format!("docker{number}"));
+            install(&engine.program, &program);
+            engine.sandbox_of(program, |o| o.idle_timeout = Duration::from_secs(1))
+        };
+        let first = process(1);
+        let job = "sleep 8 >/dev/null 2>&1 &";
+        owned("s", first.tool_bash(job, None, None)).await.unwrap();
+        let left = engine.containers();
+        drop(first);
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        owned("t", process(2).tool_bash("true", None, None))
+            .await
+            .unwrap();
+        assert!(
+            engine.containers().contains(&left[0]),
+            "removed with its job"
+        );
+        tokio::time::sleep(Duration::from_secs(7)).await;
+        owned("u", process(3).tool_bash("true", None, None))
+            .await
+            .unwrap();
+        assert!(!engine.containers().contains(&left[0]), "idle, and kept");
     }
 
     #[tokio::test]
@@ -1071,7 +1342,7 @@ case $s in ''|Z*) echo ended;; *) echo alive;; esac"#;
         let steps = [
             (
                 "bash",
-                json!({"command": "mkdir -p src/deep .git/x node_modules/m; printf 'fn a() {}\\nfn B() {}\\n' > src/a.rs; printf 'x\\0y fn\\n' > src/bin; printf 'fn deep\\n' > src/deep/b.rs; echo 'fn git' > .git/x/c; echo 'fn dep' > node_modules/m/i.js; echo hidden fn > .hidden; ln -s a.rs src/link; : > 'src/with space'"}),
+                json!({"command": "mkdir -p src/deep .git/x node_modules/m; printf 'fn a() {}\\nfn B() {}\\n' > src/a.rs; printf 'x\\0y fn\\n' > src/bin; printf 'fn deep\\n' > src/deep/b.rs; echo 'fn git' > .git/x/c; echo 'fn dep' > node_modules/m/i.js; echo hidden fn > .hidden; ln -s a.rs src/link; mkdir ln; ln -s ../src/deep ln/dl; ln -s dl ln/dl2; ln -s /etc ln/out; : > 'src/with space'"}),
             ),
             ("ls", json!({})),
             ("ls", json!({"path": "src"})),
@@ -1084,6 +1355,11 @@ case $s in ''|Z*) echo ended;; *) echo alive;; esac"#;
             ("grep", json!({"pattern": "fn"})),
             ("grep", json!({"pattern": "fn b", "path": "src"})),
             ("grep", json!({"pattern": "fn", "path": "src/a.rs"})),
+            // A link the call names: to a file, to a folder, to a link, and out of the folder.
+            ("grep", json!({"pattern": "fn", "path": "src/link"})),
+            ("grep", json!({"pattern": "fn", "path": "ln/dl"})),
+            ("grep", json!({"pattern": "fn", "path": "ln/dl2"})),
+            ("grep", json!({"pattern": "fn", "path": "ln/out"})),
             ("grep", json!({"pattern": "fn", "path": "node_modules"})),
             ("grep", json!({"pattern": "("})),
             ("grep", json!({"pattern": "fn", "path": "nowhere"})),

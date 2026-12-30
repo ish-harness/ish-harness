@@ -68,6 +68,13 @@ func sessionEntries(testCase map[string]any) (closeErr error) {
 		}
 		agent.SecretMasker = masker
 	}
+	for _, raw := range asSlice(testCase["subagent_definitions"]) {
+		child, err := viaJSON[types.SubagentDefinition](raw)
+		if err != nil {
+			return err
+		}
+		agent.SubagentDefinitions = append(agent.SubagentDefinitions, child)
+	}
 	if given := asSlice(testCase["skills"]); len(given) > 0 {
 		skills, err := ish.NewSkills()
 		if err != nil {
@@ -85,9 +92,9 @@ func sessionEntries(testCase map[string]any) (closeErr error) {
 	}
 	switch asString(testCase["entry"]) {
 	case "acp":
-		return agent.ServeAcpWith(types.SessionServeAcpRequest{SettingsFiles: testCase["settings_files"] == true})
+		return agent.ServeAcpWith(types.SessionServeAcpRequest{SettingsFiles: testCase["settings_files"] == true, AuthEnvNames: entryNames(testCase["auth_env_names"])})
 	case "http":
-		server, err := agent.ServeHttpWith(types.SessionHttpServerOptions{AllowSessionCwd: new(true), AllowStdioMcpServers: new(true), AuthToken: "conformance"})
+		server, err := agent.ServeHttpWith(types.SessionHttpServerOptions{AllowSessionCwd: new(true), AllowStdioMcpServers: new(true), AuthToken: new("conformance")})
 		if err != nil {
 			return err
 		}
@@ -102,7 +109,7 @@ func sessionEntries(testCase map[string]any) (closeErr error) {
 		_, err = io.Copy(io.Discard, os.Stdin)
 		return err
 	}
-	calls := &sessionCalls{agent: agent}
+	calls := &sessionCalls{agent: agent, asynchronous: len(asSlice(testCase["tools"])) > 0}
 	lines := bufio.NewScanner(os.Stdin)
 	for lines.Scan() {
 		var call map[string]any
@@ -139,13 +146,17 @@ type sessionCalls struct {
 	session *ish.AgentSession
 	events  *ish.SessionEventStream
 	turn    *ish.AgentStream
+	// An agent with functions of its own calls the handle's controls in their async forms.
+	asynchronous bool
 }
 
 func (c *sessionCalls) run(call map[string]any) (any, error) {
 	text := func(member string) string { return asString(call[member]) }
 	switch text("do") {
+	case "cancel", "answer_permission", "set_mode", "set_config", "config", "jobs", "end_job", "rules", "delete_rule":
+		return c.control(call)
 	case "start":
-		options := types.AgentSessionOptions{Cwd: text("cwd")}
+		options := types.AgentSessionOptions{Cwd: new(text("cwd"))}
 		if interactive, ok := call["interactive"].(bool); ok {
 			options.Interactive = interactive
 		}
@@ -160,10 +171,133 @@ func (c *sessionCalls) run(call map[string]any) (any, error) {
 				options.AdditionalFolders = append(options.AdditionalFolders, asString(folder))
 			}
 		}
+		if given, ok := call["mcp_servers"]; ok {
+			servers, err := mcpServers(given)
+			if err != nil {
+				return nil, err
+			}
+			options.McpServers = servers
+		}
 		return c.opened(c.agent.StartSessionWith(options))
+	case "enqueue_parts":
+		parts, err := promptParts(call["parts"])
+		if err != nil {
+			return nil, err
+		}
+		id := text("message_id")
+		return c.session.EnqueueWith(parts, types.SessionEnqueueRequest{MessageID: &id})
+	case "resend_queued":
+		queue, err := c.session.Queue()
+		if err != nil {
+			return nil, err
+		}
+		read := queue.Messages[0].Parts
+		edited := append([]types.PromptPart{}, read...)
+		words := text("text")
+		edited[0].Text = &words
+		updated, err := c.session.UpdateQueuedWith(text("message_id"), types.SessionUpdateQueuedRequest{Parts: edited})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"queued": a_json(read), "updated": a_json(updated.Parts)}, nil
+	case "resend_restored":
+		list, err := c.session.Checkpoints()
+		if err != nil {
+			return nil, err
+		}
+		restored, err := c.session.RestoreCheckpoint(list.Checkpoints[0].CheckpointID, types.RestoreScope("conversation"))
+		if err != nil {
+			return nil, err
+		}
+		prompt := restored.Conversation.Prompt
+		turn, err := c.session.PromptParts(prompt)
+		if err != nil {
+			return nil, err
+		}
+		var started any
+		for {
+			event, err := turn.Next()
+			if err == io.EOF || (err == nil && event == nil) {
+				break
+			}
+			if err != nil {
+				return nil, err
+			}
+			if event.EventType == "turn_start" {
+				payload, err := json.Marshal(event.Data)
+				if err != nil {
+					return nil, err
+				}
+				var read types.TurnStart
+				if err := json.Unmarshal(payload, &read); err != nil {
+					return nil, err
+				}
+				started = a_json(read.Prompt)
+			}
+		}
+		return map[string]any{"restored": a_json(prompt), "started": started}, nil
+	case "update_parts":
+		parts, err := promptParts(call["parts"])
+		if err != nil {
+			return nil, err
+		}
+		return c.session.UpdateQueuedWith(text("message_id"), types.SessionUpdateQueuedRequest{Parts: parts})
+	case "prompt_parts":
+		parts, err := promptParts(call["parts"])
+		if err != nil {
+			return nil, err
+		}
+		_, err = c.session.PromptParts(parts)
+		return nil, err
+	case "typed_prompts":
+		session, err := c.agent.LoadSession(text("session_id"))
+		if err != nil {
+			return nil, err
+		}
+		events, err := session.EventsWith(types.SessionEventsRequest{AfterSequence: new(0)})
+		if err != nil {
+			return nil, err
+		}
+		read := func(data any) (any, error) {
+			payload, err := json.Marshal(data)
+			if err != nil {
+				return nil, err
+			}
+			var turn types.TurnStart
+			if err := json.Unmarshal(payload, &turn); err != nil {
+				return nil, err
+			}
+			return a_json(turn.Prompt), nil
+		}
+		for {
+			event, err := events.Next()
+			if err != nil {
+				return nil, err
+			}
+			if event.Kind != "turn_start" {
+				continue
+			}
+			stored, err := read(event.Payload)
+			if err != nil {
+				return nil, err
+			}
+			later, err := read(call["later"])
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"stored": stored, "later": later}, session.Close()
+		}
 	case "load":
 		after, _ := call["after_sequence"].(float64)
-		session, err := c.agent.LoadSession(text("session_id"))
+		var request types.SessionLoadRequest
+		if given, ok := call["mcp_servers"]; ok {
+			servers, err := mcpServers(given)
+			if err != nil {
+				return nil, err
+			}
+			request.McpServers = servers
+		}
+		session, err := c.agent.LoadSessionWith(text("session_id"), request)
 		return c.openedAfter(session, int(after), err)
 	case "event":
 		return c.events.Next()
@@ -173,40 +307,40 @@ func (c *sessionCalls) run(call map[string]any) (any, error) {
 		return nil, err
 	case "turn_event":
 		return c.turn.Next()
-	case "cancel":
-		return nil, c.session.Cancel()
-	case "answer_permission":
-		return nil, c.session.AnswerPermission(text("request_id"), types.PermissionOptionId(text("option_id")))
-	case "set_mode":
-		return c.session.SetMode(types.SessionMode(text("mode")))
-	case "set_config":
-		return c.session.SetConfig(text("key"), text("value"))
 	case "answer_question":
-		items, _ := call["selected"].([]any)
-		selected := make([]string, len(items))
-		for i, item := range items {
-			selected[i] = asString(item)
+		var answer types.SessionAnswerQuestionRequest
+		if items, ok := call["selected"].([]any); ok {
+			for _, item := range items {
+				answer.Selected = append(answer.Selected, asString(item))
+			}
 		}
-		return c.session.AnswerQuestionWith(text("request_id"), types.SessionAnswerQuestionRequest{Selected: selected})
+		if words, ok := call["text"].(string); ok {
+			answer.Text = words
+		}
+		return c.session.AnswerQuestionWith(text("request_id"), answer)
 	case "answer_plan":
-		mode := types.ApprovedPlanMode(text("mode"))
-		return c.session.AnswerPlanWith(text("request_id"), types.PlanDecision(text("decision")), types.SessionAnswerPlanRequest{Mode: &mode})
+		var answer types.SessionAnswerPlanRequest
+		if given, ok := call["mode"].(string); ok {
+			mode := types.ApprovedPlanMode(given)
+			answer.Mode = &mode
+		}
+		if words, ok := call["text"].(string); ok {
+			answer.Text = words
+		}
+		return c.session.AnswerPlanWith(text("request_id"), types.PlanDecision(text("decision")), answer)
 	case "restore_checkpoint":
 		return c.session.RestoreCheckpoint(text("checkpoint_id"), types.RestoreScope(text("restore")))
 	case "clear_checkpoint_files":
 		return c.session.ClearCheckpointFiles()
 	case "enqueue":
 		delivery, id := types.MessageDelivery(text("delivery")), text("message_id")
-		parts := []types.ContentPart{types.TextPart{Type: "text", Text: text("text")}}
+		words := text("text")
+		parts := []types.PromptPart{{Type: "text", Text: &words}}
 		return c.session.EnqueueWith(parts, types.SessionEnqueueRequest{Delivery: &delivery, MessageID: &id})
 	case "add_folder":
 		return c.session.RegisterFolder(text("path"))
 	case "set_trust":
 		return c.session.SetTrust(text("path"), types.TrustDecision(text("decision")), text("content_hash"))
-	case "jobs":
-		return c.session.Jobs()
-	case "end_job":
-		return c.session.EndJob(text("job_id"))
 	case "fork":
 		source := c.session
 		var at types.SessionForkRequest
@@ -221,7 +355,7 @@ func (c *sessionCalls) run(call map[string]any) (any, error) {
 	case "set_title":
 		return c.session.SetTitle(text("title"))
 	case "compact":
-		return c.session.CompactWith(types.SessionCompactRequest{Instructions: text("instructions")})
+		return c.session.CompactWith(types.SessionCompactRequest{Instructions: new(text("instructions"))})
 	case "job_output":
 		return c.session.JobOutput(text("job_id"))
 	case "history":
@@ -241,6 +375,82 @@ func (c *sessionCalls) run(call map[string]any) (any, error) {
 	return nil, fmt.Errorf("unknown call %v", call)
 }
 
+// A control of the handle, in its sync or its async form.
+func (c *sessionCalls) control(call map[string]any) (any, error) {
+	text := func(member string) string { return asString(call[member]) }
+	s, later := c.session, c.asynchronous
+	switch text("do") {
+	case "cancel":
+		if later {
+			_, err := s.CancelAsync().Wait()
+			return nil, err
+		}
+		return nil, s.Cancel()
+	case "answer_permission":
+		option := types.PermissionOptionId(text("option_id"))
+		if later {
+			_, err := s.AnswerPermissionAsync(text("request_id"), option).Wait()
+			return nil, err
+		}
+		return nil, s.AnswerPermission(text("request_id"), option)
+	case "set_mode":
+		if later {
+			return s.SetModeAsync(types.SessionMode(text("mode"))).Wait()
+		}
+		return s.SetMode(types.SessionMode(text("mode")))
+	case "set_config":
+		if later {
+			return s.SetConfigAsync(text("key"), text("value")).Wait()
+		}
+		return s.SetConfig(text("key"), text("value"))
+	case "config":
+		if later {
+			return s.ConfigAsync().Wait()
+		}
+		return s.Config()
+	case "rules":
+		if later {
+			return s.RulesAsync().Wait()
+		}
+		return s.Rules()
+	case "delete_rule":
+		if later {
+			_, err := s.DeleteRuleAsync(text("rule_id")).Wait()
+			return nil, err
+		}
+		return nil, s.DeleteRule(text("rule_id"))
+	case "jobs":
+		if later {
+			return s.JobsAsync().Wait()
+		}
+		return s.Jobs()
+	}
+	if later {
+		return s.EndJobAsync(text("job_id")).Wait()
+	}
+	return s.EndJob(text("job_id"))
+}
+
+// The MCP servers as the SDK's type; an empty list stays a list.
+func mcpServers(given any) ([]types.McpServerSpec, error) {
+	payload, err := json.Marshal(given)
+	if err != nil {
+		return nil, err
+	}
+	var servers []types.McpServerSpec
+	return servers, json.Unmarshal(payload, &servers)
+}
+
+// The parts as the SDK's type.
+func promptParts(given any) ([]types.PromptPart, error) {
+	payload, err := json.Marshal(given)
+	if err != nil {
+		return nil, err
+	}
+	var parts []types.PromptPart
+	return parts, json.Unmarshal(payload, &parts)
+}
+
 func (c *sessionCalls) opened(session *ish.AgentSession, err error) (any, error) {
 	return c.openedAfter(session, 0, err)
 }
@@ -255,4 +465,12 @@ func (c *sessionCalls) openedAfter(session *ish.AgentSession, after int, err err
 	}
 	c.session, c.events = session, events
 	return session.ID()
+}
+
+func entryNames(given any) (names []string) {
+	items, _ := given.([]any)
+	for _, item := range items {
+		names = append(names, asString(item))
+	}
+	return names
 }

@@ -59,6 +59,10 @@ impl Script {
     fn histories(&self) -> Vec<String> {
         self.seen.lock().iter().map(|s| s.history.clone()).collect()
     }
+
+    fn tool_lists(&self) -> Vec<Vec<String>> {
+        self.seen.lock().iter().map(|s| s.tools.clone()).collect()
+    }
 }
 
 #[async_trait]
@@ -142,6 +146,8 @@ struct Factory {
     secrets: Mutex<Vec<(Option<Value>, String)>>,
     /// More tools of every turn.
     more: Mutex<Vec<Arc<dyn ToolBackend>>>,
+    /// The system prompt of each turn says who it was built for.
+    name_sender: std::sync::atomic::AtomicBool,
 }
 
 struct Stop(Step);
@@ -181,6 +187,18 @@ impl ToolBackend for LetGo {
     }
 }
 
+impl Factory {
+    fn system_prompt(&self, origin: Option<&Value>) -> String {
+        let who = origin.and_then(|origin| origin["who"].as_str());
+        match who {
+            Some(who) if self.name_sender.load(std::sync::atomic::Ordering::SeqCst) => {
+                format!("You are here, sent by {who}.")
+            }
+            _ => "You are here.".into(),
+        }
+    }
+}
+
 impl SessionFactory for Factory {
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
         self.built.lock().push(build.mode.as_str());
@@ -206,11 +224,19 @@ impl SessionFactory for Factory {
             tools.push(Arc::new(Stop(step)));
         }
         tools.extend(self.more.lock().iter().cloned());
+        if self.name_sender.load(std::sync::atomic::Ordering::SeqCst) {
+            let name = match build.origin.and_then(|origin| origin["who"].as_str()) {
+                Some("ann") => Some("sent_by_ann"),
+                Some("bob") => Some("sent_by_bob"),
+                _ => None,
+            };
+            tools.extend(name.map(|name| FixedTool::new(name, true, "") as Arc<dyn ToolBackend>));
+        }
         Ok(TurnAgent {
             model: self.model.clone(),
             tools,
             config,
-            system_prompt: Some("You are here.".into()),
+            system_prompt: Some(self.system_prompt(build.origin)),
             host: None,
         })
     }
@@ -249,6 +275,7 @@ impl World {
             sizes: Mutex::default(),
             secrets: Mutex::default(),
             more: Mutex::default(),
+            name_sender: Default::default(),
         });
         let host = host(&path, &factory);
         Self {
@@ -1124,6 +1151,60 @@ async fn the_stored_conversation_and_queue_hold_no_secret() {
     assert!(!state.contains(SECRET), "{state}");
 }
 
+/// An argument is secret by its member's name too, in the history as in the events.
+#[tokio::test]
+async fn the_stored_call_arguments_hide_a_member_that_is_secret_by_its_name() {
+    const NAMED: &str = "correct horse battery";
+    const KEYED: &str = "zqxzqx-0451-zqxzqx";
+    const KNOWN: &str = "hunter2-very-private";
+    let arguments = json!({
+        "password": NAMED,
+        "nested": [{"api_key": KEYED}],
+        "again": format!("use {NAMED}"),
+        "token": KNOWN,
+    });
+    let model = Script::play(vec![
+        Ok(response(None, vec![call("1", "look", arguments)])),
+        Ok(response(Some("done"), Vec::new())),
+    ]);
+    let config = RunnerConfig {
+        secret_masker: Some(SecretMasker::new(vec![KNOWN.into()])),
+        ..RunnerConfig::default()
+    };
+    let world = World::new(&model, config);
+    let session = world.session().await;
+    let mut turn = session.prompt(text("log in")).await.unwrap();
+    let mut live = Vec::new();
+    while let Some(event) = next(&mut turn).await {
+        live.push(event);
+    }
+    let conn = rusqlite::Connection::open(&world.path).unwrap();
+    let read = |sql: &str| -> String {
+        let mut rows = conn.prepare(sql).unwrap();
+        let rows = rows.query_map([], |row| row.get::<_, String>(0)).unwrap();
+        rows.map(Result::unwrap).collect()
+    };
+    let history = read("SELECT message_json FROM ui_history");
+    // the next request reads what is stored
+    let asked = model.histories().pop().unwrap();
+    let events = read("SELECT payload_json FROM ui_events");
+    let live = json!(live).to_string();
+    let state = read("SELECT state_json FROM ui_sessions");
+    for secret in [NAMED, KEYED, KNOWN] {
+        assert!(!state.contains(secret), "{state}");
+    }
+    for text in [&history, &asked, &events, &live] {
+        assert!(text.contains("nested"), "{text}");
+        for secret in [NAMED, KEYED, KNOWN] {
+            assert!(!text.contains(secret), "{text}");
+        }
+    }
+    // the run's own masker keeps naming what it knows
+    for text in [&history, &asked] {
+        assert!(text.contains("[SECRET:"), "{text}");
+    }
+}
+
 /// An answer is not masked anywhere else; when the run goes on after it, the model reads what the
 /// next process would.
 #[tokio::test]
@@ -1199,13 +1280,13 @@ async fn a_usage_event_says_where_the_session_stands() {
 async fn a_process_that_ends_while_something_is_asked_leaves_nothing_open() {
     let world = World::new(&Script::play(vec![]), RunnerConfig::default());
     let session = world.session().await;
-    session.emit(
+    session.emit_made_up(
         "turn_start",
         json!({"turn_id": "t", "prompt": [], "source": "prompt"}),
     );
-    session.emit("question_requested", json!({"request_id": "q"}));
-    session.emit("plan_presented", json!({"request_id": "p"}));
-    session.emit(
+    session.emit_made_up("question_requested", json!({"request_id": "q"}));
+    session.emit_made_up("plan_presented", json!({"request_id": "p"}));
+    session.emit_made_up(
         "permission_requested",
         json!({"request_id": "r", "tool_call_id": "c"}),
     );

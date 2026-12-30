@@ -1505,6 +1505,15 @@ def link_stores(case):
         (folder / name).symlink_to(folder / f"{name}.target")
 
 
+def write_stored_files(case):
+    """The case's `stored_files`, a path below its storage directory to the text there, with the folders above each. The
+    workspace of a `public_runs` run is the folder of its key, so this gives a run files in folders of its own."""
+    for name, text in (case.get("stored_files") or {}).items():
+        path = Path(case["storage_path"]) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+
+
 REPEATED_BYTE = re.compile(r"\{([!-~])\*(\d+)\}")
 
 
@@ -1562,6 +1571,14 @@ def for_this_system(case):
               "payload": {**step["payload"], **step["payload_on"].get(this_system(), {})}} if "payload_on" in step else step
              for step in case.get("operation_sequence", [])]
     return {**case, "operation_sequence": steps} if steps else case
+
+
+def built_command(sdk, case):
+    """`command_for`, ending the run where the runner does not build: every other case would try the same build and report it as its own."""
+    try:
+        return command_for(sdk, case)
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(f"FAIL: the {sdk} conformance runner did not build (exit {error.returncode}); the run stops here") from error
 
 
 def run_one(sdk, case):
@@ -1624,8 +1641,9 @@ def run_one(sdk, case):
             case_file = hand_over_case(env, case_json.replace(KILLED_SESSION, session_id))
         if artifact_path is not None:
             artifact_path.write_text("conformance artifact\n")
+        runner = built_command(sdk, case)  # a runner is built before the listing: its build writes into the checkout
         before_listing = {entry.name for entry in ROOT.iterdir()}
-        completed = _tool_run(command_for(sdk, case), cwd=ROOT, env=env, text=True, capture_output=True, timeout=180)
+        completed = _tool_run(runner, cwd=ROOT, env=env, text=True, capture_output=True, timeout=180)
         stray = sorted({entry.name for entry in ROOT.iterdir()} - before_listing)
         if stray:
             raise AssertionError(
@@ -1714,6 +1732,8 @@ def run_one(sdk, case):
             "function_answers_later_results": output.get("function_answers_later_results"),
             "agent_borrows_context_results": output.get("agent_borrows_context_results"),
             "agent_skill_paths_results": output.get("agent_skill_paths_results"),
+            "tool_skill_catalog_results": output.get("tool_skill_catalog_results"),
+            "eval_suite_store_results": output.get("eval_suite_store_results"),
             "facade_required_positional_results": output.get("facade_required_positional_results"),
             "facade_bare_result_results": output.get("facade_bare_result_results"),
             "mailbox_path_results": output.get("mailbox_path_results"),
@@ -2004,6 +2024,10 @@ def run_one(sdk, case):
                         if item.get("role") == "tool"]
             if observed != expected["skill_tool_results"]:
                 raise AssertionError(f"skill tool outputs differed: {observed!r}")
+        if archive := case.get("archive_tool_answer"):
+            read = [m.get("content") for m in actual["request_messages"][-1] if m.get("role") == "tool"]
+            if len(read) != 1 or json.loads(read[0]).get("archive_id") != archive:
+                raise AssertionError(f"the archive tool did not answer with the archive: {read!r:.300}")
         if case["kind"] == "tool_array_fanout":
             if actual["tool_arguments"] != expected["tool_arguments"] or actual["tool_calls"] != expected["tool_calls"]:
                 raise AssertionError(f"array fan-out effects differ: {actual['tool_arguments']!r}, {actual['tool_calls']}")
@@ -2115,7 +2139,7 @@ def run_one(sdk, case):
         # u-errors: each unified behaviour reports one result object per case kind; every runner must match.
         for key in ("host_tool_approval_results", "stream_pull_results", "cancel_code_results", "queued_tool_after_cancel_results", "tool_timeout_code_results", "host_failure_codes_results", "workflow_pending_raise_results", "event_bus_wait_results", "json_numbers_results", "cancellation_wait_results", "wire_contract_results",
                     # the simple API (0.2.0): one result object per case kind.
-                    "public_runs_results", "public_surface_results", "no_client_results", "agent_run_forms_results", "agent_stream_definition_results", "async_tool_blocking_run_results", "function_answers_later_results", "agent_borrows_context_results", "agent_skill_paths_results", "facade_required_positional_results", "facade_bare_result_results", "mailbox_path_results", "store_warnings_results", "workflow_run_graph_results", "stream_result_early_results", "optional_function_option_results", "first_use_error_results", "side_effect_idempotency_results", "sandbox_call_of_a_host_tool_results", "function_less_host_values_results",
+                    "public_runs_results", "public_surface_results", "no_client_results", "agent_run_forms_results", "agent_stream_definition_results", "async_tool_blocking_run_results", "function_answers_later_results", "agent_borrows_context_results", "agent_skill_paths_results", "tool_skill_catalog_results", "eval_suite_store_results", "facade_required_positional_results", "facade_bare_result_results", "mailbox_path_results", "store_warnings_results", "workflow_run_graph_results", "stream_result_early_results", "optional_function_option_results", "first_use_error_results", "side_effect_idempotency_results", "sandbox_call_of_a_host_tool_results", "function_less_host_values_results",
                     # leftovers: the agent surface every SDK exposes the same way (one result object per case kind).
                     "agent_workflows_results", "agent_resume_claim_results", "agent_stream_policy_results", "agent_sse_results", "agent_sse_forms_results",
                     "agent_history_results", "agent_call_forms_results", "agent_registration_forms_results",
@@ -2363,6 +2387,16 @@ def run_one(sdk, case):
             system_messages = [m.get("content") for m in actual["request_messages"][0] if m.get("role") == "system"]
             if system_messages != [expected["system_prompt"]]:
                 raise AssertionError(f"system prompt expected {expected['system_prompt']!r}, got {system_messages!r}")
+        if "system_prompt_in_order" in expected:
+            # every request of the case's runs (the first request is the harness's own) has one system message, which holds
+            # each of these once and in this order
+            for messages in actual["request_messages"][1:]:
+                system = [str(m.get("content")) for m in messages if m.get("role") == "system"]
+                wanted = expected["system_prompt_in_order"]
+                if len(system) != 1 or [system[0].count(text) for text in wanted] != [1] * len(wanted):
+                    raise AssertionError(f"the system prompt does not hold each of {wanted!r} once: {system!r}")
+                if sorted(wanted, key=system[0].index) != wanted:
+                    raise AssertionError(f"the system prompt does not hold {wanted!r} in this order: {system[0]!r}")
         if "repair_feedback" in expected:
             if len(actual["request_messages"]) != expected["model_calls"]:
                 raise AssertionError("repair case did not produce the expected number of requests")
@@ -2657,6 +2691,7 @@ def run_cases(report, cases, sdks, case_sdks):
                 # Durable stores the case opens (SQLite files) start empty in every SDK instead of carrying the previous SDK's rows.
                 shutil.rmtree(case["storage_path"])
             link_stores(case)
+            write_stored_files(case)
             try:
                 results[sdk] = run_one(sdk, case)
                 print(f"PASS {case['id']} {sdk}", flush=True)

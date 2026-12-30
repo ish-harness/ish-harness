@@ -113,7 +113,7 @@ impl McpServerCatalog {
 
 const INVALID_SERVER_HANDLE: &str = "Invalid MCP server handle";
 
-fn server_handle<'a>(op: &str, args: &'a Value) -> Result<&'a str, String> {
+pub(super) fn server_handle<'a>(op: &str, args: &'a Value) -> Result<&'a str, String> {
     match args.get("handle") {
         Some(Value::String(handle)) if !handle.is_empty() => Ok(handle),
         _ => Err(super::invalid_argument(format!(
@@ -149,40 +149,81 @@ pub(super) fn server_call_request(
 /// host fact), keeps the descriptor in the server's catalog (the first descriptor of a key wins: a
 /// repeated key is not added) and names the host handler (`<kind>:<key>`) that serves the entry.
 fn register_entry(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, String> {
-    let kind = args.get("kind").and_then(Value::as_str).unwrap_or("");
-    let Some((_, member)) = REGISTRATION_KINDS.iter().find(|(known, _)| *known == kind) else {
-        return Err(super::invalid_argument(
-            "mcp.server.register kind must be tool, resource, template, or prompt",
-        ));
-    };
-    let descriptor = args.get("descriptor").filter(|value| value.is_object());
-    let key = descriptor
-        .and_then(|descriptor| descriptor.get(*member))
-        .and_then(Value::as_str);
-    let has_handler = args.get("has_handler").and_then(Value::as_bool) == Some(true);
-    let (Some(descriptor), Some(key), true) = (descriptor, key, has_handler) else {
-        return Err(super::invalid_argument(format!(
-            "{kind} needs a string {member} and a handler"
-        )));
-    };
+    let checked = CheckedEntry::of(args)?;
     let handle = server_handle("mcp.server.register", args)?;
     let mut server = reg
         .mcp_servers
         .get_mut(handle)
         .ok_or_else(|| super::invalid_argument(INVALID_SERVER_HANDLE))?;
-    let entry = if kind == "tool" {
-        mcp_tool_descriptor(descriptor)?
-    } else {
-        descriptor.clone()
-    };
-    let list = server.list(kind);
-    let added = !list
-        .iter()
-        .any(|entry| entry.get(*member).and_then(Value::as_str) == Some(key));
-    if added {
-        list.push(entry);
+    checked.add_to(&mut server)
+}
+
+/// Validate and register one descriptor in a catalog already locked by the caller.
+pub(super) fn register_in_catalog(
+    args: &Value,
+    server: &mut McpServerCatalog,
+) -> Result<Value, String> {
+    CheckedEntry::of(args)?.add_to(server)
+}
+
+/// A registration whose descriptor and handler have been checked, which needs no server to refuse.
+struct CheckedEntry<'a> {
+    kind: &'a str,
+    member: &'static str,
+    descriptor: &'a Value,
+    key: &'a str,
+}
+
+impl<'a> CheckedEntry<'a> {
+    fn of(args: &'a Value) -> Result<Self, String> {
+        let kind = args.get("kind").and_then(Value::as_str).unwrap_or("");
+        let Some(&(_, member)) = REGISTRATION_KINDS.iter().find(|(known, _)| *known == kind) else {
+            return Err(super::invalid_argument(
+                "mcp.server.register kind must be tool, resource, template, or prompt",
+            ));
+        };
+        let descriptor = args.get("descriptor").filter(|value| value.is_object());
+        let key = descriptor
+            .and_then(|descriptor| descriptor.get(member))
+            .and_then(Value::as_str);
+        let has_handler = args.get("has_handler").and_then(Value::as_bool) == Some(true);
+        let (Some(descriptor), Some(key), true) = (descriptor, key, has_handler) else {
+            return Err(super::invalid_argument(format!(
+                "{kind} needs a string {member} and a handler"
+            )));
+        };
+        if kind == "tool" {
+            refuse_gates(key, descriptor)?;
+        }
+        Ok(Self {
+            kind,
+            member,
+            descriptor,
+            key,
+        })
     }
-    Ok(json!({"handler": format!("{kind}:{key}"), "added": added}))
+
+    fn add_to(self, server: &mut McpServerCatalog) -> Result<Value, String> {
+        let Self {
+            kind,
+            member,
+            descriptor,
+            key,
+        } = self;
+        let entry = if kind == "tool" {
+            mcp_tool_descriptor(descriptor)?
+        } else {
+            descriptor.clone()
+        };
+        let list = server.list(kind);
+        let added = !list
+            .iter()
+            .any(|entry| entry.get(member).and_then(Value::as_str) == Some(key));
+        if added {
+            list.push(entry);
+        }
+        Ok(json!({"handler": format!("{kind}:{key}"), "added": added}))
+    }
 }
 
 /// The members an MCP `Tool` has (`tools/list` sends no other).
@@ -197,6 +238,37 @@ const MCP_TOOL_MEMBERS: [&str; 9] = [
     "icons",
     "execution",
 ];
+
+/// The descriptor members that gate a call inside an agent run, each with the name a host's tool has for it. An
+/// `McpServer` cannot apply them: the MCP client calls the tool without them.
+const MCP_UNAPPLIED_GATES: [(&str, &str); 3] = [
+    ("requires_approval", "requires_approval"),
+    ("requires_skill", "requires_skill"),
+    ("skill_catalog_handle", "skills"),
+];
+
+/// Refuses a tool that sets a gate, or that is hidden from models: served as it is, it would be called without the
+/// gate, and the model behind the MCP client would see it.
+fn refuse_gates(name: &str, descriptor: &Value) -> Result<(), String> {
+    if descriptor.get("exposed_to_model") == Some(&Value::Bool(false)) {
+        return Err(super::invalid_argument(format!(
+            "tool '{name}' sets exposed_to_model to false, which an McpServer cannot apply: the model behind an MCP client \
+             would see the tool. A tool that an MCP client must not see is not registered"
+        )));
+    }
+    let set = |key: &str| {
+        descriptor
+            .get(key)
+            .is_some_and(|value| !value.is_null() && value != &Value::Bool(false))
+    };
+    match MCP_UNAPPLIED_GATES.iter().find(|(key, _)| set(key)) {
+        Some((_, member)) => Err(super::invalid_argument(format!(
+            "tool '{name}' sets {member}, which an McpServer cannot apply: an MCP client asks and decides itself. \
+             Leave {member} out to serve the tool"
+        ))),
+        None => Ok(()),
+    }
+}
 
 /// The MCP tool a host's tool descriptor stands for: its MCP members, with `inputSchema` built from the tool's own `inputSchema`, else from
 /// `input_schema`, `schema` or `parameters` (the short form `"city: string"` or a JSON Schema, expanded as an agent tool's are). A tool that
@@ -308,9 +380,9 @@ pub(super) fn dispatch(
             ))
         }
         "mcp.client.result" => {
-            let response = args
-                .get("response")
-                .ok_or("mcp.client.result requires response")?;
+            let response = args.get("response").ok_or_else(|| {
+                crate::ffi::invalid_argument("mcp.client.result requires response")
+            })?;
             Ok(crate::mcp::client_result_for_id(
                 response,
                 args.get("expected_id"),
@@ -320,7 +392,11 @@ pub(super) fn dispatch(
             let response = args
                 .get("response")
                 .filter(|response| response.is_object())
-                .ok_or("mcp.client.route_response requires a response object")?;
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument(
+                        "mcp.client.route_response requires a response object",
+                    )
+                })?;
             let (id, result) = crate::mcp::client_route_response(&response.to_string())?;
             match result {
                 Ok(result) => Ok(json!({"id": id, "result": result})),
@@ -330,7 +406,7 @@ pub(super) fn dispatch(
         "mcp.client.tools" => {
             let result = args
                 .get("result")
-                .ok_or("mcp.client.tools requires result")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("mcp.client.tools requires result"))?;
             let tools = crate::mcp::client_tools(result)?;
             let tools: Vec<Value> = tools
                 .into_iter()
@@ -346,16 +422,16 @@ pub(super) fn dispatch(
             Ok(json!({ "tools": tools }))
         }
         "mcp.client.catalog" => {
-            let result = args
-                .get("result")
-                .ok_or("mcp.client.catalog requires result")?;
+            let result = args.get("result").ok_or_else(|| {
+                crate::ffi::invalid_argument("mcp.client.catalog requires result")
+            })?;
             let kind = args.get("kind").and_then(Value::as_str).unwrap_or("");
             Ok(json!({"items": crate::mcp::client_catalog(result, kind)?}))
         }
         "mcp.client.catalog_page" => {
-            let result = args
-                .get("result")
-                .ok_or("mcp.client.catalog_page requires result")?;
+            let result = args.get("result").ok_or_else(|| {
+                crate::ffi::invalid_argument("mcp.client.catalog_page requires result")
+            })?;
             let kind = args.get("kind").and_then(Value::as_str).unwrap_or("");
             let (items, next_cursor) = crate::mcp::client_catalog_page(result, kind)?;
             Ok(json!({"items": items, "next_cursor": next_cursor}))
@@ -364,25 +440,36 @@ pub(super) fn dispatch(
             let next_cursor = match args.get("next_cursor") {
                 None | Some(Value::Null) => None,
                 Some(Value::String(cursor)) => Some(cursor.as_str()),
-                Some(_) => return Err("next_cursor must be a string or null".into()),
+                Some(_) => {
+                    return Err(crate::ffi::invalid_type(
+                        "next_cursor must be a string or null",
+                    ))
+                }
             };
             let seen_cursors = args
                 .get("seen_cursors")
                 .and_then(Value::as_array)
-                .ok_or("mcp.client.catalog_continue requires seen_cursors")?
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument(
+                        "mcp.client.catalog_continue requires seen_cursors",
+                    )
+                })?
                 .iter()
                 .map(|value| {
-                    value
-                        .as_str()
-                        .map(str::to_owned)
-                        .ok_or("seen_cursors entries must be strings")
+                    value.as_str().map(str::to_owned).ok_or_else(|| {
+                        crate::ffi::invalid_type("seen_cursors entries must be strings")
+                    })
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             let pages_returned = args
                 .get("pages_returned")
                 .and_then(Value::as_u64)
                 .and_then(|value| usize::try_from(value).ok())
-                .ok_or("mcp.client.catalog_continue requires unsigned pages_returned")?;
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument(
+                        "mcp.client.catalog_continue requires unsigned pages_returned",
+                    )
+                })?;
             // Unset keeps Rust's default page limit (64).
             let max_pages = super::overrides::positive_usize(args, "max_catalog_pages")?
                 .unwrap_or(crate::mcp::MCP_MAX_CATALOG_PAGES);
@@ -395,15 +482,15 @@ pub(super) fn dispatch(
             Ok(json!({"continue": should_continue}))
         }
         "mcp.client.tool_text" => {
-            let result = args
-                .get("result")
-                .ok_or("mcp.client.tool_text requires result")?;
+            let result = args.get("result").ok_or_else(|| {
+                crate::ffi::invalid_argument("mcp.client.tool_text requires result")
+            })?;
             Ok(json!({"text": crate::mcp::client_tool_text(result)}))
         }
         "mcp.server.dispatch" => {
-            let request = args
-                .get("request")
-                .ok_or("mcp.server.dispatch requires request")?;
+            let request = args.get("request").ok_or_else(|| {
+                crate::ffi::invalid_argument("mcp.server.dispatch requires request")
+            })?;
             let tools = args
                 .get("tools")
                 .and_then(Value::as_array)
@@ -456,16 +543,17 @@ pub(super) fn dispatch(
             })
         }
         "mcp.server.complete_tool" => {
-            let id = args
-                .get("id")
-                .cloned()
-                .ok_or("mcp.server.complete_tool requires id")?;
+            let id = args.get("id").cloned().ok_or_else(|| {
+                crate::ffi::invalid_argument("mcp.server.complete_tool requires id")
+            })?;
             let modern = args.get("modern").and_then(Value::as_bool).unwrap_or(false);
             let server_name = server_text(args, "server_name", "ish-mcp-server");
             let server_version = server_text(args, "server_version", env!("CARGO_PKG_VERSION"));
             if let Some(tool_result) = args.get("tool_result") {
                 let Some(mut tool_result) = tool_result.as_object().cloned() else {
-                    return Err("mcp.server.complete_tool tool_result must be an object".into());
+                    return Err(crate::ffi::invalid_type(
+                        "mcp.server.complete_tool tool_result must be an object",
+                    ));
                 };
                 if args.get("is_error").and_then(Value::as_bool) == Some(true) {
                     tool_result.insert("isError".into(), Value::Bool(true));
@@ -482,17 +570,29 @@ pub(super) fn dispatch(
                 let kind = tool_error
                     .get("kind")
                     .and_then(Value::as_str)
-                    .ok_or("mcp.server.complete_tool tool_error requires kind")?;
+                    .ok_or_else(|| {
+                        crate::ffi::invalid_argument(
+                            "mcp.server.complete_tool tool_error requires kind",
+                        )
+                    })?;
                 let message = tool_error
                     .get("message")
                     .and_then(Value::as_str)
-                    .ok_or("mcp.server.complete_tool tool_error requires message")?;
+                    .ok_or_else(|| {
+                        crate::ffi::invalid_argument(
+                            "mcp.server.complete_tool tool_error requires message",
+                        )
+                    })?;
                 let text = match kind {
                     "execution" => format!("Error executing tool: {message}"),
                     "unknown_tool" => {
                         format!("Error executing tool: Unknown MCP tool '{message}'.")
                     }
-                    _ => return Err("mcp.server.complete_tool tool_error kind is invalid".into()),
+                    _ => {
+                        return Err(crate::ffi::invalid_argument(
+                            "mcp.server.complete_tool tool_error kind is invalid",
+                        ))
+                    }
                 };
                 let tool_result = crate::mcp::prepare_tool_result(
                     Value::String(text),
@@ -539,14 +639,12 @@ pub(super) fn dispatch(
             }
         }
         "mcp.server.complete_result" => {
-            let id = args
-                .get("id")
-                .cloned()
-                .ok_or("mcp.server.complete_result requires id")?;
-            let result = args
-                .get("result")
-                .cloned()
-                .ok_or("mcp.server.complete_result requires result")?;
+            let id = args.get("id").cloned().ok_or_else(|| {
+                crate::ffi::invalid_argument("mcp.server.complete_result requires id")
+            })?;
+            let result = args.get("result").cloned().ok_or_else(|| {
+                crate::ffi::invalid_argument("mcp.server.complete_result requires result")
+            })?;
             if let Some(action) = args.get("action") {
                 return crate::mcp::complete_server_callback(
                     action,
@@ -608,7 +706,7 @@ pub(super) fn dispatch(
             let id = args
                 .get("id")
                 .cloned()
-                .ok_or("mcp.server.error requires id")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("mcp.server.error requires id"))?;
             let (default_code, default_message) = match args
                 .get("failure_kind")
                 .and_then(Value::as_str)
@@ -618,9 +716,9 @@ pub(super) fn dispatch(
                 Some("resource") => (-32603, "Resource read failed"),
                 Some("prompt") => (-32603, "Prompt generation failed"),
                 Some(kind) => {
-                    return Err(format!(
+                    return Err(crate::ffi::invalid_argument(format!(
                         "mcp.server.error failure_kind must be completion, resource, or prompt; got '{kind}'"
-                    ));
+                    )));
                 }
             };
             let (code, message) = if args.get("failure_kind").is_some() {
@@ -641,12 +739,16 @@ pub(super) fn dispatch(
             let command = args
                 .get("command")
                 .and_then(Value::as_array)
-                .ok_or("mcp.transport.start_stdio requires a command array")?
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument(
+                        "mcp.transport.start_stdio requires a command array",
+                    )
+                })?
                 .iter()
                 .map(|item| {
                     item.as_str()
                         .map(str::to_owned)
-                        .ok_or("command entries must be strings")
+                        .ok_or_else(|| crate::ffi::invalid_type("command entries must be strings"))
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             let cwd = args.get("cwd").and_then(Value::as_str).map(str::to_owned);
@@ -659,22 +761,38 @@ pub(super) fn dispatch(
                             value
                                 .as_str()
                                 .map(|value| (key.clone(), value.to_owned()))
-                                .ok_or_else(|| format!("env value for '{key}' must be a string"))
+                                .ok_or_else(|| {
+                                    crate::ffi::invalid_type(format!(
+                                        "env value for '{key}' must be a string"
+                                    ))
+                                })
                         })
                         .collect::<Result<HashMap<_, _>, _>>()?,
                 ),
-                Some(_) => return Err("env must be an object of string values".into()),
+                Some(_) => {
+                    return Err(crate::ffi::invalid_type(
+                        "env must be an object of string values",
+                    ))
+                }
             };
             let timeout = mcp_timeout(args)?;
             let client_name = match args.get("client_name") {
                 None | Some(Value::Null) => None,
                 Some(Value::String(name)) => Some(name.clone()),
-                Some(_) => return Err("client_name must be a string or null".into()),
+                Some(_) => {
+                    return Err(crate::ffi::invalid_type(
+                        "client_name must be a string or null",
+                    ))
+                }
             };
             let client_version = match args.get("client_version") {
                 None | Some(Value::Null) => None,
                 Some(Value::String(version)) => Some(version.clone()),
-                Some(_) => return Err("client_version must be a string or null".into()),
+                Some(_) => {
+                    return Err(crate::ffi::invalid_type(
+                        "client_version must be a string or null",
+                    ))
+                }
             };
             let max_catalog_pages = super::overrides::positive_usize(args, "max_catalog_pages")?;
             let client = super::run_on_shared_ffi_runtime_no_enter(async move {
@@ -702,7 +820,7 @@ pub(super) fn dispatch(
             let url = args
                 .get("url")
                 .and_then(Value::as_str)
-                .ok_or("url is required")?
+                .ok_or_else(|| crate::ffi::invalid_argument("url is required"))?
                 .to_owned();
             let headers = match args.get("headers") {
                 None | Some(Value::Null) => None,
@@ -713,22 +831,38 @@ pub(super) fn dispatch(
                             value
                                 .as_str()
                                 .map(|value| (key.clone(), value.to_owned()))
-                                .ok_or_else(|| format!("header '{key}' must be a string"))
+                                .ok_or_else(|| {
+                                    crate::ffi::invalid_type(format!(
+                                        "header '{key}' must be a string"
+                                    ))
+                                })
                         })
                         .collect::<Result<HashMap<_, _>, _>>()?,
                 ),
-                Some(_) => return Err("headers must be an object of string values".into()),
+                Some(_) => {
+                    return Err(crate::ffi::invalid_type(
+                        "headers must be an object of string values",
+                    ))
+                }
             };
             let timeout = mcp_timeout(args)?;
             let client_name = match args.get("client_name") {
                 None | Some(Value::Null) => None,
                 Some(Value::String(name)) => Some(name.clone()),
-                Some(_) => return Err("client_name must be a string or null".into()),
+                Some(_) => {
+                    return Err(crate::ffi::invalid_type(
+                        "client_name must be a string or null",
+                    ))
+                }
             };
             let client_version = match args.get("client_version") {
                 None | Some(Value::Null) => None,
                 Some(Value::String(version)) => Some(version.clone()),
-                Some(_) => return Err("client_version must be a string or null".into()),
+                Some(_) => {
+                    return Err(crate::ffi::invalid_type(
+                        "client_version must be a string or null",
+                    ))
+                }
             };
             let max_catalog_pages = super::overrides::positive_usize(args, "max_catalog_pages")?;
             let client = super::run_on_shared_ffi_runtime_no_enter(async move {
@@ -763,7 +897,26 @@ pub(super) fn dispatch(
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_owned();
-            let params = args.get("params").cloned().unwrap_or_else(|| json!({}));
+            let params = args
+                .get("params")
+                .filter(|params| !params.is_null())
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            {
+                use super::request_walk::{readable, Kind};
+                readable(
+                    &params,
+                    "params",
+                    &[
+                        ("name", Kind::Text),
+                        ("uri", Kind::Text),
+                        ("cursor", Kind::Text),
+                        ("stored_output", Kind::Flag),
+                        ("whole_result", Kind::Flag),
+                        ("output_reader", Kind::Text),
+                    ],
+                )?;
+            }
             let result = super::run_on_shared_ffi_runtime_no_enter(async move {
                 match action.as_str() {
                     "list_tools" => {
@@ -786,7 +939,7 @@ pub(super) fn dispatch(
                         let name = params
                             .get("name")
                             .and_then(Value::as_str)
-                            .ok_or("name is required")?;
+                            .ok_or_else(|| crate::ffi::invalid_argument("name is required"))?;
                         // The call of an agent's tool (a descriptor of mcp.transport.agent_tools):
                         // text over the output cap is cut for the model and stored whole, and the
                         // marker names the run's reader of stored results (`output_reader` when
@@ -821,7 +974,7 @@ pub(super) fn dispatch(
                         let uri = params
                             .get("uri")
                             .and_then(Value::as_str)
-                            .ok_or("uri is required")?;
+                            .ok_or_else(|| crate::ffi::invalid_argument("uri is required"))?;
                         client
                             .read_resource(uri)
                             .await
@@ -835,7 +988,7 @@ pub(super) fn dispatch(
                         let name = params
                             .get("name")
                             .and_then(Value::as_str)
-                            .ok_or("name is required")?;
+                            .ok_or_else(|| crate::ffi::invalid_argument("name is required"))?;
                         let arguments = params.get("arguments");
                         client
                             .get_prompt(name, arguments)
@@ -846,7 +999,7 @@ pub(super) fn dispatch(
                         let method = params
                             .get("method")
                             .and_then(Value::as_str)
-                            .ok_or("method is required")?;
+                            .ok_or_else(|| crate::ffi::invalid_argument("method is required"))?;
                         let request_params =
                             params.get("params").cloned().unwrap_or_else(|| json!({}));
                         client
@@ -854,7 +1007,9 @@ pub(super) fn dispatch(
                             .await
                             .map(|result| json!({"result":result}))
                     }
-                    _ => Err(format!("Unknown MCP transport action '{action}'")),
+                    _ => Err(crate::ffi::invalid_argument(format!(
+                        "Unknown MCP transport action '{action}'"
+                    ))),
                 }
             })?;
             result
@@ -883,7 +1038,7 @@ pub(super) fn dispatch(
             let method = args
                 .get("method")
                 .and_then(Value::as_str)
-                .ok_or("method is required")?
+                .ok_or_else(|| crate::ffi::invalid_argument("method is required"))?
                 .to_owned();
             let params = args.get("params").cloned().unwrap_or_else(|| json!({}));
             super::run_on_shared_ffi_runtime_no_enter(async move {
@@ -1033,7 +1188,7 @@ fn mcp_timeout(args: &Value) -> Result<crate::mcp::transports::McpTimeouts, Stri
 /// specification asks.
 fn warn_of_rejected_tools(client: &crate::mcp::transports::NativeMcpClient) {
     for (tool, reason) in client.rejected_tools() {
-        tracing::warn!("{}", rejected_tool_warning(&tool, &reason));
+        crate::warnings::ish_warn!("{}", rejected_tool_warning(&tool, &reason));
     }
 }
 
@@ -2216,6 +2371,8 @@ mod tests {
             let result = run_agent(
                 &json!({
                     "user_prompt": "take a picture",
+                    // The handler's model reads images only when its configuration says so.
+                    "model_config": {"images": true},
                     "mcp_servers": [format!("http://{address}/mcp")],
                 }),
                 global_registry(),
@@ -2473,6 +2630,40 @@ mod tests {
             );
         }
         assert!(reg.mcp_servers.is_empty());
+    }
+
+    #[test]
+    fn a_tool_with_a_gate_is_not_registered_and_the_member_is_named() {
+        let reg = UniversalHandleRegistry::default();
+        let handle = server_op(&reg, "mcp.server.create", json!({})).unwrap()["handle"].clone();
+        let register = |descriptor: Value| {
+            let args = json!({"handle": handle, "kind": "tool", "descriptor": descriptor, "has_handler": true});
+            server_op(&reg, "mcp.server.register", args)
+        };
+        for (key, value, member) in [
+            ("requires_approval", json!(true), "requires_approval"),
+            ("requires_skill", json!("ops"), "requires_skill"),
+            ("skill_catalog_handle", json!("skills_1"), "skills"),
+        ] {
+            let mut descriptor = json!({"name": "wipe"});
+            descriptor[key] = value;
+            let error = register(descriptor).unwrap_err();
+            assert!(
+                error.starts_with(super::super::INVALID_ARGUMENT_PREFIX),
+                "{error}"
+            );
+            let named = format!("tool 'wipe' sets {member}, which an McpServer cannot apply");
+            assert!(error.contains(&named), "{error}");
+        }
+        let error = register(json!({"name": "wipe", "exposed_to_model": false})).unwrap_err();
+        assert!(
+            error.contains("tool 'wipe' sets exposed_to_model to false")
+                && error.contains("A tool that an MCP client must not see is not registered"),
+            "{error}"
+        );
+        // Nothing was kept, and a member that sets no gate is served.
+        let open = json!({"name": "wipe", "requires_approval": false, "requires_skill": null, "exposed_to_model": true, "max_result_chars": 10});
+        assert_eq!(register(open).unwrap()["added"], json!(true));
     }
 
     #[test]

@@ -498,7 +498,7 @@ class ClassBuilder:
 
     def agent_members(self, v: dict) -> list[dict]:
         struct = v["request"]
-        per_run = set(v["per_run"])
+        per_run = set(v["per_run"]) | set(v.get("hidden", []))
         spec = self.runtime["agent"]["members"]
         replaced = {w for h in spec for w in h.get("replaces", [])}
         by_name = {h["name"]: h for h in spec}

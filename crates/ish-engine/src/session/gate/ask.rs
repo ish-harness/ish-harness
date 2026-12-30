@@ -4,7 +4,7 @@
 use super::decide::{decide, Answer, Decision, Policy, Reason, Refused, Scope, Situation};
 use super::hooks::{GatedCall, Refusal};
 use super::in_subagent;
-use crate::batch::mask_texts;
+use crate::session::delegate::{Delegation, HeldText};
 use crate::session::in_force::InForce;
 use crate::session::pause::{no_answer, Ask, PauseError, PauseRequest, Settled};
 use crate::session::rules::{
@@ -12,7 +12,7 @@ use crate::session::rules::{
 };
 use crate::session::store::SessionStore;
 use crate::session::{pause, turn, Session, NOT_INTERACTIVE};
-use ish_caps::change_preview::ChangePreview;
+use ish_caps::change_preview::{ChangeKind, ChangePreview};
 use ish_caps::command_rule::Match;
 use ish_caps::os_sandbox::LocalSandbox;
 use ish_data_plane::events::{
@@ -26,12 +26,39 @@ use std::path::PathBuf;
 /// The most rules kept for one session.
 const MAX_SESSION_RULES: usize = 500;
 const KEEP_TRIES: usize = 5;
+const CANCELLED: &str = "The permission request was cancelled.";
 
 /// A `write` or an `edit` that is asked about: the change as it is on the disk now.
 struct Change {
     preview: ChangePreview,
     sandbox: LocalSandbox,
     path: String,
+    /// The client that holds the file and the path it knows it by, when the change is of its text.
+    held: Option<(Delegation, String)>,
+}
+
+impl Change {
+    /// Whether what the change was made of is still there.
+    async fn is_current(&self) -> bool {
+        match &self.held {
+            None => self.preview.is_current(&self.sandbox, &self.path),
+            Some((client, path)) => match client.held_text(path).await {
+                HeldText::Text(text) => {
+                    self.preview.is_current_of(&self.sandbox, &self.path, &text)
+                }
+                // Only a change of a file that is nowhere holds without the client's text.
+                HeldText::Failed => {
+                    self.preview.kind == ChangeKind::Create
+                        && self.preview.is_current(&self.sandbox, &self.path)
+                }
+                // Nothing says it changed: a user who allowed what was shown is not asked again without it.
+                HeldText::NoAnswer => {
+                    self.preview.kind != ChangeKind::Create
+                        || self.preview.is_current(&self.sandbox, &self.path)
+                }
+            },
+        }
+    }
 }
 
 impl Session {
@@ -58,7 +85,7 @@ impl Session {
     fn holds_secret(&self, value: &Value) -> bool {
         let mut masked = value.clone();
         // (As text a value has escapes, in which a known secret is not found.)
-        mask_texts(&mut masked, &|text| self.redactor.mask(text));
+        turn::mask_value(&mut masked, &self.hider());
         masked != *value || self.redactor.finds(&value.to_string())
     }
 
@@ -122,10 +149,23 @@ impl Session {
                 Decision::Refuse { by, message } => return Err(refusal(call, by, message)),
                 Decision::Ask { answers, .. } => answers,
             };
-            let change = self.change_of(call).await;
+            // A cancel withdraws the requests that are open, not one that would be opened after it.
+            let cancel = self.turn_cancel().unwrap_or_default();
+            let change = tokio::select! {
+                biased;
+                () = cancel.cancelled() => return Err(Refusal::new(RefusedBy::User, CANCELLED)),
+                change = self.change_of(call) => change,
+            };
             self.put(call, answers, change.as_ref()).await?;
             // Another program wrote the file while the user looked at the change: this is another change.
-            let still = change.is_none_or(|c| c.preview.is_current(&c.sandbox, &c.path));
+            let still = match &change {
+                Some(change) => tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => return Err(Refusal::new(RefusedBy::User, CANCELLED)),
+                    still = change.is_current() => still,
+                },
+                None => true,
+            };
             if still {
                 break;
             }
@@ -149,14 +189,42 @@ impl Session {
         let path = located.path.to_string_lossy().into_owned();
         let (tool, mut arguments) = (judged.tool.clone(), call.declared.clone());
         arguments["path"] = json!(path);
+        // The change is of the text the tool will work on.
+        let held = match call.client.and_then(|(client, tool)| {
+            let held = client.held_path(tool, call.arguments)?;
+            Some((client.clone(), held))
+        }) {
+            None => None,
+            Some((client, at)) => {
+                let text = match client.held_text(&at).await {
+                    HeldText::Text(text) => Some(text),
+                    HeldText::Failed => None,
+                    HeldText::NoAnswer => return None,
+                };
+                Some(((client, at), text))
+            }
+        };
         let made = tokio::task::spawn_blocking(move || {
             let sandbox = LocalSandbox::new(&folder);
             // One that does not apply is the tool's to refuse, once it may run.
-            let preview = sandbox.preview_change(&tool, &arguments).ok()??;
+            let (preview, held) = match held {
+                None => (sandbox.preview_change(&tool, &arguments), None),
+                Some((held, Some(text))) => (
+                    sandbox.preview_change_of(&tool, &arguments, Some(&text)),
+                    Some(held),
+                ),
+                // The client has no text to give: the change can be shown of a file that is not on disk either.
+                Some((held, None)) => {
+                    let of_disk = sandbox.preview_change(&tool, &arguments);
+                    let new = |made: &ChangePreview| made.kind == ChangeKind::Create;
+                    (of_disk.map(|made| made.filter(new)), Some(held))
+                }
+            };
             Some(Change {
-                preview,
+                preview: preview.ok()??,
                 sandbox,
                 path,
+                held,
             })
         });
         made.await.ok()?
@@ -208,12 +276,15 @@ impl Session {
         let offers = self.offers(answers);
         let (diff, diff_omitted) = change.map_or((None, None), diff_of);
         let hidden = self.holds_secret(&json!([given, diff]));
+        // by name too: an open request is listed as it is here
+        let mut shown = arguments.clone();
+        turn::mask_value(&mut shown, &self.hider());
         let limit = self.answer_limit();
         let ask = Ask::Permission(Box::new(PermissionAsk {
             tool: tool.to_string(),
             kind: kind_text,
-            title: turn::tool_title(tool, arguments, self.turn_cwd().as_deref()),
-            arguments: arguments.clone(),
+            title: turn::tool_title(tool, &shown, self.turn_cwd().as_deref()),
+            arguments: shown,
             locations,
             options: offers.iter().map(|(option, _)| option.clone()).collect(),
             diff,
@@ -240,7 +311,7 @@ impl Session {
         let option = match how {
             Settled::Answered(pause::Answer::Permission { option_id }) => option_id,
             Settled::TimedOut => return Err(refused(no_answer(limit))),
-            _ => return Err(refused("The permission request was cancelled.".into())),
+            _ => return Err(refused(CANCELLED.into())),
         };
         if let Some((option, folder)) = offers.into_iter().find(|(o, _)| o.option_id == option) {
             self.keep(option.rules, folder);

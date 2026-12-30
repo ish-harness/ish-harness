@@ -43,6 +43,9 @@ final class HandlerSteps {
     if (step.get("token_release") != null) {
       return tokenRelease(step.get("token_release").path("scenario").asText());
     }
+    if (step.get("after_the_end") != null) {
+      return afterTheEnd();
+    }
     if (step.get("lazy_close") != null) {
       return lazyClose();
     }
@@ -59,6 +62,29 @@ final class HandlerSteps {
       return storageDirectory();
     }
     return null;
+  }
+
+  /** `after_the_end`: what an object kept past its call, or past its close, answers. */
+  private static JsonNode afterTheEnd() {
+    var kept = new java.util.concurrent.atomic.AtomicReference<Cancellation>();
+    Cancellation outer = new Cancellation();
+    try (var persistence = new io.github.ishharness.Persistence(new io.github.ishharness.PersistenceOptions().withMode(io.github.ishharness.types.WalMode.MEMORY))) {
+      new io.github.ishharness.SideEffect(persistence).execute("intent", "step", "keep", io.github.ishharness.types.SideEffectCapabilityTier.STABLE_IDEMPOTENCY, (arguments, cancellation) -> {
+        kept.set(cancellation);
+        return true;
+      }, new io.github.ishharness.types.TransactionalSideEffectRunRequest().withCancellation(outer));
+    }
+    boolean before = kept.get().isCancelled();
+    outer.cancel();
+    var sandbox = new io.github.ishharness.Sandbox(new io.github.ishharness.SandboxOptions().withRootDir(System.getenv("ISH_CONFORMANCE_STORAGE_DIR")));
+    sandbox.close();
+    String code = null;
+    try {
+      sandbox.getRootDir();
+    } catch (io.github.ishharness.errors.IshError error) {
+      code = error.getCode();
+    }
+    return obj().put("cancelled_before", before).put("cancelled_after", kept.get().isCancelled()).put("accessor_code", code);
   }
 
   /** `lazy_close`: a class closed right after construction is closed, a later use fails with handle_closed, and a second close succeeds. */

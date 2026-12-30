@@ -41,6 +41,21 @@ pub fn beside_runtime(image: &Path) -> bool {
         .is_some_and(|d| d.join("msys-2.0.dll").is_file() || d.join("cygwin1.dll").is_file())
 }
 
+/// Whether `program` splits its command line as MSYS and Cygwin programs do: one beside their runtime, or Git's
+/// wrapper shell `bin\\bash.exe`, which hands the line to the shell beside it in `usr\\bin`. Other programs in Git's
+/// `bin` folder (`git.exe`) are ordinary Windows programs.
+pub fn is_msys(program: &Path) -> bool {
+    let shell = program
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case("bash") || name.eq_ignore_ascii_case("sh"));
+    let wrapped = program
+        .parent()
+        .and_then(Path::parent)
+        .map(|root| root.join("usr").join("bin").join("bash.exe"));
+    beside_runtime(program) || (shell && wrapped.is_some_and(|bash| beside_runtime(&bash)))
+}
+
 /// The shell to hold for `program`: the `bash.exe` beside the runtime that `program` loads (which need not be a
 /// shell itself) or, when `program` is Git's wrapper `bin\bash.exe`, beside the one its `usr\bin\bash.exe` loads.
 /// `None` for a program without such a runtime, or without a `bash.exe` beside it: `program` may be an MCP server

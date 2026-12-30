@@ -1,14 +1,18 @@
 use super::guardrails::NativeDataPlanePolicy;
 use super::redact::{is_masked, MIN_KNOWN};
 use crate::permissions::fnmatch_simple;
+use aho_corasick::AhoCorasick;
 use parking_lot::RwLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use sha2::Sha256;
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::ops::Range;
 use std::sync::Arc;
 use std::sync::OnceLock;
 use std::time::SystemTime;
+use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
 fn current_timestamp_secs() -> f64 {
@@ -45,6 +49,13 @@ pub struct SecretMetadata {
     pub created_at_secs: f64,
     pub ttl_secs: f64,
     pub revoked: bool,
+}
+
+impl SecretMetadata {
+    /// Whether the token is revoked, or past the time it was given, at `now`.
+    fn is_dead(&self, now: f64) -> bool {
+        self.revoked || now - self.created_at_secs > self.ttl_secs
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,55 +177,360 @@ impl std::fmt::Display for SecurityPolicyError {
 
 impl std::error::Error for SecurityPolicyError {}
 
-/// What looks like a secret without being registered: the pattern and the group that holds the
-/// secret. Each has its open form in [`crate::redact`].
-pub(crate) fn secret_patterns() -> &'static [(Regex, usize)] {
-    static SECRET_MASK_RE: OnceLock<Vec<(Regex, usize)>> = OnceLock::new();
+/// What looks like a secret without being registered and is secret from its first letter to its
+/// last. Each has its open form in [`crate::redact`], as the quoted value of a named secret does.
+fn secret_patterns() -> &'static [Regex] {
+    static SECRET_MASK_RE: OnceLock<Vec<Regex>> = OnceLock::new();
     SECRET_MASK_RE.get_or_init(|| {
         [
-            (r"sk-[a-zA-Z0-9_-]{20,}", 0),
-            (r"Bearer\s+[a-zA-Z0-9_\-\.]{20,}", 0),
-            (r"ghp_[a-zA-Z0-9]{36}", 0),
-            (r"AKIA[0-9A-Z]{16}", 0),
-            (
-                r#"(?i)(?:api[_-]?key|secret|password|token)\s*[:=]\s*['"]([^'"]{8,})['"]"#,
-                1,
-            ),
+            r"sk-[a-zA-Z0-9_-]{20,}",
+            r"Bearer\s+[a-zA-Z0-9_\-\.]{20,}",
+            r"ghp_[a-zA-Z0-9]{36}",
+            r"AKIA[0-9A-Z]{16}",
             // A private key: a whole block, or the beginning of one.
-            (
-                concat!(
-                    r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----(?:",
-                    r"(?:-{0,4}[^-])*?-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----",
-                    r"|(?:\\[rn]|[A-Za-z0-9+/=\s])*[A-Za-z0-9+/=]{40}(?:\\[rn]|[A-Za-z0-9+/=\s])*)",
-                ),
-                0,
+            concat!(
+                r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----(?:",
+                r"(?:-{0,4}[^-])*?-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----",
+                r"|(?:\\[rn]|[A-Za-z0-9+/=\s])*[A-Za-z0-9+/=]{40}(?:\\[rn]|[A-Za-z0-9+/=\s])*)",
             ),
         ]
         .into_iter()
-        .filter_map(|(p, g)| Regex::new(p).ok().map(|r| (r, g)))
+        .map(|pattern| Regex::new(pattern).expect("a constant pattern"))
         .collect()
     })
 }
+
+/// The name of a secret and the quote that opens its value, such as `token = "`.
+fn named_openings() -> &'static Regex {
+    static OPENING: OnceLock<Regex> = OnceLock::new();
+    OPENING.get_or_init(|| {
+        // The quote after the name is the one that closes a JSON key.
+        Regex::new(r#"(?i)(?:api[_-]?key|secret|password|token)['"]?\s*[:=]\s*['"]"#)
+            .expect("a constant pattern")
+    })
+}
+
+/// Where the quotes that close values are, for openings asked about in their order: the text is
+/// read once for each kind of quote, however many openings there are.
+#[derive(Default)]
+struct Closers {
+    /// The last answer for `"` and for `'`.
+    found: [Option<Option<usize>>; 2],
+}
+
+impl Closers {
+    /// The first `quote` at or after `from` that is not escaped: the backslashes right before it
+    /// are an even number.
+    fn after(&mut self, text: &str, from: usize, quote: char) -> Option<usize> {
+        let found = &mut self.found[usize::from(quote == '\'')];
+        match *found {
+            Some(None) => None,
+            Some(Some(at)) if at >= from => Some(at),
+            _ => {
+                let escaped = |at: usize| {
+                    let before = text.as_bytes()[..at].iter().rev();
+                    before.take_while(|byte| **byte == b'\\').count() % 2 == 1
+                };
+                let at = text[from..]
+                    .match_indices(quote)
+                    .map(|(at, _)| from + at)
+                    .find(|at| !escaped(*at));
+                *found = Some(at);
+                at
+            }
+        }
+    }
+}
+
+/// The quote at the end of an opening.
+fn quote_of(text: &str, opening: &regex::Match<'_>) -> char {
+    char::from(text.as_bytes()[opening.end() - 1])
+}
+
+/// The quoted values of named secrets in `text`: where each stands with its name and closing
+/// quote, and the value. A value ends at the first quote of the kind that opened it that is not
+/// escaped. Where none follows, it ends at the first quote of either kind.
+fn named_values(text: &str) -> impl Iterator<Item = (Range<usize>, Range<usize>)> + '_ {
+    let mut closers = Closers::default();
+    named_openings().find_iter(text).filter_map(move |opening| {
+        let from = opening.end();
+        let to = closers
+            .after(text, from, quote_of(text, &opening))
+            .or_else(|| text[from..].find(['"', '\'']).map(|at| from + at))?;
+        // A shorter value is taken for no secret.
+        text[from..to].chars().nth(7)?;
+        Some((opening.start()..to + 1, from..to))
+    })
+}
+
+/// The first quoted value of a named secret that no quote of its kind has closed yet: where its
+/// name begins, and where the value does.
+pub(crate) fn open_named_value(text: &str) -> Option<(usize, usize)> {
+    let mut closers = Closers::default();
+    named_openings()
+        .find_iter(text)
+        .find(|opening| {
+            let quote = quote_of(text, opening);
+            closers.after(text, opening.end(), quote).is_none()
+        })
+        .map(|opening| (opening.start(), opening.end()))
+}
+
+/// What `text` shows to be secret by its form: where each form stands, and the secret in it.
+pub(crate) fn secret_forms(text: &str) -> impl Iterator<Item = (Range<usize>, Range<usize>)> + '_ {
+    let patterns = secret_patterns().iter();
+    patterns
+        .flat_map(|pattern| pattern.find_iter(text))
+        .map(|found| (found.range(), found.range()))
+        .chain(named_values(text))
+}
+
+/// The rounds of the hash of a verifier: a guess at a secret from a stored approval pause costs as much.
+const VERIFIER_ROUNDS: u32 = 100_000;
+
+/// What a stored approval pause keeps of the secrets behind the placeholders in its arguments, so that
+/// another process that has the same secrets can put them back: for each placeholder a slow hash of its
+/// secret, salted at random for the pause. It holds no secret, and belongs in the stored pause only.
+#[derive(Clone)]
+pub struct SecretVerifiers {
+    salt: String,
+    by_token: BTreeMap<String, String>,
+}
+
+/// Never what it holds.
+impl std::fmt::Debug for SecretVerifiers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SecretVerifiers").finish_non_exhaustive()
+    }
+}
+
+impl SecretVerifiers {
+    /// As the stored pause writes them.
+    pub fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({ "salt": self.salt, "by_token": self.by_token })
+    }
+
+    /// Read back from what [`Self::to_json`] wrote.
+    pub fn from_json(value: &serde_json::Value) -> Option<Self> {
+        Some(Self {
+            salt: value["salt"].as_str()?.to_string(),
+            by_token: BTreeMap::deserialize(&value["by_token"]).ok()?,
+        })
+    }
+
+    /// Whether there is a verifier for `token`.
+    pub fn covers(&self, token: &str) -> bool {
+        self.by_token.contains_key(token)
+    }
+
+    fn hash(secret: &str, salt: &str) -> [u8; 32] {
+        #[cfg(test)]
+        HASHES.with(|hashes| hashes.set(hashes.get() + 1));
+        let mut hash = [0u8; 32];
+        pbkdf2::pbkdf2_hmac::<Sha256>(
+            secret.as_bytes(),
+            salt.as_bytes(),
+            VERIFIER_ROUNDS,
+            &mut hash,
+        );
+        hash
+    }
+
+    /// Whether `secret` is the one behind `token`; `hashes` keeps what was hashed, by salt and secret.
+    fn fits<'a>(&'a self, token: &str, secret: &'a str, hashes: &mut Hashes<'a>) -> bool {
+        self.by_token.get(token).is_some_and(|stored| {
+            let hash = hashes
+                .entry((&self.salt, secret))
+                .or_insert_with(|| hex_of(&Self::hash(secret, &self.salt)));
+            bool::from(hash.as_bytes().ct_eq(stored.as_bytes()))
+        })
+    }
+}
+
+/// The hash of each secret with each salt it was asked for.
+type Hashes<'a> = HashMap<(&'a str, &'a str), String>;
+
+#[cfg(test)]
+thread_local! {
+    static HASHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn hex_of(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The placeholders that stand in the texts and member names of `value`.
+pub fn secret_tokens_in(value: &serde_json::Value) -> BTreeSet<String> {
+    fn collect(value: &serde_json::Value, found: &mut BTreeSet<String>) {
+        let mut text = |text: &str| {
+            let tokens = secret_token_re().find_iter(text);
+            found.extend(tokens.map(|token| token.as_str().to_string()));
+        };
+        match value {
+            serde_json::Value::String(one) => text(one),
+            serde_json::Value::Array(items) => items.iter().for_each(|item| collect(item, found)),
+            serde_json::Value::Object(members) => {
+                members.keys().for_each(|name| text(name));
+                members.values().for_each(|member| collect(member, found));
+            }
+            _ => {}
+        }
+    }
+    let mut found = BTreeSet::new();
+    collect(value, &mut found);
+    found
+}
+
+/// A token that says nothing of its secret. Six digits are short: one in use is not given out again.
+fn random_token(inner: &SecretMaskerInner) -> String {
+    free_token(|token| inner.manifest.contains_key(token))
+}
+
+/// A token that is not `taken`: of six digits, or of more where those are hard to find.
+fn free_token(taken: impl Fn(&str) -> bool) -> String {
+    let mut digits = 6;
+    loop {
+        for _ in 0..16 {
+            let token = format!(
+                "[SECRET:{}]",
+                &Uuid::new_v4().simple().to_string()[..digits]
+            );
+            if !taken(&token) {
+                return token;
+            }
+        }
+        digits = (digits + 2).min(32);
+    }
+}
+
+/// How many values that only their form showed a masker keeps.
+const MAX_FOUND: usize = 10_000;
 
 #[derive(Default)]
 struct SecretMaskerInner {
     /// The tokens of values that a text showed to be secret, which nobody registered.
     found: HashSet<String>,
+    /// The tokens a text was the first to give, the oldest first: those that may be forgotten.
+    oldest_found: VecDeque<String>,
+    /// The tokens somebody registered, and those a paused call holds: their values are never forgotten.
+    registered: HashSet<String>,
+    paused: HashSet<String>,
     /// The values that are [`names_a_value`] and that only a form showed to be secret: each is hidden
     /// everywhere but where it [`stands_as_name`].
     as_names: HashSet<String>,
     vault: HashMap<String, String>,
     reverse_vault: HashMap<String, String>,
+    /// The values of `reverse_vault`, which none leaves, in the order they came.
+    values: Vec<String>,
+    /// Finds the first so many of `values` in one pass over a text, see [`Self::index_values`].
+    index: Option<(AhoCorasick, usize)>,
     vault_provenance: HashMap<String, Vec<String>>,
     manifest: HashMap<String, SecretMetadata>,
+}
+
+/// The values that are searched one by one before they are worth a new index.
+const UNINDEXED: usize = 32;
+
+impl SecretMaskerInner {
+    /// Index the values again when more came since the last time than an eighth of what is
+    /// indexed: each value is then indexed a bounded number of times however many come.
+    /// Forget the oldest values that only their form showed, down to seven eighths of `most`, when there
+    /// are more than `most` of them. Never one that was registered, revoked or stands in a paused call.
+    fn forget_found(&mut self, most: usize) {
+        if self.oldest_found.len() <= most {
+            return;
+        }
+        let mut forgotten = HashSet::new();
+        while self.oldest_found.len() > most - most / 8 {
+            let Some(token) = self.oldest_found.pop_front() else {
+                break;
+            };
+            let Some(secret) = self.vault.get(&token) else {
+                continue;
+            };
+            let current = self.reverse_vault.get(secret);
+            let kept = [Some(&token), current].into_iter().flatten().any(|one| {
+                self.registered.contains(one)
+                    || self.paused.contains(one)
+                    || self.manifest.get(one).is_some_and(|meta| meta.revoked)
+            });
+            if !kept {
+                forgotten.insert(secret.clone());
+            }
+        }
+        if forgotten.is_empty() {
+            return;
+        }
+        let tokens: Vec<String> = (self.vault.iter())
+            .filter(|(_, secret)| forgotten.contains(*secret))
+            .map(|(token, _)| token.clone())
+            .collect();
+        for token in tokens {
+            self.vault.remove(&token);
+            self.manifest.remove(&token);
+            self.vault_provenance.remove(&token);
+            self.found.remove(&token);
+        }
+        for secret in &forgotten {
+            self.reverse_vault.remove(secret);
+            self.as_names.remove(secret);
+        }
+        self.values.retain(|value| !forgotten.contains(value));
+        self.index = None;
+    }
+
+    fn index_values(&mut self) {
+        let indexed = self.index.as_ref().map_or(0, |(_, count)| *count);
+        if self.values.len() - indexed <= UNINDEXED.max(indexed / 8) {
+            return;
+        }
+        // One that cannot be built leaves the values to be searched one by one.
+        if let Ok(index) = AhoCorasick::new(&self.values) {
+            self.index = Some((index, self.values.len()));
+        }
+    }
+
+    /// The places in `text` of every value, as [`places_of`] gives them for each.
+    fn places_of_all(&self, text: &str) -> Vec<(usize, usize)> {
+        let mut places = Vec::new();
+        let mut indexed = 0;
+        if let Some((index, count)) = &self.index {
+            indexed = *count;
+            // Where the last place of a value ended: a value is not found overlapping itself.
+            let mut ends: HashMap<usize, usize> = HashMap::new();
+            for found in index.find_overlapping_iter(text) {
+                let value = found.pattern().as_usize();
+                let end = ends.entry(value).or_default();
+                if found.start() < *end {
+                    continue;
+                }
+                *end = found.end();
+                let (from, to) = (found.start(), found.end());
+                if !inside_a_word("", text, from, to)
+                    && !(self.as_names.contains(&self.values[value])
+                        && stands_as_name("", text, from, to))
+                {
+                    places.push((from, to));
+                }
+            }
+        }
+        for value in &self.values[indexed..] {
+            places.extend(places_of(text, value, self.as_names.contains(value)));
+        }
+        places
+    }
 }
 
 #[derive(Clone)]
 pub struct SecretMasker {
     pub session_id: String,
     pub tenant_id: String,
+    /// Seconds a token works, infinite where no time was given.
     pub default_ttl_secs: f64,
     inner: Arc<RwLock<SecretMaskerInner>>,
+    /// The time in seconds.
+    clock: Arc<dyn Fn() -> f64 + Send + Sync>,
+    max_found: usize,
 }
 
 /// Never what it holds.
@@ -316,17 +632,22 @@ fn places_of<'a>(
     })
 }
 
+/// Whether a member of this name holds a secret, as the name before a quoted value does in a text.
+pub(crate) fn names_a_secret(name: &str) -> bool {
+    static NAME: OnceLock<Regex> = OnceLock::new();
+    let name_re = NAME.get_or_init(|| {
+        Regex::new(r"(?i)(?:api[_-]?key|secret|password|token)\z").expect("a constant pattern")
+    });
+    name_re.is_match(name)
+}
+
 /// What `text` shows to be secret by its form, but for what is masked already, each with where it stands.
 pub(crate) fn hits(text: &str) -> Vec<(usize, &str)> {
     let mut hits = Vec::new();
-    for (pattern, group) in secret_patterns() {
-        for captures in pattern.captures_iter(text) {
-            let Some(hit) = captures.get(*group) else {
-                continue;
-            };
-            if !is_masked(hit.as_str()) {
-                hits.push((hit.start(), hit.as_str()));
-            }
+    for (_, secret) in secret_forms(text) {
+        let hit = &text[secret.clone()];
+        if !is_masked(hit) {
+            hits.push((secret.start, hit));
         }
     }
     hits
@@ -372,36 +693,39 @@ pub(crate) fn half_masked<'a>(
     if runs.is_empty() {
         return places;
     }
-    for value in values.map(|value| value.as_bytes()) {
-        let mut pieces: HashMap<&[u8], Vec<usize>> = HashMap::new();
-        for (at, piece) in value.windows(BESIDE).enumerate() {
-            pieces.entry(piece).or_default().push(at);
+    // Every piece of every value, so that each run is looked at once however many values there are.
+    let values: Vec<&[u8]> = values.map(|value| value.as_bytes()).collect();
+    let mut pieces: HashMap<&[u8], Vec<(usize, usize)>> = HashMap::new();
+    for (value, bytes) in values.iter().enumerate() {
+        for (at, piece) in bytes.windows(BESIDE).enumerate() {
+            pieces.entry(piece).or_default().push((value, at));
         }
-        let mut look = |beside: Option<usize>| {
-            let Some(beside) = beside else { return };
-            let piece = bytes.get(beside..beside + BESIDE);
-            for at in piece
-                .and_then(|piece| pieces.get(piece))
-                .into_iter()
-                .flatten()
-            {
-                let Some(from) = beside.checked_sub(*at) else {
-                    continue;
-                };
-                let to = from + value.len();
-                let same = bytes.get(from..to).is_some_and(|there| {
-                    let mut both = there.iter().zip(value);
-                    both.all(|(there, value)| there == value || *there == b'*')
-                });
-                if same && text.is_char_boundary(from) && text.is_char_boundary(to) {
-                    places.push((from, to));
-                }
+    }
+    let mut look = |beside: Option<usize>| {
+        let Some(beside) = beside else { return };
+        let piece = bytes.get(beside..beside + BESIDE);
+        for (value, at) in piece
+            .and_then(|piece| pieces.get(piece))
+            .into_iter()
+            .flatten()
+        {
+            let value = values[*value];
+            let Some(from) = beside.checked_sub(*at) else {
+                continue;
+            };
+            let to = from + value.len();
+            let same = bytes.get(from..to).is_some_and(|there| {
+                let mut both = there.iter().zip(value);
+                both.all(|(there, value)| there == value || *there == b'*')
+            });
+            if same && text.is_char_boundary(from) && text.is_char_boundary(to) {
+                places.push((from, to));
             }
-        };
-        for (from, to) in &runs {
-            look(from.checked_sub(BESIDE));
-            look(Some(*to));
         }
+    };
+    for (from, to) in &runs {
+        look(from.checked_sub(BESIDE));
+        look(Some(*to));
     }
     places
 }
@@ -418,7 +742,7 @@ impl SecretMasker {
             known_secrets,
             &Uuid::new_v4().simple().to_string(),
             "default_tenant",
-            3600.0,
+            f64::INFINITY,
         )
     }
 
@@ -433,6 +757,8 @@ impl SecretMasker {
             tenant_id: tenant_id.to_string(),
             default_ttl_secs,
             inner: Arc::new(RwLock::new(SecretMaskerInner::default())),
+            clock: Arc::new(current_timestamp_secs),
+            max_found: MAX_FOUND,
         };
         for s in known_secrets {
             if !s.trim().is_empty() {
@@ -447,27 +773,19 @@ impl SecretMasker {
     }
 
     pub fn is_valid_token(&self, token: &str) -> bool {
-        if let Some(meta) = self.inner.read().manifest.get(token) {
-            if meta.revoked {
-                return false;
-            }
-            let elapsed = current_timestamp_secs() - meta.created_at_secs;
-            elapsed <= meta.ttl_secs
-        } else {
-            false
-        }
+        let inner = self.inner.read();
+        let meta = inner.manifest.get(token);
+        meta.is_some_and(|meta| !meta.is_dead((self.clock)()))
     }
 
     pub fn revoke_token(&self, token: &str) -> bool {
-        let mut inner = self.inner.write();
-        if let Some(meta) = inner.manifest.get_mut(token) {
-            meta.revoked = true;
-            if let Some(sec) = inner.vault.get(token).cloned() {
-                inner.reverse_vault.remove(&sec);
+        // The value stays known: a revoked token is not delivered, and what it stood for stays hidden.
+        match self.inner.write().manifest.get_mut(token) {
+            Some(meta) => {
+                meta.revoked = true;
+                true
             }
-            true
-        } else {
-            false
+            None => false,
         }
     }
 
@@ -499,21 +817,27 @@ impl SecretMasker {
         ttl_secs: Option<f64>,
     ) -> String {
         let mut inner = self.inner.write();
-        self.register_in(
+        let token = random_token(&inner);
+        let token = self.register_in(
             &mut inner,
+            token,
             secret,
             provenance,
             calling_principal,
             allowed_targets,
             allowed_argument_paths,
             ttl_secs,
-        )
+        );
+        inner.registered.insert(token.clone());
+        token
     }
 
     #[allow(clippy::too_many_arguments)]
     fn register_in(
         &self,
         inner: &mut SecretMaskerInner,
+        // the token a secret that is new to this masker gets
+        tok: String,
         secret: &str,
         provenance: &str,
         calling_principal: &str,
@@ -528,7 +852,12 @@ impl SecretMasker {
         };
         // Registered, it is hidden wherever it stands.
         inner.as_names.remove(secret);
-        if let Some(existing) = inner.reverse_vault.get(secret).cloned() {
+        // A value whose token no longer works and that is registered again gets a new one.
+        let now = (self.clock)();
+        let existing = inner.reverse_vault.get(secret).cloned();
+        let existing =
+            existing.filter(|token| !inner.manifest.get(token).is_some_and(|m| m.is_dead(now)));
+        if let Some(existing) = existing {
             if prov != "unknown" {
                 let entry = inner.vault_provenance.entry(existing.clone()).or_default();
                 if entry.is_empty() || (entry.len() == 1 && entry[0] == "system") {
@@ -550,10 +879,11 @@ impl SecretMasker {
             return existing;
         }
 
-        let hex6 = &Uuid::new_v4().simple().to_string()[..6];
-        let tok = format!("[SECRET:{}]", hex6);
         inner.vault.insert(tok.clone(), secret.to_string());
-        inner.reverse_vault.insert(secret.to_string(), tok.clone());
+        let before = inner.reverse_vault.insert(secret.to_string(), tok.clone());
+        if before.is_none() && !secret.is_empty() {
+            inner.values.push(secret.to_string());
+        }
         inner
             .vault_provenance
             .insert(tok.clone(), vec![prov.to_string()]);
@@ -566,7 +896,7 @@ impl SecretMasker {
             calling_principal: calling_principal.to_string(),
             allowed_targets,
             allowed_argument_paths,
-            created_at_secs: current_timestamp_secs(),
+            created_at_secs: now,
             ttl_secs: ttl_secs.unwrap_or(self.default_ttl_secs),
             revoked: false,
         };
@@ -588,6 +918,98 @@ impl SecretMasker {
         let inner = self.inner.read();
         let values = inner.vault.values().cloned();
         values.partition(|v| !inner.as_names.contains(v))
+    }
+
+    /// The verifiers of the secrets behind the placeholders in `value`, with a new salt. `None` where
+    /// no placeholder of this masker stands in it. A placeholder of an earlier process is named in
+    /// `taken` with this masker's placeholder of its secret.
+    pub fn verifiers_for(
+        &self,
+        value: &serde_json::Value,
+        taken: &BTreeMap<String, String>,
+    ) -> Option<SecretVerifiers> {
+        let known: Vec<(String, String)> = {
+            let mut inner = self.inner.write();
+            let tokens = secret_tokens_in(value).into_iter();
+            tokens
+                .filter_map(|token| {
+                    let mine = taken.get(&token).unwrap_or(&token);
+                    let secret = inner.vault.get(mine)?.clone();
+                    inner.paused.insert(mine.clone());
+                    Some((secret, token))
+                })
+                .collect()
+        };
+        if known.is_empty() {
+            return None;
+        }
+        let salt = Uuid::new_v4().simple().to_string();
+        let by_token = known
+            .into_iter()
+            .map(|(secret, token)| (token, hex_of(&SecretVerifiers::hash(&secret, &salt))))
+            .collect();
+        Some(SecretVerifiers { salt, by_token })
+    }
+
+    /// `value` with the placeholders of a stored pause written as this masker's placeholders of the
+    /// same secrets, and which was written as which; whether a secret may be given is then decided as
+    /// for any other. `stored` holds for each placeholder the verifiers that speak of it; one without is
+    /// left as it is.
+    ///
+    /// # Errors
+    /// The placeholder for whose verifiers no secret of this masker, or more than one, fits.
+    pub fn take_over(
+        &self,
+        value: &serde_json::Value,
+        stored: &BTreeMap<String, Vec<SecretVerifiers>>,
+    ) -> Result<(serde_json::Value, BTreeMap<String, String>), String> {
+        let known: Vec<(String, String)> = {
+            let inner = self.inner.read();
+            let all = inner.reverse_vault.iter();
+            all.map(|(secret, token)| (secret.clone(), token.clone()))
+                .collect()
+        };
+        let mut own = BTreeMap::new();
+        // The salt is one pause's: every placeholder of it asks for the same hashes.
+        let mut hashes = Hashes::new();
+        for token in secret_tokens_in(value) {
+            let Some(verifiers) = stored.get(&token).filter(|all| !all.is_empty()) else {
+                continue;
+            };
+            let mut fitting = known.iter().filter(|(secret, _)| {
+                (verifiers.iter()).all(|one| one.fits(&token, secret, &mut hashes))
+            });
+            match (fitting.next(), fitting.next()) {
+                (Some((_, mine)), None) => own.insert(token, mine.clone()),
+                _ => return Err(token),
+            };
+        }
+        self.inner.write().paused.extend(own.values().cloned());
+        fn write(value: &serde_json::Value, own: &BTreeMap<String, String>) -> serde_json::Value {
+            // in one pass: a new placeholder may be spelled as another of the old ones
+            let text = |text: &str| {
+                let tokens = secret_token_re().replace_all(text, |found: &regex::Captures<'_>| {
+                    own.get(&found[0])
+                        .map_or(&found[0], String::as_str)
+                        .to_string()
+                });
+                tokens.into_owned()
+            };
+            match value {
+                serde_json::Value::String(one) => serde_json::Value::String(text(one)),
+                serde_json::Value::Array(items) => {
+                    items.iter().map(|item| write(item, own)).collect()
+                }
+                serde_json::Value::Object(members) => serde_json::Value::Object(
+                    members
+                        .iter()
+                        .map(|(name, member)| (text(name), write(member, own)))
+                        .collect(),
+                ),
+                other => other.clone(),
+            }
+        }
+        Ok((write(value, &own), own))
     }
 
     /// Whether both are clones of one masker.
@@ -660,10 +1082,12 @@ impl SecretMasker {
     fn register_found(&self, value: &str, provenance: &str) -> String {
         // One lock: a registration comes before this or after it, and what it says of the value stays.
         let mut inner = self.inner.write();
-        let new = !inner.vault.values().any(|known| known == value);
+        let new = !inner.reverse_vault.contains_key(value);
         let everyone = vec!["*".to_string()];
+        let random = random_token(&inner);
         let token = self.register_in(
             &mut inner,
+            random,
             value,
             provenance,
             "*",
@@ -672,6 +1096,9 @@ impl SecretMasker {
             None,
         );
         inner.found.insert(token.clone());
+        if new {
+            inner.oldest_found.push_back(token.clone());
+        }
         if new && names_a_value(value) {
             inner.as_names.insert(value.to_string());
         }
@@ -716,6 +1143,8 @@ impl SecretMasker {
         } else {
             provenance
         };
+        // Before this text: what it shows must all stay known until it is masked.
+        self.inner.write().forget_found(self.max_found);
         // Found in the text as it came: a value may begin with a known one.
         let shown = hits(text);
         for &(_, hit) in &shown {
@@ -723,25 +1152,20 @@ impl SecretMasker {
                 self.register_found(hit, prov);
             }
         }
+        self.inner.write().index_values();
         let places = {
             let inner = self.inner.read();
-            // The tokens that stand in the text already are ours: nothing in them is a value.
-            let values = inner.reverse_vault.keys().filter(|v| !v.is_empty());
-            let mut places = joined(
-                values
-                    .flat_map(|v| places_of(text, v, inner.as_names.contains(v)))
-                    .collect(),
-            );
+            let mut places = joined(inner.places_of_all(text));
             if !places.is_empty() {
+                // The tokens that stand in the text already are ours: nothing in them is a value.
                 let tokens: Vec<_> = secret_token_re()
                     .find_iter(text)
                     .filter(|token| inner.manifest.contains_key(token.as_str()))
                     .map(|token| (token.start(), token.end()))
                     .collect();
                 places.retain(|(from, to)| {
-                    !tokens
-                        .iter()
-                        .any(|token| token.0 <= *from && *to <= token.1)
+                    let before = tokens.partition_point(|token| token.0 <= *from);
+                    before == 0 || tokens[before - 1].1 < *to
                 });
             }
             places
@@ -750,9 +1174,28 @@ impl SecretMasker {
         let mut done = 0;
         for (from, to) in places {
             let value = &text[from..to];
-            let known = self.inner.read().reverse_vault.get(value).cloned();
+            let known = {
+                let inner = self.inner.read();
+                let token = inner.reverse_vault.get(value);
+                token.map(|token| {
+                    let meta = inner.manifest.get(token);
+                    let dead = meta.is_some_and(|meta| meta.is_dead((self.clock)()));
+                    (token.clone(), dead)
+                })
+            };
+            // A token that no longer works is not written, and no other is made for its value here: it
+            // would be one for every tool, whatever the old one was for.
+            if matches!(known, Some((_, true))) {
+                masked.push_str(&text[done..from]);
+                masked.push_str(crate::redact::REDACTED);
+                done = to;
+                continue;
+            }
             // Two values that overlap are one together.
-            let token = known.unwrap_or_else(|| self.register_found(value, prov));
+            let token = match known {
+                Some((token, _)) => token,
+                None => self.register_found(value, prov),
+            };
             if prov != "unknown" {
                 let mut inner = self.inner.write();
                 let entry = inner.vault_provenance.entry(token.clone()).or_default();
@@ -879,7 +1322,7 @@ impl SecretMasker {
         if meta.revoked {
             return Err(SecurityPolicyError::TokenRevoked(reference.0.clone()));
         }
-        let elapsed = current_timestamp_secs() - meta.created_at_secs;
+        let elapsed = (self.clock)() - meta.created_at_secs;
         if elapsed > meta.ttl_secs {
             return Err(SecurityPolicyError::TokenExpired {
                 token: reference.0.clone(),
@@ -1113,6 +1556,72 @@ mod tests {
     use super::SecretMasker;
 
     #[test]
+    fn a_value_stays_hidden_after_its_token_is_revoked() {
+        let masker = SecretMasker::default();
+        let token = masker.register("tr0ub4dor-and-3");
+        assert!(masker.revoke_token(&token));
+        assert_eq!(masker.mask("it is tr0ub4dor-and-3"), "it is [redacted]");
+        assert!(!masker.is_valid_token(&token));
+        // Registered again, it has a token that works.
+        let again = masker.register("tr0ub4dor-and-3");
+        assert_ne!(again, token);
+        assert!(masker.is_valid_token(&again));
+        assert_eq!(
+            masker.mask("it is tr0ub4dor-and-3"),
+            format!("it is {again}")
+        );
+    }
+
+    /// Among 20,000 tokens of six hex digits about a dozen draws repeat one.
+    #[test]
+    fn no_two_values_get_the_same_token() {
+        let masker = SecretMasker::default();
+        let tokens: std::collections::HashSet<String> = (0..20_000)
+            .map(|at| masker.register(&format!("secret-value-{at:05}")))
+            .collect();
+        assert_eq!(tokens.len(), 20_000);
+    }
+
+    /// Masking a text does not take longer in step with the number of values that are known.
+    #[test]
+    fn masking_does_not_slow_down_with_each_known_value() {
+        let took = |values: usize| {
+            let masker = SecretMasker::default();
+            for at in 0..values {
+                masker.register(&format!("secret-value-{at:06}"));
+            }
+            let text = "nothing in this line is a secret value ".repeat(100);
+            assert_eq!(masker.mask(&text), text);
+            let started = std::time::Instant::now();
+            for _ in 0..50 {
+                assert_eq!(masker.mask(&text), text);
+            }
+            started.elapsed()
+        };
+        let (few, many) = (took(100), took(30_000));
+        let most = few * 10 + std::time::Duration::from_millis(200);
+        assert!(many < most, "{few:?} for 100 values, {many:?} for 30,000");
+    }
+
+    /// Indexed or not yet, the same places are found.
+    #[test]
+    fn indexed_values_are_found_as_each_alone_is() {
+        let masker = SecretMasker::default();
+        let mut values: Vec<String> = (0..100).map(|at| format!("value-number-{at}")).collect();
+        values.extend(["abababab".into(), "ab".into(), "babab-and-more".into()]);
+        for value in &values {
+            masker.register(value);
+        }
+        let text = "abababababab ab-c ab value-number-42 value-number-4 ababab-and-more";
+        masker.inner.write().index_values();
+        assert!(masker.inner.read().index.is_some());
+        let joined = super::joined;
+        let each = values.iter().flat_map(|v| super::places_of(text, v, false));
+        let all = masker.inner.read().places_of_all(text);
+        assert_eq!(joined(all), joined(each.collect()));
+    }
+
+    #[test]
     fn a_captured_key_word_is_not_hidden_where_it_names_a_value() {
         let masker = SecretMasker::default();
         let masked = masker.mask(r#"password = "password""#);
@@ -1334,6 +1843,61 @@ mod in_place_tests {
         );
     }
 
+    /// Every process gives a registered secret the same token, but none gives out a revoked one again.
+    #[test]
+    fn a_revoked_secret_that_is_registered_again_gets_another_token() {
+        let secret = "registered-value-0123456789";
+        let (masker, later) = (SecretMasker::default(), SecretMasker::default());
+        let first = masker.register(secret);
+        assert_ne!(later.register(secret), first);
+        assert!(masker.revoke_token(&first));
+        let second = masker.register(secret);
+        assert_ne!(second, first);
+        let read = |token: &str| masker.unmask_str_with_policy(token, "agent", "shell", None);
+        assert_eq!(read(&first), first);
+        assert_eq!(read(&second), secret);
+    }
+
+    #[test]
+    fn verifiers_give_a_secret_back_to_another_masker_that_has_it() {
+        use crate::masking::SecretVerifiers;
+        use std::collections::BTreeMap;
+
+        let secret = "registered-value-0123456789";
+        let first = SecretMasker::new(vec![secret.into(), "another-value-0123456789".into()]);
+        let second = SecretMasker::new(vec!["another-value-0123456789".into(), secret.into()]);
+        let (old, new) = (first.register(secret), second.register(secret));
+        assert_ne!(old, new);
+        let written = serde_json::json!({ "key": [format!("k={old}")], old.clone(): 1 });
+        let none = BTreeMap::new();
+        let pause = || first.verifiers_for(&written, &none);
+        let pauses = [pause(), pause()];
+        let [one, two] = pauses.map(Option::unwrap);
+        // salted for each pause, and holding no secret
+        assert_ne!(one.by_token[&old], two.by_token[&old]);
+        let stored = one.to_json().to_string();
+        assert!(
+            SecretVerifiers::from_json(&one.to_json()).is_some_and(|read| read.fits(
+                &old,
+                secret,
+                &mut super::Hashes::new()
+            ))
+        );
+        assert!(!stored.contains(secret) && !format!("{one:?}").contains(&one.salt));
+
+        let by_token = BTreeMap::from([(old.clone(), vec![one, two])]);
+        let (taken, names) = second.take_over(&written, &by_token).unwrap();
+        let expected = serde_json::json!({ "key": [format!("k={new}")], new.clone(): 1 });
+        assert_eq!(taken, expected);
+        let without = SecretMasker::new(vec!["another-value-0123456789".into()]);
+        assert_eq!(without.take_over(&written, &by_token), Err(old.clone()));
+        // a pause of the second masker keeps the placeholder that is stored, for the same secret
+        let again = second.verifiers_for(&written, &names).unwrap();
+        assert!(again.fits(&old, secret, &mut super::Hashes::new()));
+        let unknown = serde_json::json!("[SECRET:nobody]");
+        assert!(first.verifiers_for(&unknown, &none).is_none());
+    }
+
     /// Also one that is registered after the value around it was found.
     #[test]
     fn a_secret_registered_later_restricts_what_holds_it() {
@@ -1365,3 +1929,7 @@ mod in_place_tests {
         assert_eq!(shown, "Bearer <customer>.tail");
     }
 }
+
+#[cfg(test)]
+#[path = "masking_bounds_tests.rs"]
+mod bounds_tests;

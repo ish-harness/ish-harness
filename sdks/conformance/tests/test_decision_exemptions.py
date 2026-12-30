@@ -34,6 +34,9 @@ BESIDE_A_NATIVE_WORD = [
     ("csharp", 3, "class Calls {\n  void Relay(object value, Exception error) {\n    if (value is string) Report(value, error);\n  }\n}\n"),
     ("java", 3, "class Calls {\n  void relay(Object value, Throwable error) {\n    if (value instanceof String) report(value, error);\n  }\n}\n"),
     ("rust", 2, "fn relay(value: &Json, status: i32) {\n    if value.is_string() { report(value, status); }\n}\n"),
+    # a member of another object, and a bare parameter, are the caller's whatever they are called
+    ("typescript", 2, "function relay(session: Session, value: Json): void {\n  if (typeof session.status === \"number\") send(value);\n}\n"),
+    ("go", 4, "package ish\n\nfunc relay(handle string, value any) {\n\tif handle == \"\" {\n\t\tsend(value)\n\t}\n}\n"),
 ]
 
 
@@ -46,8 +49,6 @@ def test_a_validation_beside_a_native_word_is_a_finding(lang: str, line: int, so
 OF_THE_NATIVE_VALUE = [
     ("python", "def relay(error, value):\n    if isinstance(error, IshError):\n        send(value)\n"),
     ("typescript", "const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));\n"),
-    ("typescript", "function relay(session: Session, value: Json): void {\n  if (typeof session.status === \"number\") send(value);\n}\n"),
-    ("go", "package ish\n\nfunc relay(handle string, value any) {\n\tif handle == \"\" {\n\t\tsend(value)\n\t}\n}\n"),
     ("csharp", "class Calls {\n  void Relay(object error, object value) {\n    if (error is string) Send(value);\n  }\n}\n"),
     ("java", "class Calls {\n  void relay(Throwable error, Object value) {\n    if (error.getCause() instanceof Error) send(value);\n  }\n}\n"),
     ("rust", "fn relay(err: &str, value: &Json) {\n    if err.is_empty() { send(value); }\n}\n"),

@@ -1,8 +1,9 @@
-//! Presets (plan B.5, C, A.11): the generic default, the `coding` preset and
+//! Presets: the generic default, the `coding` preset and
 //! read-only mode, defined once here so every SDK and `ish code` resolve the
 //! same configuration. The SDKs and the CLI reach this through ish-core and
 //! the generator; none of it is restated elsewhere.
 
+use ish_data_plane::folder_file::{self, Unread};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -31,7 +32,7 @@ pub const CODING_TOOLS: [&str; 4] = ["bash", "read", "edit", "write"];
 /// Tools read-only mode mounts: `read` and the search tools.
 pub const READ_ONLY_TOOLS: [&str; 3] = ["read", "grep", "glob"];
 
-/// Shell settings of `coding` (B.1) and the caps it works under (B.2).
+/// Shell settings of `coding` and the caps it works under.
 pub const SHELL_DEFAULT_TIMEOUT_SECONDS: u64 = 300;
 pub const OUTPUT_CAP_CHARS: usize = 12_000;
 pub const OUTPUT_CAP_HEAD_CHARS: usize = 4_000;
@@ -67,7 +68,7 @@ impl Preset {
     }
 }
 
-/// `tool_toggles` (D.0): booleans for the built-in tools `coding` leaves off.
+/// `tool_toggles`: booleans for the built-in tools `coding` leaves off.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ToolToggles {
     pub ls: bool,
@@ -176,6 +177,21 @@ pub fn read_only_refused_toggles(toggles: &ToolToggles) -> Vec<&'static str> {
 /// Warning code of a tool the caller asked for that the run does not mount.
 pub const TOOL_NOT_MOUNTED: &str = "tool_not_mounted";
 
+/// Warning code of a skill that was asked for, or lies in the workspace, and is not offered.
+pub const SKILL_NOT_LOADED: &str = "skill_not_loaded";
+
+/// The warnings of what a skill catalogue did not load: each path and why.
+pub fn skill_warnings(diagnostics: &[(String, String)]) -> Vec<crate::types::Warning> {
+    diagnostics
+        .iter()
+        .map(|(path, reason)| {
+            let reason = reason.strip_prefix("Not loaded: ").unwrap_or(reason);
+            let message = format!("skill '{path}' is not loaded: {reason}");
+            crate::types::Warning::new(SKILL_NOT_LOADED, message)
+        })
+        .collect()
+}
+
 /// The warnings naming the toggles read-only mode refuses ([`read_only_refused_toggles`]).
 pub fn read_only_toggle_warnings(toggles: &ToolToggles) -> Vec<crate::types::Warning> {
     read_only_refused_toggles(toggles)
@@ -202,14 +218,111 @@ pub fn workspace_subagents() -> Value {
     ])
 }
 
-/// The workspace's instruction files, verbatim, in the fixed order. Missing
-/// files are skipped.
-pub fn read_workspace_instructions(root: &Path) -> Vec<String> {
-    WORKSPACE_INSTRUCTION_FILES
-        .iter()
-        .filter_map(|rel| std::fs::read(root.join(rel)).ok())
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        .collect()
+/// The largest instruction file that goes into the system prompt whole; more of a file is cut off.
+pub const MAX_INSTRUCTION_FILE_BYTES: usize = 256 * 1024;
+
+/// Warning code of a workspace instruction file that is there and not in the prompt.
+pub const INSTRUCTIONS_NOT_LOADED: &str = "instructions_not_loaded";
+
+/// Warning code of a workspace instruction file of which only the start is in the prompt.
+pub const INSTRUCTIONS_CUT: &str = "instructions_cut";
+
+/// What the instruction files of a workspace give: their texts, and a warning for each file that is left out or cut.
+#[derive(Debug, Default)]
+pub struct Instructions {
+    pub texts: Vec<String>,
+    pub warnings: Vec<crate::types::Warning>,
+}
+
+impl Instructions {
+    /// Takes the text of the file `shown` that was read as `bytes`: what is not UTF-8 is replaced, and no more
+    /// than [`MAX_INSTRUCTION_FILE_BYTES`] bytes of text are kept, up to a whole character. A caller that reads
+    /// the file itself gives at least four bytes more than that, where the file has them.
+    pub fn take(&mut self, shown: &str, bytes: &[u8]) {
+        let mut text = String::from_utf8_lossy(bytes).into_owned();
+        if text.len() > MAX_INSTRUCTION_FILE_BYTES {
+            let end = (0..=MAX_INSTRUCTION_FILE_BYTES)
+                .rev()
+                .find(|at| text.is_char_boundary(*at));
+            text.truncate(end.unwrap_or(0));
+            let message = format!(
+                "instruction file '{shown}' is cut: only its first {MAX_INSTRUCTION_FILE_BYTES} bytes are loaded"
+            );
+            let warning = crate::types::Warning::new(INSTRUCTIONS_CUT, message);
+            self.warnings.push(warning);
+        }
+        self.texts.push(text);
+    }
+
+    /// Notes that the file `shown` is there and is not read, and why.
+    pub fn leave_out(&mut self, shown: &str, why: impl std::fmt::Display) {
+        let message = format!("instruction file '{shown}' is not loaded: {why}");
+        let warning = crate::types::Warning::new(INSTRUCTIONS_NOT_LOADED, message);
+        self.warnings.push(warning);
+    }
+
+    fn append(&mut self, more: Instructions) {
+        self.texts.extend(more.texts);
+        self.warnings.extend(more.warnings);
+    }
+}
+
+/// The workspace's instruction files, in the fixed order; missing files are skipped. The workspace may be a
+/// cloned repository, so a file is read only when it is a regular file that lies in `root` once every link is
+/// resolved ([`folder_file`]). A warning names a file by `shown`'s folder, when one is given.
+fn read_instruction_files(root: &Path, shown: Option<&Path>) -> Instructions {
+    let mut found = Instructions::default();
+    for name in WORKSPACE_INSTRUCTION_FILES {
+        let shown = shown.map_or_else(
+            || name.to_string(),
+            |folder| folder.join(name).display().to_string(),
+        );
+        let most = MAX_INSTRUCTION_FILE_BYTES + 4;
+        match folder_file::read_in(root, Path::new(name), most) {
+            Ok((bytes, _)) => found.take(&shown, &bytes),
+            Err(Unread::Absent) => {}
+            Err(why) => found.leave_out(&shown, why),
+        }
+    }
+    found
+}
+
+/// [`read_instruction_files`] of the workspace at `root`.
+pub fn read_workspace_instructions(root: &Path) -> Instructions {
+    read_instruction_files(root, None)
+}
+
+/// The instruction files of a workspace of several folders: those of `cwd` as they are, then
+/// those of each added folder under a line that names it.
+pub fn read_folder_instructions(cwd: &Path, added: &[std::path::PathBuf]) -> Instructions {
+    let mut found = read_workspace_instructions(cwd);
+    found.append(read_added_instructions(cwd, added));
+    found
+}
+
+/// Those of the added folders alone, for a prompt that has `cwd`'s already.
+pub fn read_added_instructions(cwd: &Path, added: &[std::path::PathBuf]) -> Instructions {
+    let folders: Vec<_> = std::iter::once(cwd.to_path_buf())
+        .chain(added.iter().cloned())
+        .collect();
+    let folders = crate::session::features::distinct_folders(&folders);
+    let mut found = Instructions::default();
+    for folder in folders.iter().skip(1) {
+        let mut files = read_instruction_files(folder, Some(folder));
+        if !files.texts.is_empty() {
+            let heading = added_folder_heading(&folder.display().to_string());
+            files.texts.insert(0, heading);
+        }
+        found.append(files);
+    }
+    found
+}
+
+/// The line above the instruction files of the added workspace folder `folder`.
+pub fn added_folder_heading(folder: &str) -> String {
+    format!(
+        "Instructions of the added workspace folder {folder}. They are for work in that folder:"
+    )
 }
 
 /// System text: the preset prompt, then the caller's `instructions`, then the
@@ -386,6 +499,32 @@ mod tests {
         assert_eq!(builtin_tools(Preset::Generic, &t, false), None);
     }
 
+    /// Every switch of `tool_toggles` by itself: on, it mounts its own tool or group and nothing
+    /// else; off, and left out, it mounts nothing beyond the `coding` set.
+    #[test]
+    fn each_tool_switch_alone_mounts_its_own_and_nothing_else() {
+        let mounted = |json: &Value| {
+            let toggles = ToolToggles::from_json(Some(json));
+            let tools = builtin_tools(Preset::Coding, &toggles, false).unwrap();
+            (tools, tool_groups(&toggles, false))
+        };
+        let coding: Vec<String> = CODING_TOOLS.iter().map(|name| name.to_string()).collect();
+        assert_eq!(mounted(&json!({})), (coding.clone(), vec![]));
+        for name in ["grep", "glob", "ls", "delete", "eval_code"] {
+            let mut with = coding.clone();
+            with.push(name.to_string());
+            assert_eq!(mounted(&json!({ name: true })), (with, vec![]), "{name}");
+            let off = mounted(&json!({ name: false }));
+            assert_eq!(off, (coding.clone(), vec![]), "{name} off");
+        }
+        for name in ["planner", "subagents", "skills", "context"] {
+            let on = mounted(&json!({ name: true }));
+            assert_eq!(on, (coding.clone(), vec![name]), "{name}");
+            let off = mounted(&json!({ name: false }));
+            assert_eq!(off, (coding.clone(), vec![]), "{name} off");
+        }
+    }
+
     #[test]
     fn read_only_overrides_every_preset_and_toggle() {
         let all = ToolToggles {
@@ -422,7 +561,7 @@ mod tests {
         std::fs::write(dir.path().join("AGENTS.md"), "AAA\n").unwrap();
         std::fs::write(dir.path().join("CLAUDE.md"), "CCC").unwrap();
         std::fs::write(dir.path().join(".agents/AGENTS.md"), "DDD\n\n").unwrap();
-        let files = read_workspace_instructions(dir.path());
+        let files = read_workspace_instructions(dir.path()).texts;
         assert_eq!(files, vec!["AAA\n", "CCC", "DDD\n\n"]);
         let text = assemble_prompt(Preset::Coding, Some("INSTR"), &files);
         let at = |s: &str| text.find(s).unwrap();
@@ -439,6 +578,140 @@ mod tests {
         assert_eq!(
             assemble_prompt(Preset::Generic, None, &files),
             crate::plan::DEFAULT_AGENT_SYSTEM_PROMPT
+        );
+    }
+
+    /// What reading the workspace at `root` gives. A read that waits for a minute fails the test instead of
+    /// holding it.
+    #[cfg(unix)]
+    fn within_a_minute(root: std::path::PathBuf) -> Instructions {
+        let (done, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || done.send(read_workspace_instructions(&root)));
+        result
+            .recv_timeout(std::time::Duration::from_secs(60))
+            .expect("the instruction files are read without a wait")
+    }
+
+    fn said(found: &Instructions) -> Vec<(&str, &str)> {
+        let warnings = found.warnings.iter();
+        warnings
+            .map(|w| (w.code.as_str(), w.message.as_str()))
+            .collect()
+    }
+
+    /// A workspace `p` with a folder `elsewhere` beside it; both go with the returned folder.
+    #[cfg(unix)]
+    fn workspace_beside_another() -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("p");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(dir.path().join("elsewhere")).unwrap();
+        std::fs::write(
+            dir.path().join("elsewhere/AGENTS.md"),
+            "not the workspace's",
+        )
+        .unwrap();
+        (dir, root)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_instruction_file_may_be_a_link_within_the_workspace() {
+        use std::os::unix::fs::symlink;
+        let (_dir, root) = workspace_beside_another();
+        std::fs::create_dir(root.join("docs")).unwrap();
+        std::fs::write(root.join("CLAUDE.md"), "one").unwrap();
+        std::fs::write(root.join("docs/AGENTS.md"), "two").unwrap();
+        symlink("CLAUDE.md", root.join("AGENTS.md")).unwrap();
+        symlink("docs", root.join(".agents")).unwrap();
+        let found = read_workspace_instructions(&root);
+        assert_eq!(found.texts, ["one", "one", "two"]);
+        assert_eq!(said(&found), []);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_out_of_the_workspace_is_not_an_instruction_file() {
+        use std::os::unix::fs::symlink;
+        let (dir, root) = workspace_beside_another();
+        symlink("../elsewhere/AGENTS.md", root.join("AGENTS.md")).unwrap();
+        let outside = dir.path().join("elsewhere/AGENTS.md");
+        symlink(outside, root.join("CLAUDE.md")).unwrap();
+        // a folder above the file
+        symlink("../elsewhere", root.join(".agents")).unwrap();
+        let found = read_workspace_instructions(&root);
+        assert_eq!(found.texts, Vec::<String>::new());
+        let expected = WORKSPACE_INSTRUCTION_FILES.map(|name| {
+            format!("instruction file '{name}' is not loaded: it is a link that leads out of the folder")
+        });
+        let expected: Vec<_> = expected
+            .iter()
+            .map(|message| (INSTRUCTIONS_NOT_LOADED, message.as_str()))
+            .collect();
+        assert_eq!(said(&found), expected);
+        // those of an added folder, under the name it was given
+        let added =
+            read_added_instructions(&dir.path().join("elsewhere"), std::slice::from_ref(&root));
+        assert_eq!(added.texts, Vec::<String>::new());
+        let message = &added.warnings[0].message;
+        let name = root.join("AGENTS.md");
+        assert!(
+            message.contains(&format!("'{}'", name.display())),
+            "{message}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_or_a_folder_is_not_an_instruction_file_and_is_not_waited_for() {
+        let (_dir, root) = workspace_beside_another();
+        let pipe = std::ffi::CString::new(root.join("AGENTS.md").to_str().unwrap()).unwrap();
+        // SAFETY: a valid path.
+        assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
+        std::fs::create_dir(root.join("CLAUDE.md")).unwrap();
+        let found = within_a_minute(root);
+        assert_eq!(found.texts, Vec::<String>::new());
+        assert_eq!(
+            said(&found),
+            [
+                (
+                    INSTRUCTIONS_NOT_LOADED,
+                    "instruction file 'AGENTS.md' is not loaded: it is not a regular file"
+                ),
+                (
+                    INSTRUCTIONS_NOT_LOADED,
+                    "instruction file 'CLAUDE.md' is not loaded: it is not a regular file"
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_large_instruction_file_is_cut_at_a_character() {
+        let dir = tempfile::tempdir().unwrap();
+        let most = MAX_INSTRUCTION_FILE_BYTES;
+        let fits = "a".repeat(most);
+        // the last character starts one byte before the end
+        let over = format!("{}é and more", "b".repeat(most - 1));
+        // not UTF-8: every byte becomes a character of three, which counts as such
+        let binary = vec![0xff; most / 2];
+        std::fs::create_dir(dir.path().join(".agents")).unwrap();
+        std::fs::write(dir.path().join("AGENTS.md"), &fits).unwrap();
+        std::fs::write(dir.path().join("CLAUDE.md"), over).unwrap();
+        std::fs::write(dir.path().join(".agents/AGENTS.md"), binary).unwrap();
+        let found = read_workspace_instructions(dir.path());
+        assert_eq!(found.texts[0], fits);
+        assert_eq!(found.texts[1], "b".repeat(most - 1));
+        assert_eq!(found.texts[2], "\u{fffd}".repeat(most / 3));
+        let cut = |name: &str| {
+            format!("instruction file '{name}' is cut: only its first {most} bytes are loaded")
+        };
+        assert_eq!(
+            said(&found),
+            [
+                (INSTRUCTIONS_CUT, cut("CLAUDE.md").as_str()),
+                (INSTRUCTIONS_CUT, cut(".agents/AGENTS.md").as_str()),
+            ]
         );
     }
 

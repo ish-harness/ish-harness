@@ -5,9 +5,12 @@
 //! libc and the Win32 API) and embedded into the native library.
 //!
 //! Command line (written by ish-caps, not meant for people):
-//!   ish-job-supervisor --id ID --socket PATH --ready-fd N --out FILE [--err FILE] --bglog FILE
+//!   ish-job-supervisor --id ID --socket PATH --ready-fd N --go-fd N --out FILE [--err FILE] --bglog FILE
 //!       [--cwd DIR] [--timeout-ms N] [--term-grace-ms N] [--rotate-bytes N]
 //!       [--call-command TEXT] [--verbatim] [--confine-… VALUE]... -- SHELL ARG...
+//!
+//! Start: once its socket listens, the supervisor writes `R` to `--ready-fd` and waits for `G` on `--go-fd`. It
+//! starts the shell only then; a pipe that closes without it means ish has given up on this supervisor.
 //!
 //! Control protocol: one request per line, replies end with a line `END`.
 //!   WAIT          block until the call has returned, then reply DONE + JOB lines
@@ -29,9 +32,15 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[cfg(unix)]
 use std::time::Instant;
 
+#[path = "../src/jobs/end_limits.rs"]
+mod end_limits;
+
 /// Confining the shell, shared with the library.
 #[path = "../src/confine/apply.rs"]
 mod confine;
+#[cfg(target_os = "linux")]
+#[path = "../src/jobs/live_thread.rs"]
+mod live_thread;
 
 /// Open a file ish's output goes to, owner-only. Unix: mode 0600 from the moment it is created.
 /// Windows: nothing to do; new files inherit the ACL of the folder they are created in.
@@ -95,6 +104,8 @@ struct Args {
     id: String,
     socket: PathBuf,
     ready_fd: i64,
+    /// Where ish says that the shell may be started (a descriptor on Unix, a handle on Windows).
+    go_fd: i64,
     out: PathBuf,
     /// Where the call's stderr goes when not to `out` too.
     err: Option<PathBuf>,
@@ -128,6 +139,7 @@ fn parse_args() -> Result<Args, String> {
         id: String::new(),
         socket: PathBuf::new(),
         ready_fd: -1,
+        go_fd: -1,
         out: PathBuf::new(),
         err: None,
         bglog: PathBuf::new(),
@@ -156,6 +168,7 @@ fn parse_args() -> Result<Args, String> {
             "--id" => a.id = text(raw()?)?,
             "--socket" => a.socket = PathBuf::from(raw()?),
             "--ready-fd" => a.ready_fd = text(raw()?)?.parse().map_err(|_| "bad --ready-fd")?,
+            "--go-fd" => a.go_fd = text(raw()?)?.parse().map_err(|_| "bad --go-fd")?,
             "--out" => a.out = PathBuf::from(raw()?),
             "--err" => a.err = Some(PathBuf::from(raw()?)),
             "--verbatim" => a.verbatim = true,
@@ -163,7 +176,8 @@ fn parse_args() -> Result<Args, String> {
             "--cwd" => a.cwd = Some(PathBuf::from(raw()?)),
             "--timeout-ms" => a.timeout_ms = text(raw()?)?.parse().map_err(|_| "bad --timeout-ms")?,
             "--term-grace-ms" => a.term_grace_ms = text(raw()?)?.parse().map_err(|_| "bad --term-grace-ms")?,
-            "--rotate-bytes" => a.rotate_bytes = text(raw()?)?.parse().map_err(|_| "bad --rotate-bytes")?,
+            // Not 0: a log that may hold nothing would be rotated without end.
+            "--rotate-bytes" => a.rotate_bytes = text(raw()?)?.parse().ok().filter(|n| *n > 0).ok_or("bad --rotate-bytes: at least 1")?,
             "--call-command" => a.call_command = text(raw()?)?,
             "--rlimit-cpu" => a.rlimit_cpu = text(raw()?)?.parse().map_err(|_| "bad --rlimit-cpu")?,
             "--rlimit-as" => a.rlimit_as = text(raw()?)?.parse().map_err(|_| "bad --rlimit-as")?,
@@ -449,12 +463,12 @@ mod unix {
     static SCANS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
     /// What the supervisor inherited from whoever started it and must not keep or pass on: every descriptor
-    /// above 2 but the readiness pipe (a host whose descriptors are not close-on-exec would otherwise leave
+    /// above 2 but the two pipes of the start (a host whose descriptors are not close-on-exec would otherwise leave
     /// them open in the shell and every job), blocked signals, and signals set to be ignored (an ignored
     /// `SIGCHLD` makes the kernel reap the shell itself, so its exit would never be seen). `SIGPIPE` stays
     /// ignored in the supervisor (a write to a gone client fails instead) and is reset in the shell.
-    fn reset_inherited(ready_fd: i64) {
-        close_inherited(ready_fd);
+    fn reset_inherited(pipes: [i64; 2]) {
+        close_inherited(pipes);
         let keep_sigchld = test_switch!("ISH_SUPERVISOR_TEST_KEEP_SIGCHLD").is_some();
         unsafe {
             let empty = [0u64; 16];
@@ -467,18 +481,27 @@ mod unix {
             }
         }
     }
-    /// Closes every descriptor above 2 but `keep`: all at once where the kernel can (`close_range`, Linux 5.9);
+    /// Closes every descriptor above 2 but those in `keep`: all at once where the kernel can (`close_range`, Linux 5.9);
     /// else the ones the OS lists as open; else, with no list, every number below the hard descriptor limit (at most
     /// 2^20 of them). Tests only (`ISH_SUPERVISOR_TEST_CLOSE_BY=range|list|loop`): in that way alone.
-    fn close_inherited(keep: i64) {
+    fn close_inherited(keep: [i64; 2]) {
         let only = test_switch!("ISH_SUPERVISOR_TEST_CLOSE_BY").and_then(|v| v.into_string().ok());
         let way = |name: &str| only.as_deref().map_or(true, |o| o == name);
         #[cfg(target_os = "linux")]
         if way("range") {
             const SYS_CLOSE_RANGE: c_long = 436;
             let range = |first: i64, last: i64| first > last || unsafe { syscall(SYS_CLOSE_RANGE, first as c_long, last as c_long, 0 as c_long) } == 0;
-            let last = i64::from(u32::MAX);
-            if if keep > 2 { range(3, keep - 1) && range(keep + 1, last) } else { range(3, last) } {
+            let mut sorted = keep;
+            sorted.sort_unstable();
+            // The ranges between the kept ones.
+            let (mut first, mut closed) = (3, true);
+            for kept in sorted {
+                if kept >= first {
+                    closed &= range(first, kept - 1);
+                    first = kept + 1;
+                }
+            }
+            if closed && range(first, i64::from(u32::MAX)) {
                 return;
             }
         }
@@ -498,13 +521,11 @@ mod unix {
             None => Vec::new(),
         };
         for fd in open {
-            if fd > 2 && i64::from(fd) != keep {
+            if fd > 2 && !keep.contains(&i64::from(fd)) {
                 unsafe { close(fd) };
             }
         }
     }
-    /// How long a new job still between fork and exec may take to exec before it is first reported.
-    const SETTLE: Duration = Duration::from_millis(50);
     /// At most this much output is read between two looks at requests and timers.
     const READ_PER_TURN: usize = 1 << 20;
 
@@ -543,7 +564,7 @@ mod unix {
         let state = rest[0].chars().next()?;
         Some(Proc {
             pid,
-            state: if state == 'Z' { live_thread_state(pid).unwrap_or(state) } else { state },
+            state: if state == 'Z' { super::live_thread::state(pid).unwrap_or(state) } else { state },
             ppid: rest[1].parse().ok()?,
             pgid: rest[2].parse().ok()?,
             sid: rest[3].parse().ok()?,
@@ -560,22 +581,6 @@ mod unix {
     #[cfg(target_os = "linux")]
     pub fn stat_of(pid: i32) -> Option<Proc> {
         parse_stat(pid, &fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
-    }
-
-    /// The state of a process whose main thread has exited while its other threads run: Linux shows the
-    /// process as a zombie (`Z`) until its last thread ends, but it runs; its state is that of a thread
-    /// still there (`T` when stopped). `None` for a real zombie.
-    #[cfg(target_os = "linux")]
-    fn live_thread_state(pid: i32) -> Option<char> {
-        fs::read_dir(format!("/proc/{pid}/task")).ok()?.flatten().find_map(|t| {
-            let tid: i32 = t.file_name().to_str()?.parse().ok()?;
-            if tid == pid {
-                return None;
-            }
-            let text = fs::read_to_string(format!("/proc/{pid}/task/{tid}/stat")).ok()?;
-            let state = text[text.rfind(')')? + 1..].split_whitespace().next()?.chars().next()?;
-            (state != 'Z' && state != 'X').then_some(state)
-        })
     }
 
     /// Set when the last `snapshot()` could not read the process table completely because the supervisor ran
@@ -822,6 +827,33 @@ mod unix {
         dirty: bool,
     }
 
+    /// Marks each job that has not exited by whether the kill left nothing of it: `survivors` names those with a
+    /// process still there. A mark from an earlier look is taken back, as a process of the job can show after it.
+    fn mark_jobs(jobs: &mut [Job], survivors: &[(i32, u64)]) {
+        for j in jobs.iter_mut().filter(|j| !j.exited) {
+            j.signal_sent = (!survivors.contains(&j.key)).then_some(SIGKILL);
+        }
+    }
+
+    #[cfg(test)]
+    mod mark_tests {
+        use super::{mark_jobs, Job, SIGKILL};
+
+        fn job(key: (i32, u64), exited: bool) -> Job {
+            Job { id: 1, key, unattributed: false, started_ms: 0, cmd: String::new(), display_pid: key.0, pgid: key.0, exit: None, exited, signal_sent: None, dirty: false }
+        }
+
+        #[test]
+        fn a_job_whose_late_child_survives_is_not_reported_killed() {
+            let mut jobs = [job((10, 1), false), job((20, 2), false), job((30, 3), true)];
+            mark_jobs(&mut jobs, &[]);
+            assert_eq!(jobs.iter().map(|j| j.signal_sent).collect::<Vec<_>>(), [Some(SIGKILL), Some(SIGKILL), None]);
+            // a child of the first job showed after that look, and could not be ended
+            mark_jobs(&mut jobs, &[(10, 1)]);
+            assert_eq!(jobs.iter().map(|j| j.signal_sent).collect::<Vec<_>>(), [None, Some(SIGKILL), None]);
+        }
+    }
+
     // ── cgroup v2 ────────────────────────────────────────────────────────
 
     #[cfg(target_os = "linux")]
@@ -903,15 +935,17 @@ mod unix {
                 unsafe { kill(p, SIGKILL) };
             }
         }
-        /// Ends every process in the cgroup; returns the PIDs still listed after the deadlines.
-        fn kill_all(&self) -> Vec<i32> {
+        /// Ends every process in the cgroup; returns the PIDs still listed after the deadlines, none of which is
+        /// after `until`.
+        fn kill_all(&self, until: Instant) -> Vec<i32> {
+            let left = |limit: Duration| until.saturating_duration_since(Instant::now()).min(limit);
             let has_kill = !self.no_kill_file && self.dir.join("cgroup.kill").exists();
             if has_kill {
                 let _ = fs::write(self.dir.join("cgroup.kill"), "1");
-                return self.wait_empty(Duration::from_secs(2));
+                return self.wait_empty(left(end_limits::GONE_WAIT));
             }
             let _ = fs::write(self.dir.join("cgroup.freeze"), "1");
-            let end = Instant::now() + Duration::from_secs(2);
+            let end = Instant::now() + left(end_limits::STOP_WAIT);
             let mut frozen = false;
             while Instant::now() < end {
                 let ev = fs::read_to_string(self.dir.join("cgroup.events")).unwrap_or_default();
@@ -925,10 +959,10 @@ mod unix {
                 let pids = self.procs();
                 self.kill_pids(&pids);
                 let _ = fs::write(self.dir.join("cgroup.freeze"), "0");
-                return self.wait_empty(Duration::from_secs(2));
+                return self.wait_empty(left(end_limits::GONE_WAIT));
             }
             // Never confirmed frozen: kill what is found and repeat until empty or 2 s more.
-            let end = Instant::now() + Duration::from_secs(2);
+            let end = Instant::now() + left(end_limits::GONE_WAIT);
             loop {
                 let pids = self.procs();
                 if pids.iter().all(|p| Some(*p) == self.sticky) && self.sticky.is_none() {
@@ -977,6 +1011,8 @@ mod unix {
         stopped: Vec<(i32, String)>,
         /// The files of the call's output: one, or one for stdout and one for stderr.
         outs: Vec<Option<File>>,
+        /// The pipes of the call's outputs.
+        sources: Vec<Source>,
         bg: BgSink,
         started: Instant,
         warnings: Vec<String>,
@@ -1033,8 +1069,15 @@ mod unix {
         }
     }
 
+    /// Waits for `G` on the pipe `fd`, and closes it. `false`: the pipe closed without it.
+    fn told_to_go(fd: c_int) -> bool {
+        let mut pipe = unsafe { <File as std::os::fd::FromRawFd>::from_raw_fd(fd) };
+        let mut byte = [0u8; 1];
+        pipe.read_exact(&mut byte).is_ok() && byte == *b"G"
+    }
+
     pub fn run(a: Args) -> i32 {
-        reset_inherited(a.ready_fd);
+        reset_inherited([a.ready_fd, a.go_fd]);
         unsafe {
             setsid();
         }
@@ -1072,6 +1115,12 @@ mod unix {
                 close(a.ready_fd as c_int);
             }
         }
+        // ish may have given up before the byte reached it, and run the command itself: the shell starts only on
+        // its word.
+        if a.go_fd >= 0 && !told_to_go(a.go_fd as c_int) {
+            let _ = fs::remove_file(&a.socket);
+            return 2;
+        }
         if let Ok(null) = OpenOptions::new().read(true).write(true).open("/dev/null") {
             for fd in 0..3 {
                 unsafe { dup2(null.as_raw_fd(), fd) };
@@ -1106,6 +1155,7 @@ mod unix {
             group_deadline: None,
             stopped: Vec::new(),
             outs,
+            sources: Vec::new(),
             out_failed: out_error.is_some(),
             started: Instant::now(),
             warnings: out_error.into_iter().collect(),
@@ -1126,7 +1176,8 @@ mod unix {
         }
         s.spawn(writers[0].as_raw_fd(), writers[writers.len() - 1].as_raw_fd());
         drop(writers); // the write ends live on in bash and its descendants only
-        s.main_loop(listener, sources);
+        s.sources = sources;
+        s.main_loop(listener);
         #[cfg(target_os = "linux")]
         if let Some(cg) = &s.cg {
             for _ in 0..20 {
@@ -1373,7 +1424,7 @@ mod unix {
             self.entries.insert(pid, e);
         }
 
-        fn main_loop(&mut self, listener: UnixListener, mut sources: Vec<Source>) {
+        fn main_loop(&mut self, listener: UnixListener) {
             let mut clients: Vec<Client> = Vec::new();
             let mut idle_since: Option<Instant> = None;
             let mut last_scan = Instant::now();
@@ -1381,7 +1432,7 @@ mod unix {
                 let mut fds: Vec<PollFd> = vec![PollFd { fd: listener.as_raw_fd(), events: POLLIN, revents: 0 }];
                 // The place of each open pipe in `fds`.
                 let mut place = Vec::new();
-                for source in &sources {
+                for source in &self.sources {
                     place.push(source.open.then_some(fds.len()));
                     if source.open {
                         fds.push(PollFd { fd: source.file.as_raw_fd(), events: POLLIN, revents: 0 });
@@ -1396,13 +1447,14 @@ mod unix {
                 unsafe { poll(fds.as_mut_ptr(), fds.len() as Nfds, tick) };
                 if fds[0].revents & POLLIN != 0 {
                     if let Ok((s, _)) = listener.accept() {
-                        let _ = s.set_write_timeout(Some(Duration::from_secs(2)));
+                        let _ = s.set_write_timeout(Some(end_limits::REPLY_WRITE));
                         clients.push(Client { stream: s, buf: Vec::new(), waiting: false, dead: false });
                     }
                 }
                 // Tests only: the output stays in the pipe while the shell runs (see `drain_now`).
                 let held = !self.call_done
                     && (test_switch!("ISH_SUPERVISOR_TEST_DRAIN_STALL_MS").is_some() || test_switch!("ISH_SUPERVISOR_TEST_DRAIN_FAILS").is_some());
+                let mut sources = std::mem::take(&mut self.sources);
                 for (i, source) in sources.iter_mut().enumerate() {
                     if held || !place[i].is_some_and(|at| fds[at].revents != 0) {
                         continue;
@@ -1429,6 +1481,7 @@ mod unix {
                         }
                     }
                 }
+                self.sources = sources;
                 for (i, c) in clients.iter_mut().enumerate().take(polled) {
                     if fds[base + i].revents != 0 {
                         let mut b = [0u8; 4096];
@@ -1463,10 +1516,6 @@ mod unix {
                 self.timers();
                 if self.bash_exit.is_some() || self.spawn_error.is_some() {
                     if !self.call_done {
-                        // Everything bash wrote before it exited is part of the call's output.
-                        for (i, source) in sources.iter_mut().enumerate().filter(|(_, source)| source.open) {
-                            self.drain_now(i, source);
-                        }
                         self.maybe_finish_call();
                     }
                 }
@@ -1799,7 +1848,7 @@ mod unix {
             !(self.timed_out || self.cancelled) || self.call_done
         }
 
-        /// What a process shows as its command: its own command line (B.0). A process the shell forked that has
+        /// What a process shows as its command: its own command line. A process the shell forked that has
         /// not exec'd yet (a command between fork and exec) or never will (a `( … ) &` subshell) still carries the
         /// shell's command line; it shows the call's command instead, and `settled` is false so it is read again.
         /// `None` when the process's command line cannot be read.
@@ -1861,7 +1910,7 @@ mod unix {
             // A new job is first reported with the command it runs, not the shell's: one still between fork and
             // exec gets a short while to exec before it is reported. A subshell that never execs keeps the call's
             // command; either way every later listing reads the command again.
-            let settle_end = Instant::now() + SETTLE;
+            let settle_end = Instant::now() + end_limits::SETTLE;
             while !unsettled.is_empty() && Instant::now() < settle_end {
                 std::thread::sleep(Duration::from_millis(2));
                 unsettled.retain(|id| {
@@ -1973,6 +2022,13 @@ mod unix {
         }
 
         fn finish_call(&mut self) {
+            // Everything bash wrote before it exited is part of the call's output, whichever way the call
+            // comes to its end: what is still in the pipes is taken before the files are closed.
+            let mut sources = std::mem::take(&mut self.sources);
+            for (i, source) in sources.iter_mut().enumerate().filter(|(_, source)| source.open) {
+                self.drain_now(i, source);
+            }
+            self.sources = sources;
             self.call_done = true;
             self.outs.fill_with(|| None); // the call's full-output files are closed and never change again
             self.last_change = Instant::now();
@@ -2113,15 +2169,19 @@ mod unix {
                 return "OK already_exited=1\nEND\n".into();
             }
             let key = job.key;
+            if let Some(file) = test_switch!("ISH_SUPERVISOR_TEST_ID_REUSED") {
+                self.reuse_id(key.0, Path::new(&file));
+            }
             let set: Vec<i32> = self.entries.values().filter(|e| e.root == key).map(|e| e.pid).collect();
-            let left = self.stop_then_kill(set, false);
+            let until = Instant::now() + end_limits::END_ALL_BUDGET;
+            let left = self.stop_then_kill(set, false, until);
             // The job was ended by ish only when nothing of it is left; one that survives is still running.
             if left.is_empty() {
                 if let Some(j) = self.jobs.iter_mut().find(|j| j.id == id) {
                     j.signal_sent = Some(SIGKILL);
                 }
             }
-            self.settle(Some(key));
+            self.settle(Some(key), until);
             self.update_jobs();
             let mut s = String::from("OK signal=9\n");
             if !left.is_empty() {
@@ -2131,26 +2191,69 @@ mod unix {
             s
         }
 
+        /// Tests only (`ISH_SUPERVISOR_TEST_ID_REUSED` names a file that holds `<pid> <keep|drop>`), between
+        /// recording a process and signalling it: the job's process `root` ends, and what was recorded of it now
+        /// names `<pid>`, as when the OS has given that process its ID. `drop`: with no pidfd of the old process,
+        /// as where there are none.
+        fn reuse_id(&mut self, root: i32, file: &Path) {
+            let told = fs::read_to_string(file).unwrap_or_default();
+            let mut told = told.split_whitespace();
+            let (Some(Ok(other)), Some(pidfd)) = (told.next().map(str::parse::<i32>), told.next()) else {
+                return;
+            };
+            let Some(mut entry) = self.entries.remove(&root) else {
+                return;
+            };
+            entry.signal(SIGKILL);
+            while stat_of(root).is_some_and(|p| p.start == entry.start) {
+                self.reap();
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            if pidfd == "drop" {
+                entry.close();
+            }
+            entry.pid = other;
+            self.entries.insert(other, entry);
+            // The test reads that the switch was really made.
+            let _ = fs::write(file, format!("switched {pidfd}\n"));
+        }
+
         fn end_all(&mut self) -> String {
             self.ended_all = true;
+            // Every wait below ends by this time: ish waits only so long for the answer.
+            let until = Instant::now() + end_limits::END_ALL_BUDGET;
             let mut left: Vec<i32> = Vec::new();
-            #[cfg(target_os = "linux")]
-            if let Some(cg) = &self.cg {
-                left = if end_refused() { cg.procs() } else { cg.kill_all() };
+            if self.ends_at_once() {
+                // What has ended by itself is recorded first, with its own end.
+                self.refresh();
+                left = self.end_at_once(until);
+                // Before the look that records the exits, as below: a job it found gone first would keep what
+                // its first process gave.
+                self.mark_ended(&left);
                 self.refresh();
             }
             // Without a cgroup all of them; with one, those it does not hold (a shell that could not be placed in it).
             // What it holds and could not end is not tried again.
-            let set: Vec<i32> = self.entries.keys().copied().filter(|pid| !left.contains(pid)).collect();
-            left.extend(self.stop_then_kill(set, left.is_empty()));
+            // A process being made while its parent was stopped can show only after the kill (macOS calls the parent
+            // stopped before its fork is done, and lists the child later): look again once the targets are gone, and
+            // end what shows then, until a look finds nothing of the call. One whose signal failed is not tried again.
+            loop {
+                let set: Vec<i32> = self.entries.keys().copied().filter(|pid| !left.contains(pid)).collect();
+                left.extend(self.stop_then_kill(set, left.is_empty(), until));
+                // Before the look that would record its exit: only a job with nothing left was ended.
+                self.mark_ended(&left);
+                self.settle(None, until);
+                let more = self.entries.keys().any(|pid| !left.contains(pid));
+                if !more || Instant::now() >= until {
+                    break;
+                }
+            }
+            // What still shows when the time is up is reported, never taken for ended.
+            left.extend(self.entries.keys().copied());
             left.sort_unstable();
             left.dedup();
-            // Only a job with nothing left was ended.
-            let survivors: Vec<(i32, u64)> = self.entries.values().filter(|e| left.contains(&e.pid)).map(|e| e.root).collect();
-            for j in self.jobs.iter_mut().filter(|j| !j.exited && !survivors.contains(&j.key)) {
-                j.signal_sent = Some(SIGKILL);
-            }
-            self.settle(None);
+            // Once more with all of them: a job with a process that showed only after it was marked is still running.
+            self.mark_ended(&left);
             self.update_jobs();
             let mut s = String::from("OK signal=9\n");
             if !left.is_empty() {
@@ -2162,10 +2265,48 @@ mod unix {
             s
         }
 
-        /// Reap and rescan until the killed processes are gone (at most 1 s): those of the job `root`, or
+        /// Whether the call's processes can all be ended in one step: by its cgroup.
+        fn ends_at_once(&self) -> bool {
+            #[cfg(target_os = "linux")]
+            if self.cg.is_some() {
+                return true;
+            }
+            // Tests only (`ISH_SUPERVISOR_TEST_END_AT_ONCE`): the same order of events where there is no cgroup.
+            test_switch!("ISH_SUPERVISOR_TEST_END_AT_ONCE").is_some()
+        }
+
+        /// Ends them in that step and waits until they are gone, not after `until`; returns those still there.
+        fn end_at_once(&mut self, until: Instant) -> Vec<i32> {
+            #[cfg(target_os = "linux")]
+            if let Some(cg) = &self.cg {
+                return if end_refused() { cg.procs() } else { cg.kill_all(until) };
+            }
+            // Only tests come here: a signal to each process seen stands for `cgroup.kill`.
+            let mut left: Vec<i32> = self.entries.keys().copied().collect();
+            for e in self.entries.values() {
+                end_signal(e, SIGKILL);
+            }
+            let end = (Instant::now() + end_limits::GONE_WAIT).min(until);
+            loop {
+                self.reap();
+                left.retain(|pid| stat_of(*pid).is_some());
+                if left.is_empty() || Instant::now() >= end {
+                    return left;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
+        /// The running jobs that have no process among `left` were ended by ish, and no other running job was.
+        fn mark_ended(&mut self, left: &[i32]) {
+            let survivors: Vec<(i32, u64)> = self.entries.values().filter(|e| left.contains(&e.pid)).map(|e| e.root).collect();
+            mark_jobs(&mut self.jobs, &survivors);
+        }
+
+        /// Reap and rescan until the killed processes are gone (at most 1 s, and not after `until`): those of the job `root`, or
         /// every process of the call (`None`). Other jobs that keep running do not hold it up.
-        fn settle(&mut self, root: Option<(i32, u64)>) {
-            let end = Instant::now() + Duration::from_secs(1);
+        fn settle(&mut self, root: Option<(i32, u64)>, until: Instant) {
+            let end = (Instant::now() + end_limits::RECORD_WAIT).min(until);
             loop {
                 self.reap();
                 self.refresh();
@@ -2186,9 +2327,11 @@ mod unix {
         /// Stop-before-kill, so nothing can fork in between: SIGSTOP every process of the set, wait until each is
         /// stopped or gone, rescan for descendants and stop those too; the set is stable when every member is
         /// confirmed and a rescan finds nothing new (at most 10 rounds, 2 s in all); then SIGKILL all of them.
+        /// No wait here goes past `until`.
         /// `adopt_all` also takes every process the supervisor has seen (end-all).
-        fn stop_then_kill(&mut self, initial: Vec<i32>, adopt_all: bool) -> Vec<i32> {
-            let deadline = Instant::now() + Duration::from_secs(2);
+        fn stop_then_kill(&mut self, initial: Vec<i32>, adopt_all: bool, until: Instant) -> Vec<i32> {
+            let now = Instant::now();
+            let deadline = (now + end_limits::STOP_WAIT).min(until.checked_sub(end_limits::KILL_RESERVE).unwrap_or(now));
             let mut set: Vec<i32> = initial;
             let mut incomplete: Vec<i32> = Vec::new();
             let mut stable = false;
@@ -2263,7 +2406,7 @@ mod unix {
                 .collect();
             // Whether or not the set was stable, report exactly the targets still there after the kill: wait (at
             // most 2 s) for the ones signalled to go; one whose signal failed and that is still there survives.
-            let deadline = Instant::now() + Duration::from_secs(2);
+            let deadline = (Instant::now() + end_limits::GONE_WAIT).min(until);
             loop {
                 self.reap();
                 let snap = snapshot();
@@ -2325,6 +2468,14 @@ mod unix {
 
 // ──────────────────────────────── Windows ────────────────────────────────
 
+// Apart from the system calls, so that it is tested on every system.
+#[cfg(any(windows, test))]
+mod cmdline;
+#[cfg(any(windows, test))]
+mod lineage;
+#[cfg(any(windows, test))]
+mod wait;
+
 #[cfg(windows)]
 #[path = "../src/jobs/job_object.rs"]
 mod job_object;
@@ -2335,8 +2486,11 @@ mod runtime_hold;
 
 #[cfg(windows)]
 mod win {
+    use super::cmdline::command_line;
+    use super::lineage::Lineage;
+    use super::wait::until_answered_or_gone;
     use super::job_object::{in_job, pids, set_limits, AssignProcessToJobObject, CreateJobObjectW, ExtendedLimits, SetInformationJobObject, TerminateJobObject};
-    use super::runtime_hold::{beside_runtime, ending, hold, Held};
+    use super::runtime_hold::{beside_runtime, ending, hold, is_msys, Held};
     use super::*;
     use std::ffi::c_void;
     use std::sync::{Arc, Mutex};
@@ -2407,6 +2561,7 @@ mod win {
     #[link(name = "kernel32")]
     extern "system" {
         fn CreateIoCompletionPort(file: Handle, port: Handle, key: usize, threads: u32) -> Handle;
+        fn PostQueuedCompletionStatus(port: Handle, bytes: u32, key: usize, ov: *mut c_void) -> i32;
         fn GetQueuedCompletionStatus(port: Handle, bytes: *mut u32, key: *mut usize, ov: *mut *mut c_void, ms: u32) -> i32;
         fn QueryFullProcessImageNameW(h: Handle, flags: u32, name: *mut u16, len: *mut u32) -> i32;
         fn GetLastError() -> u32;
@@ -2545,33 +2700,6 @@ mod win {
     fn wide_os(s: &std::ffi::OsStr) -> Vec<u16> {
         use std::os::windows::ffi::OsStrExt;
         s.encode_wide().chain(std::iter::once(0)).collect()
-    }
-
-    /// MSVCRT-style quoting of one argument.
-    fn quote(arg: &str) -> String {
-        if !arg.is_empty() && !arg.contains([' ', '\t', '"', '\n']) {
-            return arg.to_string();
-        }
-        let mut out = String::from("\"");
-        let mut bs = 0;
-        for c in arg.chars() {
-            match c {
-                '\\' => bs += 1,
-                '"' => {
-                    out.push_str(&"\\".repeat(bs * 2 + 1));
-                    out.push('"');
-                    bs = 0;
-                }
-                _ => {
-                    out.push_str(&"\\".repeat(bs));
-                    out.push(c);
-                    bs = 0;
-                }
-            }
-        }
-        out.push_str(&"\\".repeat(bs * 2));
-        out.push('"');
-        out
     }
 
     fn creation_time(h: Handle) -> u64 {
@@ -2796,7 +2924,7 @@ mod win {
         }
     }
 
-    /// What a job shows as its command (B.0, the same rule as on Linux and macOS): the command line of the job's
+    /// What a job shows as its command (the same rule as on Linux and macOS): the command line of the job's
     /// process (its first process while that runs, else its earliest live one: an MSYS `exec` continues the job
     /// in a new Windows process). With MSYS2's runtime the forked shell process stays alive in front of a
     /// program it exec'd, so such a job keeps showing the typed command (Git for Windows' runtime lets it go). One the shell forked that has not exec'd (or never will, a `( … ) &`
@@ -2877,10 +3005,10 @@ mod win {
         shell: PathBuf,
         stopped: Vec<(u32, String)>,
         jobs: Vec<JobRec>,
-        /// Each process the supervisor has seen in the call's Job Object, mapped to the job root it
-        /// descends from (remembered after the parent has exited).
-        group: HashMap<(u32, u64), (u32, u64)>,
-        /// The processes the Job Object announced (`announce`).
+        /// Each process of the call's Job Object with the job root it descends from (remembered after the parent
+        /// has exited).
+        lineage: Lineage,
+        /// What the Job Object announced and `observe` has not taken in yet (`announce`).
         announced: Announced,
         /// Jobs whose change the listing being made carries: no longer `dirty` once its reply has been written.
         reported: Vec<u32>,
@@ -2957,7 +3085,32 @@ mod win {
 
     /// What the Job Object's `JOB_OBJECT_MSG_NEW_PROCESS` notifications have announced, in the order the
     /// processes were created: a process is always announced after the process that created it.
-    type Announced = Arc<Mutex<Vec<Seen>>>;
+    #[derive(Clone, Default)]
+    struct Announced {
+        queue: Arc<Mutex<Vec<Note>>>,
+        /// The completion port of the notifications; 0 when there is none.
+        port: usize,
+    }
+
+    enum Note {
+        Process(Seen),
+        /// All that was announced before `mark` was called is ahead of this.
+        Mark,
+    }
+
+    /// The completion key of a `mark`, not that of the Job Object's notifications (0).
+    const MARK: usize = 1;
+
+    impl Announced {
+        /// Queues a `Note::Mark` behind all that has been announced; `false` when it could not.
+        fn mark(&self) -> bool {
+            if self.port == 0 {
+                self.queue.lock().unwrap().push(Note::Mark);
+                return true;
+            }
+            unsafe { PostQueuedCompletionStatus(self.port as Handle, 0, MARK, std::ptr::null_mut()) != 0 }
+        }
+    }
 
     /// Reads the process `pid` the Job Object just announced: its creation time, the id of the process that
     /// created it and its image name, all through one handle (so from the same process), and only when that
@@ -2996,11 +3149,12 @@ mod win {
 
     /// Takes the Job Object's notifications for as long as the supervisor runs: each new process is read the
     /// moment it is announced, on a thread of its own that does nothing else.
-    fn announce(job: Handle, announced: Announced) {
+    fn announce(job: Handle) -> Announced {
+        let mut announced = Announced::default();
         unsafe {
             let port = CreateIoCompletionPort(INVALID, std::ptr::null_mut(), 0, 1);
             if port.is_null() {
-                return;
+                return announced;
             }
             #[repr(C)]
             struct AssociatePort {
@@ -3011,76 +3165,112 @@ mod win {
             // JobObjectAssociateCompletionPortInformation
             if SetInformationJobObject(job, 7, &mut assoc as *mut _ as *mut c_void, std::mem::size_of::<AssociatePort>() as u32) == 0 {
                 CloseHandle(port);
-                return;
+                return announced;
             }
-            let (job, port) = (job as usize, port as usize);
+            announced.port = port as usize;
+            let (job, port, queue) = (job as usize, port as usize, announced.queue.clone());
             std::thread::spawn(move || loop {
                 let (mut message, mut key, mut ov) = (0u32, 0usize, std::ptr::null_mut());
                 if GetQueuedCompletionStatus(port as Handle, &mut message, &mut key, &mut ov, 0xFFFF_FFFF) == 0 {
                     continue;
                 }
-                // JOB_OBJECT_MSG_NEW_PROCESS: the overlapped value is the process id.
-                if message == 6 {
+                // The port gives out what it holds in the order it came.
+                if key == MARK {
+                    queue.lock().unwrap().push(Note::Mark);
+                } else if message == 6 {
+                    // JOB_OBJECT_MSG_NEW_PROCESS: the overlapped value is the process id.
                     let seen = read_announced(ov as usize as u32, job as Handle);
-                    announced.lock().unwrap().push(seen);
+                    queue.lock().unwrap().push(Note::Process(seen));
                 }
             });
+        }
+        announced
+    }
+
+    /// Records the job root of the process `p`, announced or found after all that are recorded: a process the
+    /// shell created is a job root; any other belongs to the job of its creator, and one whose creator is not
+    /// known is a job root of its own.
+    fn place(s: &mut State, p: &Proc, image: &Path) {
+        let key = (p.pid, p.start);
+        if s.lineage.contains(key) {
+            return;
+        }
+        if is_shell(s, p) || is_system_helper(p) {
+            s.lineage.insert(p.pid, Some(p.start), None);
+            return;
+        }
+        let creator = s.lineage.creator(p.parent, p.start);
+        // A wrapper's child of the same name is the call's shell, not a job.
+        if s.wrapped.is_none() && s.wrapper.as_ref() == Some(&p.name) && creator.is_some_and(|q| q.0 == s.bash_pid) && beside_runtime(image) {
+            s.wrapped = Some(key);
+            s.lineage.insert(p.pid, Some(p.start), None);
+            return;
+        }
+        let root = match creator {
+            Some(q) if q.0 == s.bash_pid || s.wrapped == Some(q) => key,
+            Some(q) => s.lineage.root(q).unwrap_or(key),
+            None => key,
+        };
+        s.lineage.insert(p.pid, Some(p.start), Some(root));
+    }
+
+    /// Takes in what has been announced since the last look.
+    fn take_announced(s: &mut State) {
+        let notes = std::mem::take(&mut *s.announced.queue.lock().unwrap());
+        for note in notes {
+            match note {
+                Note::Process(Seen { known: Some(p), image, .. }) => place(s, &p, &image),
+                Note::Process(Seen { pid, known: None, .. }) => s.lineage.insert(pid, None, None),
+                Note::Mark => s.lineage.sweep(),
+            }
         }
     }
 
     /// Records, for each process of the call's Job Object not grouped yet, the job root it descends from, by
-    /// the parent each process was created by: a process the shell created is a job root; any other process
-    /// belongs to the job of its creator. Processes are taken in the order they were created (as the Job
-    /// Object announced them), each with its creator read from itself, so a creator that has exited since
+    /// the parent each process was created by (`place`). Processes are taken in the order they were created (as
+    /// the Job Object announced them), each with its creator read from itself, so a creator that has exited since
     /// (the shell's fork helpers do, at once) still places its children: the grouping does not depend on
     /// when the supervisor looks. Windows announces a process when it creates it, so every live member is
     /// announced already or about to be: observe waits for that (half a second at most). A live member still
     /// not announced then (Windows does not promise to deliver every notification) is read now, in creation
-    /// order; a process whose creator could not be read at all is a job root of its own.
+    /// order.
     fn observe(s: &mut State, live: &[Proc]) {
-        let announced = s.announced.clone();
-        let known = |seen: &[Seen], p: &Proc| seen.iter().any(|r| r.known.as_ref().is_some_and(|k| (k.pid, k.start) == (p.pid, p.start)));
         let deadline = std::time::Instant::now() + Duration::from_millis(500);
-        let mut seen = loop {
-            let seen = announced.lock().unwrap();
-            if live.iter().all(|p| p.pid == s.bash_pid || is_system_helper(p) || known(&seen, p)) || std::time::Instant::now() >= deadline {
-                break seen;
+        loop {
+            take_announced(s);
+            if live.iter().all(|p| p.pid == s.bash_pid || is_system_helper(p) || s.lineage.contains((p.pid, p.start))) || std::time::Instant::now() >= deadline {
+                break;
             }
-            drop(seen);
             std::thread::sleep(Duration::from_millis(1));
-        };
-        let mut missing: Vec<&Proc> = live.iter().filter(|p| !known(&seen, p)).collect();
+        }
+        let mut missing: Vec<&Proc> = live.iter().filter(|p| !s.lineage.contains((p.pid, p.start))).collect();
         missing.sort_by_key(|p| p.start);
         for p in missing {
-            seen.push(Seen { pid: p.pid, known: Some(p.clone()), image: PathBuf::new() });
+            place(s, p, Path::new(""));
         }
-        for i in 0..seen.len() {
-            let Some(p) = &seen[i].known else { continue };
-            let key = (p.pid, p.start);
-            if is_shell(s, p) || is_system_helper(p) || s.group.contains_key(&key) {
-                continue;
+        forget_gone(s);
+    }
+
+    /// Marks the processes that have left the call's Job Object to be forgotten (`Lineage::doom`), once enough is
+    /// held for that to be worth a second look at the job. A look that cannot read every process of the job
+    /// forgets none.
+    fn forget_gone(s: &mut State) {
+        if !s.lineage.crowded() {
+            return;
+        }
+        let listing = job_listing(s.job as Handle);
+        if listing.read && listing.denied.is_empty() {
+            s.lineage.doom(&listing.procs.iter().map(|p| (p.pid, p.start)).collect());
+            if !s.announced.mark() {
+                s.lineage.spare();
             }
-            // The creator: the latest process with that id announced before this one and created no later.
-            let creator = seen[..i].iter().rev().find(|q| q.pid == p.parent && q.known.as_ref().map_or(true, |k| k.start <= p.start));
-            let creator = creator.and_then(|q| q.known.as_ref());
-            // A wrapper's child of the same name is the call's shell, not a job.
-            if s.wrapped.is_none() && s.wrapper.as_ref() == Some(&p.name) && creator.is_some_and(|q| q.pid == s.bash_pid) && beside_runtime(&seen[i].image) {
-                s.wrapped = Some(key);
-                continue;
-            }
-            let root = match creator {
-                Some(q) if is_shell(s, q) => key,
-                Some(q) => s.group.get(&(q.pid, q.start)).copied().unwrap_or(key),
-                None => key,
-            };
-            s.group.insert(key, root);
         }
     }
 
     /// A job whose processes are all gone has exited; ish has not seen that yet (`dirty`).
     fn sync_jobs(s: &mut State, live: &[Proc]) {
         for j in s.jobs.iter_mut() {
-            if !j.exited && !live.iter().any(|p| s.group.get(&(p.pid, p.start)) == Some(&(j.pid, j.start))) {
+            if !j.exited && !live.iter().any(|p| s.lineage.root((p.pid, p.start)) == Some((j.pid, j.start))) {
                 j.exited = true;
                 j.dirty = true;
             }
@@ -3103,7 +3293,7 @@ mod win {
                 Vec::new()
             } else {
                 live.iter()
-                    .filter(|p| !shell.contains(&p.pid) && !is_system_helper(p) && s.group.get(&(p.pid, p.start)) == Some(&(j.pid, j.start)))
+                    .filter(|p| !shell.contains(&p.pid) && !is_system_helper(p) && s.lineage.root((p.pid, p.start)) == Some((j.pid, j.start)))
                     .collect()
             };
             let procs = if members.is_empty() {
@@ -3148,7 +3338,7 @@ mod win {
             if is_shell(s, p) || is_system_helper(p) {
                 continue;
             }
-            let Some(root) = s.group.get(&(p.pid, p.start)).copied() else { continue };
+            let Some(root) = s.lineage.root((p.pid, p.start)) else { continue };
             if s.jobs.iter().any(|j| (j.pid, j.start) == root) {
                 continue;
             }
@@ -3164,7 +3354,7 @@ mod win {
             observe(s, &live);
             let mut unsettled = false;
             for j in s.jobs.iter_mut().filter(|j| !j.exited) {
-                let members: Vec<&Proc> = live.iter().filter(|p| s.group.get(&(p.pid, p.start)) == Some(&(j.pid, j.start))).collect();
+                let members: Vec<&Proc> = live.iter().filter(|p| s.lineage.root((p.pid, p.start)) == Some((j.pid, j.start))).collect();
                 match command_source((j.pid, j.start), &members).and_then(|pid| job_command(s.shell_line.as_deref(), &s.cmd, pid)) {
                     Some((now, settled)) => {
                         j.cmd = now;
@@ -3184,7 +3374,7 @@ mod win {
     /// descendants by parent id, each with a creation time not earlier than its parent's.
     fn job_tree(s: &mut State, live: &[Proc], root: (u32, u64)) -> Vec<Proc> {
         observe(s, live);
-        let mut set: Vec<Proc> = live.iter().filter(|p| s.group.get(&(p.pid, p.start)) == Some(&root)).cloned().collect();
+        let mut set: Vec<Proc> = live.iter().filter(|p| s.lineage.root((p.pid, p.start)) == Some(root)).cloned().collect();
         let mut i = 0;
         while i < set.len() {
             let parent = set[i].clone();
@@ -3253,23 +3443,21 @@ mod win {
 
     /// The processes the Job Object announced that still run (each checked by its creation time through a
     /// handle), for when the Job Object's own list cannot be read.
-    fn announced_alive(s: &State) -> Vec<Proc> {
-        let seen = s.announced.lock().unwrap();
+    fn announced_alive(s: &mut State) -> Vec<Proc> {
+        take_announced(s);
         let mut out: Vec<Proc> = Vec::new();
-        for p in seen.iter().filter_map(|r| r.known.as_ref()) {
-            if out.iter().any(|q| (q.pid, q.start) == (p.pid, p.start)) {
-                continue;
-            }
+        for (pid, start) in s.lineage.known() {
             unsafe {
-                let h = OpenProcess(0x1000 | 0x0010_0000, 0, p.pid); // QUERY_LIMITED_INFORMATION | SYNCHRONIZE
+                let h = OpenProcess(0x1000 | 0x0010_0000, 0, pid); // QUERY_LIMITED_INFORMATION | SYNCHRONIZE
                 if h.is_null() {
                     continue;
                 }
-                let alive = creation_time(h) == p.start && WaitForSingleObject(h, 0) == 0x102;
-                CloseHandle(h);
-                if alive {
-                    out.push(p.clone());
+                if creation_time(h) == start && WaitForSingleObject(h, 0) == 0x102 {
+                    // Its parent and name, which the lineage does not hold, are read as when it was announced.
+                    let read = read_announced(pid, s.job as Handle).known;
+                    out.extend(read.filter(|p| p.start == start));
                 }
+                CloseHandle(h);
             }
         }
         out
@@ -3376,7 +3564,7 @@ mod win {
         observe(s, &live);
         for j in s.jobs.iter_mut().filter(|j| !j.exited) {
             // With processes it may not open in the job, no job can be shown to have ended.
-            if !denied && !live.iter().any(|p| s.group.get(&(p.pid, p.start)) == Some(&(j.pid, j.start))) {
+            if !denied && !live.iter().any(|p| s.lineage.root((p.pid, p.start)) == Some((j.pid, j.start))) {
                 j.exited = true;
                 j.code = Some(1);
                 j.signal = Some(SIGKILL);
@@ -3467,36 +3655,42 @@ mod win {
         close_call_output(stream);
     }
 
-    /// A request's reply, with the jobs whose change it carries (`reported`).
-    fn handle_request(st: &Arc<Mutex<State>>, line: &str) -> Option<(String, Vec<u32>)> {
+    /// The reply to `WAIT`, once the call has returned.
+    fn done_reply(s: &mut State, reported: &mut Option<Vec<u32>>) -> Option<String> {
+        if !s.call_done {
+            return None;
+        }
+        s.waited = true;
+        let mut t = format!("DONE {}\n", state_line(s));
+        for (pid, c) in &s.stopped {
+            let _ = writeln!(t, "STOPPED pid={pid} cmd={}", hex_command(c));
+        }
+        for w in &s.warnings {
+            let _ = writeln!(t, "{w}");
+        }
+        t.push_str(&jobs_text(s));
+        t.push_str("END\n");
+        *reported = Some(std::mem::take(&mut s.reported));
+        Some(t)
+    }
+
+    /// Whether the client of the control pipe `h` has closed its end.
+    fn client_gone(h: Handle) -> bool {
+        unsafe { PeekNamedPipe(h, std::ptr::null_mut(), 0, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) == 0 }
+    }
+
+    /// A request's reply, with the jobs whose change it carries (`reported`); `None` when the client has `gone`
+    /// before there is one.
+    fn handle_request(st: &Arc<Mutex<State>>, line: &str, gone: impl FnMut() -> bool) -> Option<(String, Vec<u32>)> {
         let mut s = None;
-        let reply = request_reply(st, line, &mut s)?;
+        let reply = request_reply(st, line, gone, &mut s)?;
         Some((reply, s.unwrap_or_default()))
     }
 
-    fn request_reply(st: &Arc<Mutex<State>>, line: &str, reported: &mut Option<Vec<u32>>) -> Option<String> {
+    fn request_reply(st: &Arc<Mutex<State>>, line: &str, gone: impl FnMut() -> bool, reported: &mut Option<Vec<u32>>) -> Option<String> {
         let (cmd, arg) = line.split_once(' ').map(|(a, b)| (a, b.trim())).unwrap_or((line, ""));
         match cmd {
-            "WAIT" => loop {
-                {
-                    let mut s = st.lock().unwrap();
-                    if s.call_done {
-                        s.waited = true;
-                        let mut t = format!("DONE {}\n", state_line(&s));
-                        for (pid, c) in &s.stopped {
-                            let _ = writeln!(t, "STOPPED pid={pid} cmd={}", hex_command(c));
-                        }
-                        for w in &s.warnings {
-                            let _ = writeln!(t, "{w}");
-                        }
-                        t.push_str(&jobs_text(&mut s));
-                        t.push_str("END\n");
-                        *reported = Some(std::mem::take(&mut s.reported));
-                        return Some(t);
-                    }
-                }
-                std::thread::sleep(Duration::from_millis(20));
-            },
+            "WAIT" => until_answered_or_gone(|| done_reply(&mut st.lock().unwrap(), reported), gone, Duration::from_millis(20)),
             "LIST" => {
                 let mut s = st.lock().unwrap();
                 let mut t = format!("CALL state={} {}\n", if s.call_done { "done" } else { "running" }, state_line(&s));
@@ -3561,6 +3755,16 @@ mod win {
                 WriteFile(h, b"R".as_ptr(), 1, &mut n, std::ptr::null_mut());
                 CloseHandle(h);
             }
+            // ish may have given up before the byte reached it: the shell starts only on its word.
+            if a.go_fd >= 0 {
+                let h = a.go_fd as usize as Handle;
+                let (mut byte, mut n) = ([0u8; 1], 0u32);
+                let read = ReadFile(h, byte.as_mut_ptr(), 1, &mut n, std::ptr::null_mut());
+                CloseHandle(h);
+                if read == 0 || n != 1 || byte != *b"G" {
+                    return 2;
+                }
+            }
             // The shell's stdin: inheritable, or the shell would get a handle value that is not valid in it.
             let nul = CreateFileW(wide("NUL").as_ptr(), 0xC000_0000, 3, std::ptr::null_mut(), 3, 0, std::ptr::null_mut()); // our own stdio, for good
             let mut nul_sa = SecurityAttributes { len: std::mem::size_of::<SecurityAttributes>() as u32, desc: std::ptr::null_mut(), inherit: 1 };
@@ -3609,8 +3813,7 @@ mod win {
                 });
             }
             // Before the shell joins it: every process of the call is announced.
-            let announced: Announced = Arc::new(Mutex::new(Vec::new()));
-            announce(job, announced.clone());
+            let announced = announce(job);
             let rotate = a.rotate_bytes;
             let mut out_error = None;
             let streams: Vec<Stream> = a
@@ -3640,7 +3843,7 @@ mod win {
                 shell: PathBuf::from(&a.command[0]),
                 stopped: Vec::new(),
                 jobs: Vec::new(),
-                group: HashMap::new(),
+                lineage: Lineage::default(),
                 announced,
                 reported: Vec::new(),
                 warnings: out_error.iter().cloned().collect(),
@@ -3727,16 +3930,8 @@ mod win {
             }
 
             // Start the shell suspended, assign it to the call's Job Object, then resume it.
-            let last = a.command.len() - 1;
-            let mut cmdline = a
-                .command
-                .iter()
-                .enumerate()
-                .map(|(i, s)| if a.verbatim && i == last { s.to_string_lossy().into_owned() } else { quote(&s.to_string_lossy()) })
-                .collect::<Vec<_>>()
-                .join(" ");
-            let mut cmdw = wide(&cmdline);
-            cmdline.clear();
+            let command: Vec<String> = a.command.iter().map(|s| s.to_string_lossy().into_owned()).collect();
+            let mut cmdw = wide(&command_line(&command, a.verbatim, is_msys(Path::new(&a.command[0]))));
             // Only the NUL stdin and the output pipes are inherited by the shell.
             #[repr(C)]
             struct StartupInfoExW {
@@ -3967,7 +4162,7 @@ mod win {
                             while let Some(p) = buf.iter().position(|b| *b == b'\n') {
                                 let line: Vec<u8> = buf.drain(..=p).collect();
                                 let line = String::from_utf8_lossy(&line).trim().to_string();
-                                if let Some((reply, reported)) = handle_request(&st, &line) {
+                                if let Some((reply, reported)) = handle_request(&st, &line, || client_gone(h)) {
                                     reply_delay();
                                     let mut w = 0u32;
                                     let written = WriteFile(h, reply.as_ptr(), reply.len() as u32, &mut w, std::ptr::null_mut()) != 0 && w as usize == reply.len();

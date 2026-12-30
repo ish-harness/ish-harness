@@ -648,3 +648,34 @@ fn a_lock_done_with_does_not_live_on_in_a_copy_of_its_descriptor() {
     assert!(free(), "done with");
     drop(copy);
 }
+
+/// What this process remembers of the files it masked goes with the files: with a call's log, and with a
+/// session's folder. A file made again under the same name is read again.
+#[test]
+fn a_removed_file_is_no_longer_remembered_as_masked() {
+    let remembered = |call: &Call| {
+        let masked = MASKED.lock();
+        [OUT, OLD, LOG].map(|part| masked.contains_key(&call.path(part)))
+    };
+    let call = Call::new(KNOWN, KNOWN, KNOWN);
+    assert_eq!(call.mask(), Masked::Done);
+    assert_eq!(remembered(&call), [true; 3]);
+    for part in [OUT, OLD, LOG] {
+        fs::remove_file(call.path(part)).unwrap();
+    }
+    call.output().forget().unwrap();
+    assert_eq!(remembered(&call), [false; 3]);
+    fs::write(call.path(OUT), KNOWN).unwrap();
+    assert_eq!(call.mask(), Masked::Done);
+    assert_eq!(call.text(OUT), stars(KNOWN.len()));
+
+    let kept = Call::new(KNOWN, "", "");
+    let gone = Call::new(KNOWN, KNOWN, KNOWN);
+    assert_eq!((kept.mask(), gone.mask()), (Masked::Done, Masked::Done));
+    crate::output_gone::remove(gone.dir.path()).unwrap();
+    assert_eq!(remembered(&gone), [false; 3]);
+    assert_eq!(remembered(&kept), [true, false, false]);
+    // a masking that ends after its file was removed adds nothing
+    record_masked(&gone.path(OUT), 1, [0; 32], false);
+    assert_eq!(remembered(&gone), [false; 3]);
+}

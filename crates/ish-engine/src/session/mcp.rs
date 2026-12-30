@@ -369,7 +369,8 @@ pub(crate) mod saved_specs {
 
     /// Before values are taken out of a database that holds some, keep an untouched copy of it
     /// ([`ish_storage::upgrade`]); no copy is an error, and nothing is taken out. A database that
-    /// another process holds is left as it is, with the warning returned.
+    /// cannot be written, or that another process holds, is left as it is, with the warning
+    /// returned.
     fn keep_copy_of_values(conn: &rusqlite::Connection) -> rusqlite::Result<Option<String>> {
         let holds = |conn: &rusqlite::Connection| -> rusqlite::Result<bool> {
             let mut rows = conn.prepare(
@@ -386,6 +387,10 @@ pub(crate) mod saved_specs {
         };
         if !holds(conn)? {
             return Ok(None);
+        }
+        // nothing can be taken out of it, so there is nothing to keep a copy before
+        if conn.is_readonly(rusqlite::MAIN_DB)? {
+            return Ok(Some(not_erased("it cannot be written")));
         }
         // nothing is written under the lock: it keeps other processes from taking values out
         // while the copy is made
@@ -1369,7 +1374,8 @@ for line in sys.stdin:
             panic!("one image: {parts:?}");
         };
         let sent = sent.clone();
-        let (text, images) = crate::batch::split_tool_parts(parts, &policy);
+        let (text, images) =
+            crate::batch::split_tool_parts(parts, &policy, &serde_json::Value::Null);
         assert_eq!(text, "");
         let [MessagePart::Image { media_type, data }] = images.as_slice() else {
             panic!("one image: {images:?}");
@@ -1392,7 +1398,11 @@ for line in sys.stdin:
         };
         let output = connection.tools[0].call_parts(json!({}), context()).await;
         stop_all(vec![connection]).await;
-        let (text, images) = crate::batch::split_tool_parts(output.unwrap().parts, &policy);
+        let (text, images) = crate::batch::split_tool_parts(
+            output.unwrap().parts,
+            &policy,
+            &serde_json::Value::Null,
+        );
         assert!(images.is_empty(), "{images:?}");
         assert!(text.contains("image could not be decoded"), "{text}");
     }

@@ -8,7 +8,7 @@ use ish_data_plane::events::JobInfo;
 use serde_json::{json, Value};
 
 fn tmp() -> String {
-    std::env::temp_dir().to_string_lossy().into_owned()
+    super::test_support::workspace()
 }
 
 async fn ask(client: &MockClient, method: &str, id: &str, mut params: Value) -> Value {

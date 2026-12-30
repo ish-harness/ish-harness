@@ -1,7 +1,8 @@
 use super::*;
-use crate::schedule::Step;
+use crate::schedule::{path_in_session, Step};
 use crate::types::MessagePart;
 use ish_data_plane::events::RefusedBy;
+use ish_data_plane::tool_backend::PreparedToolInvocation;
 use tokio_util::sync::CancellationToken;
 
 /// One call of a reply, checked before anything runs.
@@ -241,6 +242,48 @@ pub(crate) async fn call_tool_parts_with_cancellation(
     done
 }
 
+/// The discard of a staged invocation that is still owed. It is called at most once: it is awaited,
+/// or dropped when the call has finished or its host never returned, or, when the call is dropped,
+/// run on a task of its own.
+struct OwedDiscard(Option<futures::future::BoxFuture<'static, ()>>);
+
+impl OwedDiscard {
+    fn new(tool: &Arc<dyn ToolBackend>, invocation: &PreparedToolInvocation) -> Self {
+        let (tool, invocation) = (tool.clone(), invocation.clone());
+        let scope = crate::subagents::CURRENT_CALL.try_with(Clone::clone).ok();
+        Self(Some(Box::pin(async move {
+            let discard = tool.discard_invocation(&invocation);
+            match scope {
+                // A task of its own still says which call is discarded.
+                Some(scope) => crate::subagents::CURRENT_CALL.scope(scope, discard).await,
+                None => discard.await,
+            }
+        })))
+    }
+
+    /// Discard now. A discard that is dropped half way goes on on its own task.
+    async fn discard(mut self) {
+        if let Some(discard) = self.0.as_mut() {
+            discard.await;
+        }
+        self.0 = None;
+    }
+
+    /// Nothing is owed.
+    fn forget(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for OwedDiscard {
+    fn drop(&mut self) {
+        if let (Some(discard), Ok(runtime)) = (self.0.take(), tokio::runtime::Handle::try_current())
+        {
+            runtime.spawn(discard);
+        }
+    }
+}
+
 /// Run one tool call under the run's cancellation token. Every call of a run, alone or in a batch,
 /// goes through here: a call does not start once the token fired, an interruptible call is dropped
 /// at the cancel, a call that must not be interrupted gets [`CANCELLED_CALL_GRACE`], and a staged
@@ -266,75 +309,68 @@ async fn run_admitted(
             Ok(invocation) => invocation,
             Err(error) => return ToolPartsCompletion::Completed(Err(error)),
         };
+        let owed = OwedDiscard::new(&tool, &invocation);
         if cancelled() {
-            tool.discard_invocation(&invocation).await;
+            owed.discard().await;
             return ToolPartsCompletion::Cancelled { started: true };
         }
+        // The stages only: whether the invocation is discarded is decided once, after them.
         let call = async {
-            if let Err(error) = tool.normalize_invocation(&invocation).await {
-                tool.discard_invocation(&invocation).await;
-                return Err(error);
-            }
-            if let Err(error) = tool.before_invocation(&invocation).await {
-                tool.discard_invocation(&invocation).await;
-                return Err(error);
-            }
-            if cancellation.is_some_and(CancellationToken::is_cancelled) {
+            tool.normalize_invocation(&invocation).await?;
+            tool.before_invocation(&invocation).await?;
+            if cancelled() {
                 return Err(ToolCallError::Fatal(
                     "StreamCancelled: execution cancelled".to_string(),
                 ));
             }
-            match tool.invoke_prepared(&invocation).await {
-                Ok(result) => match tool.after_invocation(&invocation, result).await {
-                    Ok(output) => Ok(output),
-                    Err(error) => {
-                        tool.discard_invocation(&invocation).await;
-                        Err(error)
-                    }
-                },
-                Err(error) => {
-                    tool.discard_invocation(&invocation).await;
-                    Err(error)
-                }
-            }
+            let result = tool.invoke_prepared(&invocation).await?;
+            tool.after_invocation(&invocation, result).await
         };
         if tool.cancellation_interrupts_in_flight() {
             if let Some(cancellation) = cancellation {
-                return tokio::select! {
+                let ended = tokio::select! {
                     biased;
-                    _ = cancellation.cancelled() => {
-                        tool.discard_invocation(&invocation).await;
-                        ToolPartsCompletion::Cancelled { started: true }
+                    _ = cancellation.cancelled() => None,
+                    result = call => Some(result),
+                };
+                // A cancel that came while the call ended in the same poll wins, as in a call
+                // without stages.
+                return match ended {
+                    Some(Ok(output)) if !cancellation.is_cancelled() => {
+                        owed.forget();
+                        ToolPartsCompletion::Completed(Ok(text_parts(output)))
                     }
-                    result = call => if cancellation.is_cancelled() {
-                        // The cancel came while the call ended in the same poll: it wins, as in
-                        // a call without stages. (A call that failed is discarded already.)
-                        if result.is_ok() {
-                            tool.discard_invocation(&invocation).await;
+                    ended => {
+                        owed.discard().await;
+                        match ended {
+                            Some(result) if !cancellation.is_cancelled() => {
+                                ToolPartsCompletion::Completed(result.map(text_parts))
+                            }
+                            _ => ToolPartsCompletion::Cancelled { started: true },
                         }
-                        ToolPartsCompletion::Cancelled { started: true }
-                    } else {
-                        ToolPartsCompletion::Completed(result.map(text_parts))
-                    },
+                    }
                 };
             }
         }
         let result = await_through_cancel(call, cancellation)
             .await
             .map(|result| result.map(text_parts));
+        match &result {
+            Some(Err(_)) => {
+                // A discard the cancel does not wait for goes on on its own task.
+                let _ = await_through_cancel(owed.discard(), cancellation).await;
+            }
+            // It finished, or its host never returned: no stage of it is called again.
+            Some(Ok(_)) | None => owed.forget(),
+        }
         if cancelled() {
-            let result = match result {
+            match result {
                 // It finished: its effects happened, so its result is kept, like that of a call
                 // without stages.
-                Some(Ok(output)) => return ToolPartsCompletion::Completed(Ok(output)),
-                result => result,
-            };
-            if let Some(abandoned) = after_cancel(tool.as_ref(), result) {
-                // The host never returned: no stage of it is called again.
-                return abandoned;
+                Some(Ok(output)) => ToolPartsCompletion::Completed(Ok(output)),
+                result => after_cancel(tool.as_ref(), result)
+                    .unwrap_or(ToolPartsCompletion::Cancelled { started: true }),
             }
-            tool.discard_invocation(&invocation).await;
-            ToolPartsCompletion::Cancelled { started: true }
         } else {
             match result {
                 Some(result) => ToolPartsCompletion::Completed(result),
@@ -471,6 +507,15 @@ pub(crate) enum Precheck {
     Defer,
 }
 
+/// What a call whose arguments are no JSON object is answered with: the model sends it again.
+pub(crate) fn not_an_object_message(call: &ToolCall, schema: Option<&serde_json::Value>) -> String {
+    let raw = match &call.arguments {
+        serde_json::Value::String(raw) => raw.clone(),
+        other => other.to_string(),
+    };
+    crate::tool_args::malformed_json_message(&call.name, &raw, schema)
+}
+
 impl CoreRunner {
     /// Names of the tools the model can call, sorted.
     pub(crate) fn model_tool_names(&self) -> Vec<String> {
@@ -485,7 +530,7 @@ impl CoreRunner {
     }
 
     /// Resolve the tool, accept the argument-name variants models emit,
-    /// and check the arguments against the tool's schema (plan A.2).
+    /// and check the arguments against the tool's schema.
     pub(crate) fn precheck_call(&self, call: &ToolCall) -> Precheck {
         if call.name.eq_ignore_ascii_case(CONTEXT_ARCHIVE_TOOL_NAME)
             && !self
@@ -527,17 +572,9 @@ impl CoreRunner {
         };
         let schema = tool.schema_json();
         if !call.arguments.is_object() {
-            let raw = match &call.arguments {
-                serde_json::Value::String(raw) => raw.clone(),
-                other => other.to_string(),
-            };
             return Precheck::Reject {
                 by: RefusedBy::InvalidArguments,
-                message: crate::tool_args::malformed_json_message(
-                    &call.name,
-                    &raw,
-                    schema.as_ref(),
-                ),
+                message: not_an_object_message(call, schema.as_ref()),
             };
         }
         let mut arguments = call.arguments.clone();
@@ -573,7 +610,7 @@ impl CoreRunner {
     }
 
     /// Check every call of a reply and plan their concurrent execution
-    /// (plan A.6). `None` when the reply must go through the ordered path.
+    ///. `None` when the reply must go through the ordered path.
     pub(crate) fn prepare_batch(
         &self,
         calls: &[ToolCall],
@@ -610,9 +647,9 @@ impl CoreRunner {
                         return Ok(None);
                     }
                     let serialized = serde_json::to_string(&arguments).unwrap_or_default();
-                    // Handle and secret resolution must remain in the existing
-                    // ordered path, where the full data-plane policy applies.
-                    if serialized.contains('$') || serialized.contains("[SECRET:") {
+                    // Handles are resolved in the ordered path, where the full data-plane policy applies. (A run
+                    // that has secrets takes that path for every call.)
+                    if crate::data_plane::holds_data_handle(&arguments) {
                         return Ok(None);
                     }
                     self.config
@@ -639,6 +676,16 @@ impl CoreRunner {
                         arguments,
                     });
                 }
+            }
+        }
+        // a relative and an absolute name of one file are one path
+        let folder = prepared.iter().find_map(|call| match call {
+            PreparedCall::Run { tool, .. } => tool.workspace(),
+            PreparedCall::Reject { .. } => None,
+        });
+        for (class, call) in classes.iter_mut().zip(&prepared) {
+            if let (CallClass::Path { path, .. }, PreparedCall::Run { tool, .. }) = (class, call) {
+                *path = path_in_session(tool.as_ref(), &self.config.files, folder.as_deref(), path);
             }
         }
         Ok(Some(PreparedBatch {
@@ -672,10 +719,12 @@ pub(crate) enum BatchEnd {
 
 /// Split a tool result into its text and its prepared images. An image that
 /// cannot be decoded is a tool error (the text says so); a good one is stored
-/// as the bytes that will be sent.
+/// as the bytes that will be sent. For a model that takes no images
+/// each becomes a note in the text, naming its size and the file of the call.
 pub(crate) fn split_tool_parts(
     parts: Vec<MessagePart>,
     policy: &ish_models::images::ImagePolicy,
+    arguments: &serde_json::Value,
 ) -> (String, Vec<MessagePart>) {
     let mut text = crate::types::parts_text(&parts);
     let mut images = Vec::new();
@@ -690,6 +739,24 @@ pub(crate) fn split_tool_parts(
                     text.push_str(&error);
                     return (text, Vec::new());
                 }
+            }
+        }
+    }
+    if !policy.enabled {
+        // (As `image_paths` has it: the file is named where the call returned one image.)
+        let path = (images.len() == 1)
+            .then(|| ish_models::images::path_argument(arguments))
+            .flatten();
+        for part in images.drain(..) {
+            if let MessagePart::Image { media_type, data } = part {
+                if !text.is_empty() {
+                    text.push('\n');
+                }
+                text.push_str(&ish_models::images::omitted_note(
+                    &media_type,
+                    &data,
+                    path.as_deref(),
+                ));
             }
         }
     }
@@ -817,7 +884,7 @@ impl CoreRunner {
         Ok(())
     }
 
-    /// Run the calls of one reply concurrently where their classes allow (plan A.6) and record
+    /// Run the calls of one reply concurrently where their classes allow and record
     /// their results in the model's call order, each as soon as it and the calls before it have ended. A call is told as
     /// started when it begins. Each call goes through
     /// [`call_tool_parts_with_cancellation`] with the run's token, registers and trace, exactly as
@@ -829,8 +896,8 @@ impl CoreRunner {
         mut ctx: BatchContext<'_, '_>,
     ) -> Result<BatchEnd, CoreRunnerError> {
         let PreparedBatch { calls, classes } = batch;
-        let image_policy =
-            ish_models::images::ImagePolicy::new(true, self.model.resolved_limits().image_limits);
+        let limits = self.model.resolved_limits();
+        let image_policy = ish_models::images::ImagePolicy::new(limits.images, limits.image_limits);
         let scopes: Vec<Option<crate::subagents::CallScope>> = calls
             .iter()
             .map(|item| match item {
@@ -1015,7 +1082,7 @@ impl CoreRunner {
                     ctx.warnings,
                     output.warnings.clone(),
                 );
-                let (text, images) = split_tool_parts(output.parts, image_policy);
+                let (text, images) = split_tool_parts(output.parts, image_policy, arguments);
                 image_parts = images;
                 text
             }
@@ -1057,6 +1124,7 @@ impl CoreRunner {
                 .insert(call.name.clone(), masked_observation.clone());
         }
 
+        let whole = ctx.stuck.is_some().then(|| masked_observation.clone());
         let mut final_observation = self.cap_tool_result(
             tool.as_ref(),
             &call.name,
@@ -1064,8 +1132,8 @@ impl CoreRunner {
             ctx.archives,
             ctx.source_data,
         );
-        if let Some(guard) = ctx.stuck.as_deref_mut() {
-            guard.answer(canonical_name, arguments, &mut final_observation);
+        if let (Some(guard), Some(whole)) = (ctx.stuck.as_deref_mut(), whole) {
+            guard.answer_cut(canonical_name, arguments, &whole, &mut final_observation);
         }
 
         if let (Some(callback), Some(scope)) = (ctx.on_event.as_deref_mut(), scope) {
@@ -1572,6 +1640,189 @@ mod tests {
             assert_eq!(*probe.log.lock(), vec!["prepare", "invoke", "finish true"]);
             assert_eq!(result_of(&result, "c1"), "written in stages");
             assert_eq!(result_of(&result, "c2"), UNFINISHED_CALL_RESULT);
+        }
+
+        /// A staged tool that says in `log` which stages ran and which call was discarded.
+        #[derive(Default)]
+        struct Staged {
+            /// Waits for [`Staged::waiting`]'s answer in this stage: it never returns.
+            hangs: &'static str,
+            /// Fails in this stage.
+            fails: &'static str,
+            /// Cancels the run in this stage.
+            cancels: &'static str,
+            interrupts: bool,
+            /// The discard takes until [`Staged::release`].
+            slow_discard: bool,
+            run_token: CancellationToken,
+            log: Mutex<Vec<String>>,
+            waiting: tokio::sync::Notify,
+            release: tokio::sync::Notify,
+            done: tokio::sync::Notify,
+        }
+
+        impl Staged {
+            async fn stage(&self, stage: &'static str) -> Result<(), ToolCallError> {
+                self.log.lock().push(stage.into());
+                if self.cancels == stage {
+                    self.run_token.cancel();
+                }
+                if self.hangs == stage {
+                    self.waiting.notify_one();
+                    std::future::pending::<()>().await;
+                }
+                match self.fails == stage {
+                    true => Err(ToolCallError::Recoverable(format!("{stage} failed"))),
+                    false => Ok(()),
+                }
+            }
+        }
+
+        #[async_trait::async_trait]
+        impl ToolBackend for Staged {
+            fn name(&self) -> &str {
+                "staged"
+            }
+            fn description(&self) -> &str {
+                "staged"
+            }
+            fn uses_staged_invocation(&self) -> bool {
+                true
+            }
+            fn cancellation_interrupts_in_flight(&self) -> bool {
+                self.interrupts
+            }
+            async fn call(&self, _arguments: Value) -> Result<String, String> {
+                Err("staged".into())
+            }
+            async fn before_invocation(
+                &self,
+                _invocation: &PreparedToolInvocation,
+            ) -> Result<(), ToolCallError> {
+                self.stage("before").await
+            }
+            async fn invoke_prepared(
+                &self,
+                _invocation: &PreparedToolInvocation,
+            ) -> Result<String, ToolCallError> {
+                self.stage("invoke").await?;
+                Ok("ran".into())
+            }
+            async fn discard_invocation(&self, _invocation: &PreparedToolInvocation) {
+                let call = crate::subagents::CURRENT_CALL
+                    .try_with(|scope| scope.call_id.clone())
+                    .unwrap_or_default();
+                self.log.lock().push(format!("discard {call}"));
+                if self.slow_discard {
+                    self.waiting.notify_one();
+                    self.release.notified().await;
+                }
+                self.log.lock().push("discarded".into());
+                self.done.notify_one();
+            }
+        }
+
+        /// Call `tool` as the call `c1` of a run with its token.
+        async fn run_staged(tool: Arc<Staged>) -> crate::runner::batch::ToolCallCompletion {
+            let token = tool.run_token.clone();
+            crate::subagents::CURRENT_CALL
+                .scope(
+                    crate::subagents::CallScope::among(String::from("c1"), 1),
+                    async {
+                        crate::runner::batch::call_tool_with_cancellation(
+                            tool,
+                            json!({}),
+                            None,
+                            Some(&token),
+                            None,
+                            None,
+                        )
+                        .await
+                    },
+                )
+                .await
+        }
+
+        /// The discard ran to its end, once.
+        async fn assert_discarded_once(tool: &Staged, stages: &[&str]) {
+            tokio::time::timeout(BOUND, tool.done.notified())
+                .await
+                .expect("the invocation is discarded");
+            tokio::task::yield_now().await;
+            let mut expected = stages.to_vec();
+            expected.extend(["discard c1", "discarded"]);
+            assert_eq!(*tool.log.lock(), expected);
+        }
+
+        #[tokio::test]
+        async fn a_cancel_before_the_invoke_of_a_staged_call_discards_it() {
+            let tool = Arc::new(Staged {
+                cancels: "before",
+                interrupts: true,
+                ..Default::default()
+            });
+            run_staged(tool.clone()).await;
+            assert_discarded_once(&tool, &["before"]).await;
+        }
+
+        #[tokio::test]
+        async fn a_staged_call_that_fails_after_a_cancel_is_discarded_once() {
+            for stage in ["before", "invoke"] {
+                let tool = Arc::new(Staged {
+                    cancels: stage,
+                    fails: stage,
+                    ..Default::default()
+                });
+                run_staged(tool.clone()).await;
+                let stages = ["before", "invoke"];
+                let ran = if stage == "before" { 1 } else { 2 };
+                assert_discarded_once(&tool, &stages[..ran]).await;
+            }
+        }
+
+        #[tokio::test]
+        async fn a_dropped_staged_call_is_discarded() {
+            for interrupts in [true, false] {
+                let tool = Arc::new(Staged {
+                    hangs: "invoke",
+                    interrupts,
+                    ..Default::default()
+                });
+                let call = tokio::spawn(run_staged(tool.clone()));
+                tool.waiting.notified().await;
+                call.abort();
+                assert_discarded_once(&tool, &["before", "invoke"]).await;
+            }
+        }
+
+        /// The discard of a failed call is under way when the run is cancelled, or the call
+        /// dropped: it goes on, and is not called again.
+        #[tokio::test]
+        async fn a_discard_under_way_is_neither_cut_off_nor_repeated() {
+            let ways = [(true, false), (true, true), (false, false), (false, true)];
+            for (interrupts, dropped) in ways {
+                let tool = Arc::new(Staged {
+                    fails: "invoke",
+                    interrupts,
+                    slow_discard: true,
+                    ..Default::default()
+                });
+                let mut call = tokio::spawn(run_staged(tool.clone()));
+                tool.waiting.notified().await;
+                if dropped {
+                    call.abort();
+                } else {
+                    tool.run_token.cancel();
+                }
+                tokio::task::yield_now().await;
+                // A cancel does not wait for good for the discard of a call that is not interrupted.
+                if !interrupts && !dropped {
+                    let ended = tokio::time::timeout(Duration::from_secs(30), &mut call).await;
+                    ended.expect("the call still waits").unwrap();
+                }
+                tool.release.notify_one();
+                assert_discarded_once(&tool, &["before", "invoke"]).await;
+            }
         }
 
         #[tokio::test]

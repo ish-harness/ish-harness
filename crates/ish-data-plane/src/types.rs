@@ -286,7 +286,7 @@ pub struct AgentResult {
     /// Observable evidence for configured output and artifact checks.
     #[serde(default)]
     pub verification: VerificationReport,
-    /// How the run ended (D.6): by the model's choice, a limit or the
+    /// How the run ended: by the model's choice, a limit or the
     /// caller's cancel.
     #[serde(default)]
     pub stop_reason: StopReason,
@@ -313,7 +313,7 @@ impl Warning {
     }
 }
 
-/// Why a run returned a result (D.6). `context_overflow`, `interrupted` and
+/// Why a run returned a result. `context_overflow`, `interrupted` and
 /// provider failures are errors, not stop reasons.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
@@ -340,11 +340,30 @@ impl StopReason {
     }
 }
 
+/// A history from a caller, a store or a hook may hold tool call arguments that are no object. Text that holds an
+/// object is that object (read once); everything else becomes `{}`, as a run's own unreadable calls do. It is done
+/// where the history enters the run, so results, events, snapshots and the model's requests hold each call as a tool
+/// call is declared. No call of such a history is executed: each has its result, or is given one.
+pub fn object_arguments(history: &mut [ChatMessage]) {
+    let calls = history
+        .iter_mut()
+        .flat_map(|message| &mut message.tool_calls);
+    for call in calls.flatten() {
+        if !call.arguments.is_object() {
+            let held = call.arguments.as_str();
+            call.arguments = held
+                .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
+                .filter(serde_json::Value::is_object)
+                .unwrap_or_else(|| serde_json::json!({}));
+        }
+    }
+}
+
 pub fn default_true() -> bool {
     true
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VerificationReport {
     /// `passed`, `incomplete`, or `not_configured`.
     pub status: String,
@@ -356,6 +375,19 @@ pub struct VerificationReport {
     pub expected_artifacts: Vec<String>,
     #[serde(default)]
     pub missing_artifacts: Vec<String>,
+}
+
+/// The report of a run that asked for no verification.
+impl Default for VerificationReport {
+    fn default() -> Self {
+        Self {
+            status: "not_configured".into(),
+            structured_output_configured: false,
+            structured_output_validated: false,
+            expected_artifacts: Vec::new(),
+            missing_artifacts: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

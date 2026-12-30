@@ -362,6 +362,8 @@ int main(int argc, char **argv) {
         return 1;
     }
     free_response(response);
+    snprintf(mailbox_request, sizeof(mailbox_request), "{\"handle\":\"%s\"}",
+             mailbox_handle);
     response = call("events.durable_mailbox.claim", mailbox_request);
     char *token_field = response == NULL ? NULL : strstr(response, "\"lease_token\":\"");
     if (response == NULL || strstr(response, "\"seq\":1") == NULL ||

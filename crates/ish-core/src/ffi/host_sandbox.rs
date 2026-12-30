@@ -137,7 +137,7 @@ pub(super) fn backend_of(
     reg.sandbox_backends
         .get(handle)
         .map(|places| places.clone())
-        .ok_or_else(|| "Invalid sandbox backend handle".to_string())
+        .ok_or_else(|| crate::ffi::invalid_argument("Invalid sandbox backend handle"))
 }
 
 #[async_trait]
@@ -265,6 +265,7 @@ fn failure(text: String) -> BackendError {
     match code.as_deref() {
         Some(SANDBOX_UNAVAILABLE) => BackendError::Unavailable(told),
         Some(crate::caps::backend::SANDBOX_GONE) => BackendError::Gone(told),
+        Some(crate::caps::backend::STREAM_CANCELLED) => BackendError::Cancelled(told),
         _ => BackendError::Failed(told),
     }
 }

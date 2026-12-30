@@ -79,6 +79,9 @@ that runs, or a compaction, is not copied and goes on.
 The copy holds what the source had when the call began. A long log is copied in short pieces, so other
 sessions go on working meanwhile; the new session appears only when all of it is there.
 
+In an SDK the copy is open when `fork` returns. Over HTTP and ACP it is only stored, and the answer has its
+`session_id`: load it before the first prompt, with `POST /api/sessions/{id}/load`, `session/load` or `session/resume`.
+
 ```python
 copy = session.fork()
 ```

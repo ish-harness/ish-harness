@@ -66,6 +66,9 @@ fn forms() -> Vec<String> {
         percent.replace("%2B", "%2b").replace("%2F", "%2f"),
         percent,
         KEY.replace('/', "\\/"),
+        // the start of the key after the padding of a long reply: a message cut inside the key,
+        // where only a few of its characters are kept
+        format!(".{}", &KEY[..5]),
     ];
     for last in [b"+/", b"-_"] {
         // base64 depends on where in the encoded text the key begins: the characters that hold
@@ -578,14 +581,21 @@ fn assert_environments_were_shown(stub: &Stub, from: usize, isolated: bool) {
 }
 
 #[cfg(unix)]
-fn the_bash_tool_gets_no_variable_with_the_key(name: &str, isolated: bool) {
+fn the_bash_tool_gets_no_variable_with_the_key(name: &str, isolated: bool, in_variable: bool) {
     let dir = Scratch::new(name);
     let mut script = environment_commands();
     script.extend(environment_commands());
     let stub = Stub::start(script);
     log_in(&dir, &stub);
+    // the key in the variable it is read from as well, beside the copies of it
+    let given = |mut cmd: Command| {
+        if in_variable {
+            cmd.env("STUB_KEY", KEY);
+        }
+        cmd
+    };
 
-    let mut server = Server::start(serve(&dir, &stub, isolated));
+    let mut server = Server::start(given(serve(&dir, &stub, isolated)));
     let session = server.new_session(&dir, json!([]));
     let done = server.prompt(&session);
     assert_eq!(done["result"]["stopReason"], "end_turn", "{done}");
@@ -600,7 +610,11 @@ fn the_bash_tool_gets_no_variable_with_the_key(name: &str, isolated: bool) {
     );
     assert!(server.finish().contains("XDG_PLAIN=xdg-plain-value"));
 
-    let run = headless(&dir, &stub, isolated);
+    let mut run = given(ish_code(&dir, &stub, "run"));
+    if isolated {
+        run.arg("--isolated=force");
+    }
+    let run = headless_as(run, &dir);
     let said = clean_text(&run);
     assert!(run.status.success(), "{said}");
     assert_environments_were_shown(&stub, 3, isolated);
@@ -618,13 +632,21 @@ fn the_bash_tool_gets_no_variable_with_the_key(name: &str, isolated: bool) {
 #[cfg(unix)]
 #[test]
 fn an_isolated_bash_tool_gets_no_variable_with_the_key() {
-    the_bash_tool_gets_no_variable_with_the_key("leak-bash-isolated", true);
+    the_bash_tool_gets_no_variable_with_the_key("leak-bash-isolated", true, false);
 }
 
 #[cfg(unix)]
 #[test]
 fn a_bash_tool_that_is_not_isolated_gets_no_variable_with_the_key() {
-    the_bash_tool_gets_no_variable_with_the_key("leak-bash", false);
+    the_bash_tool_gets_no_variable_with_the_key("leak-bash", false, false);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_bash_tool_gets_no_copy_of_a_key_that_is_in_its_variable() {
+    for (name, isolated) in [("leak-variable", false), ("leak-variable-isolated", true)] {
+        the_bash_tool_gets_no_variable_with_the_key(name, isolated, true);
+    }
 }
 
 /// Commands that print the key itself, which has no form that shows it to be one: in a short output, in one that is

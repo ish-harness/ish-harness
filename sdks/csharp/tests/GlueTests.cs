@@ -95,6 +95,16 @@ public static class GlueTests
         Check.Equal("stream_closed", error.Code, "code");
     }
 
+    /// <summary>A loop over a closed stream is refused as every other use of it is.</summary>
+    [Test]
+    public static async Task ALoopOverAClosedStreamIsRefused()
+    {
+        var stream = AgentAnswering("a").Stream("x");
+        stream.Close();
+        Check.Equal("stream_closed", Check.Throws<IshException>(() => { foreach (var _ in stream) { } }, "a loop").Code, "code");
+        Check.Equal("stream_closed", (await Check.ThrowsAsync<IshException>(async () => { await foreach (var _ in stream) { } }, "an async loop")).Code, "code");
+    }
+
     [Test]
     public static void AStreamReadToItsEndKeepsItsResult()
     {
@@ -475,7 +485,7 @@ public static class GlueTests
             subagents: [new Subagent("helper", "Helps.", (_, _) => "ok")],
             workflows: [new Tool("flow", "Flows.", "", (_, _) => "ok")],
             tools: [new Tool("tool", "Works.", "", (_, _) => "ok")]);
-        Check.Equal("tools workflows subagents", string.Join(" ", agent.Hosts().Members.Select(member => member.Name)), "the host members");
+        Check.Equal("tools workflows subagents", string.Join(" ", agent.Hosts().Members.Where(member => member.Facts.GetValueOrDefault("given") is not false).Select(member => member.Name)), "the host members");
     }
 
     /// <summary>Runs one test of this program in a child process whose core writes its trace to `trace`.</summary>
@@ -661,45 +671,5 @@ public static class GlueTests
             Check.Equal(1, layers.GetArrayLength(), "layers");
             Check.Equal("alone", layers[0].GetProperty("session_id").GetString(), "the agent's own member");
         }
-    }
-
-    /// <summary>
-    /// An error from a pull in the loop, and in the async loop, closes the stream at once (not at collection), so the result is stream_closed. The
-    /// pull fails because Rust's side of the stream is released before the loop starts.
-    /// </summary>
-    [Test]
-    public static async Task APullOfAStreamReleasedInRustFailsAndTheLoopClosesIt()
-    {
-        var (stream, cell) = StreamReleasedInRust();
-        Check.Throws<IshException>(() =>
-        {
-            foreach (var _ in stream)
-            {
-            }
-        }, "the failing loop");
-        Check.That(cell.IsClosed, "the failing loop left the stream open");
-        Check.Equal("stream_closed", Check.Throws<IshException>(() => stream.Result(), "the result after the failing loop").Code, "code");
-        (stream, cell) = StreamReleasedInRust();
-        try
-        {
-            await foreach (var _ in stream)
-            {
-            }
-            throw new CheckFailed("the failing async loop did not raise");
-        }
-        catch (IshException)
-        {
-        }
-        Check.That(cell.IsClosed, "the failing async loop left the stream open");
-        Check.Equal("stream_closed", Check.Throws<IshException>(() => stream.Result(), "the result after the failing async loop").Code, "code");
-    }
-
-    private static (AgentStream Stream, HandleCell Cell) StreamReleasedInRust()
-    {
-        var stream = AgentAnswering("a").Stream("x");
-        var cell = (HandleCell)typeof(AgentStream).GetField("_stream", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(stream)!;
-        Core.Call<JsonElement>("handle.close", new Dictionary<string, object?> { ["handle"] = cell.Id() });
-        Check.That(!cell.IsClosed, "the stream object itself is still open");
-        return (stream, cell);
     }
 }

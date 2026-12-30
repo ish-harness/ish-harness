@@ -154,6 +154,24 @@ fn an_interrupted_restore_is_said_and_finished_by_the_next() {
     }
 }
 
+/// Writes `a.txt` and looks, until the look falls within the time in which a file counts as new: a machine that
+/// stalls between the two gets another try.
+fn look_while_new(space: &Space, tracker: &ChangeTracker, path: &std::path::Path) {
+    for _ in 0..10 {
+        let began = std::time::Instant::now();
+        space.write("a.txt", "1\n");
+        tracker.command(|| {});
+        if tracker.inner.lock().unwrap().view_of(path).again {
+            return;
+        }
+        assert!(
+            began.elapsed() >= super::super::scan::SETTLED_AFTER,
+            "a file written this second is not read again"
+        );
+    }
+    panic!("no look came soon enough after the write");
+}
+
 /// A save right after the last look that changes neither the length nor (by a program that sets it
 /// back) the time is seen, because a file so new is read again.
 #[test]
@@ -162,14 +180,8 @@ fn a_file_written_just_before_a_look_is_read_at_the_next() {
     let path = space.root.join("a.txt");
     let tracker = space.tracker("s");
     tracker.turn();
-    space.write("a.txt", "1\n");
-    tracker.command(|| {});
-    let (len, _) = {
-        let live = tracker.inner.lock().unwrap();
-        let view = live.view_of(&path);
-        assert!(view.again, "a file written this second is not read again");
-        (std::fs::metadata(&path).unwrap().len(), ())
-    };
+    look_while_new(&space, &tracker, &path);
+    let len = std::fs::metadata(&path).unwrap().len();
     tracker.command(|| space.write("a.txt", "2\n"));
     assert_eq!(std::fs::metadata(&path).unwrap().len(), len);
     let changes = tracker.all_changes(None).unwrap();
@@ -184,8 +196,7 @@ fn a_file_so_new_is_read_again_though_it_looks_the_same() {
     let path = space.root.join("a.txt");
     let tracker = space.tracker("s");
     let checkpoint = tracker.turn();
-    space.write("a.txt", "1\n");
-    tracker.command(|| {});
+    look_while_new(&space, &tracker, &path);
     space.write("a.txt", "2\n");
     let (_, seen) = super::super::spot::Spot::at_path(&path).kind().unwrap();
     {
@@ -470,8 +481,12 @@ fn a_known_key_in_a_committed_file_is_not_kept() {
         tracker.back(checkpoint, true),
         pairs(&[("many/key.toml", "unavailable")])
     );
-    let kept = everything(&space.store);
-    assert!(!kept.values().any(|bytes| bytes == KEY.as_bytes()));
+    drop(tracker);
+    // inside any file, the journal and its database among them
+    for (path, bytes) in everything(&space.store) {
+        let found = bytes.windows(KEY.len()).any(|part| part == KEY.as_bytes());
+        assert!(!found, "{}", path.display());
+    }
 }
 
 /// A write to the journal happens as a whole or not at all.

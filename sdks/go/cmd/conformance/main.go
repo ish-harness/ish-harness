@@ -22,13 +22,18 @@ import (
 )
 
 func invoke(client *IshClient, op string, payload map[string]any) (map[string]any, error) {
+	return invokeStep(client, op, payload, false)
+}
+
+// invokeStep is invoke for an operation step of a case: `refused` says that the step wants an error.
+func invokeStep(client *IshClient, op string, payload map[string]any, refused bool) (map[string]any, error) {
 	if payload == nil {
 		payload = map[string]any{}
 	}
 	if op == "mcp.transport.close" || op == "events.durable_mailbox.close" {
 		op = "handle.close" // the close of a handle is the one operation of every class
 	}
-	return client.Invoke(op, payload)
+	return client.invoke(op, payload, refused)
 }
 
 // setMembers is the named members of an answer that are set: an unset member is absent, as in every SDK.
@@ -356,7 +361,7 @@ func (s *agentCallbackState) onLifecycle(_ context.Context, req map[string]any) 
 	s.mu.Unlock()
 
 	ctxMap := cloneMap(asMap(req["context"]))
-	if s.kind == "model_lifecycle" && event == "before_model" {
+	if s.kind == "model_lifecycle" && event == "before_model" && req["chunk"] == nil {
 		if arr, ok := ctxMap["input_payload"].([]any); ok {
 			arr = append(arr, map[string]any{"role": "system", "content": []any{map[string]any{"type": "text", "text": "conformance-before-model"}}})
 			ctxMap["input_payload"] = arr
@@ -583,7 +588,7 @@ func callAgentSDK(
 		model := asMap(reqMap["model"])
 		temperature, _ := asFloat64(model["temperature"])
 		config, err := core.Call[types.ModelConfigResponse]("model.config", types.ModelConfigRequest{Provider: new(types.ModelProviderKindOpenaiChat),
-			Model: new("gpt-4.1"), BaseURL: asString(model["base_url"]), ApiKey: "conformance-test-key", Temperature: &temperature})
+			Model: new("gpt-4.1"), BaseURL: new(asString(model["base_url"])), ApiKey: new("conformance-test-key"), Temperature: &temperature})
 		if err != nil {
 			return nil, err
 		}
@@ -774,7 +779,7 @@ func openSequenceFleet(client *IshClient, spec map[string]any) (*ish.Fleet, map[
 	if err != nil {
 		return nil, nil, err
 	}
-	handle, err := fleet.FleetHandle()
+	handle, err := core.HandleOf(fleet)
 	if err != nil {
 		_ = fleet.Close()
 		return nil, nil, err
@@ -898,7 +903,11 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 				// One operation as the wire has it: the payload goes to Rust as written, below the typed request.
 				value, err = rawCall(operation, payload)
 			} else {
-				value, err = invoke(client, operation, payload)
+				value, err = invokeStep(client, operation, payload, expect != nil)
+			}
+			// The typed request cannot hold a value a case wants refused: Rust is asked with the payload as written.
+			if (expect != nil || step["as_written_if_unholdable"] != nil) && errors.As(err, new(unholdable)) {
+				value, err = rawCall(operation, payload)
 			}
 			if (err == nil) == (expect == nil) || !time.Now().Before(deadline) {
 				break
@@ -1213,7 +1222,7 @@ func runCase() (_ map[string]any, closeErr error) {
 				return nil, err
 			}
 			agentTraceStore = store
-			if agentTraceHandle, err = store.PersistenceHandle(); err != nil {
+			if agentTraceHandle, err = core.HandleOf(store); err != nil {
 				_ = store.Close()
 				return nil, err
 			}

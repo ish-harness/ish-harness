@@ -3,6 +3,7 @@ use crate::data_plane::{
     sanitize_literal_tool_arguments, sanitize_literal_tool_arguments_async,
     sanitize_resolved_secret_arguments, sanitize_resolved_secret_arguments_async,
 };
+use crate::history_shape::object_arguments;
 use std::future::Future;
 use tokio_util::sync::CancellationToken;
 
@@ -14,6 +15,7 @@ use crate::stuck::StuckGuard;
 use crate::types::{parts_text, MessagePart, StopReason, Warning};
 use crate::window::ReplyLimitDecision;
 use crate::window_runtime::WindowRuntime;
+use ish_data_plane::masking::secret_tokens_in;
 
 /// The tool call ids of a history: its assistant messages' calls and its tool results.
 fn call_ids_in(history: &[ChatMessage]) -> std::collections::HashSet<String> {
@@ -70,7 +72,7 @@ fn emit_usage(
 }
 
 /// The `usage` event of one billed call or attempt.
-fn usage_data(usage: &ModelUsage) -> serde_json::Value {
+pub(crate) fn usage_data(usage: &ModelUsage) -> serde_json::Value {
     serde_json::json!({
         "prompt_tokens": usage.prompt_tokens,
         "completion_tokens": usage.completion_tokens,
@@ -81,7 +83,7 @@ fn usage_data(usage: &ModelUsage) -> serde_json::Value {
     })
 }
 
-fn emit_warning(
+pub(crate) fn emit_warning(
     on_event: &mut Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
     warnings: &mut Vec<Warning>,
     warning: Warning,
@@ -633,6 +635,13 @@ fn is_blackboard_read_tool(name: &str) -> bool {
         || name.eq_ignore_ascii_case("read_context_slice")
 }
 
+/// Why a call that needs approval cannot be given the secret behind a placeholder of an earlier run.
+fn secret_not_available(token: &str, tool: &str) -> SecurityPolicyError {
+    SecurityPolicyError::General(format!(
+        "The secret that '{token}' stands for is not available to '{tool}', which needs approval: configure the same secrets as the run that asked for the approval (a secret that run only found in a text cannot be given back by another process)"
+    ))
+}
+
 fn is_cancelled(cancellation: Option<&CancellationToken>) -> bool {
     cancellation.is_some_and(CancellationToken::is_cancelled)
 }
@@ -652,15 +661,42 @@ async fn await_with_run_cancellation<F: Future>(
     }
 }
 
-impl CoreRunner {
-    /// `text` without the secrets this run and its session know: how it is stored.
-    fn without_secrets(&self, mut text: String) -> String {
-        if let Some(masker) = &self.config.secret_masker {
+/// What a run and its session know to be secret, to hide in what is stored of the run.
+struct StoredSecrets {
+    masker: Option<ish_data_plane::masking::SecretMasker>,
+    redactor: Option<Arc<ish_data_plane::redact::Redactor>>,
+}
+
+impl StoredSecrets {
+    fn text(&self, mut text: String) -> String {
+        if let Some(masker) = &self.masker {
             text = masker.mask(&text);
         }
-        match ish_caps::jobs::session_redactor() {
+        match &self.redactor {
             Some(redactor) => redactor.mask(&text),
             None => text,
+        }
+    }
+
+    /// Every text in `value`.
+    fn value(&self, value: &mut serde_json::Value) {
+        match value {
+            serde_json::Value::String(text) => *text = self.text(std::mem::take(text)),
+            serde_json::Value::Array(items) => items.iter_mut().for_each(|item| self.value(item)),
+            serde_json::Value::Object(members) => {
+                members.values_mut().for_each(|member| self.value(member))
+            }
+            _ => {}
+        }
+    }
+}
+
+impl CoreRunner {
+    /// Read in the run's own task, where its session is known.
+    fn stored_secrets(&self) -> StoredSecrets {
+        StoredSecrets {
+            masker: self.config.secret_masker.clone(),
+            redactor: ish_caps::jobs::session_redactor(),
         }
     }
 
@@ -674,12 +710,27 @@ impl CoreRunner {
             user_prompt,
             mut existing_history,
             session_id,
+            #[cfg_attr(test, allow(unused_mut))]
             mut on_event,
             cancellation,
             checkpoint,
             parent_context,
             parent_span_id: inherited_parent_span_id,
         } = args;
+        #[cfg(test)]
+        let mut checked;
+        #[cfg(test)]
+        let mut on_event: Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)> =
+            match on_event {
+                Some(inner) => {
+                    checked = move |event: crate::types::StreamEvent| {
+                        crate::event_schemas::stream(&event);
+                        inner(event)
+                    };
+                    Some(&mut checked)
+                }
+                None => None,
+            };
         let trace_id = parent_context
             .as_ref()
             .map(|context| context.traceparent.trace_id.clone())
@@ -721,6 +772,10 @@ impl CoreRunner {
         let session_user_prompt = session_enabled.then(|| user_prompt.clone());
         // Keep the ordinary run path free of history duplication. The copy is
         // needed only to reconcile persisted session prefixes after success.
+        // (after the checkpoint's identity, which is of the history as it was given)
+        if let Some(history) = existing_history.as_mut() {
+            object_arguments(history);
+        }
         let caller_history = if session_enabled {
             existing_history.as_deref().unwrap_or_default().to_vec()
         } else {
@@ -799,7 +854,7 @@ impl CoreRunner {
             let logger = logger.clone();
             let trace_id = trace_id.clone();
             let agent_name = self.config.agent_name.clone();
-            let user_prompt = self.without_secrets(parts_text(&user_prompt));
+            let user_prompt = self.stored_secrets().text(parts_text(&user_prompt));
             let _ = run_sqlite_blocking("start trace", move || {
                 logger
                     .start_trace(&trace_id, &agent_name, &user_prompt, started_at)
@@ -901,6 +956,7 @@ impl CoreRunner {
             let run_output = run_output.to_string();
             let result = result.as_ref().ok().cloned();
             let run_usage = run_usage.clone();
+            let secrets = self.stored_secrets();
             let _ = run_sqlite_blocking("persist run telemetry", move || {
                 let _ = logger.log_span_with_parent(
                     &run_span_id,
@@ -918,6 +974,7 @@ impl CoreRunner {
                         initial_history_len,
                         &run_usage,
                         &run_span_id,
+                        &secrets,
                     );
                 }
                 let _ = logger.finish_trace(&trace_id, finished_at, status);
@@ -1256,6 +1313,7 @@ impl CoreRunner {
             }
             if request.options.resume {
                 history = state.history.clone();
+                object_arguments(&mut history);
                 source_data = state.source_data.clone();
                 next_turn = state.next_turn;
                 total_tool_calls = state.total_tool_calls;
@@ -1266,7 +1324,8 @@ impl CoreRunner {
                 budget_exit = state.budget_exit;
                 structured_output_retries = state.structured_output_retries;
                 accumulated_duration_ms = state.accumulated_duration_ms;
-                if let Some(result) = state.completed_result.clone() {
+                if let Some(mut result) = state.completed_result.clone() {
+                    object_arguments(&mut result.history);
                     if let Some(callback) = on_event.as_deref_mut() {
                         callback(crate::types::StreamEvent {
                             event_type: "done".to_string(),
@@ -1376,7 +1435,7 @@ impl CoreRunner {
                     cost_estimate_complete: usage.cost_estimate_complete,
                     data: None,
                     model_usages: ledger.model_usages().to_vec(),
-                    verification: verification_report(&self.config, &final_content, budget_exit).await,
+                    verification: verification_report(&self.config, &final_content, budget_exit, &mut on_event, &mut warnings).await,
                     stop_reason: $reason,
                     warnings: warnings.clone(),
                 };
@@ -1442,7 +1501,8 @@ impl CoreRunner {
                     cost_estimate_complete: usage.cost_estimate_complete,
                     duration_ms: accumulated_duration_ms + start.elapsed().as_secs_f64() * 1000.0,
                     // A run without a turn cap records none.
-                    max_turns: u32::try_from(self.config.max_turns).ok().map(u64::from),
+                    max_turns: (self.config.max_turns != usize::MAX)
+                        .then_some(self.config.max_turns as u64),
                     max_total_tokens: self.config.max_total_tokens.map(|cap| cap as u64),
                     max_cost_usd: self.config.max_cost_usd,
                 }
@@ -1491,7 +1551,7 @@ impl CoreRunner {
             }
             budget_check!('turns);
             // The last allowed turn tells the model to stop using tools and
-            // summarise its work (A.11); no tool is run from its reply.
+            // summarise its work; no tool is run from its reply.
             let final_turn = self.config.max_turns != usize::MAX
                 && self.config.max_turns >= 2
                 && turn + 1 == self.config.max_turns;
@@ -1511,7 +1571,7 @@ impl CoreRunner {
                     emit_warning(&mut on_event, &mut warnings, warning);
                 }
             }
-            // Compaction on the window trigger (A.8): the history is replaced
+            // Compaction on the window trigger: the history is replaced
             // by one new prefix; nothing is pruned between compactions.
             if window.due(&history) {
                 let Some((new_history, archive)) = self
@@ -1601,12 +1661,15 @@ impl CoreRunner {
                 if let Some(messages) = context.input_payload.as_ref().and_then(|value| {
                     serde_json::from_value::<Vec<ChatMessage>>(value.clone()).ok()
                 }) {
+                    let mut messages = messages;
+                    object_arguments(&mut messages);
                     crate::history_shape::check_tool_pairing(&messages).map_err(|error| {
                         CoreRunnerError::InvalidHistory(format!(
                             "the history a before-model hook returned breaks the tool-call pairing: {error}"
                         ))
                     })?;
                     if messages != history {
+                        window.history_replaced(&history, &messages);
                         history = messages;
                         self.history_rewritten();
                     }
@@ -1817,7 +1880,7 @@ impl CoreRunner {
                     // They count before the request is sent again.
                     budget_check!('turns);
                 }
-                // Recovery (A.4, A.8). A context overflow: compact and retry once;
+                // Recovery. A context overflow: compact and retry once;
                 // if the request still overflows, a deterministic compaction and one
                 // more retry; a further overflow ends the run. A room too small for a
                 // reply: compact first (after a compaction, drop recent turns).
@@ -2214,7 +2277,8 @@ impl CoreRunner {
                 if !budget_exit {
                     if let Some(ref barrier) = self.config.artifact_barrier {
                         if barrier.enabled {
-                            let missing = barrier.find_missing().await;
+                            // What could not be checked is not said to be missing; the result's check reports it.
+                            let missing = barrier.find_missing().await.unwrap_or_default();
                             if !missing.is_empty()
                                 && barrier_retries < barrier.max_retries
                                 && turn < self.config.max_turns - 1
@@ -2222,8 +2286,9 @@ impl CoreRunner {
                                 barrier_retries += 1;
                                 let barrier_msg =
                                     ArtifactBarrierConfig::format_barrier_prompt(&missing);
-                                history.push(ChatMessage::assistant(
-                                    resp.content.clone().unwrap_or_default(),
+                                history.push(crate::replies::assistant_message(
+                                    &reasoning_parts,
+                                    resp.content.as_deref().unwrap_or_default(),
                                 ));
                                 history.push(ChatMessage::user(barrier_msg));
                                 continue;
@@ -2235,8 +2300,9 @@ impl CoreRunner {
                 if self.config.finish_gate && !finish_gate_used && !budget_exit && !final_turn {
                     // A.10: one follow-up asking to check every stated requirement.
                     finish_gate_used = true;
-                    history.push(ChatMessage::assistant(
-                        resp.content.clone().unwrap_or_default(),
+                    history.push(crate::replies::assistant_message(
+                        &reasoning_parts,
+                        resp.content.as_deref().unwrap_or_default(),
                     ));
                     history.push(ChatMessage::user(crate::replies::FINISH_GATE_PROMPT));
                     continue;
@@ -2293,6 +2359,8 @@ impl CoreRunner {
                             &self.config,
                             &final_content,
                             budget_exit,
+                            &mut on_event,
+                            &mut warnings,
                         )
                         .await,
                         stop_reason,
@@ -2403,7 +2471,7 @@ impl CoreRunner {
                 }
                 total_tool_calls += 1;
                 // Unknown tools, malformed arguments and bad arguments are
-                // answered in the call's tool result (A.2); argument-name
+                // answered in the call's tool result; argument-name
                 // variants are rewritten to the schema's own names.
                 let tc = match self.precheck_call(&tc) {
                     crate::runner::batch::Precheck::Reject { by, mut message } => {
@@ -2464,10 +2532,19 @@ impl CoreRunner {
                     Some(tool) => tool,
                     None => {
                         // Tool is unregistered or spoofed; fail closed without dereferencing handles
-                        let mut message = ToolDispatchError::UnknownTool {
-                            tool_name: tc.name.clone(),
+                        let mut message = crate::tool_args::unknown_tool_message(
+                            &tc.name,
+                            &self.model_tool_names(),
+                        );
+                        if let Some(callback) = on_event.as_deref_mut() {
+                            crate::runner::batch::emit_start(callback, &tc, &tc.arguments);
+                            crate::runner::batch::emit_refused_end(
+                                callback,
+                                &tc,
+                                ish_data_plane::events::RefusedBy::UnknownTool,
+                                &message,
+                            );
                         }
-                        .to_string();
                         if self.config.enable_circuit_breaker {
                             stuck_guard.answer(&tc.name, &tc.arguments, &mut message);
                         }
@@ -2476,12 +2553,26 @@ impl CoreRunner {
                     }
                 };
 
+                // The archive reader is no registered tool, so the check above left its call as it was.
                 if !tc.arguments.is_object() {
-                    return Err(CoreRunnerError::ToolDispatch(
-                        ToolDispatchError::InvalidArguments {
-                            tool_name: canonical_target_tool,
-                        },
-                    ));
+                    let mut message = crate::runner::batch::not_an_object_message(
+                        &tc,
+                        target_tool_instance.schema_json().as_ref(),
+                    );
+                    if let Some(callback) = on_event.as_deref_mut() {
+                        crate::runner::batch::emit_start(callback, &tc, &tc.arguments);
+                        crate::runner::batch::emit_refused_end(
+                            callback,
+                            &tc,
+                            ish_data_plane::events::RefusedBy::InvalidArguments,
+                            &message,
+                        );
+                    }
+                    if self.config.enable_circuit_breaker {
+                        stuck_guard.answer(&tc.name, &tc.arguments, &mut message);
+                    }
+                    history.push(ChatMessage::tool(message, tc.id, Some(tc.name)));
+                    continue;
                 }
                 // Check the model-supplied arguments before invoking any host
                 // approval or event callback. The resolved arguments are
@@ -2763,6 +2854,45 @@ impl CoreRunner {
                     }
                 }
 
+                // The arguments as the model wrote them, after the hook and before any secret is put
+                // in: what an approval pause stores, returns and is matched against.
+                let written_args = self.config.secret_masker.is_some().then(|| args.clone());
+                // the placeholders of an earlier process, each with this one's for the same secret
+                let mut taken_over = std::collections::BTreeMap::new();
+
+                // A call that needs approval may hold the placeholders of an earlier process, whose
+                // stored pause says which secrets they stand for.
+                if let (Some(masker), Some(logger)) =
+                    (&self.config.secret_masker, &self.config.wal_logger)
+                {
+                    if target_tool_instance.requires_approval() == Ok(true)
+                        && !secret_tokens_in(&args).is_empty()
+                    {
+                        let (masker, logger) = (masker.clone(), logger.clone());
+                        let (tool, written) = (canonical_target_tool.clone(), args.clone());
+                        let taken = run_sqlite_blocking("read approval snapshot", move || {
+                            let stored = crate::approval_resume::stored_secret_verifiers(
+                                &logger, &masker, &tool, &written,
+                            )?;
+                            Ok(masker.take_over(&written, &stored))
+                        })
+                        .await
+                        .map_err(|error| {
+                            CoreRunnerError::Checkpoint(RunnerCheckpointError::Execution(error))
+                        })?;
+                        (args, taken_over) = taken.map_err(|token| {
+                            CoreRunnerError::SecurityPolicyViolation(Box::new(
+                                SecurityPolicyViolationDetails {
+                                    target_tool: canonical_target_tool.clone(),
+                                    argument_path: String::new(),
+                                    error: secret_not_available(&token, &canonical_target_tool),
+                                    marker: Some(token),
+                                },
+                            ))
+                        })?;
+                    }
+                }
+
                 if let Some(ref masker) = self.config.secret_masker {
                     let unresolved_secret_args = args.clone();
                     let principal = crate::permissions::Principal(self.config.agent_name.clone());
@@ -2824,7 +2954,16 @@ impl CoreRunner {
                                 }
                             }
                         }
-                        Err(failure) => {
+                        Err(mut failure) => {
+                            // a call that needs approval may have been written by an earlier process
+                            if let SecurityPolicyError::UnissuedToken(token) =
+                                failure.error.as_ref()
+                            {
+                                if target_tool_instance.requires_approval() == Ok(true) {
+                                    *failure.error =
+                                        secret_not_available(token, &canonical_target_tool);
+                                }
+                            }
                             // Critical Security Invariant: Fail the entire tool invocation!
                             return Err(CoreRunnerError::SecurityPolicyViolation(Box::new(
                                 SecurityPolicyViolationDetails {
@@ -2930,10 +3069,11 @@ impl CoreRunner {
                     }
                 }
 
+                let kept_args = written_args.as_ref().unwrap_or(&args);
                 if target_tool_instance
                     .requires_approval()
                     .map_err(CoreRunnerError::ToolExecution)?
-                    && !target_tool_instance.approval_granted_for(&args)
+                    && !target_tool_instance.approval_granted_for(kept_args)
                 {
                     let snapshot_id = format!("snap_{}", uuid::Uuid::new_v4().simple());
                     let spent = spent!(turn as u64 + 1);
@@ -2945,7 +3085,7 @@ impl CoreRunner {
                         let action = ToolCall {
                             id: tc.id.clone(),
                             name: canonical_target_tool.to_string(),
-                            arguments: args.clone(),
+                            arguments: kept_args.clone(),
                         };
                         let source_data = serde_json::to_value(&source_data)
                             .unwrap_or_else(|_| serde_json::json!({}));
@@ -2953,7 +3093,12 @@ impl CoreRunner {
                             .unwrap_or_else(|_| serde_json::json!({}));
                         let spent = spent.clone();
                         let files = self.config.files.clone();
+                        let masker = self.config.secret_masker.clone();
+                        let taken_over = taken_over.clone();
                         run_sqlite_blocking("persist approval snapshot", move || {
+                            let verifiers = masker.as_ref().and_then(|masker| {
+                                masker.verifiers_for(&action.arguments, &taken_over)
+                            });
                             crate::approval_resume::persist_approval_pause(
                                 &files,
                                 &logger,
@@ -2964,6 +3109,7 @@ impl CoreRunner {
                                 source_data,
                                 inherited,
                                 Some(spent),
+                                verifiers,
                             )
                         })
                         .await
@@ -2980,7 +3126,7 @@ impl CoreRunner {
                             snapshot_id,
                             action: serde_json::json!({
                                 "name": canonical_target_tool,
-                                "arguments": args,
+                                "arguments": kept_args,
                                 "id": tc.id
                             }),
                             paused_state: serde_json::json!({
@@ -3185,12 +3331,14 @@ impl CoreRunner {
                             ToolPartsCompletion::Completed(result) => result.map(|output| {
                                 raw_output.path = output.raw_output_path.clone();
                                 tool_warnings = output.warnings.clone();
+                                let limits = self.model.resolved_limits();
                                 let (text, images) = crate::runner::batch::split_tool_parts(
                                     output.parts,
                                     &ish_models::images::ImagePolicy::new(
-                                        true,
-                                        self.model.resolved_limits().image_limits,
+                                        limits.images,
+                                        limits.image_limits,
                                     ),
+                                    &tc.arguments,
                                 );
                                 image_parts = images;
                                 text
@@ -3236,14 +3384,18 @@ impl CoreRunner {
                                 tool_lifecycle.as_mut(),
                             ) {
                                 context.complete(None, Some(&err));
-                                observer
+                                let told = observer
                                     .dispatch(
                                         crate::interceptors::LifecycleEvent::ToolError,
                                         context,
                                         None,
                                     )
-                                    .await
-                                    .map_err(CoreRunnerError::LifecycleHook)?;
+                                    .await;
+                                if let Err(error) = told {
+                                    discard_output(&target_tool_instance, adapter_invocations)
+                                        .await;
+                                    return Err(CoreRunnerError::LifecycleHook(error));
+                                }
                             }
                             self.log_tool_failure(&trace_id, &tc.name).await;
                             format!("Error executing tool '{}': {}", tc.name, err)
@@ -3255,14 +3407,18 @@ impl CoreRunner {
                                 tool_lifecycle.as_mut(),
                             ) {
                                 context.complete(None, Some(&observation));
-                                observer
+                                let told = observer
                                     .dispatch(
                                         crate::interceptors::LifecycleEvent::ToolError,
                                         context,
                                         None,
                                     )
-                                    .await
-                                    .map_err(CoreRunnerError::LifecycleHook)?;
+                                    .await;
+                                if let Err(error) = told {
+                                    discard_output(&target_tool_instance, adapter_invocations)
+                                        .await;
+                                    return Err(CoreRunnerError::LifecycleHook(error));
+                                }
                             }
                             self.log_tool_failure(&trace_id, &tc.name).await;
                             observation
@@ -3281,14 +3437,17 @@ impl CoreRunner {
                     tool_lifecycle.as_mut(),
                 ) {
                     context.complete(Some(serde_json::Value::String(masked_obs.clone())), None);
-                    observer
+                    let told = observer
                         .dispatch(
                             crate::interceptors::LifecycleEvent::AfterTool,
                             context,
                             None,
                         )
-                        .await
-                        .map_err(CoreRunnerError::LifecycleHook)?;
+                        .await;
+                    if let Err(error) = told {
+                        discard_output(&target_tool_instance, adapter_invocations).await;
+                        return Err(CoreRunnerError::LifecycleHook(error));
+                    }
                     if let Some(output) = context.output_payload.as_ref() {
                         masked_obs = output
                             .as_str()
@@ -3333,6 +3492,7 @@ impl CoreRunner {
                     source_data.insert(tc.name.clone(), masked_obs.clone());
                 }
 
+                let whole = masked_obs.clone();
                 let mut final_obs = self.cap_tool_result(
                     target_tool_instance.as_ref(),
                     &tc.name,
@@ -3341,7 +3501,12 @@ impl CoreRunner {
                     &mut source_data,
                 );
                 if self.config.enable_circuit_breaker {
-                    stuck_guard.answer(&canonical_target_tool, &fingerprint_args, &mut final_obs);
+                    stuck_guard.answer_cut(
+                        &canonical_target_tool,
+                        &fingerprint_args,
+                        &whole,
+                        &mut final_obs,
+                    );
                 }
 
                 if let Some(callback) = on_event.as_deref_mut() {
@@ -3419,6 +3584,8 @@ impl CoreRunner {
                             &self.config,
                             &final_content,
                             budget_exit,
+                            &mut on_event,
+                            &mut warnings,
                         )
                         .await,
                         stop_reason,
@@ -3492,7 +3659,14 @@ impl CoreRunner {
         }
         seal_history(&mut history);
         let duration_ms = accumulated_duration_ms + start.elapsed().as_secs_f64() * 1000.0;
-        let verification = verification_report(&self.config, &final_content, budget_exit).await;
+        let verification = verification_report(
+            &self.config,
+            &final_content,
+            budget_exit,
+            &mut on_event,
+            &mut warnings,
+        )
+        .await;
         let usage = ledger.final_totals();
         let result = AgentResult {
             trace_id,
@@ -3778,8 +3952,16 @@ impl CoreRunner {
                 .map_err(CoreRunnerError::GuardrailViolation)?;
         }
         let mut history = request.history;
+        object_arguments(&mut history);
         let messages_before = history.len();
         let archives = self.config.context_archives.clone().unwrap_or_default();
+        #[cfg(test)]
+        let mut checked = |event: crate::types::StreamEvent| {
+            crate::event_schemas::stream(&event);
+            on_event(event)
+        };
+        #[cfg(test)]
+        let on_event: &mut (dyn FnMut(crate::types::StreamEvent) + Send) = &mut checked;
         let mut on_event = Some(on_event);
         let mut warnings = Vec::new();
         let (resolved_window, resolved_reply_limit, limits) =
@@ -3980,7 +4162,7 @@ impl CoreRunner {
 }
 
 impl CoreRunner {
-    /// One compaction (A.8): the summary call(s) with the run's own model, the
+    /// One compaction: the summary call(s) with the run's own model, the
     /// ledger rebuilt for the new prefix, and the events that say so. Returns
     /// the new history and the archive to store under its `source_data` key.
     #[allow(clippy::too_many_arguments)]
@@ -4380,6 +4562,7 @@ fn persist_run_spans(
     initial_history_len: usize,
     run_usage: &RunUsage,
     run_span_id: &str,
+    secrets: &StoredSecrets,
 ) {
     let (compacted, summary_calls) = {
         let state = run_usage.state.lock();
@@ -4429,7 +4612,7 @@ fn persist_run_spans(
 
     let mut current_model_span = run_span_id.to_string();
     for message in new_messages {
-        let (entity_type, name, output) = match message.role.as_str() {
+        let (entity_type, name, mut output) = match message.role.as_str() {
             "assistant" => {
                 let usage = usage_iter.next();
                 (
@@ -4449,6 +4632,7 @@ fn persist_run_spans(
             ),
             _ => continue,
         };
+        secrets.value(&mut output);
         let span_id = format!("{:016x}", uuid::Uuid::new_v4().as_u128() as u64);
         let parent_id = if entity_type == "model" {
             run_span_id
@@ -4467,6 +4651,13 @@ fn persist_run_spans(
         if entity_type == "model" {
             current_model_span = span_id;
         }
+    }
+}
+
+/// Gives up the staged output of a call whose run ends before it is published.
+async fn discard_output(tool: &Arc<dyn ToolBackend>, invocations: usize) {
+    for _ in 0..invocations {
+        let _ = tool.finish_tool_output(false).await;
     }
 }
 
@@ -4614,6 +4805,8 @@ pub(crate) mod usage_test_support {
         pub(crate) fail_first_summary: Mutex<Option<ModelError>>,
         /// Every request: its kind and its message count.
         pub(crate) requests: Mutex<Vec<(CallKind, usize)>>,
+        /// The history of every request.
+        pub(crate) asked: Mutex<Vec<Vec<ChatMessage>>>,
         /// Every turn reply stops at the reply limit (`length`) when set.
         pub(crate) cut_off: bool,
         /// Billed attempts that failed before the next turn reply (taken by that reply).
@@ -4642,6 +4835,7 @@ pub(crate) mod usage_test_support {
                 summary_calls: AtomicUsize::new(0),
                 fail_first_summary: Mutex::new(None),
                 requests: Mutex::new(Vec::new()),
+                asked: Mutex::new(Vec::new()),
                 cut_off: false,
                 retried_before_next: Mutex::new(Vec::new()),
                 sent: Mutex::new(Vec::new()),
@@ -4676,6 +4870,7 @@ pub(crate) mod usage_test_support {
                 .lock()
                 .unwrap()
                 .push((options.kind, history.len()));
+            self.asked.lock().unwrap().push(history.to_vec());
             self.sent.lock().unwrap().push((
                 options.kind,
                 tools.len(),
@@ -5250,6 +5445,23 @@ mod stopped_run_checkpoint_tests {
         }));
     }
 
+    /// A checkpoint's call without a result is answered, never executed: the tool here never returns.
+    #[tokio::test]
+    async fn a_checkpoint_call_that_has_not_run_is_not_run_with_other_arguments() {
+        let (resumed, _) = resume_after_a_death_in_a_tool(|state| {
+            let calling = state["history"].as_array_mut().unwrap().iter_mut();
+            for message in calling.filter(|message| message["tool_calls"].is_array()) {
+                message["tool_calls"][0]["arguments"] = serde_json::json!("x");
+            }
+        })
+        .await;
+        let resumed = resumed.unwrap();
+        assert!(resumed.history.iter().any(|message| {
+            message.tool_call_id.as_deref() == Some("c1")
+                && message.text() == crate::history_shape::UNFINISHED_CALL_RESULT
+        }));
+    }
+
     #[tokio::test]
     async fn a_checkpoint_with_null_content_on_a_tool_call_message_goes_on() {
         let (resumed, _) = resume_after_a_death_in_a_tool(|state| {
@@ -5518,6 +5730,108 @@ mod call_id_tests {
                     .expect("the pause says what the run had used"),
             ),
             ..config
+        }
+    }
+
+    fn with_stored_arguments(arguments: &serde_json::Value) -> Vec<ChatMessage> {
+        vec![
+            ChatMessage::user("go"),
+            ChatMessage {
+                role: "assistant".into(),
+                content: Vec::new(),
+                name: None,
+                tool_calls: Some(vec![call("c0", "read", arguments.clone())]),
+                tool_call_id: None,
+            },
+            ChatMessage::tool("read", "c0", Some("read".into())),
+        ]
+    }
+
+    /// The arguments of the stored call `c0` in `history`.
+    fn stored_arguments(history: &[ChatMessage]) -> serde_json::Value {
+        let calls = history.iter().flat_map(|m| m.tool_calls.iter().flatten());
+        calls
+            .filter(|call| call.id == "c0")
+            .map(|call| call.arguments.clone())
+            .next()
+            .expect("the stored call")
+    }
+
+    #[tokio::test]
+    async fn a_compaction_on_request_holds_only_object_arguments() {
+        let text = serde_json::json!("[1]");
+        let empty = serde_json::json!({});
+        // too short for a summary: the history goes back
+        let script = Arc::new(Script::new(Vec::new()));
+        let asked = CompactRequest {
+            system_prompt: None,
+            history: with_stored_arguments(&text),
+            instructions: None,
+            reported_tokens: None,
+        };
+        let core = capped(&script, 4, dollar_rates());
+        let mut quiet = |_| {};
+        let report = core.compact_on_request(asked, &mut quiet, None).await;
+        let report = report.unwrap();
+        assert!(!report.compacted);
+        assert_eq!(stored_arguments(&report.history), empty);
+
+        // long replies between the task and the call: they are summarized, the call is kept
+        let mut history = with_stored_arguments(&text);
+        let replies = ["alpha ", "beta "].map(|word| ChatMessage::assistant(word.repeat(4_000)));
+        history.splice(1..1, replies);
+        let asked = CompactRequest {
+            system_prompt: None,
+            history,
+            instructions: None,
+            reported_tokens: None,
+        };
+        let report = core.compact_on_request(asked, &mut quiet, None).await;
+        let report = report.unwrap();
+        assert!(report.compacted);
+        assert!(script.summary_calls() > 0);
+        assert_eq!(stored_arguments(&report.history), empty);
+        for asked in script.asked.lock().unwrap().iter() {
+            let calls = asked.iter().flat_map(|m| m.tool_calls.iter().flatten());
+            assert!(calls.into_iter().all(|call| call.arguments.is_object()));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stored_call_has_object_arguments_in_the_result_a_pause_and_the_request() {
+        use serde_json::json;
+        for (stored, read) in [
+            (json!(r#"{"path":"a"}"#), json!({"path": "a"})),
+            (json!("[1]"), json!({})),
+            (json!("x"), json!({})),
+            (json!(5), json!({})),
+            (json!(null), json!({})),
+            // text is read once
+            (json!(r#""{\"path\":\"a\"}""#), json!({})),
+        ] {
+            let script = Arc::new(Script::new(vec![
+                Ok(response(None, vec![delete_call("d1")], 10, 1, 0)),
+                Ok(response(Some("done"), Vec::new(), 10, 1, 0)),
+            ]));
+            let core = capped(&script, 4, dollar_rates());
+            let pause = paused(&core, Some(with_stored_arguments(&stored))).await;
+            let history: Vec<ChatMessage> =
+                serde_json::from_value(pause["history"].clone()).unwrap();
+            assert_eq!(stored_arguments(&history), read, "{stored}");
+
+            let done = core
+                .run_with_history(
+                    "t".into(),
+                    None,
+                    "go".into(),
+                    Some(with_stored_arguments(&stored)),
+                )
+                .await
+                .unwrap();
+            assert_eq!(stored_arguments(&done.history), read, "{stored}");
+            for asked in script.asked.lock().unwrap().iter() {
+                assert_eq!(stored_arguments(asked), read, "{stored}");
+            }
         }
     }
 
@@ -6080,6 +6394,60 @@ mod usage_accounting_tests {
         assert!(page.to_string().contains("xxxx"), "{page}");
     }
 
+    #[tokio::test]
+    async fn an_archive_call_without_an_object_is_answered_and_the_run_goes_on() {
+        let archives = Arc::new(parking_lot::Mutex::new(std::collections::BTreeMap::new()));
+        let config = RunnerConfig {
+            context_archives: Some(archives.clone()),
+            ..window_config()
+        };
+        let first = runner(&chunked_script(), 12_000, config)
+            .run("first".into(), Some("sys".into()), "the task".into())
+            .await
+            .unwrap();
+        let key = archives.lock().keys().next().cloned().unwrap();
+        for bad in [
+            serde_json::json!("{\"archive_id\": "),
+            serde_json::Value::Null,
+            serde_json::json!(["archive_id", key]),
+        ] {
+            let ask = |id: &str, arguments| {
+                Ok(response(
+                    None,
+                    vec![call(id, CONTEXT_ARCHIVE_TOOL_NAME, arguments)],
+                    100,
+                    10,
+                    0,
+                ))
+            };
+            let script = Arc::new(Script::new(vec![
+                ask("bad", bad.clone()),
+                ask("good", serde_json::json!({"archive_id": key})),
+                Ok(response(Some("read it"), Vec::new(), 100, 10, 0)),
+            ]));
+            let unlimited = RunnerConfig {
+                context_archives: Some(archives.clone()),
+                ..RunnerConfig::default()
+            };
+            let result = runner(&script, 10, unlimited)
+                .run_with_history(
+                    "second".into(),
+                    None,
+                    "again".into(),
+                    Some(first.history.clone()),
+                )
+                .await
+                .unwrap_or_else(|error| panic!("{bad} ended the run: {error}"));
+            let answer = |id: &str| {
+                let mut history = result.history.iter();
+                let answer = history.find(|message| message.tool_call_id.as_deref() == Some(id));
+                answer.unwrap().text()
+            };
+            assert!(answer("bad").contains("archive_id"), "{}", answer("bad"));
+            assert!(answer("good").contains("xxxx"), "{}", answer("good"));
+        }
+    }
+
     /// A `session_id` run that was compacted: the next run of the session goes on from the summary,
     /// not from every stored row again, and can read what the summary replaced.
     #[tokio::test]
@@ -6508,6 +6876,75 @@ mod usage_accounting_tests {
                     .count();
                 assert_eq!(failures, calls, "observation {observation}");
             }
+        }
+    }
+
+    /// A read-only tool that counts the outputs it was told to publish or discard.
+    struct Staged {
+        fails: bool,
+        finished: Arc<std::sync::Mutex<Vec<bool>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::ToolBackend for Staged {
+        fn name(&self) -> &str {
+            "read"
+        }
+        fn description(&self) -> &str {
+            "stages"
+        }
+        fn schema_json(&self) -> Option<serde_json::Value> {
+            Some(serde_json::json!({"type":"object","properties":{}}))
+        }
+        async fn call(&self, _arguments: serde_json::Value) -> Result<String, String> {
+            Ok("read".into())
+        }
+        async fn call_classified(
+            &self,
+            _arguments: serde_json::Value,
+        ) -> Result<String, ToolCallError> {
+            if self.fails {
+                Err(ToolCallError::Recoverable("not there".into()))
+            } else {
+                Ok("read".into())
+            }
+        }
+        async fn finish_tool_output(&self, accepted: bool) -> Result<(), String> {
+            self.finished.lock().unwrap().push(accepted);
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_hook_after_a_call_discards_its_staged_output() {
+        use crate::interceptors::LifecycleEvent::*;
+        for (event, fails) in [(AfterTool, false), (ToolError, true)] {
+            let script = Arc::new(Script::new(vec![Ok(response(
+                None,
+                five_reads()[..1].to_vec(),
+                1,
+                1,
+                0,
+            ))]));
+            let finished: Arc<std::sync::Mutex<Vec<bool>>> = Default::default();
+            let tool = Staged {
+                fails,
+                finished: finished.clone(),
+            };
+            let mut core = CoreRunner::with_config(
+                script,
+                vec![Arc::new(tool)],
+                10,
+                crate::barrier::ArtifactBarrierConfig::default(),
+                dollar_rates(),
+            );
+            core.config.lifecycle_observer = Some(Arc::new(FailsAt(event)));
+            typed_error(&core, None).await;
+            let finished = finished.lock().unwrap();
+            assert!(
+                !finished.is_empty() && !finished.contains(&true),
+                "{finished:?}"
+            );
         }
     }
 

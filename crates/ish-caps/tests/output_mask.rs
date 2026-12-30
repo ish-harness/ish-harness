@@ -1,5 +1,8 @@
 //! What commands of a session leave in files is masked once nobody writes it any more.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 #[cfg(unix)]
 use ish_caps::jobs::with_output_masker;
 use ish_caps::jobs::{set_output_masker, with_job_owner};

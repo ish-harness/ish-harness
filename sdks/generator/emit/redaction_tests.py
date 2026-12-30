@@ -176,7 +176,7 @@ import assert from "node:assert/strict";
 import {{ test }} from "node:test";
 import {{ inspect }} from "node:util";
 import * as ish from "../dist/index.js";
-import {{ decodeShape, encodeShape }} from "../dist/runtime.js";
+import {{ decodeShape, encode }} from "../dist/runtime.js";
 import {{ SHAPES }} from "../dist/shapes.js";
 
 const TOKEN = "{TOKEN}";
@@ -239,7 +239,7 @@ for (const [type, member, sent] of [
 ]) {{
   test(`util.inspect shows no value of ${{type}}.${{member}}`, () => {{
     const value = decodeShape(sent, ["s", type]);
-    assert.ok(JSON.stringify(encodeShape(value, ["s", type])).includes(TOKEN));
+    assert.ok(encode(value).includes(TOKEN));
     assert.equal(hidden(value).includes("{HIDDEN}"), member in value); // a member the SDK fills is not shown at all
     assert.ok(SHAPES[type].secret.includes(member));
   }});
@@ -255,17 +255,17 @@ GO_CLASS_VALUES = {
     "Agent.model_config": "ish.Agent{ModelConfig: config}",
     "Agent.speculative_draft_model": "ish.Agent{SpeculativeDraftModel: types.ModelConfig{ApiKey: &key}}",
     "Agent.subagents": "ish.Agent{SubagentDefinitions: []types.SubagentDefinition{{Name: \"a\", Model: config}}}",
-    "ControlPlaneServer.admin_api_key": "ish.ControlPlaneServerOptions{AdminApiKey: key}",
+    "ControlPlaneServer.admin_api_key": "ish.ControlPlaneServerOptions{AdminApiKey: new(key)}",
     "ControlPlaneServer.provider_api_keys": "ish.ControlPlaneServerOptions{ProviderApiKeys: named}",
-    "HttpServer.auth_token": "ish.HttpServer{AuthToken: key}",
+    "HttpServer.auth_token": "ish.HttpServer{AuthToken: new(key)}",
     "HttpServer.webhook_url": "ish.HttpServer{WebhookURL: url}",
     "McpClient.env": "ish.McpClient{Env: named}",
     "McpClient.headers": "ish.McpClient{Headers: named}",
     "McpClient.url": "ish.McpClient{URL: &url}",
     "Model.model_config": "ish.Model{ModelConfig: config}",
-    "OtelExporter.api_key": "ish.OtelExporterOptions{ApiKey: key}",
+    "OtelExporter.api_key": "ish.OtelExporterOptions{ApiKey: new(key)}",
     "OtelExporter.headers": "ish.OtelExporterOptions{Headers: named}",
-    "OtelExporter.secret_key": "ish.OtelExporterOptions{SecretKey: key}",
+    "OtelExporter.secret_key": "ish.OtelExporterOptions{SecretKey: new(key)}",
     "RemoteAgent.api_key": "ish.RemoteAgent{ApiKey: key}",
     "SecretMasker.known_secrets": "ish.SecretMaskerOptions{KnownSecrets: []string{key}}",
 }
@@ -307,7 +307,7 @@ func TestDebugTextShowsNamesAndNoSecretValue(t *testing.T) {{
 	const token, name = "{TOKEN}", "{NAME}"
 	key, extra := token, any(map[string]any{{name: token}})
 	pairs := []types.NameValue{{{{Name: name, Value: token}}}}
-	exporter, err := ish.NewOtelExporter(ish.OtelExporterOptions{{ExportToMemory: true, Headers: map[string]string{{name: token}}, ApiKey: token}})
+	exporter, err := ish.NewOtelExporter(ish.OtelExporterOptions{{ExportToMemory: true, Headers: map[string]string{{name: token}}, ApiKey: new(token)}})
 	if err != nil {{
 		t.Fatal(err)
 	}}
@@ -315,7 +315,7 @@ func TestDebugTextShowsNamesAndNoSecretValue(t *testing.T) {{
 	spec := types.McpServerSpec{{Name: "s", Env: pairs, Headers: pairs}}
 	config := types.ModelConfig{{ApiKey: &key, ExtraHeaders: &extra}}
 	remote := ish.RemoteAgent{{ApiKey: token}}
-	options := ish.OtelExporterOptions{{Headers: map[string]string{{name: token}}, ApiKey: token}}
+	options := ish.OtelExporterOptions{{Headers: map[string]string{{name: token}}, ApiKey: new(token)}}
 	for _, value := range []any{{spec, &spec, pairs, config, &config, remote, &remote, options, exporter}} {{
 		for _, verb := range []string{{"%v", "%+v", "%#v", "%s"}} {{
 			if text := fmt.Sprintf(verb, value); strings.Contains(text, token) {{
@@ -335,13 +335,13 @@ func TestDebugTextShowsNamesAndNoSecretValue(t *testing.T) {{
 	}}
 }}
 
-// Only the SDK's name-value pair shows a name; any other object with these two members shows its keys.
+// Only a name-value pair shows its name.
 func TestDebugTextKnowsANameValuePairByItsType(t *testing.T) {{
 	type entry struct{{ Name, Value string }}
-	if shown := core.Redacted([]entry{{{{"{TOKEN}", "{TOKEN}"}}}}); shown[0] != (entry{{"{HIDDEN}", "{HIDDEN}"}}) {{
-		t.Fatalf("shown %+v", shown)
+	if shown := fmt.Sprint(core.Redacted([]entry{{{{"{TOKEN}", "{TOKEN}"}}}}, "DebugValues")); strings.Contains(shown, "{TOKEN}") || !strings.Contains(shown, "{HIDDEN}") {{
+		t.Fatalf("shown %v", shown)
 	}}
-	if shown := core.Redacted([]types.NameValue{{{{Name: "{NAME}", Value: "{TOKEN}"}}}}); fmt.Sprint(shown) != "[{{{NAME} {HIDDEN}}}]" {{
+	if shown := fmt.Sprint(core.Redacted([]types.NameValue{{{{Name: "{NAME}", Value: "{TOKEN}"}}}}, "DebugText")); !strings.Contains(shown, "{NAME}") || !strings.Contains(shown, "{HIDDEN}") {{
 		t.Fatalf("shown %v", shown)
 	}}
 }}
@@ -388,7 +388,7 @@ func TestDebugTextOfAgentsInsideAnAgentShowsNoKey(t *testing.T) {{
 
 func TestDebugTextShowsNoURLThatMayCarryACredential(t *testing.T) {{
 	url := "http://127.0.0.1/{TOKEN}"
-	spec := types.McpServerSpec{{Name: "s", Transport: "http", URL: url}}
+	spec := types.McpServerSpec{{Name: "s", Transport: "http", URL: new(url)}}
 	showsNoToken(t, spec, ish.McpClient{{URL: &url}}, ish.HttpServer{{WebhookURL: url}}, ish.Agent{{McpServers: []string{{url}}}}, types.McpTransportStartHttpRequest{{URL: url}})
 }}
 
@@ -426,7 +426,7 @@ func TestAProviderEntryOfASecretListShowsItsNamesAlone(t *testing.T) {{
 	var answer types.ModelCascadeNormalizeResponse
 	answer.Providers = []types.ModelProvider{{{{Model: "model-name-shown-nowhere", ApiKey: &key}}}}
 	text := fmt.Sprintf("%+v", answer)
-	if !strings.Contains(text, "Model:") || !strings.Contains(text, "ApiKey:") || strings.Contains(text, "model-name-shown-nowhere") {{
+	if !strings.Contains(text, "model = <redacted>") || !strings.Contains(text, "api_key = <redacted>") || strings.Contains(text, "model-name-shown-nowhere") {{
 		t.Fatal(text)
 	}}
 }}
@@ -482,6 +482,7 @@ public static class GeneratedRedactionTests
         Check.Equal("[{{name = {HIDDEN}, value = {HIDDEN}}}]", Redacted.Text(new object[] {{ new Dictionary<string, object> {{ ["name"] = Token, ["value"] = Token }} }}, "DebugValues"), "a caller's object");
         var spec = new McpServerSpec {{ Name = "s", Env = [new() {{ Name = Name, Value = Token }}] }}.ToString()!;
         Check.That(spec.Contains(Name) && !spec.Contains(Token), "a pair: " + spec);
+        Check.Equal(1, LoopFailureTests.Warnings("unhidden"), "debug text of an error of the core is one warning");
     }}
 
     private static void ShowsThePlaceholder(object extra)
@@ -503,6 +504,7 @@ public static class GeneratedRedactionTests
         var self = new Dictionary<string, object> {{ [Name] = Token }};
         self["self"] = self;
         ShowsThePlaceholder(self);
+        ShowsThePlaceholder(new DateTime(1));
     }}
 
     [Test]
@@ -519,8 +521,7 @@ public static class GeneratedRedactionTests
         var config = new Dictionary<string, object> {{ ["provider"] = "openai", ["name"] = "m", ["api_key"] = Token }};
         var nested = new Dictionary<string, object> {{ ["name"] = "inner", ["description"] = "d", ["instructions"] = "i", ["model"] = config }};
         var definition = new SubagentDefinition {{ Name = "a", Description = "d", Instructions = "i", Model = config, Subagents = new List<object> {{ nested }} }};
-        var draft = new ModelConfig {{ Provider = "openai", Name = "m", ApiKey = Token }};
-        foreach (var value in new object[] {{ definition, new Agent(subagentDefinitions: new[] {{ definition }}), new Agent(speculativeDraftModel: draft) }})
+        foreach (var value in new object[] {{ definition, new Agent(subagentDefinitions: new[] {{ definition }}), new Agent(speculativeDraftModel: new ModelConfig {{ Provider = "openai", Name = "m", ApiKey = Token }}) }})
         {{
             Check.That(!value.ToString()!.Contains(Token), value.ToString()!);
         }}
@@ -530,8 +531,7 @@ public static class GeneratedRedactionTests
     public static void DebugTextShowsNoUrlThatMayCarryACredential()
     {{
         var url = $"http://127.0.0.1/{{Token}}";
-        var spec = new McpServerSpec {{ Name = "s", Transport = "http", Url = url }};
-        foreach (var value in new object[] {{ spec, new McpTransportStartHttpRequest {{ Url = url }}, new Agent(mcpServers: new[] {{ url }}) }})
+        foreach (var value in new object[] {{ new McpServerSpec {{ Name = "s", Transport = "http", Url = url }}, new McpTransportStartHttpRequest {{ Url = url }}, new Agent(mcpServers: new[] {{ url }}) }})
         {{
             Check.That(!value.ToString()!.Contains(Token), value.ToString()!);
         }}
@@ -540,8 +540,7 @@ public static class GeneratedRedactionTests
     [Test]
     public static void AProviderEntryThatCannotBeWrittenStillShowsItsNames()
     {{
-        var entry = new ModelProvider {{ Model = "m", ApiKey = Token, Temperature = double.NaN }};
-        var text = new ModelConfig {{ Providers = new List<ModelProvider> {{ entry }} }}.ToString();
+        var text = new ModelConfig {{ Providers = new List<ModelProvider> {{ new() {{ Model = "m", ApiKey = Token, Temperature = double.NaN }} }} }}.ToString();
         Check.That(text.Contains("api_key") && text.Contains("temperature") && !text.Contains(Token), text);
     }}
 
@@ -554,7 +553,10 @@ public static class GeneratedRedactionTests
         if (type == typeof(ModelProvider)) return new ModelProvider {{ Model = "m", ApiKey = Token }};
         if (type == typeof(SubagentDefinition)) return new SubagentDefinition {{ Name = "a", Model = Holding(typeof(object)) }};
         if (type == typeof(NameValue)) return new NameValue {{ Name = Name, Value = Token }};
-        if (type.GetGenericArguments().Length == 2) return new Dictionary<string, string> {{ [Name] = Token }};
+        if (type.GetGenericArguments().Length == 2) {{
+            var map = (System.Collections.IDictionary)Activator.CreateInstance(typeof(Dictionary<,>).MakeGenericType(type.GetGenericArguments()))!;
+            map[Name] = Token; return map;
+        }}
         var list = Array.CreateInstance(type.GetGenericArguments()[0], 1); // a list member
         list.SetValue(Holding(type.GetGenericArguments()[0]), 0);
         return list;
@@ -630,8 +632,7 @@ class GeneratedRedactionTest {{
     for (Object value : new Object[] {{spec, config}}) {{
       assertTrue(value.toString().contains(NAME) && value.toString().contains("{HIDDEN}"), value.toString());
     }}
-    assertEquals(TOKEN, config.getApiKey());
-    assertEquals(TOKEN, pair.getValue());
+    assertEquals(List.of(TOKEN, TOKEN), List.of(config.getApiKey(), pair.getValue()));
   }}
 
   @Test
@@ -658,8 +659,7 @@ class GeneratedRedactionTest {{
   @Test
   void debugTextShowsNoUrlThatMayCarryACredential() {{
     String url = "http://127.0.0.1/" + TOKEN;
-    McpServerSpec spec = new McpServerSpec().withName("s").withTransport("http").withUrl(url);
-    for (Object value : new Object[] {{spec, new McpTransportStartHttpRequest().withUrl(url), new Agent().withMcpServers(List.of(url))}}) {{
+    for (Object value : new Object[] {{new McpServerSpec().withName("s").withTransport("http").withUrl(url), new McpTransportStartHttpRequest().withUrl(url), new Agent().withMcpServers(List.of(url))}}) {{
       assertFalse(value.toString().contains(TOKEN), value.toString());
     }}
   }}
@@ -729,13 +729,16 @@ class GeneratedRedactionTest {{
   }}
 
   @Test
-  void anEntryThatCannotBeWrittenIsThePlaceholder() {{
+  void anEntryThatCannotBeWrittenIsThePlaceholder() throws Exception {{
     List<Object> self = new java.util.ArrayList<>(List.of(TOKEN));
     self.add(self);
     for (Object entry : List.of(self, new java.util.Date(0))) {{
       String text = new ModelCascadeNormalizeRequest().withProviders(List.of(entry)).toString();
       assertTrue(text.contains("[{HIDDEN}]") && !text.contains(TOKEN), text);
     }}
+    java.lang.reflect.Method redacted = java.util.Arrays.stream(io.github.ishharness.internal.Wire.class.getDeclaredMethods()).filter(method -> method.getName().equals("redacted") && method.getParameterCount() == 2).findFirst().orElseThrow();
+    redacted.setAccessible(true);
+    assertEquals(1, LoopFailureTest.outputOf("unhidden").split(LoopFailureTest.UNHEARD, -1).length - 1, "debug text of an error of the core is one warning");
   }}
 }}
 '''

@@ -90,6 +90,14 @@ fn a_data_policy_without_a_host_engine_answers_by_its_own_rules() {
         json!({"handle": policy, "source_tool": "a", "target_tool": "b"}),
     );
     assert!(checked["allowed"].is_boolean(), "{checked}");
+    for (mode, allowed) in [("deny", false), ("allow", true)] {
+        let ruled = created("data_policy.create", json!({"default_mode": mode}));
+        let checked = data(
+            "data_policy.engine.check",
+            json!({"handle": ruled, "source_tool": "a", "target_tool": "b"}),
+        );
+        assert_eq!(checked["allowed"], allowed, "{mode}: {checked}");
+    }
     assert_eq!(
         data(
             "data_policy.engine.sanitize",

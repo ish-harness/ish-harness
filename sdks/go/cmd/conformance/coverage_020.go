@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/hex"
+	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
 	"os"
 	"path/filepath"
 	"strings"
@@ -271,7 +272,7 @@ func fleetRegisteredOrder(client *IshClient, _ map[string]any) (map[string]any, 
 		return nil, err
 	}
 	defer fleet.Close()
-	handle, err := fleet.FleetHandle()
+	handle, err := core.HandleOf(fleet)
 	if err != nil {
 		return nil, err
 	}

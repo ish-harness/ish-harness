@@ -233,6 +233,8 @@ internal static class Definition
                 "function_answers_later" => FunctionAnswersLater(testCase),
                 "agent_borrows_context" => BorrowsContext(testCase),
                 "agent_skill_paths" => SkillPaths(testCase),
+                "tool_skill_catalog" => ToolSkillCatalog(testCase),
+                "eval_suite_store" => EvalSuiteStore(),
                 "stream_result_early" => StreamResultEarly(testCase),
                 "optional_function_option" => OptionalFunctionOption(testCase),
                 "sandbox_call_of_a_host_tool" => SandboxCallOfAHostTool(testCase),
@@ -428,6 +430,44 @@ internal static class Definition
         return Js.Obj(
             ("second_run_builds_fresh_catalog", second.Tools.Count > 0 && offered.All(name => second.Tools[0].Contains(name))),
             ("host_skills_object_released_by_run", released));
+    }
+
+    private static JsonNode ToolSkillCatalog(JsonNode? testCase)
+    {
+        var catalogs = new[] { new Skills(), new Skills() };
+        foreach (var catalog in catalogs)
+        {
+            catalog.Register("deploy", "---\nname: deploy\ndescription: d\n---\nbody");
+        }
+        catalogs[1].Activate("deploy");
+        var tools = new[] { "shut", "open" }.Select((name, index) =>
+            new Tool(name, name, "city: string", (_, _) => "x", requiresSkill: "deploy", skills: catalogs[index])).ToArray();
+        var model = new Scripted();
+        new Agent(tools: tools, modelHandler: model.Call).Run(PromptOf(testCase));
+        foreach (var catalog in catalogs)
+        {
+            catalog.Close();
+        }
+        return Js.Obj(("shut_offered", model.Tools[0].Contains("shut")), ("open_offered", model.Tools[0].Contains("open")));
+    }
+
+    private static JsonNode EvalSuiteStore()
+    {
+        using var store = new Persistence(mode: Ish.Harness.Types.WalMode.Memory);
+        var cases = new[]
+        {
+            new Ish.Harness.Types.EvalArtifactCase
+            {
+                Id = "only",
+                Observed = Js.Obj(("content", "one")),
+                Expected = Js.Obj(("expected_output_contains", "one")),
+            },
+        };
+        var suite = Evaluation.BuildSuite(cases, persistence: store, runId: "suite-1");
+        var stored = Evaluation.LoadRun("suite-1", persistence: store);
+        JsonArray Ids(IEnumerable<Ish.Harness.Types.CaseResult>? results) =>
+            new((results ?? []).Select(result => (JsonNode?)JsonValue.Create(result.Id)).ToArray());
+        return Js.Obj(("suite_case_ids", Ids(suite.Cases)), ("stored_case_ids", Ids(stored?.Cases)));
     }
 
     private static JsonNode StreamResultEarly(JsonNode? testCase)

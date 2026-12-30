@@ -20,6 +20,7 @@ pub mod http_server;
 #[path = "../../ish-testkit/own_home.rs"]
 mod own_home;
 pub mod session_http;
+mod warnings;
 
 // Short paths inside this crate; a user of the crate names the crate that owns the item.
 pub(crate) mod runner {
@@ -73,7 +74,7 @@ pub use eval_quality::evaluate_eval_quality_gate;
 pub use events::{
     BackpressureError, BoundedMailbox, ChannelEvent, ClaimedMailboxMessage, DeliveryGapEvent,
     EventBus, EventOverflowPolicy, FlowControlQuota, MessageClass, QueuedMessage, SqliteMailbox,
-    TopicGrammar,
+    Subscription, TopicGrammar,
 };
 pub use ffi::{
     ish_ffi_abi_version, ish_ffi_agent_run_with_policy, ish_ffi_agent_stream,

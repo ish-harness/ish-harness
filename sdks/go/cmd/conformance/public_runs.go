@@ -119,9 +119,18 @@ func publicAgentOf(entry map[string]any, replacer *strings.Replacer) (ish.Agent,
 	delete(members, "tools")
 	clients := asSlice(members["mcp_clients"])
 	delete(members, "mcp_clients")
+	children := asSlice(members["subagent_definitions"])
+	delete(members, "subagent_definitions")
 	agent, err := viaJSON[ish.Agent](members)
 	if err != nil {
 		return agent, nil, err
+	}
+	for _, raw := range children {
+		child, err := viaJSON[types.SubagentDefinition](raw)
+		if err != nil {
+			return agent, nil, err
+		}
+		agent.SubagentDefinitions = append(agent.SubagentDefinitions, child)
 	}
 	for _, raw := range tools {
 		described := asMap(raw)
@@ -224,15 +233,37 @@ func publicSessionTrajectory(agent ish.Agent, prompts []any, path string) (answe
 		return nil, err
 	}
 	defer closeInto(&err, session)
-	contents := []any{}
+	contents, kinds, typed := []any{}, []any{}, []any{}
 	for _, prompt := range prompts {
 		stream, err := session.Prompt(asString(prompt))
 		if err != nil {
 			return nil, err
 		}
-		for _, err := range stream.Events() {
+		for event, err := range stream.Events() {
 			if err != nil {
 				return nil, err
+			}
+			kind := event.EventType
+			payload, err := json.Marshal(event.Data)
+			if err != nil {
+				return nil, err
+			}
+			switch kind {
+			case "subagent":
+				var ended types.SubagentEnded
+				if err := json.Unmarshal(payload, &ended); err != nil {
+					return nil, err
+				}
+				typed = append(typed, a_json(ended))
+			case "compaction":
+				var ended types.CompactionEnded
+				if err := json.Unmarshal(payload, &ended); err != nil {
+					return nil, err
+				}
+				typed = append(typed, map[string]any{"archive_id": a_json(ended.ArchiveID)})
+			}
+			if len(kinds) == 0 || kinds[len(kinds)-1] != kind {
+				kinds = append(kinds, kind)
 			}
 		}
 		result, err := stream.Result()
@@ -268,9 +299,19 @@ func publicSessionTrajectory(agent ish.Agent, prompts []any, path string) (answe
 		timed = timed && hasTime
 		delete(asMap(step), "timestamp")
 	}
+	sameSession := trajectory["session_id"] == a_json(id)
+	// the session's id is its own in every run
+	whole, err := json.Marshal(trajectory)
+	if err != nil {
+		return nil, err
+	}
+	var named any
+	if err := json.Unmarshal([]byte(strings.ReplaceAll(string(whole), asString(trajectory["session_id"]), "$session")), &named); err != nil {
+		return nil, err
+	}
 	return map[string]any{
-		"contents": contents, "trajectory": trajectory, "written": same,
-		"same_session": trajectory["session_id"] == a_json(id), "timed": timed,
+		"contents": contents, "trajectory": named, "written": same,
+		"same_session": sameSession, "timed": timed, "kinds": kinds, "typed": typed,
 	}, nil
 }
 

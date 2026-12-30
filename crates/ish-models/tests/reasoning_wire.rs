@@ -3,9 +3,8 @@
 mod common;
 use common::*;
 use ish_data_plane::types::{ChatMessage, MessagePart};
-use ish_models::{CallKind, ModelCallOptions, ModelEvent, ModelReply, PromptCount};
+use ish_models::{CallKind, ModelCallOptions, ModelError, ModelEvent, ModelReply, PromptCount};
 use serde_json::{json, Value};
-use std::time::Duration;
 
 fn opts() -> ModelCallOptions {
     ModelCallOptions::default()
@@ -399,6 +398,21 @@ async fn effort_maps_per_provider_and_is_present_on_retry_and_summary_calls() {
                 None => assert!(config.is_null(), "{name} {effort}: {config}"),
             }
         }
+    }
+    // default: no thinking configuration, on a level model and on a budget model
+    for name in [
+        "gemini-3-flash-preview",
+        "gemini-3.1-pro-preview",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-pro",
+    ] {
+        let server = StubServer::start(vec![gemini_stop("x")]).await;
+        let m = model("gemini", name, &server).with_reasoning_effort(Some("default".into()));
+        run(&m, &[user("go")], &[], &opts()).await.0.unwrap();
+        let body = server.requests()[0].json();
+        let config = &body["generationConfig"]["thinkingConfig"];
+        assert!(config.is_null(), "{name}: {config}");
     }
     // a 4,096 reply limit at high gives thinkingBudget 3,072
     let server = StubServer::start(vec![gemini_stop("x")]).await;
@@ -1210,35 +1224,42 @@ async fn anthropic_effort_off_is_sent_per_model_family() {
     }
 }
 
-/// Anthropic takes thinking only with temperature 1: on a model that accepts another temperature
-/// without thinking, the caller's temperature goes and thinking does not, with a warning.
+/// Anthropic takes thinking only with temperature 1. With another temperature and an effort set,
+/// both are sent as asked, and the caller gets the provider's error.
 #[tokio::test]
-async fn an_anthropic_temperature_other_than_1_goes_without_thinking() {
+async fn an_anthropic_temperature_and_effort_are_both_sent_and_the_refusal_is_returned() {
     for name in ["claude-haiku-4-5", "claude-opus-4-5", "claude-sonnet-4-6"] {
-        let server = StubServer::start(vec![anthropic_stop("x"), anthropic_stop("y")]).await;
+        let refusal = Reply::json(
+            400,
+            &json!({"type":"error","error":{"type":"invalid_request_error",
+                "message":"`temperature` may only be set to 1 when thinking is enabled."}}),
+        );
+        let server = StubServer::start(vec![refusal, anthropic_stop("y")]).await;
         let m = model("anthropic", name, &server)
             .with_reasoning_effort(Some("high".into()))
             .with_max_output_tokens(Some(40_000))
             .with_temperature(Some(0.3));
         let (result, events) = run(&m, &[user("go")], &[], &opts()).await;
-        result.unwrap();
+        let error = result.expect_err("the provider refused");
+        assert!(
+            matches!(
+                error.cause(),
+                ModelError::ProviderResponse {
+                    status: Some(400),
+                    ..
+                }
+            ),
+            "{name}: {error}"
+        );
+        assert_eq!(server.requests().len(), 1, "{name}");
         let body = server.requests()[0].json();
         assert_eq!(body["temperature"], json!(0.3), "{name}");
-        assert!(body.get("thinking").is_none(), "{name}: {body}");
-        assert!(body.get("output_config").is_none(), "{name}: {body}");
-        let warning = events
-            .iter()
-            .find_map(|event| match event {
-                ModelEvent::Warning(warning) if warning.code == "thinking_skipped" => {
-                    Some(warning.message.clone())
-                }
-                _ => None,
-            })
-            .unwrap_or_else(|| panic!("{name}: no warning"));
-        assert_eq!(
-            warning,
-            format!("thinking was not sent: temperature 0.3 is set, and {name} takes thinking only with temperature 1")
-        );
+        assert!(body.get("thinking").is_some(), "{name}: {body}");
+        let warned = events.iter().any(|event| {
+            matches!(event, ModelEvent::Warning(warning)
+                if warning.code == "thinking_skipped" || warning.code == "temperature_dropped")
+        });
+        assert!(!warned, "{name}: {events:?}");
         // temperature 1 is the one thinking takes
         let m = m.with_temperature(Some(1.0));
         run(&m, &[user("go")], &[], &opts()).await.0.unwrap();
@@ -2026,14 +2047,15 @@ async fn two_calls_refused_together_are_both_asked_again_without_the_field() {
             "/parallel_tool_calls",
         ),
     ] {
-        let late = || refusal(message).with_delay_headers(Duration::from_millis(200));
         let server = StubServer::start(vec![
-            late(),
-            late(),
+            refusal(message),
+            refusal(message),
             ok_for(provider, "one"),
             ok_for(provider, "two"),
         ])
         .await;
+        // neither call hears of its refusal before both have sent the field
+        server.hold_replies_until(2);
         let mut m = model(provider, name, &server);
         if provider == "anthropic" {
             m = m.with_reasoning_effort(Some("high".into()));
@@ -2085,4 +2107,51 @@ async fn a_chat_refusal_listing_display_still_drops_stream_options() {
     let m = model("openai_chat", "gpt-4.1", &server);
     run(&m, &[user("a")], &[], &opts()).await.0.unwrap();
     assert!(server.requests()[1].json().get("stream_options").is_none());
+}
+
+#[tokio::test]
+async fn the_oldest_images_over_the_models_count_per_request_become_notes() {
+    use base64::Engine as _;
+    use ish_models::wire::{WireMessage, WirePart};
+    use ish_models::ModelBackend;
+    let mut png = Vec::new();
+    image::DynamicImage::new_rgb8(4, 4)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let image = WirePart::Image {
+        media_type: "image/png".into(),
+        data: base64::engine::general_purpose::STANDARD.encode(&png),
+    };
+    let user_with = |count: usize| {
+        (0..count).fold(WireMessage::text("user", "look"), |message, _| {
+            message.with_part(image.clone())
+        })
+    };
+    // this model takes 100 images per request
+    let messages = [
+        user_with(2),
+        WireMessage::text("assistant", "seen"),
+        user_with(99),
+    ];
+    let server = StubServer::start(vec![anthropic_stop("x")]).await;
+    let m = model("anthropic", "claude-opus-4-5", &server);
+    m.call_messages(&messages, &[], None, &opts(), &mut |_| {})
+        .await
+        .unwrap();
+    let sent = server.requests()[0].json();
+    let kinds = |message: usize| -> Vec<String> {
+        sent["messages"][message]["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|block| block["type"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(kinds(0), ["text", "text", "image"]);
+    assert_eq!(kinds(2).iter().filter(|kind| *kind == "image").count(), 99);
+    let note = sent["messages"][0]["content"][1]["text"].as_str().unwrap();
+    assert!(
+        note.starts_with("[image not shown: over the limit of 100 images per request (image/png"),
+        "{note}"
+    );
 }

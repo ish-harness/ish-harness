@@ -39,11 +39,17 @@ func a_asCoded(err error) (a_coded, bool) {
 	return coded, ok
 }
 
-// a_details is the details object of an SDK error (every class carries the base error's).
+// a_details is the details object of an SDK error (every class carries the base error's); a reading Rust refuses shows as
+// {"refused": code}, never as no details.
 func a_details(err error) map[string]any {
 	var base *iserrors.Error
 	if errors.As(err, &base) {
-		return base.Details
+		raw, refused := base.RawDetails()
+		if refused != nil {
+			coded, _ := a_asCoded(refused)
+			return map[string]any{"refused": coded.Code()}
+		}
+		return raw
 	}
 	return nil
 }

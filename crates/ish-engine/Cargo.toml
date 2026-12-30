@@ -41,6 +41,8 @@ uuid.workspace = true
 tempfile = "3.10"
 
 [dev-dependencies]
+# The published schema of every event kind, checked against every event a test sends.
+jsonschema = { version = "0.55", default-features = false }
 # With the job supervisor's test switches.
 ish-caps = { path = "../ish-caps", default-features = false, features = ["test-hooks"] }
 ish-data-plane = { version = "0.2.1", path = "../ish-data-plane", features = ["acp-validate"] }

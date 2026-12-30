@@ -1,6 +1,9 @@
 //! The operations that restore the SDK features lost when the hand-written Python and TypeScript classes became
 //! generated facades: each behaviour is a Rust operation (or a field of one) every SDK reaches the same way.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use serde_json::{json, Value};
 use std::ffi::{c_char, c_void, CStr, CString};
 

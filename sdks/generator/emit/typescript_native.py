@@ -53,6 +53,8 @@ def prototypes(header_text: str) -> tuple[list[str], dict[str, str]]:
 def native_ts(d: dict, header_text: str) -> str:
     abi = d["abi"]
     callbacks, protos = prototypes(header_text)
+    # Node gives Rust no callback (ffi/node_api.rs), so nothing needs a quiesce, and one from a worker that ends would silence every thread.
+    del protos["ish_ffi_host_quiesce"]
     host = d["errors"]["host"]
     loader = "".join("  %s: %s,\n" % (json.dumps(code), json.dumps(host[code]["message"]))
                      for code in lib.PRELOAD_CODES)
@@ -65,7 +67,7 @@ import koffi from "koffi";
 import {{ statSync }} from "node:fs";
 import {{ isAbsolute }} from "node:path";
 import {{ fileURLToPath }} from "node:url";
-import {{ fromEnvelope }} from "./error-core.js";
+import * as errors from "./error-core.js";
 
 /** The ABI major of libish_core, and the minimum minor. */
 export const ABI_MAJOR = {abi["major"]};
@@ -91,14 +93,23 @@ const PROTOS: {{ [name: string]: string }} = {{
 const LOADER_MESSAGES: {{ [code: string]: string }} = {{
 {loader}}};
 
-function hostError(code: string, details: {{ [name: string]: string }}, cause?: unknown) {{
+export function hostError(code: string, details: {{ [name: string]: string }}, cause?: unknown) {{
   const error = (LOADER_MESSAGES[code] as string).replace(/\\{{(\\w+)\\}}/g, (_, name: string) => details[name] as string);
-  return fromEnvelope({{ error, code, details }}, cause);
+  return errors.fromEnvelope({{ error, code, details }}, cause);
 }}
+
+/** The failure of an answer itself: the loader words it only while no library is loaded, Rust from then on (its answer is read as
+ * Rust normalised it). */
+export const ofAnswer = {{
+  hostError(code: string, cause?: unknown) {{
+    if (loaded === undefined) return hostError(code, {{}}, cause);
+    return errors.fromEnvelope(JSON.parse((loaded.native.ish_ffi_host_error as NativeFn)(code, null) as string), cause);
+  }},
+}};
 
 /** A bound entry point of ish.h; an owned `char *` result is returned as a string (null for NULL) and released. */
 export type NativeFn = (...args: any[]) => any;
-/** Every entry point of ish.h by name, bound at load time. */
+/** The entry points of ish.h the SDK calls, by name, bound at load time. */
 export type Native = {{ [name: string]: NativeFn }};
 interface Loaded {{ lib: ReturnType<typeof koffi.load>; native: Native; path: string }}
 let loaded: Loaded | undefined;
@@ -201,7 +212,9 @@ function bind(lib: ReturnType<typeof koffi.load>, name: string): NativeFn {{
     throw hostError("library_symbol_missing", {{ symbol: name }});
   }}
   return (...args) => {{
-    if (args.some((arg) => String(arg).includes("\\0"))) throw hostError("nul_byte", {{}});
+    if (args.some((arg) => typeof arg === "string" && arg.includes("\\0"))) {{
+      throw errors.fromEnvelope(JSON.parse((lib.func(PROTOS.ish_ffi_host_error as string) as NativeFn)("nul_byte", null) as string));
+    }}
     return native(...args);
   }};
 }}
@@ -211,16 +224,16 @@ function bind(lib: ReturnType<typeof koffi.load>, name: string): NativeFn {{
  * that is not JSON (envelope_malformed), the loader words the failure itself; it never asks that library and never starts the lookup again. */
 export function checkAbi(native: Native, major: number, minor: number): void {{
   const answer = native.ish_ffi_envelope_normalize(native.ish_ffi_abi_check(major, minor) as string | null) as string | null;
-  if (answer === null) throw hostError("native_null", {{}});
+  if (answer === null) throw ofAnswer.hostError("native_null");
   const envelope = parsed(answer);
-  if (!envelope.ok) throw fromEnvelope(envelope);
+  if (!envelope.ok) throw errors.fromEnvelope(envelope);
 }}
 
-function parsed(text: string): Parameters<typeof fromEnvelope>[0] & {{ ok: boolean }} {{
+function parsed(text: string): Parameters<typeof errors.fromEnvelope>[0] & {{ ok: boolean }} {{
   try {{
     return JSON.parse(text);
   }} catch (error) {{
-    throw hostError("envelope_malformed", {{}}, error);
+    throw ofAnswer.hostError("envelope_malformed", error);
   }}
 }}
 
@@ -266,10 +279,10 @@ export function nodeSide(): NodeSide {{
   try {{
     process.dlopen(module, path);
   }} catch (error) {{
-    throw hostError("library_load_failed", {{ path }}, error);
+    throw errors.hostError("library_load_failed", {{ path }}, error);
   }}
   // The library's module is empty when Node does not offer what it needs.
-  if (module.exports.watch === undefined) throw hostError("library_load_failed", {{ path }});
+  if (module.exports.watch === undefined) throw errors.hostError("library_load_failed", {{ path }});
   return module.exports as NodeSide;
 }}
 '''

@@ -8,7 +8,7 @@ use super::journal::{
 use super::objects::{hash, Notice, Objects, DISK_FULL};
 use super::reasons::{Fault, Why};
 use super::restore::{chains, give_up, Chain, GivenUp};
-use super::scan::{look, scan, Entry, Keep, Scan, Seen, View, TOO_SLOW};
+use super::scan::{look, scan, Entry, Keep, Scan, Seen, Stop, View, TOO_SLOW};
 use super::spot::Spot;
 use super::{git, paths, ContentId, Limits, Source, State};
 use crate::session::store::{CloseWaits, SessionStore};
@@ -18,6 +18,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 
 /// What made a checkpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -133,7 +134,35 @@ struct OpenCommand {
     checkpoint: i64,
     call_id: Option<String>,
     started_ms: i64,
+    /// Cancelled with the call: a scan for it then ends.
+    cancel: CancellationToken,
+    /// A scan was stopped while it ran, so what it changed is not known.
+    lost: Option<Why>,
 }
+
+/// What a listing records changes for.
+struct During<'a> {
+    source: Source,
+    checkpoint: i64,
+    call_id: Option<&'a str>,
+    /// What is newer than this was made since.
+    since_ms: i64,
+    note: Option<&'a str>,
+    /// Ends the listing when it is cancelled.
+    cancel: &'a CancellationToken,
+}
+
+/// What the journal is told when a command ends.
+struct Ran {
+    id: i64,
+    unknown: Option<Why>,
+    background: bool,
+    /// The background jobs that ran until it ended are over.
+    end_jobs: bool,
+}
+
+/// Why an ending was not written down, and what of it is left to write.
+type Unended = (Option<Box<Ending>>, Fault);
 
 /// The background jobs a command left running.
 struct Background {
@@ -154,6 +183,9 @@ pub(super) struct Live {
     pub(super) checkpoint: i64,
     /// The files as the latest scan found them, and as the file tools left them since.
     pub(super) last: Option<Scan>,
+    /// The latest scan was stopped: `last` is older than it should be, and what differs from
+    /// it is nobody's change.
+    stale: bool,
     /// The paths of the view that the journal's copy of it does not have right; `None`: all.
     dirty: Option<HashSet<Vec<u8>>>,
     open: Vec<OpenCommand>,
@@ -172,10 +204,13 @@ pub(super) struct Cancelled {
     pub(super) found: std::sync::mpsc::Receiver<Option<(State, Option<Seen>)>>,
 }
 
-/// A call that ended without its end being told (its future was dropped).
-#[derive(Clone)]
+/// A call that ended and is not written down yet: its future was dropped, or the journal could
+/// not take it.
 enum Ending {
-    Command(i64),
+    /// `background`: what [`CommandWatch::finish`] was told; `None` when it was not.
+    Command { id: i64, background: Option<bool> },
+    /// A command whose changes were looked for, and whose end the journal did not take.
+    Ran(Ran),
     File {
         id: i64,
         path: Vec<u8>,
@@ -200,6 +235,8 @@ pub(super) struct Inner {
     live: Mutex<Live>,
     ending: Mutex<Vec<Ending>>,
     pub(super) cancelled: Mutex<Vec<Cancelled>>,
+    /// Cancelled when the session closes, before its lock is waited for.
+    closing: CancellationToken,
 }
 
 /// Records what one session changes. Cheap to clone; every clone is the same tracker. The calls
@@ -276,7 +313,7 @@ impl ChangeTracker {
         let checkpoint = journal.last_checkpoint()?.map_or(0, |last| last.seq);
         let copies = store.copies().ok_or(NO_COPIES)?;
         // as the scan names it
-        let file = store.file().and_then(|file| {
+        let file = store.path().and_then(|file| {
             let folder = ish_data_plane::paths::canonicalize(file.parent()?).ok()?;
             paths::stored(&folder.join(file.file_name()?))
         });
@@ -296,6 +333,7 @@ impl ChangeTracker {
                     stored_folders,
                     checkpoint,
                     last: None,
+                    stale: false,
                     dirty: None,
                     open: Vec::new(),
                     background: None,
@@ -305,6 +343,7 @@ impl ChangeTracker {
                 }),
                 ending: Mutex::new(Vec::new()),
                 cancelled: Mutex::new(Vec::new()),
+                closing: CancellationToken::new(),
             }),
         })
     }
@@ -438,8 +477,19 @@ impl ChangeTracker {
         self.inner.lock().map(|_| ())
     }
 
+    /// A scan that runs now or later is not waited for to its end.
+    #[cfg(test)]
+    pub(super) fn is_closing(&self) -> bool {
+        self.inner.closing.is_cancelled()
+    }
+
+    pub(super) fn stop_scans(&self) {
+        self.inner.closing.cancel();
+    }
+
     /// The session closes: what its calls did until now is recorded, and nothing after that.
     pub(crate) fn close(&self) -> Result<(), Fault> {
+        self.stop_scans();
         let ended = self.inner.lock().map(drop);
         let mut live = self.inner.live.lock();
         live.closed = true;
@@ -596,7 +646,18 @@ impl ChangeTracker {
     /// A file tool is about to create, change or delete the file at the absolute `path`. The
     /// change is recorded when the call says it is [done](FileWatch::finish), or when the watch
     /// is dropped.
+    #[cfg(test)]
     pub fn watch_file(&self, path: &Path, call_id: Option<&str>) -> Result<FileWatch, Fault> {
+        self.watch_file_until(path, call_id, CancellationToken::new())
+    }
+
+    /// As [`Self::watch_file`], for a call that `cancel` cancels.
+    pub(crate) fn watch_file_until(
+        &self,
+        path: &Path,
+        call_id: Option<&str>,
+        cancel: CancellationToken,
+    ) -> Result<FileWatch, Fault> {
         if !path.is_absolute() || !paths::plain(path) {
             let why = format!("{} is not an absolute path", path.display());
             return Err(Why::new(RecordReason::SpecialFile, why).into());
@@ -605,7 +666,9 @@ impl ChangeTracker {
         let stored = paths::stored(&real).ok_or_else(|| not_text(path))?;
         // A call that removes a folder removes files, which are told apart as a command's are.
         let folder = std::fs::symlink_metadata(&real).is_ok_and(|found| found.is_dir());
-        let folder = folder.then(|| self.begin_command(call_id)).transpose()?;
+        let folder = folder
+            .then(|| self.begin_command_until(call_id, cancel))
+            .transpose()?;
         let mut live = self.inner.lock()?;
         let started_ms = now_ms();
         let recorded = self.inner.recorded(&live, &stored);
@@ -649,30 +712,67 @@ impl ChangeTracker {
 
     /// A command is about to run: the workspace is listed as it is now. What changes until the
     /// command is [done](CommandWatch::finish) is recorded as changed during it.
+    #[cfg(test)]
     pub fn begin_command(&self, call_id: Option<&str>) -> Result<CommandWatch, Fault> {
+        self.begin_command_until(call_id, CancellationToken::new())
+    }
+
+    /// As [`Self::begin_command`], for a call that `cancel` cancels: the listing before and after
+    /// it then ends soon, and the record says that what it changed is not known.
+    pub(crate) fn begin_command_until(
+        &self,
+        call_id: Option<&str>,
+        cancel: CancellationToken,
+    ) -> Result<CommandWatch, Fault> {
         let mut live = self.inner.lock()?;
         let began_ms = now_ms();
         if live.open.is_empty() && live.background.is_none() {
             // what changed since the last call is not the session's
-            self.inner.rescan(&mut live, true);
+            let _ = self.inner.rescan(&mut live, true, &cancel);
         } else {
             self.inner.catch_up(&mut live)?;
         }
         let checkpoint = live.checkpoint;
         let live = &mut *live;
+        let lost = live.stale.then(Inner::stopped_listing);
         let last = live.last.get_or_insert_with(Scan::default);
-        let id = live.journal.start_command(
+        // Of a command whose files are not known none are written down: that takes long.
+        let (none, unchanged) = (View::new(), HashSet::new());
+        let (view, dirty) = match lost {
+            Some(_) => (&none, Some(&unchanged)),
+            None => (&last.view, live.dirty.as_ref()),
+        };
+        for folder in &live.folders {
+            super::hooks::at("saving", folder);
+        }
+        let stop = Stop::when(vec![cancel.clone(), self.inner.closing.clone()]);
+        let (id, written) = live.journal.start_command(
             checkpoint,
             call_id,
             &serde_json::to_string(&last.heads).map_err(|error| journal::unwritable(&error))?,
             &last.rules,
             &last.unwatched,
-            &last.view,
-            live.dirty.as_ref(),
+            view,
+            dirty,
             began_ms,
+            lost.as_ref(),
+            &|| stop.now(),
         )?;
-        live.dirty = Some(HashSet::new());
+        let lost = match written {
+            true => lost,
+            false => {
+                // the journal's copy of the view is not to be built on
+                self.inner.lose(live)?;
+                live.dirty = None;
+                Some(Inner::stopped_listing())
+            }
+        };
+        if lost.is_none() {
+            live.dirty = Some(HashSet::new());
+        }
         live.open.push(OpenCommand {
+            cancel,
+            lost,
             id,
             checkpoint,
             call_id: call_id.map(str::to_string),
@@ -733,12 +833,11 @@ impl FileWatch {
             after,
             seen,
         };
-        let mut live = inner.lock()?;
-        let ended = inner.end(&mut live, ending);
-        drop(live);
+        // on an error the folder's watch, dropped here, waits as the file's ending does
+        inner.end_now(ending)?;
         match folder {
-            Some(folder) => ended.and(folder.finish(false)),
-            None => ended,
+            Some(folder) => folder.finish(false),
+            None => Ok(()),
         }
     }
 }
@@ -784,9 +883,10 @@ impl CommandWatch {
     /// started are still running.
     pub fn finish(mut self, background: bool) -> Result<(), Fault> {
         self.ended = true;
-        let inner = &self.tracker.inner;
-        let mut live = inner.lock()?;
-        inner.end_command(&mut live, self.id, background)
+        self.tracker.inner.end_now(Ending::Command {
+            id: self.id,
+            background: Some(background),
+        })
     }
 }
 
@@ -796,7 +896,10 @@ impl Drop for CommandWatch {
     fn drop(&mut self) {
         if !self.ended {
             let inner = self.tracker.inner.clone();
-            inner.ending.lock().push(Ending::Command(self.id));
+            inner.ending.lock().push(Ending::Command {
+                id: self.id,
+                background: None,
+            });
             std::thread::spawn(move || {
                 drop(inner.lock());
             });
@@ -861,9 +964,9 @@ impl Inner {
         }
         let mut ending = std::mem::take(&mut *self.ending.lock()).into_iter();
         while let Some(next) = ending.next() {
-            if let Err(error) = self.end(&mut live, next.clone()) {
+            if let Err((left, error)) = self.end(&mut live, next) {
                 // none is lost: a call that never ends would keep its file out of the record
-                let left = std::iter::once(next).chain(ending);
+                let left = left.map(|left| *left).into_iter().chain(ending);
                 self.ending.lock().splice(0..0, left);
                 return Err(error);
             }
@@ -939,12 +1042,46 @@ impl Inner {
         state
     }
 
-    fn end(&self, live: &mut Live, ending: Ending) -> Result<(), Fault> {
+    /// Writes down the end of a call that has just ended. What cannot be written now is written
+    /// by the next use of the tracker.
+    fn end_now(&self, ending: Ending) -> Result<(), Fault> {
+        let (mut live, behind) = match self.lock() {
+            Ok(live) => (live, None),
+            Err(error) => {
+                let live = self.live.lock();
+                // A command's changes are looked for now all the same: what changes until the
+                // next use of the tracker is not the command's.
+                if live.closed || !live.recovered || !matches!(ending, Ending::Command { .. }) {
+                    self.ending.lock().push(ending);
+                    return Err(error);
+                }
+                (live, Some(error))
+            }
+        };
+        let ended = self.end(&mut live, ending).map_err(|(left, error)| {
+            self.ending.lock().extend(left.map(|left| *left));
+            error
+        });
+        behind.map_or(ended, Err)
+    }
+
+    fn end(&self, live: &mut Live, ending: Ending) -> Result<(), Unended> {
         match ending {
-            Ending::Command(id) => {
-                let background = live.background.is_some();
+            Ending::Command { id, background } => {
+                let background = background.unwrap_or(live.background.is_some());
                 self.end_command(live, id, background)
             }
+            Ending::Ran(ran) => self.write_end(live, ran),
+            ending => self
+                .end_file(live, &ending)
+                .map_err(|error| (Some(Box::new(ending)), error)),
+        }
+    }
+
+    fn end_file(&self, live: &mut Live, ending: &Ending) -> Result<(), Fault> {
+        match ending {
+            // the command endings are [`Self::end`]'s own
+            Ending::Command { .. } | Ending::Ran(_) => Ok(()),
             Ending::File {
                 id,
                 path,
@@ -952,74 +1089,105 @@ impl Inner {
                 after,
                 seen,
             } => {
-                if before.same(&after) {
-                    live.journal.drop_change(id)?;
+                if before.same(after) {
+                    live.journal.drop_change(*id)?;
                 } else {
                     live.journal
-                        .end_change(id, Source::FileTool, &after, None)?;
+                        .end_change(*id, Source::FileTool, after, None)?;
                 }
-                if paths::folder_of(&path, &live.stored_folders).is_some()
-                    && !paths::in_git_folder(&path)
+                if paths::folder_of(path, &live.stored_folders).is_some()
+                    && !paths::in_git_folder(path)
                 {
-                    live.know(path, after, seen);
+                    live.know(path.clone(), after.clone(), *seen);
                 }
                 Ok(())
             }
             Ending::Cancelled { id, path, before } => {
-                let real = paths::from_stored(&path);
-                let (now, seen) = match self.recorded(live, &path) {
+                let real = paths::from_stored(path);
+                let (now, seen) = match self.recorded(live, path) {
                     Ok(()) => look(&real, &self.limits, &self.objects, Keep::Yes),
                     Err(why) => (self.uncopied_look(&real, &why), None),
                 };
-                if now.same(&before) {
-                    return live.journal.drop_change(id);
+                if now.same(before) {
+                    return live.journal.drop_change(*id);
                 }
                 let note = "the call was cancelled, and the file changed after that";
                 live.journal
-                    .end_change(id, Source::Interrupted, &now, Some(note))?;
-                if self.recorded(live, &path).is_ok() {
-                    live.know(path, now, seen);
+                    .end_change(*id, Source::Interrupted, &now, Some(note))?;
+                if self.recorded(live, path).is_ok() {
+                    live.know(path.clone(), now, seen);
                 }
                 Ok(())
             }
         }
     }
 
-    fn end_command(&self, live: &mut Live, id: i64, background: bool) -> Result<(), Fault> {
+    fn end_command(&self, live: &mut Live, id: i64, background: bool) -> Result<(), Unended> {
         let Some(at) = live.open.iter().position(|open| open.id == id) else {
             return Ok(());
         };
+        // it has ended: what changes from now on is not its, whether or not the journal hears
         let open = live.open.remove(at);
-        let recorded = self.record(
-            live,
-            Source::Command,
-            open.checkpoint,
-            open.call_id.as_deref(),
-            open.started_ms,
-            None,
-        );
-        let unknown = match &recorded {
-            Ok(unknown) => unknown.clone(),
-            Err(fault) => Some(fault.why()),
+        // Nothing to list for: the files it was compared with are not those it began with, and
+        // nothing else runs that the listing would tell of.
+        let blind =
+            open.lost.is_some() && live.stale && live.open.is_empty() && live.background.is_none();
+        let recorded = match blind {
+            true => Ok(None),
+            false => self.record(
+                live,
+                During {
+                    source: Source::Command,
+                    checkpoint: open.checkpoint,
+                    call_id: open.call_id.as_deref(),
+                    since_ms: open.started_ms,
+                    note: None,
+                    cancel: &open.cancel,
+                },
+            ),
         };
-        live.journal.end_command(id, unknown.as_ref(), background)?;
-        if background {
+        let unknown = match (&recorded, open.lost) {
+            (_, Some(lost)) => Some(lost),
+            (Ok(unknown), None) => unknown.clone(),
+            (Err(fault), None) => Some(fault.why()),
+        };
+        let end_jobs = if background {
             live.background.get_or_insert(Background {
                 checkpoint: open.checkpoint,
                 call_id: open.call_id,
                 since_ms: open.started_ms,
             });
-        } else if live.background.take().is_some() {
-            live.journal.end_background()?;
-        }
-        if !live.open.is_empty() {
-            if let (Some(last), Some(dirty)) = (&live.last, &mut live.dirty) {
-                live.journal
-                    .save_files(&last.view, dirty, &last.unwatched)?;
-                dirty.clear();
+            false
+        } else {
+            live.background.take().is_some()
+        };
+        let ran = Ran {
+            id,
+            unknown,
+            background,
+            end_jobs,
+        };
+        self.write_end(live, ran)?;
+        recorded.map(|_| ()).map_err(|error| (None, error))
+    }
+
+    fn write_end(&self, live: &mut Live, ran: Ran) -> Result<(), Unended> {
+        let written = (|| {
+            live.journal
+                .end_command(ran.id, ran.unknown.as_ref(), ran.background)?;
+            if ran.end_jobs {
+                live.journal.end_background()?;
             }
-        }
-        recorded.map(|_| ())
+            if !live.open.is_empty() {
+                if let (Some(last), Some(dirty)) = (&live.last, &mut live.dirty) {
+                    live.journal
+                        .save_files(&last.view, dirty, &last.unwatched)?;
+                    dirty.clear();
+                }
+            }
+            Ok(())
+        })();
+        written.map_err(|error| (Some(Box::new(Ending::Ran(ran))), error))
     }
 
     /// Records what running commands or background jobs changed until now.
@@ -1027,13 +1195,17 @@ impl Inner {
         if let Some(open) = live.open.first() {
             let (checkpoint, call, since) =
                 (open.checkpoint, open.call_id.clone(), open.started_ms);
+            let cancel = open.cancel.clone();
             self.record(
                 live,
-                Source::Command,
-                checkpoint,
-                call.as_deref(),
-                since,
-                None,
+                During {
+                    source: Source::Command,
+                    checkpoint,
+                    call_id: call.as_deref(),
+                    since_ms: since,
+                    note: None,
+                    cancel: &cancel,
+                },
             )
             .map(|_| ())
         } else if let Some(jobs) = &live.background {
@@ -1042,11 +1214,14 @@ impl Inner {
             let checkpoint = checkpoint.max(live.checkpoint);
             self.record(
                 live,
-                Source::BackgroundJob,
-                checkpoint,
-                call.as_deref(),
-                since,
-                Some(JOB_RAN),
+                During {
+                    source: Source::BackgroundJob,
+                    checkpoint,
+                    call_id: call.as_deref(),
+                    since_ms: since,
+                    note: Some(JOB_RAN),
+                    cancel: &CancellationToken::new(),
+                },
             )
             .map(|_| ())
         } else {
@@ -1062,7 +1237,7 @@ impl Inner {
         now: &State,
         seen: Option<Seen>,
     ) -> Result<(), Fault> {
-        let Some(last) = &live.last else {
+        let Some(last) = live.last.as_ref().filter(|_| !live.stale) else {
             return Ok(());
         };
         let then = match last.view.get(path) {
@@ -1131,8 +1306,37 @@ impl Inner {
         self.attribute(live, change)
     }
 
-    /// Lists the workspace (`more`: see [`scan`]); what was known of it before.
-    fn rescan(&self, live: &mut Live, more: bool) -> Option<Scan> {
+    /// Why what a command changed is not known when a scan for it was stopped.
+    fn stopped_listing() -> Why {
+        Why::known(
+            RecordReason::Interrupted,
+            "listing the workspace was stopped when the turn was cancelled or the session closed",
+        )
+    }
+
+    /// A scan was stopped: of the commands and jobs that run, it is not known what they change.
+    fn lose(&self, live: &mut Live) -> Result<(), Fault> {
+        live.stale = true;
+        let why = Self::stopped_listing();
+        self.objects.stopped();
+        for open in &mut live.open {
+            open.lost = Some(why.clone());
+        }
+        if live.background.is_some() {
+            live.journal.lose_background(&why)?;
+        }
+        Ok(())
+    }
+
+    /// Lists the workspace (`more`: see [`scan`]). The answer is what was known of it before,
+    /// `None` where that says nothing of what changed since. The scan ends early when `cancel`
+    /// is cancelled or the session closes.
+    fn rescan(
+        &self,
+        live: &mut Live,
+        more: bool,
+        cancel: &CancellationToken,
+    ) -> Result<Option<Scan>, Fault> {
         let none = View::new();
         let before = live.last.as_ref().map_or(&none, |last| &last.view);
         let now = scan(
@@ -1142,7 +1346,13 @@ impl Inner {
             &self.objects,
             &self.store,
             more,
+            Stop::when(vec![cancel.clone(), self.closing.clone()]),
         );
+        let Some(now) = now else {
+            self.lose(live)?;
+            return Ok(None);
+        };
+        let stale = std::mem::take(&mut live.stale);
         let then = live.last.replace(now);
         match (&then, &live.last, &mut live.dirty) {
             (Some(then), Some(now), Some(dirty)) => {
@@ -1161,25 +1371,28 @@ impl Inner {
             }
             _ => live.dirty = None,
         }
-        then
+        Ok(then.filter(|_| !stale))
     }
 
     /// Lists the workspace and records what differs from when it was last looked at. The answer
     /// is why it is not known what changed in some of it, if so.
-    fn record(
-        &self,
-        live: &mut Live,
-        source: Source,
-        checkpoint: i64,
-        call_id: Option<&str>,
-        since_ms: i64,
-        note: Option<&str>,
-    ) -> Result<Option<Why>, Fault> {
-        let Some(then) = self.rescan(live, false) else {
-            return Ok(Some(Why::known(
-                RecordReason::Interrupted,
-                "the workspace was not listed before",
-            )));
+    fn record(&self, live: &mut Live, during: During<'_>) -> Result<Option<Why>, Fault> {
+        let During {
+            source,
+            checkpoint,
+            call_id,
+            since_ms,
+            note,
+            cancel,
+        } = during;
+        let Some(then) = self.rescan(live, false, cancel)? else {
+            return Ok(Some(match live.stale {
+                true => Self::stopped_listing(),
+                false => Why::known(
+                    RecordReason::Interrupted,
+                    "the workspace was not listed before",
+                ),
+            }));
         };
         let now = live.last.as_ref().expect("the scan just made");
         // a whole folder of the session, or one that was watched until now
@@ -1415,14 +1628,21 @@ impl Inner {
                     live.know(change.path, after, None);
                 }
             }
-            let recorded = self.record(
-                live,
-                Source::Interrupted,
-                first.checkpoint,
-                first.call_id.as_deref(),
-                first.started_ms,
-                Some(CUT),
-            );
+            // one whose files were not written down is compared with nothing
+            let recorded = match &first.unknown {
+                Some(why) => Ok(Some(why.clone())),
+                None => self.record(
+                    live,
+                    During {
+                        source: Source::Interrupted,
+                        checkpoint: first.checkpoint,
+                        call_id: first.call_id.as_deref(),
+                        since_ms: first.started_ms,
+                        note: Some(CUT),
+                        cancel: &CancellationToken::new(),
+                    },
+                ),
+            };
             let unknown = match recorded {
                 Ok(unknown) => unknown,
                 Err(fault) => Some(fault.why()),

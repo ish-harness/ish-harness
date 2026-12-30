@@ -199,9 +199,9 @@ def envelope(rows: list[tuple[str, str | None, str, str]], success_without_data:
             "  @Test\n  void aRawNativeAnswerIsRaisedAsRustNormalisesIt() {\n    for (String[] row : CASES) {\n"
             "      IshError raised = assertThrows(IshError.class, () -> Wire.readEnvelope(row[1]), row[0]);\n"
             "      assertEquals(row[2], raised.getCode(), row[0]);\n      assertEquals(row[3], raised.getMessage(), row[0]);\n      assertEquals(0, raised.getRawDetails().size(), row[0]);\n    }\n  }\n\n"
-            "  @Test\n  void aCodeOutsideTheCatalogueIsTheCataloguesMalformedEnvelope() {\n"
+            "  @Test\n  void aCodeOutsideTheCatalogueIsUnclassified() {\n"
             "    IshError raised = assertThrows(IshError.class, () -> Wire.readEnvelope(\"{\\\"ok\\\":false,\\\"error\\\":\\\"x\\\",\\\"code\\\":\\\"not_in_the_catalogue\\\"}\"));\n"
-            "    assertEquals(\"envelope_malformed\", raised.getCode());\n    assertEquals(\"the native answer is not a valid ISH envelope\", raised.getMessage());\n  }\n\n"
+            "    assertEquals(\"unclassified_error\", raised.getCode());\n    assertEquals(\"x\", raised.getMessage());\n  }\n\n"
             f"  @Test\n  void aSuccessWithoutDataAnswersNull() {{\n    assertTrue(Wire.readEnvelope({json.dumps(success_without_data)}).isNull());\n  }}\n\n"
             "  @Test\n  void anAnswerHoldingOneStringOfOver20MillionCharactersIsReadWhole() {\n"
             f"    String text = \"a\".repeat({long_string});\n"
@@ -563,14 +563,14 @@ def nulls(description: dict) -> str:
             "class GeneratedNullTest {\n"
             "  @Test\n  void aMemberRustSentAsNullIsWrittenBackAsNullAndAnAbsentOneStaysAbsent() {\n"
             f"    {name} sent = {name}Codec.decode(Wire.parse({json.dumps('{' + json.dumps(key) + ': null}')}));\n"
-            f"    JsonNode written = {name}Codec.encode(sent);\n"
+            f"    JsonNode written = Wire.folded({name}Codec.encode(sent));\n"
             f"    assertTrue(written.has({json.dumps(key)}) && written.get({json.dumps(key)}).isNull());\n"
-            f"    JsonNode absent = {name}Codec.encode({name}Codec.decode(Wire.parse(\"{{}}\")));\n"
+            f"    JsonNode absent = Wire.folded({name}Codec.encode({name}Codec.decode(Wire.parse(\"{{}}\"))));\n"
             f"    assertFalse(absent.has({json.dumps(key)}));\n"
             f"    sent.{set_(member)}(\"set\");\n"
-            f"    assertEquals(\"set\", {name}Codec.encode(sent).get({json.dumps(key)}).asText());\n"
+            f"    assertEquals(\"set\", Wire.folded({name}Codec.encode(sent)).get({json.dumps(key)}).asText());\n"
             f"    {name} built = new {name}();\n    built.{set_(member)}((String) null);\n"
-            f"    assertFalse({name}Codec.encode(built).has({json.dumps(key)}), \"a host-built request never records a null\");\n"
+            f"    assertFalse(Wire.folded({name}Codec.encode(built)).has({json.dumps(key)}), \"a host-built request never records a null\");\n"
             "  }\n}\n")
 
 
@@ -598,7 +598,7 @@ def eager_handles(description: dict) -> str:
             continue
         opts = options_name(description, c)
         cases.append((name, c["creator"]["op"], f"new {name}({f'new {opts}()' if opts else ''})"))
-    arms = "".join(f"      case {json.dumps(n)} -> {{\n        {n} object = {expr};\n        yield after(trace, creator, object::handleId, object::close);\n      }}\n" for n, _, expr in cases)
+    arms = "".join(f"      case {json.dumps(n)} -> {{\n        {n} object = {expr};\n        yield after(trace, creator, () -> io.github.ishharness.internal.Handled.id(object), object::close);\n      }}\n" for n, _, expr in cases)
     rows = "".join(f"      new String[] {{{json.dumps(n)}, {json.dumps(op)}}},\n" for n, op, _ in cases)
     refusals = "".join(f"  @Test\n  void {n[:1].lower() + n[1:]}RefusesAMissingRequiredMemberAtConstruction() {{\n    live();\n    assertThrows(IshError.class, () -> new {n}({a}));\n  }}\n\n" for n, a in refused)
     refusals += "".join(f"  @Test\n  void {n[:1].lower() + n[1:]}RefusesConstructionWithoutArguments() {{\n    live();\n"
@@ -654,7 +654,7 @@ def error_details(description: dict) -> str:
             if spec.get("x-ish-list") and spec.get("x-ish-type"):
                 n, d, item = f"{pascal(cls)}Error", f"{pascal(cls)}Details", spec["x-ish-type"]
                 tests.append(f"  @Test\n  void {ident(cls)[:1].lower() + ident(cls)[1:]}{pascal(member)}IsAListOf{item}() {{\n"
-                             f"    {d} details = new {d}().{setter(ident(member))}(List.of(new {item}(), new {item}()));\n"
+                             f"    {d} details = new {d}().{setter(ident(member))}(List.of(new {item}(), new {item}())){''.join(f'.{setter(ident(m))}(\"r\")' for m in v['required'])};\n"
                              f"    {n} error = new {n}(\"m\", details);\n"
                              f"    assertEquals(2, error.getDetails().{getter(ident(member))}().size());\n"
                              f"    assertTrue(error.getRawDetails().get({lit(member)}).isArray());\n"
@@ -705,7 +705,7 @@ def round_trips(description: dict) -> str:
         if name == "ModelUsage":
             reads = "".join(f"    assertEquals({json.dumps(sample[f['key']])}L, value.{getter(ident(f['name']))}());\n" for f in ty["fields"] if f["type"]["k"] == "integer")
         tests.append(f"  @Test\n  void {name[:1].lower() + name[1:]}RoundTrips() {{\n    JsonNode sample = Wire.parse({json.dumps(json.dumps(sample, sort_keys=True))});\n"
-                     f"    {name} value = {name}Codec.decode(sample);\n{reads}    assertEquals(sample, Wire.parse({name}Codec.encode(value).toString()));\n"
+                     f"    {name} value = {name}Codec.decode(sample);\n{reads}    assertEquals(sample, Wire.folded({name}Codec.encode(value)));\n"
                      "  }\n")
     return (HEAD + asserts("assertEquals") + "import com.fasterxml.jackson.databind.JsonNode;\nimport io.github.ishharness.internal.*;\nimport io.github.ishharness.types.*;\nimport org.junit.jupiter.api.Test;\n\n"
             "/** The structs of the 0.2.1 description decode and encode unchanged. */\nclass GeneratedRoundTripTest {\n" + "\n".join(tests) + "}\n")

@@ -32,6 +32,8 @@ internal static class SandboxProbes
                 throw new SandboxUnavailableError("there is no box", new SandboxUnavailableDetails());
             if (command.Contains("lost the box"))
                 throw new SandboxGoneError("the box is gone");
+            if (command.Contains("stop the work"))
+                throw new CancelledError("the work was stopped", new CancelledDetails());
             var said = "ran in the app";
             if (command.Contains("wait for the second"))
                 said = _second.Wait(TimeSpan.FromSeconds(20)) ? "both ran" : "alone";
@@ -114,6 +116,7 @@ internal static class SandboxProbes
         output["failed"] = Failure(() => sandbox.Execute("refuse this"));
         output["unavailable"] = Failure(() => sandbox.Execute("no box today"));
         output["gone"] = Failure(() => sandbox.Execute("lost the box"));
+        output["cancelled"] = Failure(() => sandbox.Execute("stop the work"));
         output["unknown_session"] = Failure(() => sandbox.Execute("the second", sessionId: "nobody"))["code"]?.DeepClone();
 
         var before = app.Asked.Count;
@@ -127,6 +130,7 @@ internal static class SandboxProbes
 
         output["agent"] = AgentThatRuns("build it").Run("Build it.").Content;
         output["agent_without_a_box"] = Failure(() => AgentThatRuns("no box today").Run("Build it."))["code"]?.DeepClone();
+        output["agent_cancelled"] = Failure(() => AgentThatRuns("stop the work").Run("Build it."))["code"]?.DeepClone();
         output["agent_ran_in_app"] = app.Asked.Skip(before).Any(command => command.Command.Contains("build it"));
         backend.Close();
         output["after_backend_close"] = sandbox.Execute("still there");

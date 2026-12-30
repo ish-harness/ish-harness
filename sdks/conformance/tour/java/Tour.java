@@ -166,7 +166,7 @@ public final class Tour {
         workflow.approve(java.util.Objects.requireNonNull(paused.getSnapshotId()));
         persistence.saveSnapshot("snapshot-1", Map.of("snapshot_id", "snapshot-1", "status", "pending_approval",
             "pending_actions", List.of(Map.of("id", "call-1", "name", "delete_files", "arguments", Map.of("path", "/tmp/demo")))));
-        render(new ApprovalSession(persistence, "snapshot-1", new ApprovalSessionOptions()).inspect().getBlocked());
+        render(new ApprovalSession(persistence, "snapshot-1", true, new ApprovalSessionOptions()).inspect().getBlocked());
         new SideEffect(persistence).execute("intent-1", "step-1", "send_email", SideEffectCapabilityTier.STABLE_IDEMPOTENCY,
             (args, c) -> Map.of("sent", true));
         var fleet = new Fleet(List.of(new Subagent("researcher", "Researches a topic.", Tour::research)), new FleetOptions());
@@ -196,9 +196,9 @@ public final class Tour {
         var serve = new Tool("run", "Run the agent on a prompt.", "prompt: string", (ObjectNode args, Cancellation c) -> agent.run(args.get("prompt").asText()).getContent());
         render(new HttpServer(List.of(serve), new HttpServerOptionsInit()).start());
         render(new ControlPlaneServer(new ControlPlaneServerOptions().withPort(8787)).status());
-        render(Evaluation.evaluateCase(Map.of("input", "2+2", "expected_output_contains", "4"), "4"));
+        render(Evaluation.evaluateCase(Map.of("input", "2+2", "expected_output_contains", "4"), Map.of("content", "4")));
         EvalRun run = Evaluation.prepareRun(List.of(new EvalCase().withInput("2+2").withExpectedOutputContains("4")));
-        run.recordCase("4");
+        run.recordCase(Map.of("content", "4"));
         render(run.finish());
         render(Decisions.decide("I want a refund.", List.of(new DecisionQuestion().withType("choice").withName("intent")
             .withInstructions("Pick the intent.").withChoices(List.of("refund", "question")))));
@@ -210,7 +210,9 @@ public final class Tour {
         try {
             new Agent().withModel("openai:gpt-4o").withTools(List.of(deleteFiles)).run("Delete the files in /tmp/demo.");
         } catch (ApprovalRequiredError error) {
-            render("needs approval: " + error.getDetails().getReason());
+            if (error.getDetails() != null) {
+                render("needs approval: " + error.getDetails().getReason());
+            }
         } finally {
             cancellation.cancel();
         }

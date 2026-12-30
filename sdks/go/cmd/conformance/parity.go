@@ -202,6 +202,11 @@ func refusedHandlerNotice() any {
 // hostArgumentChecks: what Rust answers when the host reports a value it cannot hand over (a wrong sandbox, a host
 // provider given as a model, an option no primitive takes); every SDK reports the same facts and raises these errors.
 func hostArgumentChecks() any {
+	// The typed ModelConfig cannot name a member it does not have; Agent.ModelConfig takes a plain object too.
+	agent := ish.Agent{ModelConfig: map[string]any{"provider": "openai_chat", "name": "m", "api_key": "test",
+		"base_url": "http://127.0.0.1:1", "modle": 1}}
+	_, failed := agent.Run("x")
+	member := a_envelope(nil, failed)
 	refused := func(op string, payload map[string]any) any {
 		out := a_call(op, payload)
 		return map[string]any{"code": out["code"], "message": out["error"]}
@@ -213,6 +218,7 @@ func hostArgumentChecks() any {
 			map[string]any{"field": "model", "host_provider": true, "config": false}),
 		"options": refused("host.options.validate",
 			map[string]any{"kind": "host_subagent", "options": []any{"bogus"}}),
+		"model_config_member": map[string]any{"code": member["code"], "message": member["error"]},
 		"valid_text": refused("host.value.require",
 			map[string]any{"rule": "callable", "kind": "null", "name": "na\u00efve \U0001F600 \"q\" \\ \t end"}),
 		"invalid_text": invalidText(),

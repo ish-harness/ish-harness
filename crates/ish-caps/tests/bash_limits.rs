@@ -6,6 +6,9 @@
 //!
 //! Its own test binary: the Unix test lowers this process's hard CPU limit.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_caps::jobs::{CallRequest, JobController, JobsConfig};
 use std::time::Duration;
 
@@ -256,7 +259,41 @@ fn req(e: &Env, id: &str, command: &str, cpu: u64, strict: bool) -> CallRequest 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_required_limit_that_cannot_be_set_fails_the_call_on_every_path() {
-    // Raising a limit above its hard limit is refused (for a process without the privilege to raise it).
+    // Raising a limit above its hard limit is refused (for a process without the privilege to raise it). Root has it,
+    // so for root this test runs again in a process of its own that has given up being root.
+    const UNPRIVILEGED: &str = "ISH_TEST_WITHOUT_ROOT";
+    if std::env::var_os(UNPRIVILEGED).is_some() {
+        // The folder of its own that stands for the user's was made by root: it goes along, as the supervisor is
+        // extracted below it.
+        let home = std::env::var_os("ISH_TEST_HOME").expect("the test program's own home");
+        std::os::unix::fs::chown(home, Some(65534), Some(65534)).unwrap();
+        assert_eq!(
+            unsafe { libc::setgid(65534) },
+            0,
+            "cannot leave root's group"
+        );
+        assert_eq!(
+            unsafe { libc::setuid(65534) },
+            0,
+            "cannot leave root: no user 65534"
+        );
+    } else if unsafe { libc::geteuid() } == 0 {
+        let name = "a_required_limit_that_cannot_be_set_fails_the_call_on_every_path";
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--test-threads=1", "--nocapture"])
+            .env(UNPRIVILEGED, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stdout);
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "{}\n{said}\n{errors}",
+            output.status
+        );
+        assert!(said.contains("1 passed"), "{said}");
+        return;
+    }
     const HARD: u64 = 1_000_000;
     let mut now = libc::rlimit {
         rlim_cur: 0,

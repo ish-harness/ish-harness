@@ -1,145 +1,8 @@
-use crate::models::{ModelBackend, ModelCascade, ProviderModel};
+use crate::models::ModelBackend;
 use crate::types::{AgentResult, ChatMessage};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
-
-fn model_config(value: &Value) -> Result<Arc<dyn ModelBackend>, String> {
-    if let Some(providers) = value.get("providers").and_then(Value::as_array) {
-        if providers.is_empty() {
-            return Err("speculative_draft_model.providers must not be empty".into());
-        }
-        let providers = providers
-            .iter()
-            .map(provider_config)
-            .collect::<Result<Vec<_>, _>>()?;
-        return Ok(Arc::new(ModelCascade { providers }));
-    }
-    provider_config(value)
-}
-
-fn provider_config(value: &Value) -> Result<Arc<dyn ModelBackend>, String> {
-    let (provider, model) = if let Some(model) = value.as_str() {
-        let lower = model.to_ascii_lowercase();
-        let provider = if lower.contains("claude") {
-            "anthropic"
-        } else if lower.contains("gemini") {
-            "gemini"
-        } else {
-            "openai_chat"
-        };
-        (provider.to_string(), model.to_string())
-    } else {
-        let object = value
-            .as_object()
-            .ok_or("speculative_draft_model must be a model string or object")?;
-        (
-            object
-                .get("provider")
-                .and_then(Value::as_str)
-                .unwrap_or("openai_chat")
-                .to_string(),
-            object
-                .get("model")
-                .or_else(|| object.get("name"))
-                .and_then(Value::as_str)
-                .unwrap_or("gpt-4o-mini")
-                .to_string(),
-        )
-    };
-    let base_url = value
-        .get("base_url")
-        .and_then(Value::as_str)
-        .unwrap_or(match provider.as_str() {
-            "anthropic" => "https://api.anthropic.com/v1",
-            "gemini" => "https://generativelanguage.googleapis.com/v1beta",
-            _ => "https://api.openai.com/v1",
-        })
-        .to_string();
-    let key_env = match provider.as_str() {
-        "anthropic" => "ANTHROPIC_API_KEY",
-        "gemini" => "GEMINI_API_KEY",
-        _ => "OPENAI_API_KEY",
-    };
-    let api_key = value
-        .get("api_key")
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-        .or_else(|| std::env::var(key_env).ok())
-        .unwrap_or_default();
-    let timeout = value
-        .get("timeout")
-        .and_then(Value::as_f64)
-        .unwrap_or(120.0);
-    let mut backend = ProviderModel::new(
-        provider,
-        model,
-        base_url,
-        api_key,
-        value
-            .get("temperature")
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0),
-    )
-    .with_timeout_seconds(timeout)
-    .with_retry_attempts(
-        value
-            .get("retry_attempts")
-            .and_then(Value::as_u64)
-            .unwrap_or(3)
-            .min(10) as u32,
-    )
-    .with_gateway_options(
-        value.get("extra_headers"),
-        value.get("extra_body"),
-        value
-            .get("stream_options_include_usage")
-            .and_then(Value::as_bool),
-    )
-    .with_anthropic_prompt_caching(
-        value
-            .get("anthropic_prompt_caching")
-            .and_then(Value::as_bool)
-            .unwrap_or(false),
-    )
-    .with_reasoning_effort(
-        value
-            .get("reasoning_effort")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
-    )
-    .with_store(value.get("store").and_then(Value::as_bool).unwrap_or(false))
-    .with_max_output_tokens(
-        value
-            .get("max_output_tokens")
-            .or_else(|| value.get("max_tokens"))
-            .and_then(Value::as_u64)
-            .and_then(|value| u32::try_from(value).ok()),
-    )
-    .with_cost_rates(
-        value
-            .get("prompt_cost_per_million_tokens")
-            .and_then(Value::as_f64),
-        value
-            .get("completion_cost_per_million_tokens")
-            .and_then(Value::as_f64),
-    )
-    .with_cache_cost_rates(
-        value
-            .get("cached_prompt_cost_per_million_tokens")
-            .and_then(Value::as_f64),
-        value
-            .get("cache_write_cost_per_million_tokens")
-            .and_then(Value::as_f64),
-    );
-    if let Some(provenance) = value
-        .get("cost_rate_provenance")
-        .and_then(|value| serde_json::from_value(value.clone()).ok())
-    {
-        backend = backend.with_cost_rate_provenance(Some(provenance));
-    }
-    Ok(Arc::new(backend))
-}
 
 pub struct SpeculativeResult {
     pub history: Vec<ChatMessage>,
@@ -229,14 +92,77 @@ pub async fn run_prefetch(
     }))
 }
 
-pub fn draft_model(value: &Value) -> Result<Arc<dyn ModelBackend>, String> {
-    model_config(value)
+/// Whether a `model` of a draft or of a sub-agent says nothing: it is read as not given.
+pub fn unset_model(model: &Value) -> bool {
+    model.is_null() || model.as_str() == Some("")
+}
+
+/// The model of a draft or of a sub-agent: a model string (`provider:name`, or a name the provider is inferred
+/// from) or a model configuration, read as every model configuration is. A configuration, or a member of its
+/// cascade, that sets no `timeout` takes `run_timeout`, the run's model's.
+pub fn draft_model(
+    value: &Value,
+    run_timeout: Option<f64>,
+) -> Result<Arc<dyn ModelBackend>, String> {
+    let mut config = match value {
+        Value::String(model) => {
+            let (provider, name) = crate::models::config::parse_model_string(model, None)?;
+            if name.len() == model.len() {
+                json!({ "name": name })
+            } else {
+                json!({ "name": name, "provider": provider })
+            }
+        }
+        Value::Object(object) => {
+            let mut object = object.clone();
+            // Read as a configuration, `{"host": true}` would name the default model of the default provider.
+            match object.remove("host") {
+                None | Some(Value::Null | Value::Bool(false)) => {}
+                Some(_) => return Err("speculative_draft_model {\"host\": true} is a model the host serves: it needs the host's function".into()),
+            }
+            Value::Object(object)
+        }
+        _ => return Err("a model must be a model string or object".into()),
+    };
+    match config.get_mut("providers") {
+        Some(Value::Array(members)) => {
+            for member in members.iter_mut().filter_map(Value::as_object_mut) {
+                take_timeout(member, run_timeout);
+            }
+        }
+        _ => {
+            if let Some(object) = config.as_object_mut() {
+                take_timeout(object, run_timeout);
+            }
+        }
+    }
+    crate::models::model_backend_from_config(&config, None)
+}
+
+fn take_timeout(model: &mut serde_json::Map<String, Value>, run_timeout: Option<f64>) {
+    let unset = model.get("timeout").is_none_or(Value::is_null);
+    if let Some(seconds) = run_timeout.filter(|_| unset) {
+        model.insert("timeout".into(), json!(seconds));
+    }
 }
 
 #[cfg(test)]
 #[allow(clippy::field_reassign_with_default)] // Each test highlights the configuration override it exercises.
 mod tests {
     use super::{draft_model, run_prefetch};
+
+    #[test]
+    fn a_host_draft_read_as_a_configuration_is_refused() {
+        let host = serde_json::json!({"host": true});
+        let said = draft_model(&host, None).err().unwrap();
+        assert!(said.contains("the host"), "{said}");
+        let config =
+            crate::config::RunnerConfig::from_json(r#"{"speculative_draft_model":{"host":true}}"#);
+        assert!(config.speculative_draft_model.is_none());
+        assert!(config.request_config_error.is_some());
+        let own = serde_json::json!({"host": false, "name": "gpt-4o-mini", "api_key": "k"});
+        assert!(draft_model(&own, None).is_ok());
+    }
     use crate::models::ModelBackend;
     use crate::types::{ChatMessage, ModelResponse, ToolCall};
     use crate::{PreparedToolInvocation, ToolBackend, ToolCallError};
@@ -503,7 +429,7 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let mut config = crate::config::RunnerConfig::default();
         config.speculative_draft_model = Some(Arc::new(DraftModel));
-        config.guardrail_config_error = Some("invalid guardrail configuration".into());
+        config.request_config_error = Some("invalid request configuration".into());
         let runner = crate::CoreRunner::with_config(
             Arc::new(PrimaryModel(Mutex::new(Vec::new()))),
             vec![Arc::new(LookupTool(calls.clone()))],
@@ -529,7 +455,7 @@ mod tests {
 
         assert!(matches!(
             error,
-            crate::CoreRunnerError::GuardrailConfiguration(_)
+            crate::CoreRunnerError::RequestConfiguration(_)
         ));
         assert_eq!(calls.load(Ordering::SeqCst), 0);
     }
@@ -686,15 +612,73 @@ mod tests {
     }
 
     #[test]
+    fn a_draft_or_subagent_model_is_read_as_every_model_configuration_is() {
+        let named = |value: serde_json::Value| {
+            let settings = draft_model(&value, None).unwrap().settings();
+            let settings = serde_json::to_value(settings).unwrap();
+            (settings[0]["provider"].clone(), settings[0]["name"].clone())
+        };
+        let claude = (json!("anthropic"), json!("claude-x"));
+        assert_eq!(named(json!("anthropic:claude-x")), claude);
+        assert_eq!(named(json!("claude-x")), claude);
+        assert_eq!(named(json!({"name": "claude-x"})), claude);
+        for wrong in [
+            json!(123),
+            json!({"model": 123}),
+            json!({"name": "m", "provider": 5}),
+            json!({"providers": "bad"}),
+            json!({"providers": ["m"]}),
+            json!({"providers": [{"providers": []}]}),
+            json!({"name": "m", "max_output_tokens": "many"}),
+        ] {
+            assert!(draft_model(&wrong, None).is_err(), "{wrong} was taken");
+        }
+    }
+
+    #[test]
+    fn a_draft_or_subagent_member_keeps_its_limit_and_takes_the_runs_timeout() {
+        let read = |value: serde_json::Value, run: Option<f64>| {
+            let settings = draft_model(&value, run).unwrap().settings();
+            let settings = serde_json::to_value(settings).unwrap();
+            settings
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|one| {
+                    (
+                        one["max_output_tokens"].clone(),
+                        one["timeouts"]["total"].clone(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let cascade = json!({"providers": [{"name": "a", "max_output_tokens": 200}, {"name": "b", "timeout": 9}]});
+        let got = read(cascade, Some(7.0));
+        assert_eq!(got[0], (json!(200), json!(7.0)));
+        assert_eq!(got[1].1, json!(9.0));
+        assert_eq!(read(json!("a"), Some(7.0))[0].1, json!(7.0));
+        assert_eq!(read(json!({"name": "a"}), None)[0].1, json!(null));
+        for wrong in [
+            json!({"providers": [{"name": "a"}], "max_output_tokens": 200}),
+            json!({"providers": [{"name": "a"}], "timeout": 5}),
+        ] {
+            assert!(draft_model(&wrong, None).is_err(), "{wrong} was taken");
+        }
+    }
+
+    #[test]
     fn provider_draft_model_config_is_constructed_in_rust() {
-        let model = draft_model(&json!({
-            "provider":"openai_chat",
-            "model":"draft-model",
-            "base_url":"https://example.invalid/v1",
-            "api_key":"test-only",
-            "temperature":0.0,
-            "retry_attempts":0
-        }));
+        let model = draft_model(
+            &json!({
+                "provider":"openai_chat",
+                "model":"draft-model",
+                "base_url":"https://example.invalid/v1",
+                "api_key":"test-only",
+                "temperature":0.0,
+                "retry_attempts":0
+            }),
+            None,
+        );
         assert!(model.is_ok());
     }
 
@@ -705,6 +689,6 @@ mod tests {
         );
         assert!(config.speculative_draft_model.is_some());
         assert_eq!(config.speculative_gate, "read_only");
-        assert_eq!(config.guardrail_config_error, None);
+        assert_eq!(config.request_config_error, None);
     }
 }

@@ -110,6 +110,10 @@ impl ClientBackend for AcpClientBackend {
         self.terminal
     }
 
+    fn answer_wait(&self) -> Duration {
+        self.answer_wait
+    }
+
     async fn read_text_file(
         &self,
         session_id: &str,

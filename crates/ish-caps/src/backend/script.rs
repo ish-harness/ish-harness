@@ -1,7 +1,8 @@
 //! The shell texts the tools of a separate sandbox run in it, and how their answers are read.
 //!
-//! They need a POSIX `sh` with the [`PROGRAMS`], and `/proc` or `ps`. Beyond POSIX they use `head -c`, `find -mmin`, and
-//! `setsid`, `perl` or `/proc` to follow a command. Each prints lines that start with a mark of its own call, so nothing else a sandbox prints is taken for
+//! They need a POSIX `sh` with the [`PROGRAMS`], and `/proc` or `ps`. Beyond POSIX they use `head -c`, `find -mmin`,
+//! `readlink -f` (for a linked file of the folder), and `setsid`, `perl` or `/proc` to follow a command. Each prints
+//! lines that start with a mark of its own call, so nothing else a sandbox prints is taken for
 //! an answer, and ends with status 0: another status comes from what runs the shell, not from the text.
 
 /// The folder inside a sandbox that holds what ish stores there.
@@ -27,13 +28,28 @@ fn mark(id: &str) -> String {
 
 /// Shell functions: `members` prints the live processes of call `$I`, whose first is `$P`: those of its session or
 /// group. Where nothing gives a command a session (`$I.loose`), those that carry its mark in their environment and
-/// all that descend from them. `label PID` prints a command line.
+/// all that descend from them; without /proc, the first and those that descend from it. `label PID` prints a command
+/// line.
 ///
 /// No shell is asked for job control (`set -m`): `dash` refuses it without a terminal, and `bash` now and then
 /// fails to make the group and says so in the middle of its output.
 const PROCESSES: &str = r#"members() {
   [ -n "$P" ] || return 0
-  if [ -e "/tmp/.ish/$I.loose" ]; then
+  if [ -e "/tmp/.ish/$I.loose" ] && [ ! -r /proc/self/environ ]; then
+    A=" "; W=1; L=$(ps -A -o pid=,ppid=,stat= 2>/dev/null)
+    while [ -n "$W" ]; do
+      W=
+      while read -r N Q T; do
+        case "$T" in ''|Z*) continue;; esac
+        case "$A" in *" $N "*) continue;; esac
+        if [ "$N" != "$P" ]; then case "$A" in *" $Q "*) ;; *) continue;; esac; fi
+        A="$A$N "; W=1
+      done <<EOF
+$L
+EOF
+    done
+    for N in $A; do echo "$N"; done
+  elif [ -e "/tmp/.ish/$I.loose" ]; then
     A=" "; W=1
     while [ -n "$W" ]; do
       W=
@@ -92,6 +108,21 @@ const PERL_SETSID: &str =
 /// `call`, a word the command cannot read from a file's name) with its status, the size of its
 /// output, the processes it left and the output when it is small. `fail group`: nothing here can keep the processes of
 /// a command together, so it was not run. What the shell itself has to say goes nowhere.
+/// The command's shell reads every byte below 0x80 as itself, as [`crate::shell::read_bytes_as_written`] does for a
+/// shell of this process.
+const LOCALE: &str = r#"L=${LC_ALL:-${LC_CTYPE:-$LANG}}
+case ${L%%@*} in
+''|C|POSIX|[Uu][Tt][Ff]8|[Uu][Tt][Ff]-8|*.[Uu][Tt][Ff]8|*.[Uu][Tt][Ff]-8) ;;
+*)
+  if [ -n "$LC_ALL" ]; then
+    LANG=$LC_ALL; export LANG
+    unset LC_ALL LC_COLLATE LC_MESSAGES LC_MONETARY LC_NUMERIC LC_TIME LC_ADDRESS LC_IDENTIFICATION \
+      LC_MEASUREMENT LC_NAME LC_PAPER LC_TELEPHONE
+  fi
+  LC_CTYPE=C; export LC_CTYPE ;;
+esac
+"#;
+
 pub(super) fn bash(call: &str, id: &str, command: &str, cwd: &str) -> String {
     let (mark, output) = (mark(call), output_path(id));
     format!(
@@ -100,7 +131,7 @@ pub(super) fn bash(call: &str, id: &str, command: &str, cwd: &str) -> String {
 C={command}
 (umask 077; mkdir -p "$D" && : >"$O") 2>/dev/null || {{ echo "{mark} fail store"; echo "{mark} end"; exit 0; }}
 cd {cwd} 2>/dev/null || {{ rm -f "$O"; echo "{mark} fail cwd"; echo "{mark} end"; exit 0; }}
-S=$(command -v bash) || S=sh
+{LOCALE}S=$(command -v bash) || S=sh
 if command -v setsid >/dev/null 2>&1; then
   setsid "$S" -c "$C" </dev/null >"$O" 2>&1 &
 elif command -v perl >/dev/null 2>&1 && perl -e 'use POSIX ()'; then
@@ -178,6 +209,25 @@ exit 0
     )
 }
 
+/// Says `live` when a call has a live process or a file is being moved: what keeps [`wait`] from ending.
+pub(super) fn live(id: &str) -> String {
+    ask(
+        id,
+        &format!(
+            r#"exec 2>/dev/null
+{PROCESSES}for F in {STATE_DIR}/*.pid; do
+  [ -e "$F" ] || continue
+  I=${{F##*/}}; I=${{I%.pid}}
+  P=$(cat "$F")
+  [ -z "$(members)" ] || say live
+done
+for F in {STATE_DIR}/*.busy; do
+  [ -e "$F" ] && kill -0 "$(cat "$F")" && say live
+done"#
+        ),
+    )
+}
+
 /// What a container runs: it waits, and ends when ish did not use the container for `idle` seconds (zero: never) and
 /// no call has a live process. Its shell also takes in the processes whose parents ended.
 pub(super) fn wait(idle: u64) -> String {
@@ -243,23 +293,97 @@ fi"#,
 }
 
 /// Runs `body` with its output kept in a file, and answers with its status, the size and the output when it is
-/// small. The file is `store(id)`; it is left only when the output is large.
+/// small. The file is `store(id)`; it is left only when the output is large. `body` runs as call `id`, so [`end`] stops
+/// it when the answer does not come.
 pub(super) fn capture(call: &str, id: &str, body: &str) -> String {
     let (mark, store) = (mark(call), store(id));
     format!(
         r#"exec 2>/dev/null
-O={store}
-(umask 077; mkdir -p {STATE_DIR} && : >"$O") 2>/dev/null || {{ echo "{mark} fail store"; echo "{mark} end"; exit 0; }}
-( {body}
-) >"$O" 2>/dev/null </dev/null
-E=$?
+D={STATE_DIR}; I={id}; O={store}
+C={body}
+(umask 077; mkdir -p "$D" && : >"$O") 2>/dev/null || {{ echo "{mark} fail store"; echo "{mark} end"; exit 0; }}
+if command -v setsid >/dev/null 2>&1; then
+  setsid sh -c "$C" >"$O" 2>/dev/null </dev/null &
+elif command -v perl >/dev/null 2>&1 && perl -e 'use POSIX ()'; then
+  PERL_BADLANG=0 perl -e '{PERL_SETSID}' sh -c "$C" >"$O" 2>/dev/null </dev/null &
+else
+  : >"$D/$I.loose"
+  ISH_SANDBOX_CALL="$I" sh -c "$C" >"$O" 2>/dev/null </dev/null &
+fi
+P=$!
+echo "$P" >"$D/$I.pid"
+wait "$P" 2>/dev/null; E=$?
+rm -f "$D/$I.pid" "$D/$I.loose"
 N=$(wc -c <"$O")
 echo; echo "{mark} done $E" $N
 echo "{mark} end"
 [ "$N" -le {INLINE_BYTES} ] && {{ cat "$O"; rm -f "$O"; }}
 exit 0
-"#
+"#,
+        body = quote(body),
     )
+}
+
+/// The statuses of [`file_in_folder`] that say why there are no bytes.
+pub(super) const ABSENT: i32 = 3;
+pub(super) const NO_TARGET: i32 = 4;
+pub(super) const OUTSIDE: i32 = 5;
+pub(super) const NOT_REGULAR: i32 = 6;
+
+// `$(…)` drops every newline at the end, also one that ends a name: an `x` is printed behind each path below and cut
+// off, with the newline of `pwd`. `readlink` is told to add none (`-n`): the one of macOS would add none to a path
+// that ends in one.
+
+/// For [`capture`]: writes the first `most` bytes of the regular file `name` (plain names joined by `/`) of
+/// `folder`, when it lies in the folder once every link is resolved; else ends with the status that says why not.
+pub(super) fn file_in_folder(folder: &str, name: &str, most: usize) -> String {
+    format!(
+        r#"d=$(cd -P -- {folder} && pwd -P && printf x) || exit {ABSENT}
+d=${{d%?x}}
+n={name}
+p=$d; rest=$n; linked=
+while [ -n "$rest" ]; do
+  part=${{rest%%/*}}
+  case "$rest" in */*) rest=${{rest#*/}};; *) rest=;; esac
+  p=$p/$part
+  # `..` leads away from what the text of the path says, as a link does.
+  [ "$part" = .. ] && linked=1
+  [ -L "$p" ] && linked=1
+done
+if [ ! -e "$p" ]; then
+  [ -L "$p" ] && exit {NO_TARGET}
+  exit {ABSENT}
+fi
+if [ -n "$linked" ]; then p=$(readlink -n -f -- "$p" && printf x) || exit 1; p=${{p%x}}; fi
+case "$p" in "${{d%/}}"/*) ;; *) exit {OUTSIDE};; esac
+[ -f "$p" ] || exit {NOT_REGULAR}
+exec head -c {most} "$p""#,
+        folder = quote(folder),
+        name = quote(name),
+    )
+}
+
+/// For [`capture`]: writes where `relative` of `folder` leads once every link is resolved, relative to the folder;
+/// ends with [`OUTSIDE`] when it leads out of it.
+pub(super) fn followed(folder: &str, relative: &str) -> String {
+    format!(
+        r#"d=$(cd -P -- {folder} && pwd -P && printf x) || exit {ABSENT}
+d=${{d%?x}}
+p=$d/{relative}
+[ -e "$p" ] || exit {ABSENT}
+p=$(readlink -n -f -- "$p" && printf x) || exit 1
+p=${{p%x}}
+case "$p" in "$d") printf .;; "${{d%/}}"/*) printf %s "${{p#"${{d%/}}"/}}";; *) exit {OUTSIDE};; esac"#,
+        folder = quote(folder),
+        relative = quote(relative),
+    )
+}
+
+/// Removes what [`capture`] `id` left, after [`end`] stopped it.
+pub(super) fn discard(id: &str) -> String {
+    let store = store(id);
+    let call = format!("{STATE_DIR}/{id}");
+    format!("rm -f {store} {call}.pid {call}.stop {call}.loose")
 }
 
 /// The file of [`capture`] `id`.
@@ -607,6 +731,76 @@ mod tests {
             assert!(!ran.exists());
         }
 
+        #[test]
+        fn only_a_file_of_the_folder_is_read_from_it() {
+            for shell in shells() {
+                let dir = tempfile::tempdir().unwrap();
+                let folder = dir.path().join("folder");
+                std::fs::create_dir_all(folder.join("sub")).unwrap();
+                std::fs::write(folder.join("sub/file"), "inside").unwrap();
+                std::fs::write(dir.path().join("outside"), "outside").unwrap();
+                for (name, status, read) in [
+                    ("sub/file", 0, "inside"),
+                    ("sub/../sub/file", 0, "inside"),
+                    ("../folder/sub/file", 0, "inside"),
+                    ("../outside", OUTSIDE, ""),
+                    ("sub/../../outside", OUTSIDE, ""),
+                    ("../none", ABSENT, ""),
+                ] {
+                    let text = file_in_folder(folder.to_str().unwrap(), name, 64);
+                    let done = Command::new(shell[0])
+                        .args(&shell[1..])
+                        .args(["-c", &text])
+                        .output()
+                        .unwrap();
+                    assert_eq!(done.status.code(), Some(status), "{shell:?} {name}");
+                    assert_eq!(String::from_utf8_lossy(&done.stdout), read, "{name}");
+                }
+            }
+        }
+
+        /// Where a link leads is told to the last character: a name may end in a newline, and one beside it may not.
+        #[test]
+        fn a_name_that_ends_in_a_newline_is_that_name() {
+            use std::os::unix::fs::symlink;
+            for shell in shells() {
+                let dir = tempfile::tempdir().unwrap();
+                let folder = dir.path().join("folder\n");
+                for (name, held) in [("sub", "plain"), ("sub\n", "newline")] {
+                    std::fs::create_dir_all(folder.join(name)).unwrap();
+                    std::fs::write(folder.join(format!("file-{name}")), held).unwrap();
+                }
+                symlink("sub\n", folder.join("to-folder")).unwrap();
+                symlink("file-sub\n", folder.join("to-file")).unwrap();
+                symlink(".", folder.join("to-itself")).unwrap();
+                symlink("..", folder.join("out")).unwrap();
+                let run = |text: String| {
+                    let done = Command::new(shell[0])
+                        .args(&shell[1..])
+                        .args(["-c", &text])
+                        .output()
+                        .unwrap();
+                    let said = String::from_utf8(done.stdout).unwrap();
+                    (done.status.code().unwrap(), said)
+                };
+                let at = folder.to_str().unwrap();
+                for (name, status, leads) in [
+                    ("sub", 0, "sub"),
+                    ("sub\n", 0, "sub\n"),
+                    ("to-folder", 0, "sub\n"),
+                    ("to-file", 0, "file-sub\n"),
+                    ("to-itself", 0, "."),
+                    ("out", OUTSIDE, ""),
+                    ("none", ABSENT, ""),
+                ] {
+                    let answer = run(followed(at, name));
+                    assert_eq!(answer, (status, leads.to_owned()), "{shell:?} {name:?}");
+                }
+                let read = run(file_in_folder(at, "to-file", 64));
+                assert_eq!(read, (0, "newline".to_owned()), "{shell:?}");
+            }
+        }
+
         /// A file that is written takes the place of the old one at once and keeps its mode; where that cannot be done
         /// it is written in place, and one that changed since it was read is left alone.
         #[test]
@@ -701,20 +895,38 @@ mod tests {
                 started.spawn().unwrap()
             };
             let mark = dir.path().join(".ish/1.busy");
-            let mut waits = start(&wait(1));
-            // The start clears what an earlier one left.
-            std::thread::sleep(Duration::from_millis(500));
-            let mut moves = start(&format!("{}sleep 4", busy("1")));
-            std::thread::sleep(Duration::from_secs(3));
+            // What an earlier start left: gone once this one has cleared the folder.
+            let left = dir.path().join(".ish/0.busy");
+            std::fs::write(&left, "0").unwrap();
+            let until = |what: &str, done: &mut dyn FnMut() -> bool| {
+                let begun = Instant::now();
+                while !done() {
+                    assert!(begun.elapsed() < Duration::from_secs(60), "{what}");
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            };
+            let mut waits = start(&wait(4));
+            until("nothing was cleared", &mut || !left.exists());
+            // Moves until the test says so, and for two minutes at the most.
+            let mut moves = start(&format!(
+                "{}N=0; while [ ! -e /tmp/release ] && [ $N -lt 120 ]; do sleep 1; N=$((N+1)); done",
+                busy("1")
+            ));
+            // The container is in use until the move shows, however long its shell takes to start.
+            let mut uses = 0;
+            until("no move", &mut || {
+                uses += 1;
+                std::fs::write(dir.path().join(".ish/used"), format!("{uses}\n")).unwrap();
+                mark.exists()
+            });
+            // Longer than the time a container without calls lasts.
+            std::thread::sleep(Duration::from_secs(7));
             assert!(mark.exists());
             assert!(waits.try_wait().unwrap().is_none(), "it stopped too early");
+            std::fs::write(dir.path().join("release"), "").unwrap();
             moves.wait().unwrap();
             assert!(!mark.exists());
-            let begun = Instant::now();
-            while waits.try_wait().unwrap().is_none() {
-                assert!(begun.elapsed() < Duration::from_secs(20), "it goes on");
-                std::thread::sleep(Duration::from_millis(50));
-            }
+            until("it goes on", &mut || waits.try_wait().unwrap().is_some());
         }
 
         /// A `sleep` that takes whole seconds only makes the end of a command no slower than its limit.

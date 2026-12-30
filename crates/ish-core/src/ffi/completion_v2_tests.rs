@@ -3,7 +3,7 @@
 
 use super::c_api::*;
 use super::completion::*;
-use super::{ish_ffi_free, ish_invoke_json};
+use super::{ish_ffi_free, ish_invoke_json, IshCompletionCallback};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::ffi::{CStr, CString};
@@ -127,7 +127,11 @@ fn unknown_handler_bits_and_a_missing_notify_are_errors() {
             128,
         )
     });
-    assert_eq!(out["ok"], false);
+    assert_eq!(out["ok"], false, "{out}");
+    assert!(
+        out.to_string().contains("unknown completion handler bits"),
+        "{out}"
+    );
     // A run takes one model handler: the bits of model_handler and async_model_handler together are refused.
     let both = envelope(unsafe {
         ish_ffi_agent_run_completion_v2(
@@ -158,7 +162,11 @@ fn unknown_handler_bits_and_a_missing_notify_are_errors() {
             4,
         )
     });
-    assert_eq!(out["ok"], false);
+    assert_eq!(out["ok"], false, "{out}");
+    assert!(
+        out.to_string().contains("completion callback is required"),
+        "{out}"
+    );
 }
 
 #[test]
@@ -199,13 +207,16 @@ fn the_cancellation_token_id_reports_the_state_rust_holds() {
 
 #[test]
 fn the_live_token_count_follows_create_and_release() {
-    let a = ish_ffi_cancellation_token_create();
-    let b = ish_ffi_cancellation_token_create();
-    // Other tests create tokens too, so the count is read as an ordering of the ids this test owns.
-    assert!(ish_ffi_cancellation_token_live_count() >= 2);
-    assert_eq!(ish_ffi_cancellation_token_release(a), 0);
-    assert_eq!(ish_ffi_cancellation_token_release(b), 0);
-    assert_eq!(ish_ffi_cancellation_token_release(b), TOKEN_UNKNOWN);
+    // Other tests create tokens too, far fewer than these: the count follows these ones.
+    let own: Vec<_> = (0..1000)
+        .map(|_| ish_ffi_cancellation_token_create())
+        .collect();
+    assert!(ish_ffi_cancellation_token_live_count() >= 1000);
+    for token in &own {
+        assert_eq!(ish_ffi_cancellation_token_release(*token), 0);
+    }
+    assert!(ish_ffi_cancellation_token_live_count() < 1000);
+    assert_eq!(ish_ffi_cancellation_token_release(own[0]), TOKEN_UNKNOWN);
 }
 
 #[test]
@@ -307,20 +318,41 @@ fn model_generate_returns_one_raw_completion() {
 }
 
 static SEEN: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
+/// The `op` of every storage request [`record_and_complete`] answered.
+static STORED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// The `user_data` of every storage close reported to [`record_and_complete`]: the tests share the callback.
+static CLOSED_STORES: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 
-/// Records every request and completes the real ones (id > 0) from a fresh thread with `{"ok":1}`.
+/// Records every request and completes the real ones (id > 0) from a fresh thread: a storage request with what
+/// `schemas/host-callbacks.json` has its operation answer (a store that is empty and takes every write), any other
+/// with `{"ok":1}`.
 unsafe extern "C" fn record_and_complete(
     id: u64,
     name: *const c_char,
-    _args: *const c_char,
-    _: *mut c_void,
+    args: *const c_char,
+    user_data: *mut c_void,
 ) {
     let name = CStr::from_ptr(name).to_string_lossy().into_owned();
+    if id == 0 && name == "__ish_storage_closed" {
+        CLOSED_STORES.lock().push(user_data as usize);
+    }
+    let answer = if id != 0 && name == "__ish_storage" {
+        let request: Value = serde_json::from_str(&CStr::from_ptr(args).to_string_lossy()).unwrap();
+        let op = request["op"].as_str().unwrap().to_owned();
+        STORED.lock().push(op.clone());
+        match op.as_str() {
+            "put_if" | "delete" => c"true",
+            "query" | "scan" => c"[]",
+            _ => c"null",
+        }
+    } else {
+        c"{\"ok\":1}"
+    };
     SEEN.lock().push((id, name));
     if id != 0 {
         std::thread::spawn(move || {
             assert_eq!(
-                unsafe { ish_ffi_callback_complete(id, c"{\"ok\":1}".as_ptr()) },
+                unsafe { ish_ffi_callback_complete(id, answer.as_ptr()) },
                 COMPLETION_OK
             );
         });
@@ -390,7 +422,7 @@ fn a_connector_serves_storage_requests_through_notify_and_reports_its_close() {
         ish_ffi_persistence_open_connector_completion(
             options.as_ptr(),
             Some(record_and_complete),
-            std::ptr::null_mut(),
+            0xC105_usize as *mut c_void,
             0,
         )
     });
@@ -408,15 +440,39 @@ fn a_connector_serves_storage_requests_through_notify_and_reports_its_close() {
         "{:?}",
         SEEN.lock()
     );
+    assert!(
+        STORED.lock().iter().any(|op| op == "put_if"),
+        "{:?}",
+        STORED.lock()
+    );
     let closed = invoke("handle.close", json!({"handle": handle}));
     assert_eq!(closed["ok"], true, "{closed}");
-    assert!(
-        SEEN.lock()
-            .iter()
-            .any(|(id, name)| *id == 0 && name == "__ish_storage_closed"),
-        "{:?}",
-        SEEN.lock()
+    assert!(CLOSED_STORES.lock().contains(&0xC105), "{:?}", SEEN.lock());
+}
+
+/// Closing the store ends what its session serves: no later call needs that pair of `notify` and `user_data` for it.
+#[test]
+fn a_closed_connector_is_served_by_its_session_no_longer() {
+    let user_data = 0x5107_usize;
+    let options = CString::new(json!({"mode": "disk_sync"}).to_string()).unwrap();
+    let out = envelope(unsafe {
+        ish_ffi_persistence_open_connector_completion(
+            options.as_ptr(),
+            Some(record_and_complete),
+            user_data as *mut c_void,
+            0,
+        )
+    });
+    assert_eq!(out["ok"], true, "{out}");
+    let handle = out["data"]["handle"].as_str().unwrap().to_string();
+    let host = (
+        record_and_complete as IshCompletionCallback as usize,
+        user_data,
     );
+    assert!(super::uses::needed([&handle], host));
+    let closed = invoke("handle.close", json!({"handle": handle}));
+    assert_eq!(closed["ok"], true, "{closed}");
+    assert!(!super::uses::needed([&handle], host));
 }
 
 unsafe extern "C" fn fail_storage(
@@ -685,6 +741,87 @@ fn a_spawned_call_returns_at_once_and_reports_its_response_through_notify() {
     );
 }
 
+/// The spawned `ish_ffi_call` reads its `{"operation", "payload"}` wrapper and leaves the payload the whole read depth:
+/// it answers as the direct call does, at the deepest request and one level past it.
+#[test]
+fn a_spawned_call_reads_its_payload_as_deep_as_a_direct_one() {
+    let (sender, receiver) = std::sync::mpsc::channel::<String>();
+    let user = done_user_data(sender);
+    let read = super::abi_operation_schemas()["json_depth"]["read"]
+        .as_u64()
+        .unwrap() as usize;
+    // the payload object is one level itself
+    let payload = |levels: usize| {
+        format!(
+            r#"{{"x":{}{}}}"#,
+            "[".repeat(levels - 1),
+            "]".repeat(levels - 1)
+        )
+    };
+    let token = ish_ffi_cancellation_token_create();
+    for levels in [read, read + 1] {
+        let body = CString::new(payload(levels)).unwrap();
+        let direct = envelope(unsafe { ish_ffi_call(c"a2a.create".as_ptr(), body.as_ptr()) });
+        let call = CString::new(format!(
+            r#"{{"operation":"a2a.create","payload":{}}}"#,
+            payload(levels)
+        ))
+        .unwrap();
+        for token_id in [0, token] {
+            let status = unsafe {
+                ish_ffi_spawn_completion(
+                    c"ish_ffi_call".as_ptr(),
+                    call.as_ptr(),
+                    None,
+                    Some(answer_until_done),
+                    user,
+                    token_id,
+                    0,
+                    0,
+                )
+            };
+            assert_eq!(status, 0);
+            let spawned: Value =
+                serde_json::from_str(&receiver.recv_timeout(Duration::from_secs(30)).unwrap())
+                    .unwrap();
+            if levels == read {
+                assert_eq!(spawned, direct);
+                assert_eq!(spawned["code"], "invalid_argument", "{spawned}");
+                assert_eq!(spawned["error"], "unknown option 'x'", "{spawned}");
+            } else {
+                assert_eq!(spawned["code"], "invalid_argument", "{spawned}");
+                assert_eq!(direct["code"], "invalid_argument", "{direct}");
+            }
+        }
+    }
+    assert_eq!(ish_ffi_cancellation_token_release(token), 0);
+}
+
+#[test]
+fn a_spawned_call_without_a_payload_takes_an_empty_one() {
+    let (sender, receiver) = std::sync::mpsc::channel::<String>();
+    let user = done_user_data(sender);
+    let call = CString::new(json!({"operation": "a2a.limits"}).to_string()).unwrap();
+    let status = unsafe {
+        ish_ffi_spawn_completion(
+            c"ish_ffi_call".as_ptr(),
+            call.as_ptr(),
+            None,
+            Some(answer_until_done),
+            user,
+            0,
+            0,
+            0,
+        )
+    };
+    assert_eq!(status, 0);
+    let spawned: Value =
+        serde_json::from_str(&receiver.recv_timeout(Duration::from_secs(30)).unwrap()).unwrap();
+    let direct = envelope(unsafe { ish_ffi_call(c"a2a.limits".as_ptr(), std::ptr::null()) });
+    assert_eq!(spawned["ok"], true, "{spawned}");
+    assert_eq!(spawned, direct);
+}
+
 #[test]
 fn a_release_sent_through_a_spawned_call_closes_an_unpinned_handle_at_once() {
     let (sender, receiver) = std::sync::mpsc::channel::<String>();
@@ -763,7 +900,7 @@ fn token_ids_are_checked_and_a_spawned_call_holds_its_token() {
     assert_eq!(ish_ffi_cancellation_token_release(live), 0); // the run still holds the token
     let out: Value =
         serde_json::from_str(&receiver.recv_timeout(Duration::from_secs(30)).unwrap()).unwrap();
-    // A token cancelled before the run starts returns a result with stop reason `cancelled` (D.6).
+    // A token cancelled before the run starts returns a result with stop reason `cancelled`.
     assert_eq!(out["data"]["stop_reason"], "cancelled", "{out}");
 }
 
@@ -839,7 +976,7 @@ fn a_completion_fleet_runs_jobs_through_notify_cancels_their_requests_and_report
         .as_str()
         .unwrap()
         .to_string();
-    let request = (0..400)
+    let request = (0..12_000)
         .find_map(|_| {
             let id = log
                 .lock()
@@ -972,7 +1109,15 @@ fn a_handler_rejected_as_async_in_a_blocking_call_ends_the_run_with_its_code() {
 static FANOUT_RUNNING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static FANOUT_PEAK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Serves each handler request from its own thread for 40 ms, counting how many run at once.
+/// Set for the blocking form of the fan-out, whose handlers never overlap.
+static FANOUT_ONE_AT_A_TIME: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+fn user_data_wants_one_at_a_time() -> bool {
+    FANOUT_ONE_AT_A_TIME.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Serves each handler request from its own thread, counting how many run at once.
 unsafe extern "C" fn overlap_counter(
     id: u64,
     name: *const c_char,
@@ -985,8 +1130,16 @@ unsafe extern "C" fn overlap_counter(
     } else if id != 0 {
         let now = FANOUT_RUNNING.fetch_add(1, SeqCst) + 1;
         FANOUT_PEAK.fetch_max(now, SeqCst);
+        let alone = user_data_wants_one_at_a_time();
         std::thread::spawn(move || {
+            // Where handlers may overlap, each waits for a second one, with a generous limit; where they may
+            // not, each stays a moment, in which a second one would be seen.
+            let deadline =
+                std::time::Instant::now() + Duration::from_secs(if alone { 0 } else { 20 });
             std::thread::sleep(Duration::from_millis(40));
+            while FANOUT_PEAK.load(SeqCst) < 2 && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
             FANOUT_RUNNING.fetch_sub(1, SeqCst);
             assert_eq!(
                 unsafe { ish_ffi_callback_complete(id, c"{\"ok\":1}".as_ptr()) },
@@ -1001,6 +1154,7 @@ fn fan_out_peak(mask: u32) -> usize {
     use std::sync::atomic::Ordering::SeqCst;
     FANOUT_RUNNING.store(0, SeqCst);
     FANOUT_PEAK.store(0, SeqCst);
+    FANOUT_ONE_AT_A_TIME.store(mask == SPAWN_BLOCKING_CALL, SeqCst);
     let handle = invoke("persistence.create", json!({"mode": "memory"}))["data"]["handle"]
         .as_str()
         .unwrap()
@@ -1580,7 +1734,8 @@ fn a_run_payload_that_is_not_utf8_ends_the_stream_it_names() {
 fn a_run_refused_before_it_starts_ends_the_stream_it_names() {
     type Refuse = fn(&CStr) -> Value;
     let operation: Refuse = |payload| {
-        serde_json::from_str(&ish_invoke_json("agent.run", payload.to_str().unwrap())).unwrap()
+        let request = payload.to_str().unwrap();
+        serde_json::from_str(&super::ish_invoke_json_from_host("agent.run", request)).unwrap()
     };
     // The classic entry with a policy callback and no callback to free its decision.
     let classic: Refuse = |payload| {
@@ -1651,32 +1806,62 @@ fn a_run_refused_before_it_starts_ends_the_stream_it_names() {
             )
         })
     };
-    for refuse in [operation, classic, tools, tools_cancelable, no_token] {
+    // refused by the walk, and by the run's own reading after it
+    for (member, value) in [("max_turn", 1), ("max_cost_usd", -1)] {
+        for refuse in [operation, classic, tools, tools_cancelable, no_token] {
+            let stream = open_stream();
+            let mut request = json!({"stream_handle": stream, "user_prompt": "p"});
+            request[member] = json!(value);
+            let payload = CString::new(request.to_string()).unwrap();
+            let running = std::thread::spawn(move || refuse(&payload));
+            assert_eq!(pull_returns(&stream)["data"]["event"], Value::Null);
+            let out = running.join().unwrap();
+            assert_eq!(out["ok"], false, "{member}: {out}");
+            let result = result_returns(&stream);
+            assert_eq!(result["ok"], false, "{member}: {result}");
+            assert_eq!(result["error"], out["error"], "{member}: {result}");
+            let _ = ish_invoke_json("handle.close", &json!({"handle": stream}).to_string());
+        }
+    }
+}
+
+/// A run that fails on its own request (a member nothing declares) ends
+/// the stream it names, and the stream's result is the run's error.
+#[test]
+fn a_run_that_fails_on_its_request_gives_the_stream_it_names_its_error() {
+    for (member, value, says) in [
+        ("max_turn", 1, "unknown option 'max_turn'"),
+        ("max_cost_usd", -1, "max_cost_usd"),
+    ] {
         let stream = open_stream();
-        let request = json!({
-            "stream_handle": stream,
-            "user_prompt": "p",
-            "extra": {"user_prompt": "q"},
+        let mut request = json!({"stream_handle": stream, "user_prompt": "p"});
+        request[member] = json!(value);
+        let payload = CString::new(request.to_string()).unwrap();
+        let running = std::thread::spawn(move || {
+            envelope(unsafe {
+                ish_ffi_agent_run_completion_v2(
+                    payload.as_ptr(),
+                    Some(answer),
+                    std::ptr::null_mut(),
+                    std::ptr::null(),
+                    0,
+                    0,
+                )
+            })
         });
-        let out = refuse(&CString::new(request.to_string()).unwrap());
+        let page = pull_returns(&stream);
+        assert_eq!(page["data"]["event"], Value::Null, "{page}");
+        let out = running.join().unwrap();
         assert_eq!(out["ok"], false, "{out}");
+        assert!(out["error"].as_str().unwrap().contains(says), "{out}");
         let result = result_returns(&stream);
         assert_eq!(result["ok"], false, "{result}");
         assert_eq!(result["error"], out["error"], "{result}");
         let _ = ish_invoke_json("handle.close", &json!({"handle": stream}).to_string());
     }
-}
-
-/// A run that fails on its own request (an `extra` member that collides with a declared one) ends
-/// the stream it names, and the stream's result is the run's error.
-#[test]
-fn a_run_that_fails_on_its_request_gives_the_stream_it_names_its_error() {
+    // a run the request walk refuses answers on the caller's thread: it waits for no one to pull
     let stream = open_stream();
-    let request = json!({
-        "stream_handle": stream,
-        "user_prompt": "p",
-        "extra": {"user_prompt": "q"},
-    });
+    let request = json!({"stream_handle": stream, "user_prompt": "p", "max_turn": 1});
     let payload = CString::new(request.to_string()).unwrap();
     let out = envelope(unsafe {
         ish_ffi_agent_run_completion_v2(
@@ -1689,12 +1874,6 @@ fn a_run_that_fails_on_its_request_gives_the_stream_it_names_its_error() {
         )
     });
     assert_eq!(out["ok"], false, "{out}");
-    assert!(out["error"].as_str().unwrap().contains("collides"), "{out}");
-    let page = pull_returns(&stream);
-    assert_eq!(page["data"]["event"], Value::Null, "{page}");
-    let result = result_returns(&stream);
-    assert_eq!(result["ok"], false, "{result}");
-    assert_eq!(result["error"], out["error"], "{result}");
     let _ = ish_invoke_json("handle.close", &json!({"handle": stream}).to_string());
 }
 
@@ -2188,4 +2367,191 @@ fn a_step_output_no_float_can_hold_is_decode_failed() {
         )
     });
     assert_eq!(out["code"], "decode_failed", "{out}");
+}
+
+/// What one connector's host was asked: (id, name) of its close request and closed notice, and of
+/// the storage requests while `hold` is set.
+struct StoreHost {
+    seen: std::sync::mpsc::Sender<(u64, String)>,
+    hold: std::sync::atomic::AtomicBool,
+}
+
+/// Answers each storage request from a fresh thread unless `hold` is set; reports the rest.
+unsafe extern "C" fn store_host(
+    id: u64,
+    name: *const c_char,
+    args: *const c_char,
+    user: *mut c_void,
+) {
+    let host = &*(user as *const StoreHost);
+    let name = CStr::from_ptr(name).to_string_lossy().into_owned();
+    if name == "__ish_storage" && !host.hold.load(std::sync::atomic::Ordering::SeqCst) {
+        let args: Value = serde_json::from_str(&CStr::from_ptr(args).to_string_lossy()).unwrap();
+        std::thread::spawn(move || {
+            let answer = match args["op"].as_str() {
+                Some("get") => c"null",
+                Some("query" | "scan") => c"[]",
+                _ => c"true",
+            };
+            unsafe { ish_ffi_callback_complete(id, answer.as_ptr()) };
+        });
+    } else {
+        let _ = host.seen.send((id, name));
+    }
+}
+
+fn open_store(
+    options: &std::ffi::CStr,
+) -> (
+    String,
+    &'static StoreHost,
+    std::sync::mpsc::Receiver<(u64, String)>,
+) {
+    let (seen, requests) = std::sync::mpsc::channel();
+    let host: &'static StoreHost = Box::leak(Box::new(StoreHost {
+        seen,
+        hold: Default::default(),
+    }));
+    let out = envelope(unsafe {
+        ish_ffi_persistence_open_connector_completion(
+            options.as_ptr(),
+            Some(store_host),
+            host as *const StoreHost as *mut c_void,
+            0,
+        )
+    });
+    assert_eq!(out["ok"], true, "{out}");
+    let handle = out["data"]["handle"].as_str().unwrap().to_string();
+    (handle, host, requests)
+}
+
+fn asked(requests: &std::sync::mpsc::Receiver<(u64, String)>, name: &str) -> u64 {
+    let (id, asked) = requests
+        .recv_timeout(Duration::from_secs(20))
+        .unwrap_or_else(|_| panic!("{name} never came"));
+    assert_eq!(asked, name);
+    id
+}
+
+/// A blocking call of a thread that runs the event loop `event_loop`.
+fn call_on_loop(
+    event_loop: u64,
+    operation: &str,
+    request: Value,
+) -> std::sync::mpsc::Receiver<Value> {
+    let operation = CString::new(operation).unwrap();
+    let request = CString::new(request.to_string()).unwrap();
+    let (done, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        ish_ffi_thread_loop(event_loop);
+        let out = envelope(unsafe { ish_ffi_call(operation.as_ptr(), request.as_ptr()) });
+        let _ = done.send(out);
+    });
+    answer
+}
+
+fn within(answer: &std::sync::mpsc::Receiver<Value>) -> Value {
+    answer
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the call waited for the host")
+}
+
+/// Releases `handles` in order; the connector is dropped by the last, which must return while the
+/// host has not answered the close request. A failure of it is one no call names.
+fn released_without_the_host(
+    handles: &[&str],
+    requests: &std::sync::mpsc::Receiver<(u64, String)>,
+) {
+    for handle in handles {
+        let out = within(&blocking_call("handle.release", json!({"handle": handle})));
+        assert_eq!(out["data"]["closed"], true, "{out}");
+    }
+    let id = asked(requests, "__ish_storage_close");
+    assert_eq!(
+        unsafe { ish_ffi_callback_fail(id, c"no".as_ptr()) },
+        COMPLETION_FAILURE_ANSWERED
+    );
+    assert_eq!(asked(requests, "__ish_storage_closed"), 0);
+}
+
+#[test]
+fn a_release_that_drops_a_connector_does_not_wait_for_its_host() {
+    let (store, _, requests) = open_store(c"{\"workflow_adapter\": true}");
+    released_without_the_host(&[&store], &requests);
+
+    for kind in ["context", "memory"] {
+        let (store, _, requests) = open_store(c"{}");
+        let bound = within(&blocking_call(
+            &format!("{kind}.create"),
+            json!({"persistence_handle": store, "namespace": "n"}),
+        ));
+        let bound = bound["data"]["handle"].as_str().unwrap();
+        released_without_the_host(&[&store, bound], &requests);
+    }
+}
+
+/// A host with nothing to do at the close says so when it opens the store: it is asked nothing, the close is done at
+/// once and the closed notice follows, for `handle.close` and for a release that drops the store.
+#[test]
+fn a_connector_with_no_close_function_is_asked_nothing_at_its_close() {
+    for close in ["handle.close", "handle.release"] {
+        let (store, _, requests) = open_store(c"{\"close_function\": false}");
+        let out = within(&blocking_call(close, json!({"handle": store})));
+        assert_eq!(out["data"]["closed"], true, "{out}");
+        assert_eq!(asked(&requests, "__ish_storage_closed"), 0);
+    }
+}
+
+#[test]
+fn a_failed_storage_close_is_the_error_of_handle_close() {
+    let (store, _, requests) = open_store(c"{}");
+    let closing = blocking_call("handle.close", json!({"handle": store}));
+    let id = asked(&requests, "__ish_storage_close");
+    assert_eq!(
+        unsafe { ish_ffi_callback_fail(id, c"the disk is gone".as_ptr()) },
+        COMPLETION_OK
+    );
+    let failed = within(&closing);
+    assert_eq!(failed["ok"], false, "{failed}");
+    assert_eq!(failed["details"]["callback_id"], id, "{failed}");
+    assert!(
+        failed["error"]
+            .as_str()
+            .unwrap()
+            .contains("the disk is gone"),
+        "{failed}"
+    );
+    assert_eq!(asked(&requests, "__ish_storage_closed"), 0);
+    let again = within(&blocking_call("handle.close", json!({"handle": store})));
+    assert_eq!(again["data"]["closed"], false, "{again}");
+}
+
+#[test]
+fn a_storage_request_served_on_the_loop_its_call_blocks_is_refused() {
+    // the close request of `handle.close`
+    let (store, _, requests) = open_store(c"{}");
+    let closing = call_on_loop(71, "handle.close", json!({"handle": store}));
+    let id = asked(&requests, "__ish_storage_close");
+    assert_eq!(
+        ish_ffi_callback_on_loop(id, 71),
+        COMPLETION_ALREADY_COMPLETED
+    );
+    let refused = within(&closing);
+    assert_eq!(refused["code"], "async_handler_in_sync_call", "{refused}");
+    assert_eq!(asked(&requests, "__ish_cancel"), 0);
+    assert_eq!(asked(&requests, "__ish_storage_closed"), 0);
+
+    // a request the connector makes for the call, and one served on another loop
+    let (store, host, requests) = open_store(c"{}");
+    host.hold.store(true, std::sync::atomic::Ordering::SeqCst);
+    let binding = json!({"persistence_handle": store, "namespace": "n"});
+    let creating = call_on_loop(72, "context.create", binding);
+    let id = asked(&requests, "__ish_storage");
+    assert_eq!(ish_ffi_callback_on_loop(id, 73), COMPLETION_OK);
+    assert_eq!(
+        ish_ffi_callback_on_loop(id, 72),
+        COMPLETION_ALREADY_COMPLETED
+    );
+    let refused = within(&creating);
+    assert_eq!(refused["ok"], false, "{refused}");
 }

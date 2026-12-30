@@ -1,9 +1,12 @@
-//! Acceptance cases for B.0 process control (plan "## Acceptance", Tools): the per-call supervisor, job
+//! Acceptance cases for process control: the per-call supervisor, job
 //! ownership, timeouts, cleanup, restart, packaging and the process-group-only fallback.
 //!
-//! Cases that need an OS facility the machine lacks (cgroup v2 delegation, `perl` for `setsid`) skip
-//! with a printed reason; on the Linux cgroup CI job `ISH_REQUIRE_CGROUP=1` turns that skip into a failure.
+//! A missing program (`bash`, `perl` for `setsid`) fails a test. Cases that need cgroup v2 delegation the
+//! machine lacks skip with a printed reason; on the Linux cgroup CI job `ISH_REQUIRE_CGROUP=1` turns that skip into a failure.
 //! Test names containing `cgroup` are the filter that job uses.
+
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
 
 #[allow(unused_imports)]
 use ish_caps::jobs::{
@@ -57,7 +60,12 @@ fn env(isolated: bool) -> Env {
     cfg.supervisor_override = None;
     cfg.cache_dir = Some(dir.path().join("cache"));
     // Short socket folder: macOS temp paths are long.
-    cfg.runtime_dir = Some(short_runtime_dir());
+    // Windows has no socket in this folder, so the test's own serves.
+    cfg.runtime_dir = Some(if cfg!(windows) {
+        dir.path().join("run")
+    } else {
+        short_runtime_dir()
+    });
     Env { dir, cfg }
 }
 
@@ -236,6 +244,30 @@ fn kill_all(pids: &[u32]) {
 /// its own cleanup leaves nothing running.
 struct KillOnDrop(Vec<(u32, u64)>);
 
+/// Ends, also when the test fails, every process whose command line ends in `sleep <seconds>`. A test that looks
+/// its `sleep` up by name takes a number of its own run, so that what an earlier run left behind is not found.
+#[cfg(unix)]
+struct EndSleepOnDrop(String);
+
+#[cfg(unix)]
+impl EndSleepOnDrop {
+    /// `<whole>.<this test program's pid>` as a pattern, and the number to give to `sleep`.
+    fn new(whole: u32) -> (String, Self) {
+        let seconds = format!("{whole}.{}", std::process::id());
+        let pattern = format!("sleep {}$", seconds.replace('.', "\\."));
+        (seconds, Self(pattern))
+    }
+}
+
+#[cfg(unix)]
+impl Drop for EndSleepOnDrop {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("pkill")
+            .args(["-f", &self.0])
+            .status();
+    }
+}
+
 impl Drop for KillOnDrop {
     fn drop(&mut self) {
         for &(pid, start) in &self.0 {
@@ -253,12 +285,14 @@ fn call_procs(out: &ish_caps::jobs::CallOutcome) -> Vec<(u32, u64)> {
 
 #[cfg(unix)]
 fn have_perl() -> bool {
-    std::process::Command::new("perl")
-        .arg("-e")
-        .arg("1")
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+    let ran = std::process::Command::new("perl")
+        .args(["-e", "1"])
+        .status();
+    assert!(
+        ran.as_ref().is_ok_and(|s| s.success()),
+        "this test needs perl on PATH: {ran:?}"
+    );
+    true
 }
 
 /// The test's own `setsid(2)` helper (macOS has no `setsid` command).
@@ -436,7 +470,7 @@ async fn job_events_started_and_ended_with_signal() {
     ));
 }
 
-/// A job's command is its process's command line (B.0). The job's process here is held between fork and exec
+/// A job's command is its process's command line. The job's process here is held between fork and exec
 /// (it waits for a gate file before it execs), which a loaded machine can also do to `cmd &`: it still carries
 /// the shell's own command line, so it shows the call's command — in the call's result, the `Started` event and
 /// listings — and once it has exec'd, every listing shows its own. On Windows the exec'd program is a new
@@ -1287,9 +1321,12 @@ async fn fallback_job_that_leaves_the_group_after_the_call_returned_is_no_longer
     e.cfg.test_hooks.supervisor_unavailable = true;
     let c = JobController::new(e.cfg.clone());
     // The helper is still in the call's group when the call returns, and calls setsid a moment later.
-    let cmd = "perl -e 'use POSIX; select(undef,undef,undef,0.8); POSIX::setsid(); exec @ARGV' -- sleep 7771 \
-        > /dev/null 2>&1 &\necho up";
-    let out = c.run_call(req(&e, "c1", cmd, 20.0)).await.unwrap();
+    let (seconds, started) = EndSleepOnDrop::new(7771);
+    let cmd = format!(
+        "perl -e 'use POSIX; select(undef,undef,undef,0.8); POSIX::setsid(); exec @ARGV' -- sleep {seconds} \
+        > /dev/null 2>&1 &\necho up"
+    );
+    let out = c.run_call(req(&e, "c1", &cmd, 20.0)).await.unwrap();
     assert_eq!(out.tracking, Tracking::ProcessGroup);
     let listed = c.jobs().await;
     assert!(
@@ -1298,7 +1335,7 @@ async fn fallback_job_that_leaves_the_group_after_the_call_returned_is_no_longer
     );
     let alive = || {
         std::process::Command::new("pgrep")
-            .args(["-f", "^sleep 7771$"])
+            .args(["-f", &format!("^{}", started.0)])
             .output()
             .map(|o| !o.stdout.is_empty())
             .unwrap_or(false)
@@ -1311,9 +1348,7 @@ async fn fallback_job_that_leaves_the_group_after_the_call_returned_is_no_longer
     }
     assert!(alive());
     let after = c.jobs().await;
-    let _ = std::process::Command::new("pkill")
-        .args(["-f", "^sleep 7771$"])
-        .status();
+    drop(started);
     assert!(
         after.iter().all(|j| j.state == JobState::Exited),
         "a process that left the group is untracked: {after:?}"
@@ -1382,15 +1417,25 @@ async fn memory_file_launch_leaves_no_file_on_disk() {
     }
     let e = env(false);
     let c = JobController::new(e.cfg.clone());
-    let out = c.run_call(req(&e, "c1", "echo hi", 10.0)).await.unwrap();
+    let hb = e.dir.path().join("hb");
+    let out = c
+        .run_call(req(&e, "c1", &hb_server(&hb), 20.0))
+        .await
+        .unwrap();
     assert_eq!(out.exit_code, Some(0));
-    // When memfd works nothing was written to the cache folder.
-    if !e.dir.path().join("cache").join("ish").exists() {
-        return;
-    }
-    eprintln!(
-        "memfd_create or the /proc/self/fd reopen is blocked here: the cache-dir fallback was used"
+    // The job keeps the supervisor running: the program it was started from is the memory file.
+    let sup = c.persisted()[0].supervisor_pid;
+    let exe = std::fs::read_link(format!("/proc/{sup}/exe")).unwrap();
+    assert!(
+        exe.to_string_lossy()
+            .starts_with("/memfd:ish-job-supervisor"),
+        "the supervisor was started from {exe:?}"
     );
+    assert!(
+        !e.dir.path().join("cache").join("ish").exists(),
+        "a file was written to the cache folder"
+    );
+    c.end_all().await;
 }
 
 // ───────────────────────────── Linux: cgroup v2 ─────────────────────────────
@@ -1458,6 +1503,75 @@ async fn cgroup_holds_bash_and_its_first_commands_children() {
     c.end_all().await;
 }
 
+/// A shell loop that starts `sleep`s nobody waits for, in a call of its own cgroup.
+#[cfg(target_os = "linux")]
+struct ForkingLoop {
+    marker: PathBuf,
+    cgroup: PathBuf,
+    /// What its `sleep`s are given: a number of this run, by which they are found.
+    seconds: String,
+    _sleeps: EndSleepOnDrop,
+    _procs: KillOnDrop,
+}
+
+#[cfg(target_os = "linux")]
+impl ForkingLoop {
+    async fn start(e: &Env, c: &JobController, whole: u32) -> Self {
+        let (marker, named) = (e.dir.path().join("forks"), e.dir.path().join("cgroup"));
+        let (seconds, sleeps) = EndSleepOnDrop::new(whole);
+        let cmd = format!(
+            "cat /proc/self/cgroup > {c}; (while :; do (sleep {seconds} &) ; echo x >> {m}; done) > /dev/null 2>&1 &",
+            c = bash_path(&named),
+            m = bash_path(&marker)
+        );
+        let out = c.run_call(req(e, "c1", &cmd, 20.0)).await.unwrap();
+        let procs = KillOnDrop(call_procs(&out));
+        assert!(out.cgroup);
+        let named = std::fs::read_to_string(named).unwrap();
+        let own = named.lines().find_map(|l| l.strip_prefix("0::")).unwrap();
+        assert!(own.contains("ish-call-"), "{named}");
+        let this = Self {
+            marker,
+            cgroup: Path::new("/sys/fs/cgroup").join(own.trim_start_matches('/')),
+            seconds,
+            _sleeps: sleeps,
+            _procs: procs,
+        };
+        wait_until("the forking loop runs", || !this.sleeps().is_empty()).await;
+        assert!(!this.members().is_empty());
+        this
+    }
+
+    /// The `sleep`s of the loop that run, wherever they are.
+    fn sleeps(&self) -> Vec<u32> {
+        let line = format!("sleep\0{}\0", self.seconds).into_bytes();
+        std::fs::read_dir("/proc")
+            .unwrap()
+            .flatten()
+            .filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok())
+            .filter(|pid| std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| c == line))
+            .collect()
+    }
+
+    /// The processes of the call's cgroup; none when the cgroup is gone.
+    fn members(&self) -> String {
+        match std::fs::read_to_string(self.cgroup.join("cgroup.procs")) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            members => members.unwrap(),
+        }
+    }
+
+    async fn assert_nothing_survives(&self) {
+        assert_eq!(self.members(), "", "the call's cgroup is empty or gone");
+        assert_eq!(
+            self.sleeps(),
+            Vec::<u32>::new(),
+            "no `sleep` of the loop runs"
+        );
+        assert!(stops_growing(&self.marker).await, "the loop has ended");
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]
 async fn cgroup_end_all_with_forking_loop_via_cgroup_kill() {
@@ -1466,16 +1580,9 @@ async fn cgroup_end_all_with_forking_loop_via_cgroup_kill() {
     }
     let e = env(false);
     let c = JobController::new(e.cfg.clone());
-    let marker = e.dir.path().join("forks");
-    let cmd = format!(
-        "(while :; do (sleep 30 &) ; echo x >> {m}; done) > /dev/null 2>&1 &",
-        m = bash_path(&marker)
-    );
-    let out = c.run_call(req(&e, "c1", &cmd, 20.0)).await.unwrap();
-    assert!(out.cgroup);
-    wait_until("the forking loop runs", || size(&marker) > 0).await;
+    let forking = ForkingLoop::start(&e, &c, 431).await;
     c.end_all().await;
-    assert!(stops_growing(&marker).await, "nothing survives");
+    forking.assert_nothing_survives().await;
 }
 
 #[cfg(target_os = "linux")]
@@ -1490,21 +1597,66 @@ async fn cgroup_freeze_path_without_cgroup_kill_leaves_nothing() {
         .supervisor_env
         .push(("ISH_SUPERVISOR_TEST_NO_CGROUP_KILL".into(), "1".into()));
     let c = JobController::new(e.cfg.clone());
-    let marker = e.dir.path().join("forks");
-    let cmd = format!(
-        "(while :; do (sleep 30 &) ; echo x >> {m}; done) > /dev/null 2>&1 &",
-        m = bash_path(&marker)
-    );
-    let out = c.run_call(req(&e, "c1", &cmd, 20.0)).await.unwrap();
-    assert!(out.cgroup);
-    wait_until("the forking loop runs", || size(&marker) > 0).await;
+    let forking = ForkingLoop::start(&e, &c, 432).await;
     let t = Instant::now();
     c.end_all().await;
     assert!(t.elapsed() < Duration::from_secs(8));
-    assert!(
-        stops_growing(&marker).await,
-        "nothing survives the freeze-and-kill path"
-    );
+    forking.assert_nothing_survives().await;
+}
+
+/// A job's process ends and an unrelated one gets its ID before the job is ended: the supervisor, which is
+/// alive, must not signal it, with a pidfd of the old process and without one.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn ending_a_job_spares_the_process_that_has_its_childs_id() {
+    if !have_shell() {
+        return;
+    }
+    for pidfd in ["keep", "drop"] {
+        let mut e = env(false);
+        let told = e.dir.path().join("reused");
+        e.cfg.test_hooks.supervisor_env.push((
+            "ISH_SUPERVISOR_TEST_ID_REUSED".into(),
+            told.to_string_lossy().into_owned(),
+        ));
+        let c = JobController::new(e.cfg.clone());
+        let out = c
+            .run_call(req(&e, "c1", "sleep 404 > /dev/null 2>&1 &", 20.0))
+            .await
+            .unwrap();
+        let [(child, start)] = call_procs(&out)[..] else {
+            panic!("one background process: {:?}", call_procs(&out));
+        };
+        // Start times count in ticks: the other one has to start in a later one, as a reused ID does.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let mut other = spawn_sleeper(405);
+        assert_ne!(ish_caps::jobs::procid::start_time(other.id()), Some(start));
+        std::fs::write(&told, format!("{} {pidfd}", other.id())).unwrap();
+        let job = out.jobs[0].id.clone();
+        c.end_job(&job).await.unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&told).unwrap(),
+            format!("switched {pidfd}\n"),
+            "the hook did not switch the job's ID"
+        );
+        assert!(
+            process_gone(child, start),
+            "the hook ended the job's process"
+        );
+        assert!(
+            child_alive(&mut other),
+            "{pidfd}: the unrelated process was signalled"
+        );
+        // (a stop, the first signal of an end, leaves it alive)
+        let ps = std::process::Command::new("ps")
+            .args(["-o", "stat=", "-p", &other.id().to_string()])
+            .output()
+            .unwrap();
+        let state = String::from_utf8_lossy(&ps.stdout);
+        assert!(!state.starts_with('T'), "{pidfd}: it was stopped: {state}");
+        stop_sleeper(other);
+        c.close_session().await;
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -2014,6 +2166,15 @@ async fn a_late_wait_still_gets_the_done_reply() {
         .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap();
+    // The call has run once its output is there; the pause after it makes the WAIT a late one.
+    let begun = Instant::now();
+    while std::fs::read_to_string(&out).map_or(true, |said| said.trim() != "hi") {
+        assert!(
+            begun.elapsed() < Duration::from_secs(60),
+            "the call never ran"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     tokio::time::sleep(Duration::from_secs(1)).await;
     let reply = ask(&endpoint, "WAIT");
     let _ = child.kill();
@@ -2021,6 +2182,50 @@ async fn a_late_wait_still_gets_the_done_reply() {
     let reply = reply.expect("the supervisor is still there to answer a late WAIT");
     assert!(reply.starts_with("DONE "), "{reply}");
     assert_eq!(std::fs::read_to_string(&out).unwrap().trim(), "hi");
+}
+
+/// A background log that may hold nothing would be rotated without end: the setting is refused, with or without a
+/// supervisor, and so is `--rotate-bytes 0`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_background_log_of_no_bytes_is_refused() {
+    if !have_shell() {
+        return;
+    }
+    for unsupervised in [false, true] {
+        let mut e = env(false);
+        e.cfg.rotate_bytes = 0;
+        e.cfg.test_hooks.supervisor_unavailable = unsupervised;
+        let c = JobController::new(e.cfg.clone());
+        let refused = c
+            .run_call(req(&e, "c1", "echo hi", 30.0))
+            .await
+            .expect_err("rotate_bytes 0 was accepted");
+        assert!(refused.to_string().contains("rotate_bytes"), "{refused}");
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let exe = embedded::cache_file(Some(&dir.path().join("cache"))).unwrap();
+    #[cfg(unix)]
+    let endpoint = short_runtime_dir()
+        .join(format!("zero-{}", std::process::id()))
+        .to_string_lossy()
+        .into_owned();
+    #[cfg(windows)]
+    let endpoint = format!(r"\\.\pipe\ish-zero-rotate-{}", std::process::id());
+    let ran = std::process::Command::new(&exe)
+        .args(["--id", "zero", "--socket", &endpoint, "--out"])
+        .arg(dir.path().join("zero.out"))
+        .arg("--bglog")
+        .arg(dir.path().join("zero.bg"))
+        .args(["--rotate-bytes", "0", "--"])
+        .arg(shell())
+        .args(["-c", "true"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&ran.stderr);
+    assert_eq!(ran.status.code(), Some(2), "{said}");
+    assert!(said.contains("--rotate-bytes"), "{said}");
 }
 
 /// `end_job` succeeds only when the job's processes have ended. Processes that survive (here ending is refused,
@@ -2572,6 +2777,65 @@ async fn a_job_that_was_ended_has_the_code_of_the_kill() {
     }
 }
 
+/// A call with a cgroup is ended in one step and looked at afterwards: a job whose first process had exited
+/// with 0 by then still has the code of the kill, in its event and where jobs are listed. The order is the
+/// same here with and without a cgroup.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_ended_in_one_step_with_its_call_has_the_code_of_the_kill() {
+    if !have_shell() {
+        return;
+    }
+    for first_exits in [false, true] {
+        let what = format!("first {first_exits}");
+        let mut e = env(false);
+        for name in ["NO_CGROUP", "TEST_END_AT_ONCE"] {
+            let switch = (format!("ISH_SUPERVISOR_{name}"), "1".into());
+            e.cfg.test_hooks.supervisor_env.push(switch);
+        }
+        let c = JobController::new(e.cfg.clone());
+        let log = events(&c);
+        let command = if first_exits {
+            "(sleep 300 & sleep 1; exit 0) > /dev/null 2>&1 & sleep 0.3"
+        } else {
+            "sleep 300 > /dev/null 2>&1 & sleep 0.3"
+        };
+        let out = c.run_call(req(&e, "c1", command, 20.0)).await.unwrap();
+        let _cleanup = KillOnDrop(call_procs(&out));
+        assert_eq!(out.jobs.len(), 1, "{what}: {:?}", out.jobs);
+        let id = out.jobs[0].id.clone();
+        if first_exits {
+            let first = out.jobs[0].pid;
+            wait_until("the first process exits", || {
+                ish_caps::jobs::procid::info(first).is_none_or(|p| p.zombie)
+            })
+            .await;
+        }
+        let listed = c.end_all().await;
+        let listed = listed.iter().find(|j| j.id == id).unwrap();
+        assert_eq!(
+            (listed.state, listed.exit_code, listed.signal),
+            (JobState::Exited, Some(KILLED), Some(9)),
+            "{what}"
+        );
+        let told: Vec<_> = log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|e| match e {
+                JobEvent::Ended {
+                    job_id,
+                    exit_code,
+                    signal,
+                    ..
+                } if *job_id == id => Some((*exit_code, *signal)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(told, [(Some(KILLED), Some(9))], "{what}");
+    }
+}
+
 /// Ending one job waits for that job's processes only, not for the call's other jobs that keep running.
 #[tokio::test(flavor = "multi_thread")]
 async fn ending_one_job_does_not_wait_for_the_calls_other_jobs() {
@@ -2582,16 +2846,24 @@ async fn ending_one_job_does_not_wait_for_the_calls_other_jobs() {
     let c = JobController::new(e.cfg.clone());
     let s = "sleep 300 > /dev/null 2>&1 &";
     let out = c
-        .run_call(req(&e, "c1", &format!("{s} {s}"), 20.0))
+        .run_call(req(&e, "c1", &[s; 5].join(" "), 20.0))
         .await
         .unwrap();
     let _cleanup = KillOnDrop(call_procs(&out));
-    assert_eq!(out.jobs.len(), 2, "{:?}", out.jobs);
-    let began = Instant::now();
-    let ended = c.end_job(&out.jobs[0].id).await.unwrap();
-    let took = began.elapsed();
-    assert_eq!(ended.state, JobState::Exited, "{ended:?}");
-    assert!(took < Duration::from_millis(900), "the end took {took:?}");
+    assert_eq!(out.jobs.len(), 5, "{:?}", out.jobs);
+    // Each of these ends leaves jobs running: waiting for them too would cost every one of them the supervisor's
+    // whole look (1 s). A slow machine may delay some, so the fastest is judged.
+    let mut fastest = Duration::MAX;
+    for job in &out.jobs[..4] {
+        let began = Instant::now();
+        let ended = c.end_job(&job.id).await.unwrap();
+        fastest = fastest.min(began.elapsed());
+        assert_eq!(ended.state, JobState::Exited, "{ended:?}");
+    }
+    assert!(
+        fastest < Duration::from_millis(900),
+        "the fastest end took {fastest:?}"
+    );
     c.end_all().await;
 }
 
@@ -2666,11 +2938,24 @@ fn a_listing_whose_reply_was_never_written_is_given_again() {
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_process_whose_main_thread_exited_while_others_run_is_a_job_and_is_ended() {
+    main_thread_exited_job_is_ended(false).await;
+}
+
+/// The same with no supervisor: ish looks at the process itself.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_supervisor_a_process_whose_main_thread_exited_is_a_job_and_is_ended() {
+    main_thread_exited_job_is_ended(true).await;
+}
+
+#[cfg(target_os = "linux")]
+async fn main_thread_exited_job_is_ended(fallback: bool) {
     if !have_shell() || !have_python() {
         eprintln!("skipped: needs bash and python3");
         return;
     }
-    let e = env(false);
+    let mut e = env(false);
+    e.cfg.test_hooks.supervisor_unavailable = fallback;
     let c = JobController::new(e.cfg.clone());
     let script = "import threading, time, ctypes; threading.Thread(target=time.sleep, args=(300,)).start(); \
                   time.sleep(0.2); ctypes.CDLL(None).pthread_exit(None)";
@@ -4257,6 +4542,40 @@ async fn output_taken_late_after_the_shell_ended_is_whole() {
         "{:?}",
         outcome.warnings
     );
+}
+
+/// A call that is ended from outside keeps what its command printed before: the pipe is emptied into the call's
+/// output before the call is said to be over (forced by the test switch that leaves the output in the pipe while the
+/// shell runs).
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn output_of_a_call_that_is_ended_while_it_runs_is_whole() {
+    if !have_shell() {
+        return;
+    }
+    let mut e = env(false);
+    e.cfg
+        .test_hooks
+        .supervisor_env
+        .push(("ISH_SUPERVISOR_TEST_DRAIN_STALL_MS".into(), "1".into()));
+    let c = JobController::new(e.cfg.clone());
+    let printed = e.dir.path().join("printed");
+    let command = format!("echo first words; : >'{}'; sleep 60", printed.display());
+    let call = tokio::spawn({
+        let (c, request) = (c.clone(), req(&e, "c1", &command, 50.0));
+        async move { c.run_call(request).await }
+    });
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while !printed.exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the command printed");
+    c.end_calls(None).await;
+    let outcome = call.await.unwrap().unwrap();
+    let stored = std::fs::read_to_string(&outcome.output_path).unwrap();
+    assert_eq!(stored.trim(), "first words", "{:?}", outcome.warnings);
 }
 
 fn output_incomplete(warnings: &[(String, String)]) -> bool {

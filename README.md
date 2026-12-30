@@ -133,6 +133,7 @@ Tools are plain functions: `Tool("get_weather", "Current weather for a city.", "
 ## Core capabilities
 
 - **Agents and tools:** shared run loop, model providers, host callbacks, cancellation, lifecycle hooks, subagents, typed output, evaluation, and streaming.
+- **Sessions:** `Agent.start_session()` keeps a conversation with permissions, modes, background jobs, undo and an event log; `Agent.serve_acp()` and `Agent.serve_http()` serve sessions to editors and HTTP clients. See [Sessions while a turn runs](https://github.com/ish-harness/ish-harness/blob/main/docs/session-turns.md).
 - **Virtual Data Plane and Blackboard:** persistent or in-memory context, documents, bounded retrieval, blob/object handles, scratchpads, and shared agent tools.
 - **Sandboxed filesystem and permissions:** rooted filesystem tools, deterministic `eval_code` via `sandbox.eval_expression`, process/WASI execution, and Rust-owned permission checks.
 - **Durable workflows and approvals:** replayable steps, SQLite-backed snapshots, approval/resume, execution claims, checkpoints, and reconciliation APIs. Deterministic pipelines use the separate, unified `Workflow` primitive; model-driven agents are not forced into a fixed workflow.
@@ -201,7 +202,7 @@ There is no interactive approval mode. Use `readonly`, or call the SDK directly 
 - Shell children receive only a small environment allowlist rather than inheriting application variables.
 - This reduces ambient credential exposure but is not a complete secret boundary: the host shell can still inspect host files and other host resources.
 
-This is a focused single-task runner, not an interactive coding application or a general-purpose replacement for the SDK.
+This is a focused single-task runner, not an interactive coding application or a general-purpose replacement for the SDK. For a coding agent, interactive or headless, use [`ish code`](https://github.com/ish-harness/ish-harness/tree/main/crates/ish-code) from the same binary.
 
 ## Control Plane (`ish-server`)
 

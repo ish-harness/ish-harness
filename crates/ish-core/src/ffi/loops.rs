@@ -20,6 +20,40 @@ thread_local! {
     /// The event loop whose thread waits for what this thread does (0: none): the loop the thread runs
     /// itself, or, on the thread of a spawned call, the loop of the host thread that blocks on the call.
     static LOOP: Cell<u64> = const { Cell::new(0) };
+    /// The thread runs a spawned call whose host thread waits for its result.
+    static BLOCKING_CALL: Cell<bool> = const { Cell::new(false) };
+    /// The loop that is blocked until the requests this thread makes are answered (0: none).
+    static HELD: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Requests of this thread hold `event_loop`, until this is dropped.
+pub(super) struct Holding(u64);
+
+/// What this thread asks the host from here on is waited for by the thread of `event_loop` (0:
+/// none): such a request served on that loop is refused.
+pub(super) fn holding(event_loop: u64) -> Holding {
+    Holding(HELD.replace(event_loop))
+}
+
+impl Drop for Holding {
+    fn drop(&mut self) {
+        HELD.set(self.0);
+    }
+}
+
+/// The loop the requests of this thread hold (0: none).
+pub(super) fn held() -> u64 {
+    HELD.get()
+}
+
+/// The calling thread runs a spawned call that the host's thread waits for.
+pub(super) fn set_blocking_call() {
+    BLOCKING_CALL.with(|blocking| blocking.set(true));
+}
+
+/// Whether the host thread waits for this spawned call and runs an event loop, which is blocked with it.
+pub(super) fn blocks_its_loop() -> bool {
+    BLOCKING_CALL.with(Cell::get) && current() != 0
 }
 
 /// The loop that is blocked while the calling thread waits (0: none).
@@ -39,6 +73,8 @@ pub(super) struct Asked {
     /// Rust waits for the answer also after the request was cancelled.
     pub(super) awaited: bool,
     pub(super) token: Option<CancellationToken>,
+    /// The loop whose thread waits for this very request (0: none, see [`holding`]).
+    pub(super) holds: u64,
 }
 
 /// What a waiting operation waits for.
@@ -175,10 +211,11 @@ pub(super) fn place(id: u64, event_loop: u64) -> i32 {
         if event_loop == 0 {
             return COMPLETION_OK;
         }
-        let blocked = table
-            .waits
-            .values()
-            .any(|waiting| waiting.blocks(event_loop, &asked));
+        let blocked = asked.holds == event_loop
+            || table
+                .waits
+                .values()
+                .any(|waiting| waiting.blocks(event_loop, &asked));
         if !blocked {
             table.placed.insert(id, (event_loop, asked));
             return COMPLETION_OK;

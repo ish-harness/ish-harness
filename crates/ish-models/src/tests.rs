@@ -523,3 +523,22 @@ mod user_messages_in_a_row {
         }
     }
 }
+
+#[tokio::test]
+async fn a_decision_argument_of_a_wrong_type_names_no_default_model() {
+    for args in [
+        serde_json::json!(5),
+        serde_json::json!({"model": 123, "text": "t", "questions": []}),
+        serde_json::json!({"provider": 5, "text": "t", "questions": []}),
+        serde_json::json!({"base_url": 5, "text": "t", "questions": []}),
+        serde_json::json!({"api_key": 5, "text": "t", "questions": []}),
+    ] {
+        let error = crate::decisions::decide_from_args_async(&args)
+            .await
+            .expect_err("wrong arguments were taken");
+        assert!(
+            error.ends_with("must be a string") || error.ends_with("an object of arguments"),
+            "{args}: {error}"
+        );
+    }
+}

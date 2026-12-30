@@ -768,6 +768,22 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_store_opened_by_its_uri_is_the_file_it_names() {
+        let work = work();
+        let uri = format!("file:{}?mode=rwc", work.file().display());
+        let store = Arc::new(SessionStore::open(Path::new(&uri)).unwrap());
+        assert_eq!(store.path(), Some(work.file().as_path()));
+        let copies = work.path("data/ish/sessions.db.copies");
+        assert_eq!(store.copies(), Some(copies));
+        let folders = FolderStore::new(store, "ish".into());
+        assert!(!folders.lies_in(&work.folder("project")).unwrap());
+        assert!(folders.lies_in(&work.folder("data")).unwrap());
+        let memory = SessionStore::open(Path::new("file::memory:")).unwrap();
+        assert_eq!(memory.path(), None);
+    }
+
     #[test]
     fn a_rule_about_an_applications_function_is_found_by_its_application_only() {
         let work = work();

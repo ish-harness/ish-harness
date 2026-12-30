@@ -9,11 +9,11 @@ use ish_caps::coding_tools::ToolSelection;
 use ish_context::{ContextStore, SkillCatalog};
 use ish_data_plane::tool_backend::{ToolCallContext, ToolCallError, ToolOutput};
 use ish_engine::presets::{
-    assemble_prompt, read_only_toggle_warnings, read_workspace_instructions, tool_groups, Preset,
+    assemble_prompt, read_folder_instructions, read_only_toggle_warnings, tool_groups, Preset,
     ToolToggles,
 };
 use ish_engine::session::features::{
-    planner_tool, workspace_children, workspace_skills, MAX_ACTIVE_SKILLS,
+    load_folders_skills, planner_tool, workspace_children, MAX_ACTIVE_SKILLS,
 };
 use ish_engine::{Agent, AgentBuilder, ModelBackend, PlanState, RunnerConfig, ToolBackend};
 use ish_storage::{OverflowPolicy, SqliteWalLogger, WalMode};
@@ -49,6 +49,8 @@ pub struct CodingAgentOptions {
     /// Folders and files of ish's own besides the usual ones (`--config-dir`, `--log-dir`, the files of `--db`): closed
     /// to commands and file tools.
     pub own_folders: Vec<PathBuf>,
+    /// The session's folders besides the workspace: their skills and instructions are read too.
+    pub added_folders: Vec<PathBuf>,
     /// Model accepts images (`--images`, the model table). `None`: unknown, so off.
     pub images: Option<bool>,
     pub extra_instructions: Option<String>,
@@ -142,6 +144,9 @@ impl CodingAgent {
         match &self.container {
             Some(container) => container.close().await,
             None => {
+                // A cancelled run's command is asked to stop from a thread of its own, which the end of the process
+                // would not wait for.
+                self.jobs.cancel_calls(None).await;
                 self.remove_temp_dir();
                 Vec::new()
             }
@@ -221,6 +226,7 @@ impl Default for CodingAgentOptions {
             container: None,
             confined_by_session: false,
             own_folders: Vec::new(),
+            added_folders: Vec::new(),
             images: None,
             extra_instructions: None,
             database: None,
@@ -242,10 +248,14 @@ pub fn permission_mode(text: &str) -> Result<&'static str, String> {
         "auto" => Ok("auto"),
         "ask" => Ok("ask"),
         "readonly" => Ok("readonly"),
-        _ => Err(format!(
-            "Unsupported permission mode '{text}'. Choose from: 'auto', 'ask', 'readonly'."
-        )),
+        _ => Err(unsupported_mode(text, false)),
     }
+}
+
+/// The refusal of a mode that is none, naming those there are: a session's also start in `plan`.
+pub(crate) fn unsupported_mode(text: &str, session: bool) -> String {
+    let plan = if session { ", 'plan'" } else { "" };
+    format!("Unsupported permission mode '{text}'. Choose from: 'auto', 'ask', 'readonly'{plan}.")
 }
 
 /// What changes how commands are confined, for the texts that name it.
@@ -255,7 +265,9 @@ pub(crate) const SANDBOX_SETTING: &str = "`--sandbox` or `ISH_SANDBOX` (workspac
 pub(crate) fn first_context(workspace: &str, mode: &str) -> ContextStore {
     let context = ContextStore::new();
     let set = |key: &str, value: &str, description: &str| {
-        context.set(key, json!(value), "coding_agent", description, None);
+        context
+            .set(key, json!(value), "coding_agent", description, None)
+            .expect("a path and a permission mode are far under the store's ceiling");
     };
     set("workspace", workspace, "Coding workspace");
     set("mode", mode, "Coding permission mode");
@@ -340,7 +352,7 @@ pub fn create_coding_agent(
         settings["context_max_output_tokens"] = json!(limit);
     }
     let mut config = RunnerConfig::from_json(&settings.to_string());
-    if let Some(error) = config.guardrail_config_error.clone() {
+    if let Some(error) = config.request_config_error.clone() {
         return Err(format!("ModelConfigurationError: {error}"));
     }
     // Read-only mode mounts none of the tool groups, as for every SDK; the run's warnings name them.
@@ -413,16 +425,17 @@ pub fn create_coding_agent(
         }
     }
     let catalog = if mounted("skills") {
-        workspace_skills(&workspace)
+        let folders = std::iter::once(&workspace).chain(&options.added_folders);
+        let (catalog, left_out) = load_folders_skills(&folders.cloned().collect::<Vec<_>>());
+        config.startup_warnings.extend(left_out);
+        catalog
     } else {
         SkillCatalog::new()
     };
-    let workspace_files = read_workspace_instructions(&workspace);
-    let mut instructions = assemble_prompt(
-        PRESET,
-        options.extra_instructions.as_deref(),
-        &workspace_files,
-    );
+    let found = read_folder_instructions(&workspace, &options.added_folders);
+    config.startup_warnings.extend(found.warnings);
+    let mut instructions =
+        assemble_prompt(PRESET, options.extra_instructions.as_deref(), &found.texts);
     if let Some(container) = &container {
         ish_engine::workplace::tell(container, &mut instructions);
     }
@@ -1506,6 +1519,7 @@ mod preview_tests {
         let expanded = expand_mentions(&workspace, "Read @notes.txt and @../ish-code-outside.txt");
         assert!(expanded.contains("local note"));
         assert!(expanded.contains("@../ish-code-outside.txt"));
+        assert!(!expanded.contains("outside note"), "{expanded}");
         std::fs::remove_dir_all(base).unwrap();
     }
 

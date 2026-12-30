@@ -22,7 +22,7 @@ VARIABLES = [name for names in signer.VARIABLES.values() for name in names]
 
 
 def run(*args, **variables):
-    env = {name: value for name, value in os.environ.items() if name not in VARIABLES and name != "GITHUB_OUTPUT"}
+    env = {name: value for name, value in os.environ.items() if name not in VARIABLES and name not in ("GITHUB_OUTPUT", "REQUIRE_SIGNED_RELEASE")}
     env.update(variables)
     return subprocess.run([sys.executable, str(SIGN), *map(str, args)], capture_output=True, text=True, env=env)
 
@@ -45,6 +45,22 @@ class SignTest(Base):
                 self.assertIn("signed=false\nnotarized=false\n", done.stdout)
                 self.assertIn(words, done.stdout)
                 self.assertEqual(binary.read_bytes(), b"as built")
+
+    def test_a_required_signature_refuses_to_leave_a_binary_unsigned(self):
+        binary = self.root / "ish"
+        binary.write_bytes(b"as built")
+        for target in ("aarch64-apple-darwin", "x86_64-pc-windows-msvc"):
+            with self.subTest(target):
+                done = run("sign", "--binary", binary, "--target", target, REQUIRE_SIGNED_RELEASE="true")
+                self.assertNotEqual(done.returncode, 0)
+                self.assertIn("nothing is released unsigned", done.stderr)
+                self.assertNotIn("signed=false", done.stdout)
+                for off in ("", "false"):
+                    self.assertEqual(run("sign", "--binary", binary, "--target", target, REQUIRE_SIGNED_RELEASE=off).returncode, 0)
+                # A value that means neither must not be read as "not required".
+                done = run("sign", "--binary", binary, "--target", target, REQUIRE_SIGNED_RELEASE="yes")
+                self.assertNotEqual(done.returncode, 0)
+                self.assertIn("set it to true or false", done.stderr)
 
     def test_a_half_configured_certificate_stops(self):
         for target, name in [("aarch64-apple-darwin", "MACOS_CERTIFICATE_P12_BASE64"),

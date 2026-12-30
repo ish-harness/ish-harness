@@ -173,7 +173,7 @@ async fn backward_pages_together_are_the_log_while_it_grows() {
     let (host, _) = host_with(TestFactory::new(model, vec![look]));
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     session.prompt(text("a")).await.unwrap().finish().await;
-    session.emit("compaction", json!({"summary": "so far"}));
+    session.emit_made_up("compaction", json!({"summary": "so far"}));
     session.prompt(text("b")).await.unwrap().finish().await;
     let forward = host.stored_events(session.id(), 0).unwrap();
     assert!(forward.iter().any(|e| e.kind == "compaction"));
@@ -186,7 +186,7 @@ async fn backward_pages_together_are_the_log_while_it_grows() {
                 limit: Some(limit as u64),
             };
             let page = host.history(session.id(), ask).unwrap();
-            session.emit("plan", json!({"entries": []}));
+            session.emit_made_up("plan", json!({"entries": []}));
             before = page.first_sequence.filter(|_| page.has_more);
             backward.splice(0..0, page.events);
         }

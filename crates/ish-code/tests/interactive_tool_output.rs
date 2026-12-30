@@ -2,6 +2,9 @@
 //! so the paths its saved tool results name still exist after ish exits, and a later session with
 //! the same database can read them.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use async_trait::async_trait;
 use ish_code::cli::{parse_options_from, run_with_model};
 use ish_data_plane::types::{ChatMessage, ModelResponse, ToolCall};

@@ -15,7 +15,7 @@ out="$3"
 mkdir -p "$out/logs" "$out/workspace" "$out/config"
 STUB_KEY=stub-key
 export STUB_KEY
-echo "Run echo hi, then report." | "$ish" code run --task-file - --workspace "$out/workspace" --model stub-model \
+echo "Run the command, then report." | "$ish" code run --task-file - --workspace "$out/workspace" --model stub-model \
   --base-url "$base_url" --api-key-env STUB_KEY --provider-api chat-completions --output-format json \
   --config-dir "$out/config" --log-dir "$out/logs" --trajectory "$out/logs/trajectory.json" --mode auto \
   > "$out/stdout.json" 2> "$out/stderr.txt"

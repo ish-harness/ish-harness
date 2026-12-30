@@ -59,12 +59,16 @@ fn database_target(path: &Path) -> io::Result<Option<(PathBuf, Access)>> {
 /// `path` with a leading `~` replaced by `home`; an error when there is no home folder to replace it with.
 pub fn expand_home(path: &Path, home: Option<PathBuf>) -> Result<PathBuf, String> {
     match path.strip_prefix("~") {
-        Ok(relative) => home.map(|home| home.join(relative)).ok_or_else(|| {
-            format!(
-                "cannot expand '~' in the path '{}': home directory unavailable",
-                path.display()
-            )
-        }),
+        // `HOME=""` names no home folder: `~` would be the current one.
+        Ok(relative) => home
+            .filter(|home| !home.as_os_str().is_empty())
+            .map(|home| home.join(relative))
+            .ok_or_else(|| {
+                format!(
+                    "cannot expand '~' in the path '{}': home directory unavailable",
+                    path.display()
+                )
+            }),
         Err(_) => Ok(path.to_path_buf()),
     }
 }

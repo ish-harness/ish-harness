@@ -188,7 +188,7 @@ async fn main() -> Result<(), Error> {
     workflow.approve(paused.snapshot_id.as_deref().expect("a paused run has a snapshot_id"))?;
     persistence.save_snapshot("snapshot-1", json!({"snapshot_id": "snapshot-1", "status": "pending_approval",
         "pending_actions": [{"id": "call-1", "name": "delete_files", "arguments": {"path": "/tmp/demo"}}]}))?;
-    render(ApprovalSession::new(&persistence, "snapshot-1", ApprovalSessionOptions::new())?.inspect()?.blocked);
+    render(ApprovalSession::new(&persistence, "snapshot-1", true, ApprovalSessionOptions::new())?.inspect()?.blocked);
     SideEffect::new(&persistence).execute("intent-1", "step-1", "send_email",
         SideEffectCapabilityTier::STABLE_IDEMPOTENCY, |_: Args, _: Cancellation| Ok(json!({"sent": true})))?;
     let fleet = Fleet::new([Subagent::new("researcher", "Researches a topic.", research)], FleetOptions::new())?;
@@ -220,9 +220,9 @@ async fn main() -> Result<(), Error> {
     });
     render(HttpServer::new([&serve], HttpServerOptionsInit::new())?.start()?);
     render(ControlPlaneServer::new(ControlPlaneServerOptions::new().port(8787))?.status()?);
-    render(Evaluation::evaluate_case(json!({"input": "2+2", "expected_output_contains": "4"}), "4")?);
+    render(Evaluation::evaluate_case(json!({"input": "2+2", "expected_output_contains": "4"}), json!({"content": "4"}))?);
     let run: EvalRun = Evaluation::prepare_run([EvalCase::new().input("2+2").expected_output_contains("4")])?;
-    run.record_case("4")?;
+    run.record_case(json!({"content": "4"}))?;
     render(run.finish()?);
     let question = DecisionQuestion::new().r#type("choice").name("intent").instructions("Pick the intent.").choices(["refund", "question"]);
     render(Decisions::decide("I want a refund.", [question])?);
@@ -234,7 +234,9 @@ async fn main() -> Result<(), Error> {
         .requires_approval(true);
     let outcome = Agent::new().model("openai:gpt-4o").tools([&delete_files]).run("Delete the files in /tmp/demo.");
     if let Err(Error::ApprovalRequired(error)) = outcome {
-        render(format!("needs approval: {}", error.details.reason));
+        if let Some(details) = &error.details {
+            render(format!("needs approval: {}", details.reason));
+        }
     }
     cancellation.cancel();
     Ok(())

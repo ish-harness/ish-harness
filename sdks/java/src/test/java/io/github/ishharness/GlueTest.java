@@ -305,7 +305,7 @@ class GlueTest {
     Fleet fleet = new Fleet(List.of(worker), new FleetOptions());
     fleet.launch("worker", "p");
     watched.add(new WeakReference<>(fleet));
-    return fleet.handleId();
+    return io.github.ishharness.internal.Handled.id(fleet);
   }
 
   @Test
@@ -515,11 +515,11 @@ class GlueTest {
           throw new IllegalArgumentException("cannot decode " + text);
         }
         return text;
-      });
+      }, outcome -> {});
       List<String> seen = new ArrayList<>();
       for (int pull = 0; !seen.contains("c"); pull++) {
         try {
-          seen.add(pull % 2 == 0 ? pulls.next(null) : pulls.nextAsync(null).join());
+          seen.add(pull % 2 == 0 ? pulls.next(null, false) : pulls.nextAsync(null, false).join());
         } catch (IllegalArgumentException | java.util.concurrent.CompletionException error) {
           seen.add(error instanceof IllegalArgumentException ? error.getMessage() : error.getCause().getMessage());
         }
@@ -543,15 +543,18 @@ class GlueTest {
     java.lang.invoke.MethodHandle recorder = java.lang.invoke.MethodHandles.lookup()
         .findStatic(GlueTest.class, "recordLayers", java.lang.invoke.MethodType.methodType(void.class, pointer, pointer));
     Agent agent = sessionAgent();
-    Field call = Native.class.getDeclaredField("call");
-    call.setAccessible(true);
-    java.lang.invoke.MethodHandle original = (java.lang.invoke.MethodHandle) call.get(Ish.library());
-    call.set(Ish.library(), java.lang.invoke.MethodHandles.foldArguments(original, recorder));
+    Field handles = Native.class.getDeclaredField("handles");
+    handles.setAccessible(true);
+    @SuppressWarnings("unchecked")
+    var original = (java.util.Map<String, java.lang.invoke.MethodHandle>) handles.get(Ish.library());
+    var recording = new java.util.HashMap<>(original);
+    recording.computeIfPresent("ish_ffi_call", (symbol, call) -> java.lang.invoke.MethodHandles.foldArguments(call, recorder));
+    handles.set(Ish.library(), recording);
     LAYER_REQUESTS.clear();
     try (AgentSession session = agent.startSession(); AgentSession loaded = agent.loadSession(session.id())) {
       assertEquals(session.id(), loaded.id());
     } finally {
-      call.set(Ish.library(), original);
+      handles.set(Ish.library(), original);
     }
     assertEquals(2, LAYER_REQUESTS.size());
     for (String request : LAYER_REQUESTS) {
@@ -559,5 +562,50 @@ class GlueTest {
       assertEquals(1, layers.size(), request);
       assertEquals("alone", layers.get(0).get("session_id").textValue());
     }
+  }
+  @Test
+  void typedErrorDetailsFollowTheCatalogue() {
+    for (boolean present : new boolean[] {true, false}) {
+      String details = present ? "{\"reason\":\"r\",\"total_tokens\":7,\"total_cost_usd\":0.5,\"kind\":4}" : "{\"kind\":\"x\"}";
+      var raised = assertThrows(io.github.ishharness.errors.BudgetExceededError.class,
+          () -> Wire.readEnvelope("{\"ok\":false,\"error\":\"x\",\"code\":\"budget_exceeded\",\"details\":" + details + "}"));
+      var typed = raised.getDetails();
+      if (present) {
+        assertEquals("r", typed.getReason());
+        assertEquals(7L, typed.getTotalTokens());
+        assertEquals(0.5, typed.getTotalCostUsd());
+        assertEquals(null, typed.getKind());
+      } else {
+        assertEquals(null, typed); // a required member is missing
+      }
+    }
+  }
+  @Test
+  void theRecordOfAnErrorTheCallerMadeIsItsDetailsAsGiven() {
+    var details = new io.github.ishharness.errors.BudgetExceededDetails().withKind("x"); // no required member
+    var made = new io.github.ishharness.errors.BudgetExceededError("spent", details);
+    org.junit.jupiter.api.Assertions.assertSame(details, made.getDetails());
+    details.withReason("changed after");
+    assertEquals("changed after", made.getRawDetails().get("reason").textValue());
+    assertEquals("x", made.getRawDetails().get("kind").textValue());
+  }
+  @Test
+  void aTypedErrorRaisedInAToolArrivesWithItsCodeMessageAndDetails() {
+    Tool tool = new Tool("echo", "Echo", "", (arguments, cancel) -> {
+      throw new io.github.ishharness.errors.BudgetExceededError("spent", new io.github.ishharness.errors.BudgetExceededDetails().withKind("x"));
+    });
+    Agent agent = new Agent().withTools(java.util.List.of(tool)).withToolErrors("raise").withModelHandler((request, sink) ->
+        new ModelResponse().withToolCalls(java.util.List.of(new ToolCall().withId("call_1").withName("echo")
+            .withArguments(new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode()))));
+    var arrived = assertThrows(io.github.ishharness.errors.BudgetExceededError.class, () -> agent.run("x"));
+    assertEquals("budget_exceeded", arrived.getCode());
+    assertEquals("spent", arrived.getMessage());
+    assertEquals("x", arrived.getRawDetails().get("kind").textValue());
+    assertEquals(null, arrived.getDetails());
+  }
+  @Test
+  void nulInNativeArgumentUsesCatalogueError() {
+    var error = assertThrows(IshError.class, () -> io.github.ishharness.internal.Kernel.load().call("bad\0name", "{}"));
+    assertEquals("nul_byte", error.getCode());
   }
 }

@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import ssl
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -21,6 +22,7 @@ class HttpsStubTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.ca, certificate, key = smoke.make_certificates(Path(self.tmp.name))
+        self.certificate = certificate
         self.server = smoke.start_https_server(certificate, key)
         self.port = self.server.server_address[1]
 
@@ -56,6 +58,10 @@ class HttpsStubTest(unittest.TestCase):
         ca = context.get_ca_certs()
         self.assertEqual(len(ca), 1)
         self.assertEqual(dict(x[0] for x in ca[0]["subject"])["commonName"], "ish TLS smoke throwaway CA")
+        leaf = subprocess.run(["openssl", "x509", "-in", str(self.certificate), "-noout", "-text"],
+                              capture_output=True, text=True, check=True).stdout
+        self.assertIn("CA:FALSE", leaf)
+        self.assertNotIn("CA:TRUE", leaf)
 
 
 class FailureTextTest(unittest.TestCase):

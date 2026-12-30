@@ -1,6 +1,8 @@
 //! The agent loop end to end against the scripted stub server: a real
-//! provider model, real SSE bytes, real requests recorded (plan A.2, A.4, A.5,
-//! A.8, B.6).
+//! provider model, real SSE bytes, real requests recorded.
+
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
 
 #[path = "../../ish-models/tests/common/mod.rs"]
 mod common;
@@ -432,6 +434,101 @@ async fn a_reasoning_only_reply_is_kept_without_an_empty_text_and_asked_again() 
     }
 }
 
+/// Plan A.1: the reasoning of an answer the run asks more about goes back with it, after the
+/// finish gate as after a missing artifact.
+#[tokio::test]
+async fn an_answer_that_is_followed_up_keeps_its_reasoning() {
+    let folder = tempfile::tempdir().unwrap();
+    let missing = folder
+        .path()
+        .join("report.md")
+        .to_string_lossy()
+        .into_owned();
+    let gated = RunnerConfig {
+        finish_gate: true,
+        ..RunnerConfig::default()
+    };
+    for (config, barrier) in [
+        (gated, ArtifactBarrierConfig::default()),
+        (
+            RunnerConfig::default(),
+            ArtifactBarrierConfig::new(vec![missing], 1),
+        ),
+    ] {
+        let answer = |reasoning: &str| {
+            chat_chunks(
+                vec![
+                    json!({"reasoning_content": reasoning}),
+                    json!({"content": "done"}),
+                ],
+                "stop",
+                Some(json!({"prompt_tokens": 10, "completion_tokens": 3})),
+            )
+        };
+        let server = StubServer::start(vec![answer("first thought"), answer("second")]).await;
+        let provider = with_clock(
+            model("openai_chat", "gpt-4o", &server),
+            &FakeClock::new(0.0),
+        );
+        let runner = CoreRunner::with_config(Arc::new(provider), Vec::new(), 20, barrier, config);
+        let result = runner.run("t".into(), None, "go".into()).await.unwrap();
+        assert!(
+            body(&server, 1).contains("first thought"),
+            "{}",
+            body(&server, 1)
+        );
+        assert!(result.history[1]
+            .content
+            .iter()
+            .any(|part| matches!(part, MessagePart::Reasoning { .. })));
+    }
+}
+
+/// A place that cannot be asked about its files.
+struct Unreachable;
+
+#[async_trait]
+impl ish_data_plane::barrier::ArtifactPlace for Unreachable {
+    async fn missing(&self, _paths: &[String]) -> Result<Vec<String>, String> {
+        Err("the app is away".into())
+    }
+}
+
+/// Artifacts that could not be looked for are reported as not checked: the model is not told to write them.
+#[tokio::test]
+async fn artifacts_that_could_not_be_checked_are_not_called_missing() {
+    let mut barrier = ArtifactBarrierConfig::new(vec!["report.md".into()], 1);
+    barrier.files = ish_data_plane::barrier::ArtifactFiles::Elsewhere(Arc::new(Unreachable));
+    let server = StubServer::start(vec![text("openai_chat", "done", 10)]).await;
+    let provider = with_clock(
+        model("openai_chat", "gpt-4o", &server),
+        &FakeClock::new(0.0),
+    );
+    let runner = CoreRunner::with_config(
+        Arc::new(provider),
+        Vec::new(),
+        20,
+        barrier,
+        RunnerConfig::default(),
+    );
+    let result = runner.run("t".into(), None, "go".into()).await.unwrap();
+    assert_eq!(result.content, "done");
+    assert_eq!(result.verification.status, "incomplete");
+    assert!(result.verification.missing_artifacts.is_empty());
+    let told: Vec<_> = result
+        .warnings
+        .iter()
+        .map(|w| (w.code.as_str(), w.message.as_str()))
+        .collect();
+    assert_eq!(
+        told,
+        [(
+            "artifacts_not_checked",
+            "the expected artifacts could not be checked: the app is away"
+        )]
+    );
+}
+
 #[tokio::test]
 async fn malformed_arguments_are_answered_with_a_resend_message_and_the_run_goes_on() {
     // Gemini and Responses calls carry structured arguments; Chat and
@@ -514,6 +611,53 @@ async fn a_text_format_tool_call_runs_and_a_broken_one_is_nudged_not_final() {
     }
 }
 
+/// A reply that names its finish reason twice runs each of its calls once, and the loop goes on to
+/// the model's answer.
+#[tokio::test]
+async fn a_run_goes_on_after_a_reply_with_repeated_finish_reasons() {
+    let call = |index: u64, id: &str, path: &str| {
+        let arguments = json!({ "path": path }).to_string();
+        json!({"index": index, "id": id, "function": {"name": "read", "arguments": arguments}})
+    };
+    let chunk = |delta: Value, finish: Option<&str>| {
+        let choice = json!({"delta": delta, "finish_reason": finish});
+        sse_frame(None, &json!({ "choices": [choice] }).to_string())
+    };
+    let repeated = Reply::sse(vec![
+        chunk(
+            json!({"tool_calls": [call(0, "a", "one"), call(1, "b", "two")]}),
+            None,
+        ),
+        chunk(json!({}), Some("tool_calls")),
+        chunk(json!({}), Some("tool_calls")),
+        sse_frame(None, "[DONE]"),
+    ]);
+    let (provider, name) = PROVIDERS
+        .into_iter()
+        .find(|(provider, _)| *provider == "openai_chat")
+        .unwrap();
+    let server = StubServer::start(vec![repeated, text(provider, "finished", 10)]).await;
+    let seen = runs();
+    let result = runner(
+        provider,
+        name,
+        &server,
+        &seen,
+        RunnerConfig::default(),
+        20,
+        false,
+    )
+    .run("t".into(), None, "go".into())
+    .await
+    .unwrap();
+    let mut ran = seen.lock().clone();
+    ran.sort();
+    assert_eq!(ran, ["one", "two"]);
+    assert_eq!(result.content, "finished");
+    assert_eq!(result.stop_reason, StopReason::EndTurn);
+    assert_eq!(server.request_count(), 2);
+}
+
 #[tokio::test]
 async fn the_reply_limit_follows_the_window_and_the_callers_limit() {
     for (provider, name) in PROVIDERS {
@@ -592,6 +736,11 @@ async fn a_retried_stream_emits_stream_retry_and_the_failed_attempt_is_counted()
             .find(|(kind, _)| kind == "stream_retry")
             .unwrap_or_else(|| panic!("{provider}: a stream_retry event"));
         assert_eq!(retry.1["status"], json!(503), "{provider}");
+        // the reply is of the second attempt: the failed one is counted as the first
+        assert_eq!(retry.1["attempt"], json!(2), "{provider}");
+        let retries = events.iter().filter(|(kind, _)| kind == "stream_retry");
+        assert_eq!(retries.count(), 1, "{provider}");
+        assert_eq!(server.requests().len(), 2, "{provider}");
         assert!(events.iter().any(|(kind, _)| kind == "token"), "{provider}");
     }
 }
@@ -814,6 +963,71 @@ async fn an_overflow_that_compaction_cannot_fix_ends_with_context_overflow() {
     }
 }
 
+/// After a second overflow the history is compacted with no summary call and the request is sent once
+/// more: the run goes on if that one fits, and ends `context_overflow` if it does not.
+#[tokio::test]
+async fn a_second_overflow_compacts_without_a_summary_call_and_retries_once() {
+    for (provider, name) in PROVIDERS {
+        for fits in [true, false] {
+            // (each request the loop makes is refused twice: once, then with the reply limit cut)
+            let mut replies = vec![
+                tool_call(provider, "c1", "read", "{\"path\":\"a\"}", 20_000),
+                tool_call(provider, "c2", "read", "{\"path\":\"b\"}", 20_100),
+                overflow(),
+                overflow(),
+                text(provider, "## Summary\nread a and b", 5_000),
+                overflow(),
+                overflow(),
+            ];
+            replies.extend(if fits {
+                vec![text(provider, "all done", 6_000)]
+            } else {
+                vec![overflow(), overflow()]
+            });
+            let requests = replies.len();
+            let server = StubServer::start(replies).await;
+            let mut events = Vec::new();
+            let result = {
+                let mut on_event = collect(&mut events);
+                runner(
+                    provider,
+                    name,
+                    &server,
+                    &runs(),
+                    window(32_768, 1_024),
+                    20,
+                    false,
+                )
+                .run_with_history_streaming(
+                    "t".into(),
+                    Some("sys".into()),
+                    "the task".into(),
+                    None,
+                    &mut on_event,
+                )
+                .await
+            };
+            let kinds: Vec<&str> = events
+                .iter()
+                .filter(|(kind, _)| kind == "compaction")
+                .filter_map(|(_, data)| data["kind"].as_str())
+                .collect();
+            assert_eq!(kinds, ["summary", "deterministic"], "{provider} {fits}");
+            assert_eq!(server.request_count(), requests, "{provider} {fits}");
+            match result {
+                Ok(result) => {
+                    assert!(fits, "{provider}: {}", result.content);
+                    assert_eq!(result.content, "all done", "{provider}");
+                }
+                Err(error) => {
+                    assert!(!fits, "{provider}: {error}");
+                    assert!(error.contains("context_overflow"), "{provider}: {error}");
+                }
+            }
+        }
+    }
+}
+
 #[tokio::test]
 async fn an_image_from_a_tool_is_stored_as_a_part_and_sent_back() {
     for (provider, name) in PROVIDERS {
@@ -842,6 +1056,62 @@ async fn an_image_from_a_tool_is_stored_as_a_part_and_sent_back() {
             "{provider}"
         );
         assert!(body(&server, 1).contains(TINY_PNG), "{provider}");
+    }
+}
+
+/// Plan B.6: a text-only model gets a note with the file and size, and so does the history, on
+/// the path of one call and on that of several.
+#[tokio::test]
+async fn an_image_from_a_tool_is_a_note_for_a_text_only_model() {
+    for (provider, name) in PROVIDERS {
+        for calls in [
+            &[("c1", "read", "{\"path\":\"a.png\"}")][..],
+            &[
+                ("c1", "read", "{\"path\":\"a.png\"}"),
+                ("c2", "read", "{\"path\":\"b.png\"}"),
+            ][..],
+        ] {
+            let server = StubServer::start(vec![
+                calls_reply(provider, "", calls, 10, false),
+                text(provider, "read them", 10),
+            ])
+            .await;
+            let text_only = with_clock(
+                model(provider, name, &server).with_images(Some(false)),
+                &FakeClock::new(0.0),
+            );
+            let result = CoreRunner::with_config(
+                Arc::new(text_only),
+                vec![Arc::new(Reader {
+                    runs: runs(),
+                    with_image: true,
+                })],
+                20,
+                ArtifactBarrierConfig::default(),
+                RunnerConfig::default(),
+            )
+            .run("t".into(), None, "go".into())
+            .await
+            .unwrap();
+            let images = result.history.iter().flat_map(|m| m.content.iter());
+            let images = images.filter(|p| matches!(p, MessagePart::Image { .. }));
+            assert_eq!(images.count(), 0, "{provider}");
+            let tools: Vec<String> = result
+                .history
+                .iter()
+                .filter(|m| m.role == "tool")
+                .map(|m| format!("{:?}", m.content))
+                .collect();
+            assert_eq!(tools.len(), calls.len(), "{provider}");
+            for (tool, file) in tools.iter().zip(["a.png", "b.png"]) {
+                assert!(
+                    tool.contains("image not shown: this model takes no images (image/png")
+                        && tool.contains(&format!("file {file})")),
+                    "{provider}: {tool}"
+                );
+            }
+            assert!(!body(&server, 1).contains(TINY_PNG), "{provider}");
+        }
     }
 }
 
@@ -911,4 +1181,83 @@ fn history_images_past_twenty_or_twenty_megabytes_trigger_compaction() {
     assert!(images_over_limit(&many));
     assert!(images_over_limit(&[image(28 * 1024 * 1024)]));
     assert!(!images_over_limit(&[image(26 * 1024 * 1024)]));
+}
+
+/// `look` reads in the folder it works in; `save` writes what it is named, and takes a while.
+struct InFolder {
+    name: &'static str,
+    did: Arc<Mutex<Vec<String>>>,
+}
+
+#[async_trait]
+impl ToolBackend for InFolder {
+    fn name(&self) -> &str {
+        self.name
+    }
+    fn description(&self) -> &str {
+        "a file tool"
+    }
+    fn schema_json(&self) -> Option<Value> {
+        Some(json!({
+            "type": "object",
+            "properties": {"path": {"type": "string"}},
+            "required": ["path"]
+        }))
+    }
+    fn read_only(&self) -> bool {
+        self.name == "look"
+    }
+    fn declared_read_only(&self) -> bool {
+        self.read_only()
+    }
+    fn parallel_safe(&self) -> bool {
+        true
+    }
+    fn workspace(&self) -> Option<std::path::PathBuf> {
+        (self.name == "look").then(|| std::env::temp_dir().join("work"))
+    }
+    async fn call(&self, _arguments: Value) -> Result<String, String> {
+        if self.name == "save" {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+        self.did.lock().push(self.name.to_string());
+        Ok("done".into())
+    }
+}
+
+#[tokio::test]
+async fn calls_that_name_one_file_in_two_ways_keep_their_order() {
+    let absolute = std::env::temp_dir().join("work").join("a.txt");
+    let save = json!({"path": absolute}).to_string();
+    let (provider, name) = PROVIDERS[0];
+    let calls = [
+        ("c1", "save", save.as_str()),
+        ("c2", "look", "{\"path\":\"./a.txt\"}"),
+    ];
+    let server = StubServer::start(vec![
+        calls_reply(provider, "", &calls, 10, false),
+        text(provider, "done", 10),
+    ])
+    .await;
+    let did = runs();
+    let tools = ["save", "look"].map(|name| {
+        Arc::new(InFolder {
+            name,
+            did: did.clone(),
+        }) as Arc<dyn ToolBackend>
+    });
+    CoreRunner::with_config(
+        Arc::new(with_clock(
+            model(provider, name, &server),
+            &FakeClock::new(0.0),
+        )),
+        tools.to_vec(),
+        20,
+        ArtifactBarrierConfig::default(),
+        RunnerConfig::default(),
+    )
+    .run("t".into(), None, "go".into())
+    .await
+    .unwrap();
+    assert_eq!(*did.lock(), ["save", "look"]);
 }

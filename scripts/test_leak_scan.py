@@ -75,6 +75,42 @@ class LeakScanTest(unittest.TestCase):
             handle.write(json.dumps({"name": "a-task-name-here"}) + "\n")
         self.assertEqual(run(jsonl, "--text", text).returncode, 1)
 
+    def test_finds_needles_that_json_escapes(self):
+        needles = ['say "planted" here', "a\\planted\\path", "planted first\nplanted second", "planted caf\u00e9 text"]
+        tasks = os.path.join(self.dir.name, "escaped.json")
+        with open(tasks, "w") as handle:
+            json.dump(needles, handle)
+        for index, needle in enumerate(needles):
+            for name, content in (
+                ("settings.json", json.dumps({"prompt": f"x {needle} y"}, indent=2)),
+                ("log.jsonl", json.dumps({"a": 1}) + "\n" + json.dumps({needle: 1}) + "\n"),
+                ("embedded.bin", "\x7fELF " + json.dumps(needle, ensure_ascii=False) + " tail"),
+                ("slashed.json", json.dumps([needle]).replace("p", "\\u0070")),
+            ):
+                text = os.path.join(self.dir.name, name)
+                with open(text, "w", encoding="utf-8") as handle:
+                    handle.write(content)
+                done = run(tasks, "--text", text)
+                self.assertEqual(done.returncode, 1, f"{index} {name}: {done.stdout}{done.stderr}")
+
+    def test_a_member_name_that_is_not_utf8_is_scanned(self):
+        for name, status in (("bad-\udcff", 0), ("planted-task-name-7431-\udcff", 1)):
+            tarball = os.path.join(self.dir.name, f"{status}.tar.gz")
+            make_tarball(tarball, {name: b"clean"})
+            done = run(self.tasks, "--tarball", tarball)
+            self.assertEqual(done.returncode, status, done.stdout + done.stderr)
+
+    def test_a_broken_input_has_a_status_of_its_own(self):
+        text = os.path.join(self.dir.name, "t.txt")
+        with open(text, "w") as handle:
+            handle.write("clean")
+        for content in (b'["lone surrogate \\ud800 here"]', b"\xff\xfe not utf-8 at all"):
+            tasks = os.path.join(self.dir.name, "broken.json")
+            with open(tasks, "wb") as handle:
+                handle.write(content)
+            done = run(tasks, "--text", text)
+            self.assertEqual(done.returncode, 3, done.stdout + done.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

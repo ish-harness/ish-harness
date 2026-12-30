@@ -88,7 +88,7 @@ func startSession(t *testing.T, model map[string]any) (*ish.AgentSession, string
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := context.ContextHandle()
+	id, err := core.HandleOf(context)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestAnEvalRunWorksAfterItsPersistenceIsUnreachable(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		run, err := ish.Evaluation.PrepareRunWith([]types.EvalCase{{ID: new("a"), Input: "x"}}, types.EvalRunPrepareRequest{Persistence: persistence, RunID: "run-1"})
+		run, err := ish.Evaluation.PrepareRunWith([]types.EvalCase{{ID: new("a"), Input: "x"}}, types.EvalRunPrepareRequest{Persistence: persistence, RunID: new("run-1")})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -193,7 +193,7 @@ func TestAReleasedRunClaimLetsTheRunIDBePreparedAgain(t *testing.T) {
 	}
 	defer func() { _ = persistence.Close() }()
 	prepare := func() (*ish.EvalRun, error) {
-		return ish.Evaluation.PrepareRunWith([]types.EvalCase{{ID: new("a"), Input: "x"}}, types.EvalRunPrepareRequest{Persistence: persistence, RunID: "run-1"})
+		return ish.Evaluation.PrepareRunWith([]types.EvalCase{{ID: new("a"), Input: "x"}}, types.EvalRunPrepareRequest{Persistence: persistence, RunID: new("run-1")})
 	}
 	abandoned, err := prepare()
 	if err != nil {
@@ -222,7 +222,7 @@ func TestClosingAContextASessionUsesTakesEffectAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, _ := context.ContextHandle()
+	id, _ := core.HandleOf(context)
 	session, err := ish.Agent{Context: context, ModelConfig: mockModel(t)}.StartSession()
 	if err != nil {
 		t.Fatal(err)
@@ -261,7 +261,7 @@ func waitSessionClosed(t *testing.T, id string) {
 func promptOfTemporarySession(t *testing.T, model map[string]any) (*ish.AgentStream, string, weak.Pointer[ish.AgentSession]) {
 	t.Helper()
 	session, _, _ := startSession(t, model)
-	handle, err := session.AgentSessionHandle()
+	handle, err := core.HandleOf(session)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +303,7 @@ func TestASessionsPromptStreamIsReadToTheEndAfterTheSessionIsUnreachable(t *test
 func logOfTemporarySession(t *testing.T, model map[string]any) (*ish.SessionEventStream, string, weak.Pointer[ish.AgentSession]) {
 	t.Helper()
 	session, _, _ := startSession(t, model)
-	handle, err := session.AgentSessionHandle()
+	handle, err := core.HandleOf(session)
 	if err != nil {
 		t.Fatal(err)
 	}

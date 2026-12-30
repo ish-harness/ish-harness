@@ -1,10 +1,14 @@
-//! Output cap (B.2): the inline view of raw tool output and the 12,000-character cap.
+//! Output cap: the inline view of raw tool output and the 12,000-character cap.
 //!
 //! Units: raw output is bytes. The inline view decodes it as UTF-8 with invalid bytes replaced by
 //! U+FFFD, treats `\r\n` as a line end and lets a lone `\r` start the current line over (progress
 //! bars collapse to their final state). "Characters" are Unicode scalar values of that view.
 
+use sha2::{Digest, Sha256};
+use std::borrow::Cow;
+use std::collections::VecDeque;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 /// Output longer than this many characters is cut.
 pub const OUTPUT_INLINE_LIMIT: usize = 12_000;
@@ -12,6 +16,38 @@ pub const OUTPUT_INLINE_LIMIT: usize = 12_000;
 pub const OUTPUT_HEAD_CHARS: usize = 4_000;
 /// Characters kept from the end of an over-long output.
 pub const OUTPUT_TAIL_CHARS: usize = 8_000;
+
+/// The stored outputs that cut views named lately: the path, and the digest of all that was stored there.
+static STORED: Mutex<VecDeque<(String, String)>> = Mutex::new(VecDeque::new());
+/// As many are kept: a result is compared with the few before it.
+const STORED_KEPT: usize = 1024;
+
+/// A cut view is about to name `path`, where `whole` is stored.
+pub(crate) fn note_stored(path: &str, whole: &[u8]) {
+    note_digest(path, Sha256::digest(whole).as_slice());
+}
+
+fn note_digest(path: &str, digest: &[u8]) {
+    let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    let mut stored = STORED.lock().unwrap_or_else(PoisonError::into_inner);
+    if stored.len() == STORED_KEPT {
+        stored.pop_front();
+    }
+    stored.push_back((path.to_string(), format!("sha256:{hex}")));
+}
+
+/// `text` with each stored output's path, which differs from call to call, replaced by the digest of the whole
+/// output: two calls that gave the same output give the same text.
+pub fn without_stored_paths(text: &str) -> Cow<'_, str> {
+    let stored = STORED.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut same = Cow::Borrowed(text);
+    for (path, digest) in stored.iter() {
+        if same.contains(path.as_str()) {
+            same = Cow::Owned(same.replace(path.as_str(), digest));
+        }
+    }
+    same
+}
 
 /// The inline view of raw output bytes.
 pub fn inline_view(raw: &[u8]) -> String {
@@ -59,6 +95,7 @@ pub fn cap_view_with_reader(view: &str, full_output: &Path, reader: &str) -> Str
         .map(|(index, _)| index)
         .unwrap_or(view.len());
     let omitted = total - OUTPUT_HEAD_CHARS - OUTPUT_TAIL_CHARS;
+    note_stored(&full_output.display().to_string(), view.as_bytes());
     marked(
         &view[..head_end],
         omitted,
@@ -123,6 +160,7 @@ fn cap_read(
     // Bytes of a character cut by the end of the previous piece (at most 3).
     let mut carried = 0usize;
     let mut bytes = 0u64;
+    let mut digest = Sha256::new();
     loop {
         let n = loop {
             match input.read(&mut buf[carried..]) {
@@ -131,6 +169,7 @@ fn cap_read(
             }
         };
         bytes += n as u64;
+        digest.update(&buf[carried..carried + n]);
         let end = n == 0;
         let filled = carried + n;
         let mut at = 0;
@@ -179,6 +218,7 @@ fn cap_read(
             .char_indices()
             .nth(OUTPUT_HEAD_CHARS)
             .map_or(all.head.len(), |(index, _)| index);
+        note_digest(&full_output.display().to_string(), &digest.finalize());
         marked(
             &all.head[..head_end],
             all.count - OUTPUT_HEAD_CHARS - OUTPUT_TAIL_CHARS,

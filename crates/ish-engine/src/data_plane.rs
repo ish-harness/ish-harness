@@ -19,12 +19,25 @@ fn denied_by(decision: Result<bool, String>) -> Option<Option<u64>> {
 }
 
 fn is_data_handle(value: &str) -> bool {
+    names_stored_data(value) || contains_secret_reference(value)
+}
+
+fn names_stored_data(value: &str) -> bool {
     value == "$SOURCE_DATA"
         || value.starts_with("$SOURCE_DATA:")
         || value.starts_with("$REF:")
         || value.starts_with("$BLOB:")
         || value.starts_with("$DATA:")
-        || contains_secret_reference(value)
+}
+
+/// Whether a value of `arguments` is a handle for data the run stored.
+pub(crate) fn holds_data_handle(arguments: &serde_json::Value) -> bool {
+    match arguments {
+        serde_json::Value::String(text) => names_stored_data(text),
+        serde_json::Value::Array(items) => items.iter().any(holds_data_handle),
+        serde_json::Value::Object(items) => items.values().any(holds_data_handle),
+        _ => false,
+    }
 }
 
 fn contains_secret_reference(value: &str) -> bool {
@@ -1282,7 +1295,7 @@ mod host_handle_access_error_tests {
         let blobs = BlobTable::new(Some(directory.path().join("blobs")));
         let blob_ref = blobs.store(&[255, 0]).unwrap();
         let objects = ObjectTable::new();
-        let object_ref = objects.store(&[255, 0]);
+        let object_ref = objects.store(&[255, 0]).unwrap();
         let empty = HashMap::new();
 
         let blob = dereference_json_value_with_access_control(
@@ -1516,7 +1529,7 @@ mod host_handle_access_error_tests {
         let blobs = BlobTable::new(Some(directory.path().join("blobs")));
         let blob_handle = blobs.store(&[255, 0]).unwrap();
         let objects = ObjectTable::new();
-        let object_handle = objects.store(&[255, 0]);
+        let object_handle = objects.store(&[255, 0]).unwrap();
         let empty = HashMap::new();
         let blob_result = super::dereference_json_value_with_async_access_control(
             &serde_json::json!({"payload": blob_handle}),

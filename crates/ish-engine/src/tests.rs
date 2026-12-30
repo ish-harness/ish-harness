@@ -975,21 +975,25 @@ mod tool_failure_tests {
         }
     }
 
+    /// What a failure says never ends the run: much of it is the model's or the repository's text.
     #[test]
-    fn legacy_fatal_markers_keep_aborting_runner() {
+    fn the_words_of_a_failure_do_not_end_the_run() {
         for message in [
+            "database temporarily unavailable",
             "FATAL: host callback failed",
             "FatalPythonError: callback failed",
             "ApprovalRequired: user action needed",
-            "wrapper: ApprovalRequired while resuming",
             "AccessControlError: blocked by policy",
             "CycleDetectedError: loop detected",
             "DataPlanePolicyViolationError: denied",
             "SecurityPolicyError: denied",
+            "unknown parameter 'ApprovalRequired'",
+            "'src/ApprovalRequired.tsx' not found.",
+            "old_string not found. Closest lines: raise SecurityPolicyError(x)",
         ] {
             assert_eq!(
                 ToolCallError::from_legacy(message.to_string()),
-                ToolCallError::Fatal(message.to_string()),
+                ToolCallError::Recoverable(message.to_string()),
                 "message: {message}"
             );
         }
@@ -1011,22 +1015,13 @@ mod tool_failure_tests {
 
     #[tokio::test]
     async fn default_call_classified_adapts_legacy_backends() {
-        let fatal = LegacyFailureTool("FatalPythonError::ValueError::broken".into())
+        let failed = LegacyFailureTool("FatalPythonError::ValueError::broken".into())
             .call_classified(serde_json::json!({}))
             .await
             .unwrap_err();
         assert_eq!(
-            fatal,
-            ToolCallError::Fatal("FatalPythonError::ValueError::broken".into())
-        );
-
-        let recoverable = LegacyFailureTool("temporary tool failure".into())
-            .call_classified(serde_json::json!({}))
-            .await
-            .unwrap_err();
-        assert_eq!(
-            recoverable,
-            ToolCallError::Recoverable("temporary tool failure".into())
+            failed,
+            ToolCallError::Recoverable("FatalPythonError::ValueError::broken".into())
         );
     }
 
@@ -3637,5 +3632,392 @@ mod tool_cancellation_tests {
             !finished,
             "interruptible call should stop when cancellation wins"
         );
+    }
+}
+
+#[cfg(test)]
+mod replaced_history_tests {
+    use crate::barrier::ArtifactBarrierConfig;
+    use crate::interceptors::{LifecycleContext, LifecycleEvent, LifecycleObserver};
+    use crate::models::ModelBackend;
+    use crate::runner::{CoreRunner, RunnerConfig};
+    use crate::types::{ChatMessage, ModelResponse, ToolCall};
+    use async_trait::async_trait;
+    use serde_json::Value;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    const TASK: &str = "THE TASK";
+
+    /// Asks for five small results and then a large one, then answers.
+    #[derive(Default)]
+    struct SixCalls {
+        calls: AtomicUsize,
+        requests: Mutex<Vec<Vec<ChatMessage>>>,
+    }
+
+    #[async_trait]
+    impl ModelBackend for SixCalls {
+        async fn generate(&self, history: &[ChatMessage]) -> Result<ModelResponse, String> {
+            self.requests.lock().unwrap().push(history.to_vec());
+            let n = self.calls.fetch_add(1, Ordering::SeqCst);
+            let size = if n == 5 { 30_000 } else { 100 };
+            Ok(ModelResponse {
+                content: (n > 5).then(|| "done".into()),
+                tool_calls: (n <= 5)
+                    .then(|| ToolCall {
+                        id: format!("c{n}"),
+                        name: "emit".into(),
+                        arguments: serde_json::json!({ "size": size }),
+                    })
+                    .into_iter()
+                    .collect(),
+                prompt_tokens: 100,
+                cached_prompt_tokens: 0,
+                cache_write_tokens: 0,
+                completion_tokens: 1,
+                reasoning_tokens: 0,
+                total_tokens: 101,
+                latency_ms: 0.0,
+                provider: None,
+                model: None,
+                estimated_cost_usd: None,
+                cost_rate_provenance: None,
+            })
+        }
+    }
+
+    struct Emit;
+
+    #[async_trait]
+    impl crate::runner::ToolBackend for Emit {
+        fn name(&self) -> &str {
+            "emit"
+        }
+
+        fn description(&self) -> &str {
+            "Returns text of the size asked for"
+        }
+
+        async fn call(&self, arguments: Value) -> Result<String, String> {
+            Ok("x".repeat(arguments["size"].as_u64().unwrap_or(0) as usize))
+        }
+    }
+
+    type Rewrite = fn(Vec<ChatMessage>) -> Vec<ChatMessage>;
+
+    struct Rewrites(Rewrite);
+
+    #[async_trait]
+    impl LifecycleObserver for Rewrites {
+        async fn dispatch(
+            &self,
+            event: LifecycleEvent,
+            context: &mut LifecycleContext,
+            _chunk: Option<&str>,
+        ) -> Result<(), String> {
+            if event == LifecycleEvent::BeforeModel {
+                let history: Vec<ChatMessage> =
+                    serde_json::from_value(context.input_payload.clone().unwrap()).unwrap();
+                context.input_payload = serde_json::to_value((self.0)(history)).ok();
+            }
+            Ok(())
+        }
+    }
+
+    async fn run(rewrite: Rewrite) -> Vec<Vec<ChatMessage>> {
+        let model = Arc::new(SixCalls::default());
+        let runner = CoreRunner::with_config(
+            model.clone(),
+            vec![Arc::new(Emit)],
+            10,
+            ArtifactBarrierConfig::default(),
+            RunnerConfig {
+                context_window_tokens: Some(24_000),
+                context_max_output_tokens: Some(1_024),
+                lifecycle_observer: Some(Arc::new(Rewrites(rewrite))),
+                ..RunnerConfig::default()
+            },
+        );
+        runner
+            .run("replaced-history".into(), Some("S".into()), TASK.into())
+            .await
+            .expect("the run ends");
+        let requests = model.requests.lock().unwrap().clone();
+        requests
+    }
+
+    /// The request after the large result: compacted, with the task still the task.
+    fn assert_compacted_with_task(requests: &[Vec<ChatMessage>]) {
+        let last = requests.last().unwrap();
+        let shown: Vec<String> = last
+            .iter()
+            .map(|m| {
+                format!(
+                    "{} {}",
+                    m.role,
+                    m.text().chars().take(30).collect::<String>()
+                )
+            })
+            .collect();
+        assert!(
+            last.iter().any(crate::compaction::is_compaction_message),
+            "{shown:?}"
+        );
+        let task = |m: &ChatMessage| m.role == "user" && m.text() == TASK;
+        assert_eq!(last.iter().filter(|m| task(m)).count(), 1, "{shown:?}");
+        assert!(task(&last[1]), "{shown:?}");
+    }
+
+    #[tokio::test]
+    async fn a_history_a_hook_shortened_is_compacted_by_its_own_positions() {
+        // after five calls: the system prompt, the task and the last two calls with their results
+        let requests = run(|mut history| {
+            if history.len() > 10 {
+                history.drain(2..history.len() - 4);
+            }
+            history
+        })
+        .await;
+        assert_compacted_with_task(&requests);
+    }
+
+    #[tokio::test]
+    async fn a_task_a_hook_moved_stays_the_task() {
+        let requests = run(|mut history| {
+            if history.len() > 2
+                && !history.iter().any(crate::compaction::is_compaction_message)
+                && history[1].text() == TASK
+            {
+                history.insert(1, ChatMessage::user("EARLIER QUESTION"));
+                history.insert(2, ChatMessage::assistant("earlier answer"));
+            }
+            history
+        })
+        .await;
+        assert_compacted_with_task(&requests);
+    }
+}
+
+#[cfg(test)]
+mod approval_secret_tests {
+    use crate::barrier::ArtifactBarrierConfig;
+    use crate::errors::CoreRunnerError;
+    use crate::models::MockModel;
+    use crate::persistence::SqliteWalLogger;
+    use crate::runner::{CoreRunner, RunnerConfig};
+    use crate::types::{ChatMessage, ModelResponse, ToolCall};
+    use async_trait::async_trait;
+    use ish_data_plane::masking::SecretMasker;
+    use serde_json::{json, Value};
+    use std::sync::{Arc, Mutex};
+
+    const SECRET: &str = "sk-madeUpForTestOnly0123456789";
+
+    /// Needs approval; keeps what it was run with.
+    #[derive(Default)]
+    struct SendKey {
+        approved: Mutex<Vec<Value>>,
+        ran_with: Mutex<Vec<Value>>,
+    }
+
+    #[async_trait]
+    impl crate::runner::ToolBackend for SendKey {
+        fn name(&self) -> &str {
+            "send"
+        }
+
+        fn description(&self) -> &str {
+            "Sends with a key"
+        }
+
+        fn secret_input_paths(&self) -> Vec<String> {
+            vec!["key".into()]
+        }
+
+        fn requires_approval(&self) -> Result<bool, String> {
+            Ok(true)
+        }
+
+        fn approval_granted_for(&self, arguments: &Value) -> bool {
+            self.approved.lock().unwrap().contains(arguments)
+        }
+
+        async fn call(&self, arguments: Value) -> Result<String, String> {
+            self.ran_with.lock().unwrap().push(arguments);
+            Ok("sent".into())
+        }
+    }
+
+    fn reply(tool_calls: Vec<ToolCall>) -> ModelResponse {
+        ModelResponse {
+            content: tool_calls.is_empty().then(|| "done".into()),
+            tool_calls,
+            prompt_tokens: 1,
+            cached_prompt_tokens: 0,
+            cache_write_tokens: 0,
+            completion_tokens: 1,
+            reasoning_tokens: 0,
+            total_tokens: 2,
+            latency_ms: 0.0,
+            provider: None,
+            model: None,
+            estimated_cost_usd: None,
+            cost_rate_provenance: None,
+        }
+    }
+
+    /// What one process has: its own masker and tool, configured with `secrets`, over `logger`.
+    fn process(
+        secrets: &[&str],
+        call: &Value,
+        logger: &SqliteWalLogger,
+    ) -> (CoreRunner, Arc<SendKey>, SecretMasker) {
+        let masker = SecretMasker::new(secrets.iter().map(|s| s.to_string()).collect());
+        let (runner, tool) = process_with(masker.clone(), call, logger);
+        (runner, tool, masker)
+    }
+
+    fn process_with(
+        masker: SecretMasker,
+        call: &Value,
+        logger: &SqliteWalLogger,
+    ) -> (CoreRunner, Arc<SendKey>) {
+        let tool = Arc::new(SendKey::default());
+        let call = ToolCall {
+            id: "s1".into(),
+            name: "send".into(),
+            arguments: call.clone(),
+        };
+        let runner = CoreRunner::with_config(
+            Arc::new(MockModel::new(vec![reply(vec![call]), reply(Vec::new())])),
+            vec![tool.clone()],
+            3,
+            ArtifactBarrierConfig::default(),
+            RunnerConfig {
+                secret_masker: Some(masker),
+                wal_logger: Some(logger.clone()),
+                ..RunnerConfig::default()
+            },
+        );
+        (runner, tool)
+    }
+
+    async fn run(
+        runner: &CoreRunner,
+        history: Option<Vec<ChatMessage>>,
+    ) -> Result<(), CoreRunnerError> {
+        let prompt = if history.is_some() { "" } else { "send it" };
+        let trace = "approval-secret".into();
+        runner
+            .run_with_history_events_typed(
+                trace,
+                None,
+                prompt.into(),
+                history,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .await
+            .map(drop)
+    }
+
+    #[tokio::test]
+    async fn an_approval_pause_holds_no_secret_and_another_process_runs_the_call_with_it() {
+        let logger = SqliteWalLogger::in_memory().unwrap();
+        // the model writes the placeholder that the masker of its process has for the secret
+        let first_masker = SecretMasker::new(vec![SECRET.into()]);
+        let written = json!({ "key": first_masker.register(SECRET) });
+        let (first, tool) = process_with(first_masker, &written, &logger);
+        let error = run(&first, None).await.unwrap_err();
+        let CoreRunnerError::ApprovalRequired(details) = &error else {
+            panic!("expected a pause, got {error:?}");
+        };
+        assert_eq!(details.action["arguments"], written);
+        let snapshot = logger.get_snapshot(&details.snapshot_id).unwrap().unwrap();
+        let spans = serde_json::to_string(&logger.list_spans("approval-secret").unwrap()).unwrap();
+        let snapshot_text = snapshot.clone();
+        let shown = [
+            ("error", format!("{error} {error:?}")),
+            ("abi error", error.abi_error_details().1.to_string()),
+            ("event", error.event_payload().to_string()),
+            ("trace", spans),
+        ];
+        assert!(!snapshot.contains(SECRET), "snapshot: {snapshot}");
+        for (place, text) in &shown {
+            assert!(!text.contains(SECRET), "{place}: {text}");
+        }
+        assert!(tool.ran_with.lock().unwrap().is_empty());
+        // the pause alone holds the verifiers
+        let stored: Value = serde_json::from_str(&snapshot_text).unwrap();
+        let verifiers: Value =
+            serde_json::from_str(stored["secret_verifiers_json"].as_str().unwrap()).unwrap();
+        let by_token = verifiers["by_token"].as_object().unwrap();
+        assert_eq!(by_token.len(), 1);
+        let hash = by_token.values().next().unwrap().as_str().unwrap();
+        let salt = verifiers["salt"].as_str().unwrap();
+        for (place, text) in &shown {
+            assert!(
+                !text.contains(hash) && !text.contains(salt),
+                "{place}: {text}"
+            );
+        }
+
+        // the call is approved: the model is told so and makes it again, from what it wrote
+        let mut history: Vec<ChatMessage> =
+            serde_json::from_value(details.paused_state["history"].clone()).unwrap();
+        history.push(ChatMessage::tool("approved", "s1", Some("send".into())));
+        let action = details.action.clone();
+
+        // a later process that has to ask again stores what a third needs for the old placeholder
+        let (asking, tool, _) = process(&[SECRET], &written, &logger);
+        let again = run(&asking, Some(history.clone())).await.unwrap_err();
+        let CoreRunnerError::ApprovalRequired(again) = &again else {
+            panic!("expected a pause, got {again:?}");
+        };
+        assert_eq!(again.action["arguments"], written);
+        assert!(tool.ran_with.lock().unwrap().is_empty());
+        let stored: Value =
+            serde_json::from_str(&logger.get_snapshot(&again.snapshot_id).unwrap().unwrap())
+                .unwrap();
+        assert!(stored["secret_verifiers_json"].is_string(), "{stored}");
+
+        // another process has another placeholder for the secret
+        let (next, tool, masker) = process(&[SECRET], &written, &logger);
+        assert_ne!(json!({ "key": masker.register(SECRET) }), written);
+        tool.approved
+            .lock()
+            .unwrap()
+            .push(action["arguments"].clone());
+        run(&next, Some(history.clone())).await.unwrap();
+        assert_eq!(*tool.ran_with.lock().unwrap(), [json!({ "key": SECRET })]);
+
+        // one whose secret is revoked does not give it
+        let (revoking, tool, masker) = process(&[SECRET], &written, &logger);
+        assert!(masker.revoke_token(&masker.register(SECRET)));
+        tool.approved
+            .lock()
+            .unwrap()
+            .push(action["arguments"].clone());
+        let refused = run(&revoking, Some(history.clone())).await.unwrap_err();
+        assert!(
+            refused.to_string().contains("has been revoked"),
+            "{refused}"
+        );
+        assert!(tool.ran_with.lock().unwrap().is_empty());
+
+        // a process without the secret says what is missing and runs nothing
+        let (without, tool, _) = process(&["another-secret-0123456789"], &written, &logger);
+        tool.approved
+            .lock()
+            .unwrap()
+            .push(action["arguments"].clone());
+        let refused = run(&without, Some(history)).await.unwrap_err().to_string();
+        assert!(refused.contains("is not available"), "{refused}");
+        assert!(refused.contains("configure the same secrets"), "{refused}");
+        assert!(tool.ran_with.lock().unwrap().is_empty());
     }
 }

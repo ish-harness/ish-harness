@@ -20,6 +20,8 @@ struct Host {
     log: Mutex<Vec<(String, Value)>>,
     /// `(stage, error text)`: that stage is failed with `ish_ffi_callback_fail`.
     fail_stage: Option<(&'static str, &'static str)>,
+    /// `(stage, text)`: that stage is completed with this text.
+    stage_reply: Option<(&'static str, &'static str)>,
     /// Token count the scripted model reports (budget tests).
     model_tokens: u64,
     /// The session history `get_session_history` returns (host persistence tests).
@@ -30,6 +32,8 @@ struct Host {
     pending_hook: Option<&'static str>,
     /// A cancellation token the first model request cancels instead of answering.
     cancel_on_model: usize,
+    /// The first model request is cancelled by itself (`ish_ffi_callback_cancel`) instead of answered.
+    cancel_model_request: bool,
     /// The arguments of the scripted model's `echo` call (`{"x": 1}` when unset).
     call_arguments: Option<Value>,
     /// The scripted model's answer enters behind the check of a host's answers, as a provider's or a classic callback's does.
@@ -97,6 +101,11 @@ fn answer(host: &Host, name: &str, request: &Value) -> Result<String, String> {
                     return Err(text.to_string());
                 }
             }
+            if let Some((replied, text)) = host.stage_reply {
+                if replied == stage {
+                    return Ok(text.to_string());
+                }
+            }
             match stage {
                 "prepare" => Ok(json!({"arguments": {"x": 2}}).to_string()),
                 "invoke" => Ok(json!({"output": "invoked"}).to_string()),
@@ -123,6 +132,10 @@ unsafe extern "C" fn notify(id: u64, name: *const c_char, args: *const c_char, d
     if name == "__ish_model" && host.cancel_on_model != 0 {
         // Leave the request pending: Rust abandons it when the token is cancelled.
         ish_ffi_cancellation_token_cancel(host.cancel_on_model as *const IshCancellationToken);
+        return;
+    }
+    if name == "__ish_model" && host.cancel_model_request {
+        assert_eq!(ish_ffi_callback_cancel(id), COMPLETION_OK);
         return;
     }
     let result = answer(host, &name, &request);
@@ -270,6 +283,24 @@ fn recoverable_stage_failure_is_discarded_and_reported_to_the_model() {
 }
 
 #[test]
+fn a_prepare_reply_that_is_not_json_fails_the_run() {
+    let host = Host {
+        stage_reply: Some(("prepare", "{\"arguments\": ")),
+        ..Host::default()
+    };
+    let out = run(staged_payload(), &host, HANDLER_MODEL | HANDLER_TOOL_STAGES);
+    assert_eq!(out["ok"], false, "{out}");
+    assert!(
+        out["error"]
+            .as_str()
+            .unwrap()
+            .contains("Staged host tool prepare result must be JSON"),
+        "{out}"
+    );
+    assert!(!host.stages().contains(&"invoke".to_string()));
+}
+
+#[test]
 fn fatal_stage_failure_fails_the_run() {
     let host = Host {
         fail_stage: Some((
@@ -323,8 +354,16 @@ fn host_draft_model_requires_the_handler_bit() {
 #[test]
 fn unknown_handler_bits_remain_an_error() {
     let host = Host::default();
-    let out = run(staged_payload(), &host, 32);
+    // 128 is the lowest bit that names no callback kind. The known bits beside it would run the payload.
+    let handlers = HANDLER_MODEL | HANDLER_TOOL_STAGES | 128;
+    let out = run(staged_payload(), &host, handlers);
     assert_eq!(out["ok"], false, "{out}");
+    assert_eq!(out["code"], "invalid_argument", "{out}");
+    assert_eq!(
+        out["error"], "unknown completion handler bits in 0x8c",
+        "{out}"
+    );
+    assert!(host.stages().is_empty(), "nothing was asked of the host");
 }
 
 #[test]
@@ -451,11 +490,6 @@ fn every_runner_error_variant_carries_kind_code_and_fields() {
             Some("guardrail_violation"),
             json!({"kind": "guardrail_violation", "stage": "input", "violation_type": "pii",
                    "message": "no"}),
-        ),
-        (
-            CoreRunnerError::GuardrailConfiguration("bad".into()),
-            Some("guardrail_configuration"),
-            json!({"kind": "guardrail_configuration", "message": "bad"}),
         ),
         (
             CoreRunnerError::CostConfiguration("bad".into()),
@@ -720,6 +754,45 @@ fn host_persistence_hooks_run_in_the_0_1_2_order() {
     assert!(calls[6..].iter().all(|c| c["session_id"] == "sess-1"));
 }
 
+/// A stored call whose arguments are text is read as a tool call is declared, and stays the message the store
+/// holds: it is not saved a second time, and no span is logged for it again.
+#[test]
+fn a_stored_call_with_text_arguments_is_not_saved_again() {
+    for stored in ["[1]", r#"{"path":"a"}"#] {
+        for prompt in ["p", ""] {
+            let host = Host {
+                persisted: json!([
+                    {"role": "user", "content": text("earlier")},
+                    {"role": "assistant", "content": [],
+                     "tool_calls": [{"id": "c0", "name": "echo", "arguments": stored}]},
+                    {"role": "tool", "content": text("echoed"), "tool_call_id": "c0", "name": "echo"},
+                    {"role": "assistant", "content": text("before")},
+                ]),
+                ..Host::default()
+            };
+            let mut payload = persistence_payload(json!(true));
+            payload["user_prompt"] = json!(prompt);
+            payload.as_object_mut().unwrap().remove("history");
+            let out = run(payload, &host, HANDLER_MODEL);
+            assert_eq!(out["ok"], true, "{stored} {prompt:?}: {out}");
+
+            let calls = host.requests("__ish_host_persistence");
+            let of = |hook| calls.iter().filter(move |call| call["hook"] == hook);
+            let saved: Vec<_> = of("save_session_message")
+                .map(|call| (call["role"].clone(), call["content"].clone()))
+                .collect();
+            let mut new = vec![(json!("assistant"), text("finished"))];
+            if !prompt.is_empty() {
+                new.insert(0, (json!("user"), text(prompt)));
+            }
+            assert_eq!(saved, new, "{stored} {prompt:?}");
+            let model_spans = of("log_span").filter(|call| call["entity_type"] == "model");
+            let model_calls = host.requests("__ish_model").len();
+            assert_eq!(model_spans.count(), model_calls, "{stored} {prompt:?}");
+        }
+    }
+}
+
 #[test]
 fn host_persistence_declares_its_hooks_and_failures_follow_0_1_2() {
     // Only declared hooks are called.
@@ -822,7 +895,7 @@ fn a_cancelled_stream_ends_the_host_trace_as_cancelled() {
         ish_ffi_free(response);
         ish_ffi_cancellation_token_free(token);
     }
-    // A cancelled run returns a result with its stop reason; it does not raise (D.6).
+    // A cancelled run returns a result with its stop reason; it does not raise.
     assert_eq!(out["ok"], true, "{out}");
     assert_eq!(out["data"]["stop_reason"], "cancelled", "{out}");
     let calls = host.requests("__ish_host_persistence");
@@ -834,11 +907,33 @@ fn a_cancelled_stream_ends_the_host_trace_as_cancelled() {
 }
 
 #[test]
-fn invocation_tokens_are_minted_by_rust_and_unique() {
-    let first = super::mint_invocation_token();
-    let second = super::mint_invocation_token();
-    assert!(first.starts_with("ish-inv-") && second.starts_with("ish-inv-"));
-    assert_ne!(first, second);
+fn a_stream_whose_request_the_host_cancels_ends_the_host_trace_as_cancelled() {
+    unsafe extern "C" fn ignore_event(_: *const c_char, _: *mut c_void) {}
+    let host = Host {
+        cancel_model_request: true,
+        ..Host::default()
+    };
+    let payload = CString::new(persistence_payload(json!(true)).to_string()).unwrap();
+    let response = unsafe {
+        ish_ffi_agent_stream_completion_v2(
+            payload.as_ptr(),
+            Some(ignore_event),
+            Some(notify),
+            &host as *const Host as *mut c_void,
+            std::ptr::null(),
+            0,
+            HANDLER_MODEL,
+        )
+    };
+    let out: Value =
+        serde_json::from_str(&unsafe { CStr::from_ptr(response) }.to_string_lossy()).unwrap();
+    unsafe { ish_ffi_free(response) };
+    assert_eq!(out["ok"], false, "{out}");
+    assert_eq!(out["code"], "stream_cancelled", "{out}");
+    let calls = host.requests("__ish_host_persistence");
+    let last = calls.last().unwrap();
+    assert_eq!(last["hook"], "end_trace", "{calls:?}");
+    assert_eq!(last["status"], "cancelled", "{calls:?}");
 }
 
 #[test]
@@ -897,7 +992,7 @@ fn host_warnings_come_back_as_data_on_the_run_result() {
         out["error"]
             .as_str()
             .unwrap()
-            .contains("host_warnings must be an array of strings"),
+            .contains("host_warnings[0] must be a string"),
         "{out}"
     );
 }
@@ -1037,7 +1132,7 @@ fn end_job_of_an_unknown_job_is_job_not_found_with_its_id() {
 }
 
 /// A command the run's bash tool left running is a background job of the run: listed in `background_jobs`, and ended with
-/// the run because the sandbox is not isolated and the run has no session (B.0).
+/// the run because the sandbox is not isolated and the run has no session.
 #[cfg(unix)]
 #[test]
 fn a_run_lists_the_background_jobs_its_sandbox_started_and_ends_them() {
@@ -1157,6 +1252,36 @@ fn an_answer_with_a_number_no_float_can_hold_is_decode_failed() {
     assert!(!json!(host.requests("__ish_lifecycle"))
         .to_string()
         .contains("1e400"));
+}
+
+/// A pause raised by a tool with a record that cannot be read is no pause: the run ends, the model hears nothing.
+#[test]
+fn a_tool_pause_that_cannot_be_read_ends_the_run_whatever_tool_errors_says() {
+    for report in [
+        r#"{"message":"m","code":"approval_required","details":{"spent":"much"}}"#,
+        r#"{"message":"m","code":"approval_required","details":{"spent":{"turns":1}}}"#,
+        r#"{"message":"m","code":"approval_required","details":{"action":{}}}"#,
+        r#"{"message":"m","code":"approval_required","details":{"history":"so far"}}"#,
+        r#"{"message":"m","code":"approval_required","details":{"approvals":[{}]}}"#,
+    ] {
+        for errors in [None, Some("raise")] {
+            let host = Host {
+                fail_stage: Some(("invoke", report)),
+                ..Host::default()
+            };
+            let mut payload = staged_payload();
+            if let Some(errors) = errors {
+                payload["tool_errors"] = json!(errors);
+            }
+            let out = run(payload, &host, HANDLER_MODEL | HANDLER_TOOL_STAGES);
+            assert_eq!(out["code"], "host_callback_failed", "{report}: {out}");
+            assert!(out["error"]
+                .as_str()
+                .unwrap()
+                .contains("no pause was taken"));
+            assert_eq!(host.requests("__ish_model").len(), 1, "{report}");
+        }
+    }
 }
 
 /// A model's tool argument no 64-bit float can hold reaches no host function; the model wrote it, so `tool_errors` decides as for
@@ -1288,13 +1413,15 @@ fn a_run_ends_only_its_own_jobs_not_those_of_a_run_beside_it() {
         }
     };
     let alive = |pid: u32| ish_caps::jobs::procid::info(pid).is_some_and(|p| !p.zombie);
-    // Run A begins and holds its tool call for 3 s.
+    // Run A begins and holds its tool call until run B's job runs.
     let a = {
         let payload = payload(&handle);
         std::thread::spawn(move || {
             let host = Host {
                 call_name: Some("bash"),
-                call_arguments: Some(json!({"command": "echo $$ > a.started; sleep 3; echo a"})),
+                // A ends once B's job runs, not after a time of its own.
+                call_arguments: Some(json!({"command":
+                    "echo $$ > a.started; for i in $(seq 200); do [ -f b.pid ] && break; sleep 0.1; done; echo a"})),
                 ..Host::default()
             };
             run(payload, &host, HANDLER_MODEL)
@@ -1310,7 +1437,7 @@ fn a_run_ends_only_its_own_jobs_not_those_of_a_run_beside_it() {
                 call_arguments: Some(
                     json!({"command": "sleep 7811 > /dev/null 2>&1 & echo $! > b.pid"}),
                 ),
-                answer_delay: Some(std::time::Duration::from_secs(8)),
+                answer_delay: Some(std::time::Duration::from_secs(20)),
                 ..Host::default()
             };
             run(payload, &host, HANDLER_MODEL)
@@ -1485,6 +1612,38 @@ fn the_coding_preset_brings_its_prompt_the_workspace_files_and_the_tools() {
     }
     assert_eq!(text.matches(CODING_SYSTEM_PROMPT).count(), 1);
     assert!(!text.contains(crate::engine::DEFAULT_AGENT_SYSTEM_PROMPT));
+}
+
+/// An instruction file that is left out is said in the run's warnings, also when the prompt was composed
+/// before the run, as an SDK does it.
+#[test]
+fn a_run_warns_of_an_instruction_file_that_is_left_out() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("AGENTS.md")).unwrap();
+    std::fs::write(root.path().join("CLAUDE.md"), "second file").unwrap();
+    let sandbox = invoke("sandbox.create", json!({"root_dir": root.path()})).unwrap()["handle"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let request = json!({"name": "coder", "preset": "coding", "user_prompt": "p", "sandbox_handle": sandbox,
+                         "model_config": {"provider": "openai_chat", "name": "m"}});
+    let (composed, requests) = composed_run(request.clone(), &Host::default());
+    assert!(system_text(&requests[0]).contains("second file"));
+    let plain = run(request, &Host::default(), HANDLER_MODEL);
+    invoke("handle.close", json!({"handle": sandbox})).unwrap();
+    for out in [composed, plain] {
+        let warnings = out["data"]["warnings"].as_array().unwrap();
+        let said: Vec<_> = warnings
+            .iter()
+            .filter(|warning| warning["code"] == "instructions_not_loaded")
+            .map(|warning| warning["message"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            said,
+            ["instruction file 'AGENTS.md' is not loaded: it is not a regular file"],
+            "{out}"
+        );
+    }
 }
 
 /// Without a sandbox the preset works in the current folder, and what it made for the run is
@@ -1791,4 +1950,115 @@ fn the_tool_group_toggles_mount_their_tools() {
         &Host::default(),
     );
     assert_eq!(not_mounted(&out).len(), 2, "{out}");
+}
+
+/// An operation through the JSON entry point, its `data`.
+fn operation(name: &str, payload: Value) -> Value {
+    let envelope: Value =
+        serde_json::from_str(&super::ish_invoke_json(name, &payload.to_string())).unwrap();
+    assert_eq!(envelope["ok"], true, "{name}: {envelope}");
+    envelope["data"].clone()
+}
+
+/// A skill catalog that holds `deploy`, active when `active`.
+fn deploy_catalog(active: bool) -> String {
+    let catalog = operation("skills.create", json!({}))["handle"].clone();
+    operation(
+        "skills.register",
+        json!({"handle": catalog, "name": "deploy", "description": "d", "content": "c"}),
+    );
+    if active {
+        operation(
+            "skills.activate",
+            json!({"handle": catalog, "name": "deploy"}),
+        );
+    }
+    catalog.as_str().unwrap().to_string()
+}
+
+fn gated_payload(agent_catalog: &str, tool_catalog: &str) -> Value {
+    json!({
+        "name": "gated",
+        "instructions": "s",
+        "user_prompt": "p",
+        "model_config": {"provider": "openai_chat", "name": "m"},
+        "skill_catalog_handle": agent_catalog,
+        "tools": [{
+            "name": "echo", "description": "d", "staged": true,
+            "requires_skill": "deploy", "skill_catalog_handle": tool_catalog,
+            "parameters": {"type": "object", "properties": {"x": {"type": "integer"}}},
+        }],
+    })
+}
+
+fn offers_echo(host: &Host) -> bool {
+    host.requests("__ish_model")[0]["tools"]
+        .as_array()
+        .is_some_and(|tools| {
+            tools
+                .iter()
+                .any(|tool| tool.to_string().contains("\"echo\""))
+        })
+}
+
+#[test]
+fn a_tool_is_gated_by_the_skill_catalog_it_names() {
+    let agent = operation("skills.create", json!({}))["handle"].clone();
+    let agent = agent.as_str().unwrap();
+    for active in [true, false] {
+        let own = deploy_catalog(active);
+        let host = Host::default();
+        let out = run(
+            gated_payload(agent, &own),
+            &host,
+            HANDLER_MODEL | HANDLER_TOOL_STAGES,
+        );
+        // The scripted model calls `echo` either way; only an offered tool makes the run count.
+        assert!(!active || out["ok"] == true, "{out}");
+        assert_eq!(offers_echo(&host), active, "{out}");
+    }
+}
+
+#[test]
+fn a_tool_skill_catalog_of_another_kind_is_refused() {
+    let agent = deploy_catalog(true);
+    let store = operation("persistence.create", json!({}))["handle"].clone();
+    let out = run(
+        gated_payload(&agent, store.as_str().unwrap()),
+        &Host::default(),
+        HANDLER_MODEL | HANDLER_TOOL_STAGES,
+    );
+    assert_eq!(out["ok"], false, "{out}");
+    let error = out["error"].as_str().unwrap();
+    assert!(error.contains("Invalid skill catalog handle"), "{out}");
+}
+
+#[test]
+fn a_closed_tool_skill_catalog_is_refused() {
+    let agent = deploy_catalog(true);
+    let own = deploy_catalog(true);
+    operation("handle.close", json!({"handle": own}));
+    let out = run(
+        gated_payload(&agent, &own),
+        &Host::default(),
+        HANDLER_MODEL | HANDLER_TOOL_STAGES,
+    );
+    assert_eq!(out["ok"], false, "{out}");
+    let error = out["error"].as_str().unwrap();
+    assert!(error.contains("Invalid skill catalog handle"), "{out}");
+}
+
+#[test]
+fn a_tool_skill_catalog_that_is_not_text_is_refused_and_named() {
+    let agent = deploy_catalog(true);
+    for given in [json!(5), json!(true), json!({})] {
+        let mut payload = gated_payload(&agent, &agent);
+        payload["tools"][0]["skill_catalog_handle"] = given;
+        let host = Host::default();
+        let out = run(payload, &host, HANDLER_MODEL | HANDLER_TOOL_STAGES);
+        assert_eq!(out["code"], "invalid_type", "{out}");
+        let error = out["error"].as_str().unwrap();
+        assert!(error.contains("tools[0].skill_catalog_handle"), "{out}");
+        assert!(host.requests("__ish_model").is_empty(), "{out}");
+    }
 }

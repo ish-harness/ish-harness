@@ -39,7 +39,7 @@ impl InvokeError {
         Self {
             message: error.message().to_string(),
             code: error.code().map(str::to_string),
-            details: Some(Value::Object(error.raw_details().clone()))
+            details: Some(Value::Object(raw_details(error)))
                 .filter(|details| details.as_object().is_none_or(|o| !o.is_empty())),
             cause: error.cause().map(|cause| cause.to_string()),
         }
@@ -122,6 +122,10 @@ fn encode_text(payload: &Value) -> String {
 /// One call of the native bridge with a JSON payload: Rust's answer as JSON, or its typed error.
 pub fn native(operation: &str, payload: &Value) -> Result<Value, Error> {
     use std::ffi::CString;
+    #[cfg(test)]
+    if let Some(answer) = members::ECHO.with(|echo| echo.borrow().clone()) {
+        return Ok(answer);
+    }
     let nul = |_| {
         Error::new(
             "nul byte in a native argument",
@@ -145,6 +149,199 @@ pub fn native(operation: &str, payload: &Value) -> Result<Value, Error> {
         }
     };
     decode_envelope(answer)
+}
+
+/// Whether the request may leave `value` out of the member the description calls `field`: JSON null is no value, the SDK fills
+/// the member itself (handle ids, registered handler names, objects given as such), or the member is plain (its zero or empty value
+/// is not set and reads as none).
+fn omitted(field: &Value, value: &Value) -> bool {
+    value.is_null()
+        || field["render"] == "filled"
+        || field["type"]["k"] == "class"
+        || field["type"]["of"]["k"] == "class"
+        || (field["render"] == "plain"
+            && field["empty_is_a_value"] != true
+            && (*value == false
+                || *value == 0
+                || *value == ""
+                || *value == json!([])
+                || *value == json!({})))
+}
+
+/// The SDK fills the member itself (handle ids, registered handler names, objects given as such): the class writes it.
+fn filled(field: &Value) -> bool {
+    field["render"] == "filled"
+        || field["type"]["k"] == "class"
+        || field["type"]["of"]["k"] == "class"
+}
+
+/// Checks that `sent` has every member of `given`, at any depth, where it was, and adds to it the members the SDK fills itself;
+/// `kind` is the description's type of them. A declared member left out that may not be is the error; `as_written` names a member
+/// of the payload that the request cannot hold.
+fn whole(
+    api: &Value,
+    kind: &str,
+    given: &Value,
+    sent: &mut Value,
+    at: &str,
+    refused: bool,
+    as_written: &mut Option<String>,
+) -> Result<(), String> {
+    if let (Value::Array(given), Value::Array(sent)) = (given, &mut *sent) {
+        if given.len() != sent.len() {
+            return Err(at.to_string());
+        }
+        for (index, value) in given.iter().enumerate() {
+            let at = format!("{at}[{index}]");
+            whole(api, kind, value, &mut sent[index], &at, refused, as_written)?;
+        }
+    }
+    let (Value::Object(given), Value::Object(sent)) = (given, sent) else {
+        return Ok(());
+    };
+    let fields = fields(api, kind);
+    // The rule for a required member the payload leaves out: sdks/conformance/README.md, "The typed send".
+    for field in &fields {
+        let name = field["key"].as_str().unwrap_or_default();
+        if refused
+            && field["required"] == true
+            && field["render"] != "filled"
+            && sent.get(name).is_some_and(|held| !held.is_null())
+            && given.get(name).is_none_or(Value::is_null)
+        {
+            *as_written = Some(format!("{at}.{name}"));
+        }
+    }
+    for (key, value) in given {
+        let field = fields
+            .iter()
+            .copied()
+            .find(|field| field["key"] == key.as_str())
+            .unwrap_or(&Value::Null);
+        let of = field["type"]["name"]
+            .as_str()
+            .or_else(|| field["type"]["of"]["name"].as_str())
+            .unwrap_or_default();
+        let at = format!("{at}.{key}");
+        match sent.get_mut(key) {
+            Some(found) => whole(api, of, value, found, &at, refused, as_written)?,
+            None if filled(field) => {
+                sent.insert(key.clone(), value.clone());
+            }
+            None if omitted(field, value) => {
+                if refused {
+                    *as_written = Some(at);
+                }
+            }
+            None if field.is_null() && !api["types"][kind].is_null() => *as_written = Some(at),
+            None => return Err(at),
+        }
+    }
+    Ok(())
+}
+
+/// The members a type declares; those of a union are its variants'.
+fn fields<'a>(api: &'a Value, kind: &str) -> Vec<&'a Value> {
+    let kind = &api["types"][kind];
+    let mut out: Vec<&Value> = kind["fields"].as_array().into_iter().flatten().collect();
+    for variant in kind["variants"].as_array().into_iter().flatten() {
+        out.extend(fields(api, variant.as_str().unwrap_or_default()));
+    }
+    out
+}
+
+/// Why a typed call did not answer. Only a request that cannot hold the payload, found before anything is sent, lets a step
+/// send the payload as written.
+pub enum Failed {
+    Unholdable(Error),
+    Sent(Error),
+}
+
+impl From<Error> for Failed {
+    fn from(error: Error) -> Self {
+        Failed::Sent(error)
+    }
+}
+
+impl From<Failed> for Error {
+    fn from(failed: Failed) -> Self {
+        match failed {
+            Failed::Unholdable(error) | Failed::Sent(error) => error,
+        }
+    }
+}
+
+/// The building of a request, everything before the send: only that may find the payload unholdable.
+pub fn built<T>(request: Result<T, Error>) -> Result<T, Failed> {
+    request.map_err(|error| match error.code() {
+        Some("decode_failed") => Failed::Unholdable(error),
+        _ => Failed::Sent(error),
+    })
+}
+
+/// Rust's answer as the SDK's response type reads it. One it cannot read fails the run: no expected error answers for it.
+pub fn answered<R: DeserializeOwned + Serialize>(operation: &str, answer: &Value) -> R {
+    let typed = from_json(answer.clone()).unwrap_or_else(|error| {
+        panic!("the response type of {operation} cannot read the answer: {error}")
+    });
+    #[cfg(test)]
+    members::READ.with(|read| *read.borrow_mut() = to_json(&typed).ok());
+    typed
+}
+
+/// What goes to Rust for `payload`: `typed`, the typed JSON, with the members the SDK fills itself from the payload, which is
+/// what the SDK's class writes. It goes through the same native call the generated method makes, because the request type has no
+/// member for those. A payload the request cannot hold (a name its type does not declare, and a value the step wants refused:
+/// `refused`) is `decode_failed`; a declared member it loses fails the run.
+pub fn sent(
+    operation: &str,
+    payload: &Value,
+    mut typed: Value,
+    refused: bool,
+) -> Result<Value, Error> {
+    let api = api();
+    let kind = api["operation_methods"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|method| method["op"] == operation)
+        .and_then(|method| method["request"].as_str())
+        .unwrap_or_default();
+    checked(operation, kind, payload, &mut typed, refused)?;
+    Ok(typed)
+}
+
+/// Checks `typed`, the typed JSON of a request of `kind`, against its payload.
+fn checked(
+    operation: &str,
+    kind: &str,
+    payload: &Value,
+    typed: &mut Value,
+    refused: bool,
+) -> Result<(), Error> {
+    let mut as_written = None;
+    whole(api(), kind, payload, typed, "", refused, &mut as_written).unwrap_or_else(|member| {
+        panic!("the typed request of {operation} loses the declared member `{member}`")
+    });
+    match as_written {
+        None => Ok(()),
+        Some(member) => Err(Error::new(
+            format!(
+                "the typed request of {operation} does not hold `{member}` as the payload has it"
+            ),
+            Some("decode_failed"),
+            serde_json::Map::new(),
+            None,
+        )),
+    }
+}
+
+fn api() -> &'static Value {
+    static API: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    API.get_or_init(|| {
+        serde_json::from_str(include_str!("../../../generator/describe/api.json"))
+            .expect("api.json")
+    })
 }
 
 /// A value of the SDK's type from JSON Rust sent.
@@ -182,6 +379,11 @@ pub fn wait_milliseconds(timeout: Option<f64>) -> Result<u64, Error> {
 
 /// The typed call of one operation: the payload becomes the SDK's request type, the typed response comes back as JSON.
 pub fn call(operation: &str, payload: Value) -> Result<Value, Error> {
+    Ok(invoke_step(operation, payload, false)?)
+}
+
+/// `call` for an operation step of a case: `refused` says that the step wants an error.
+pub fn invoke_step(operation: &str, payload: Value, refused: bool) -> Result<Value, Failed> {
     let operation = if matches!(
         operation,
         "mcp.transport.close" | "events.durable_mailbox.close"
@@ -190,15 +392,25 @@ pub fn call(operation: &str, payload: Value) -> Result<Value, Error> {
     } else {
         operation
     };
-    match crate::dispatch::call(operation, payload.clone()) {
+    match crate::dispatch::call(operation, payload.clone(), refused) {
         Some(answer) => answer,
-        None if operation == "agent.run" => run_agent(payload, AgentHandlers::default(), None),
-        None => crate::dispatch::raw(operation, &payload),
+        None if operation == "agent.run" => {
+            built(agent_request(payload.clone()))?;
+            Ok(run_agent(payload, AgentHandlers::default(), None)?)
+        }
+        None => Ok(crate::dispatch::raw(operation, &payload)?),
     }
 }
 
 pub fn invoke(operation: &str, payload: Value) -> Result<Value, InvokeError> {
     call(operation, payload).map_err(InvokeError::from)
+}
+
+/// The raw details of an error; a reading Rust refuses shows as `{"refused": code}`, never as no details.
+pub fn raw_details(error: &Error) -> serde_json::Map<String, Value> {
+    error.raw_details().unwrap_or_else(|refused| {
+        serde_json::Map::from_iter([("refused".to_string(), json!(refused.code()))])
+    })
 }
 
 /// `{"ok": true, "data"}` or the error envelope of a call, for the probes that read a whole envelope.
@@ -207,8 +419,9 @@ pub fn envelope(result: Result<Value, Error>) -> Value {
         Ok(data) => json!({"ok": true, "data": data}),
         Err(error) => {
             let mut out = json!({"ok": false, "error": error.message(), "code": error.code()});
-            if !error.raw_details().is_empty() {
-                out["details"] = Value::Object(error.raw_details().clone());
+            let details = raw_details(&error);
+            if !details.is_empty() {
+                out["details"] = Value::Object(details);
             }
             out
         }
@@ -254,24 +467,43 @@ pub fn agent_request(request: Value) -> Result<AgentRunRequest, Error> {
             members.remove(key);
         }
     }
-    let mut built: AgentRunRequest = typed(plain)?;
+    // A handle is text: the request cannot hold anything else.
+    for (key, value) in request.as_object().into_iter().flatten() {
+        if key.ends_with("_handle") && !value.is_null() {
+            from_json::<String>(value.clone())?;
+        }
+    }
+    let mut built: AgentRunRequest = from_json(plain.clone())?;
+    checked(
+        "agent.run",
+        "AgentRunRequest",
+        &plain,
+        &mut to_json(&built)?,
+        false,
+    )?;
     // The tools, workflows and subagents of a request are values of its own types (their JSON form carries no host function).
     for descriptor in request["tools"].as_array().into_iter().flatten() {
         built
             .tools
             .get_or_insert_with(Vec::new)
-            .push(typed(descriptor.clone())?);
+            .push(from_json(descriptor.clone())?);
     }
     for descriptor in request["workflows"].as_array().into_iter().flatten() {
         built
             .workflows
             .get_or_insert_with(Vec::new)
-            .push(typed(descriptor.clone())?);
+            .push(from_json(descriptor.clone())?);
     }
     // The Rust-run children (wire key `subagents`) are `SubagentDefinition` values on `subagent_definitions`; the host-run ones come from the
     // handlers.
     built.subagent_definitions = match request["subagents"].as_array() {
-        Some(given) => Some(given.iter().cloned().map(typed).collect::<Result<_, _>>()?),
+        Some(given) => Some(
+            given
+                .iter()
+                .cloned()
+                .map(from_json)
+                .collect::<Result<_, _>>()?,
+        ),
         None => None,
     };
     if let Some(h) = handle("blob_table_handle") {
@@ -927,4 +1159,103 @@ pub fn kept_masker(handle: &str) -> ish_harness::SecretMasker {
         .entry(handle.to_string())
         .or_insert_with(|| ish_harness::conformance::attach_secret_masker(handle))
         .clone()
+}
+
+/// Every declared member of every operation's request and response type, filled: the request keeps it on the wire (`sent` fails the
+/// run for a lost one), and the response type reads it. The values are written by sdks/generator/targets/member_samples.py.
+#[cfg(test)]
+mod members {
+    use super::*;
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+
+    thread_local! {
+        /// What `native` answers in place of Rust, and the typed response read from it, written again.
+        pub static ECHO: RefCell<Option<Value>> = const { RefCell::new(None) };
+        pub static READ: RefCell<Option<Value>> = const { RefCell::new(None) };
+    }
+
+    fn samples(text: &str) -> Vec<Value> {
+        serde_json::from_str(text).expect("member samples")
+    }
+
+    /// The members of `want` that `got` does not hold, and the plain values it changed; those the SDK's class holds are not read.
+    fn lost(kind: &str, want: &Value, got: &Value, at: &str, out: &mut Vec<String>) {
+        match (want, got) {
+            (Value::Object(want), Value::Object(got)) => {
+                let fields = fields(api(), kind);
+                for (key, value) in want {
+                    let field = fields.iter().find(|field| field["key"] == key.as_str());
+                    let of = field.map_or(kind, |field| {
+                        field["type"]["name"]
+                            .as_str()
+                            .or_else(|| field["type"]["of"]["name"].as_str())
+                            .unwrap_or_default()
+                    });
+                    match got.get(key) {
+                        Some(held) => lost(of, value, held, &format!("{at}.{key}"), out),
+                        None if field.is_some_and(|field| field["shown"] == false) => {}
+                        None => out.push(format!("{at}.{key} is lost")),
+                    }
+                }
+            }
+            (Value::Array(want), Value::Array(got)) if want.len() == got.len() => {
+                for (want, got) in want.iter().zip(got) {
+                    lost(kind, want, got, at, out);
+                }
+            }
+            _ if want != got => out.push(format!("{at} = {got}")),
+            _ => {}
+        }
+    }
+
+    // The release runner aborts on a panic, so what fails a run is tested here.
+    #[test]
+    fn only_an_unholdable_request_goes_as_written() {
+        let unheld = invoke_step(
+            "abi.validate",
+            json!({"operation": "x", "no_such_member": 1}),
+            false,
+        );
+        assert!(matches!(unheld, Err(Failed::Unholdable(_))));
+        let lost = std::panic::catch_unwind(|| {
+            sent("abi.validate", &json!({"operation": "x"}), json!({}), true)
+        });
+        assert!(lost.is_err(), "a lost member did not fail the run");
+        let unread = std::panic::catch_unwind(|| answered::<u32>("abi.schema", &json!({})));
+        assert!(unread.is_err(), "an unreadable answer did not fail the run");
+    }
+
+    #[test]
+    fn every_request_and_response_type_keeps_every_member() {
+        let requests: HashMap<String, Value> =
+            samples(include_str!("../../member_samples/requests.json"))
+                .into_iter()
+                .map(|sample| (sample["op"].to_string(), sample["value"].clone()))
+                .collect();
+        let mut problems = Vec::new();
+        let mut typed = 0;
+        for sample in samples(include_str!("../../member_samples/responses.json")) {
+            let operation = sample["op"].as_str().expect("op");
+            ECHO.with(|echo| *echo.borrow_mut() = Some(sample["value"].clone()));
+            READ.with(|read| *read.borrow_mut() = None);
+            let request = requests.get(&sample["op"].to_string()).cloned();
+            // no typed call: a type the SDK keeps internal, or an operation served by a class or an entry point of its own
+            let Some(called) = crate::dispatch::call(operation, request.unwrap_or_default(), false)
+            else {
+                continue;
+            };
+            typed += 1;
+            if let Err(failed) = called {
+                problems.push(format!("{operation}: {}", Error::from(failed)));
+            }
+            if let Some(read) = READ.with(|read| read.borrow_mut().take()) {
+                let kind = sample["type"].as_str().expect("type");
+                lost(kind, &sample["value"], &read, kind, &mut problems);
+            }
+        }
+        ECHO.with(|echo| *echo.borrow_mut() = None);
+        assert!(typed > 300, "only {typed} operations have a typed call");
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
+    }
 }

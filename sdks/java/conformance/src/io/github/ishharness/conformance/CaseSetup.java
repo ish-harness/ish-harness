@@ -251,7 +251,7 @@ public final class CaseSetup {
       if (c.agentTraceConnector != null) {
         try {
           Persistence store = Host.connector(c.agentTraceConnector.storage(), obj("mode", "memory", "capacity", 128, "overflow_policy", "reject"));
-          h = store.handleId();
+          h = io.github.ishharness.internal.Handled.id(store);
           c.connectorStores.add(store);
         } catch (IshError error) {
           throw Host.InvokeError.from(error);

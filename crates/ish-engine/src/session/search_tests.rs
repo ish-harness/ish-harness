@@ -2125,11 +2125,11 @@ async fn a_secret_cut_by_two_chunks_is_not_in_the_index() {
             let sql = "UPDATE ui_search_sessions SET sequence=-1";
             host.store().execute_batch(sql);
         }
-        session.emit("turn_start", json!({"turn_id": "t", "prompt": []}));
+        session.emit_made_up("turn_start", json!({"turn_id": "t", "prompt": []}));
         for text in ["the key is ", one, two, " and no more"] {
-            session.emit("token", json!({"text": text, "attempt": 1}));
+            session.emit_made_up("token", json!({"text": text, "attempt": 1}));
         }
-        session.emit("turn_end", json!({"turn_id": "t"}));
+        session.emit_made_up("turn_end", json!({"turn_id": "t"}));
         let ask = SearchRequest {
             query: "the key is".into(),
             ..Default::default()

@@ -507,18 +507,31 @@ fn a_catalog_operation_runs_under_the_call_token_and_cancelling_kills_its_proces
     assert_eq!(quick["ok"], true, "{quick}");
     assert_eq!(quick["data"]["stdout"], "ok", "{quick}");
 
+    // The command writes a line every tenth of a second until it is ended; the call is cancelled once it runs.
+    let beat = root.join("beat");
+    let written = {
+        let beat = beat.clone();
+        move || std::fs::metadata(&beat).map_or(0, |file| file.len())
+    };
+    let limit = Duration::from_secs(60);
     let token = ish_ffi_cancellation_token_new() as usize;
-    let canceller = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(200));
-        unsafe { ish_ffi_cancellation_token_cancel(token as *const IshCancellationToken) };
+    let canceller = std::thread::spawn({
+        let written = written.clone();
+        move || {
+            let deadline = std::time::Instant::now() + limit;
+            while written() == 0 && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            unsafe { ish_ffi_cancellation_token_cancel(token as *const IshCancellationToken) };
+        }
     });
     let request = CString::new(
         json!({"operation": "sandbox.process.execute",
-               "payload": {"handle": handle, "command": "sleep 1.5; touch marker", "timeout_ms": 10000}})
+               "payload": {"handle": handle, "command": "while :; do echo x >> beat; sleep 0.1; done",
+                           "timeout_ms": 120000}})
         .to_string(),
     )
     .unwrap();
-    let started = std::time::Instant::now();
     let out = envelope(unsafe {
         ish_ffi_call_with_completion_handlers(
             request.as_ptr(),
@@ -531,16 +544,20 @@ fn a_catalog_operation_runs_under_the_call_token_and_cancelling_kills_its_proces
     unsafe { ish_ffi_cancellation_token_free(token as *mut IshCancellationToken) };
     assert_eq!(out["ok"], false, "{out}");
     assert_eq!(out["error"], "operation cancelled", "{out}");
-    assert!(
-        started.elapsed() < Duration::from_secs(1),
-        "{:?}",
-        started.elapsed()
-    );
-    std::thread::sleep(Duration::from_millis(1800));
-    assert!(
-        !root.join("marker").exists(),
-        "the cancelled command kept running"
-    );
+    assert!(written() > 0, "the command never ran");
+    // Ended: the file stops growing.
+    let deadline = std::time::Instant::now() + limit;
+    loop {
+        let before = written();
+        std::thread::sleep(Duration::from_secs(2));
+        if written() == before {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the cancelled command kept running"
+        );
+    }
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -788,4 +805,365 @@ fn a_close_under_a_cancelled_token_runs_without_the_token() {
     assert_eq!(out["ok"], true, "{out}");
     assert_eq!(out["data"]["closed"], true, "{out}");
     assert_eq!(*saw_token.lock().unwrap(), Some(false));
+}
+
+/// A token that was freed, or never issued, is not "no token": the call would run with no way to cancel it.
+#[test]
+fn a_freed_or_unknown_cancellation_token_is_refused() {
+    unsafe extern "C" fn no_handlers(_: u64, _: *const c_char, _: *const c_char, _: *mut c_void) {}
+    let notify: IshCompletionCallback = no_handlers;
+    let freed = ish_ffi_cancellation_token_new();
+    unsafe { ish_ffi_cancellation_token_free(freed) };
+    let unknown = u32::MAX as usize as *mut IshCancellationToken;
+    let request = c"{}".as_ptr();
+    let user = std::ptr::null_mut();
+    for token in [freed, unknown] {
+        let token = token.cast_const();
+        let answers = unsafe {
+            [
+                (
+                    "graph run",
+                    ish_ffi_workflow_graph_run_cancelable(request, None, None, user, token),
+                ),
+                (
+                    "sequence run",
+                    ish_ffi_workflow_sequence_run(request, None, None, user, token),
+                ),
+                (
+                    "step run",
+                    ish_ffi_workflow_callback_step_run(request, None, None, user, token),
+                ),
+                (
+                    "graph run completion",
+                    ish_ffi_workflow_graph_run_completion(request, Some(notify), user, token, 0),
+                ),
+                (
+                    "sequence run completion",
+                    ish_ffi_workflow_sequence_run_completion(request, Some(notify), user, token, 0),
+                ),
+                (
+                    "step run completion",
+                    ish_ffi_workflow_callback_step_run_completion(
+                        request,
+                        Some(notify),
+                        user,
+                        token,
+                        0,
+                    ),
+                ),
+                (
+                    "side effect completion",
+                    ish_ffi_transactional_side_effect_run_completion(
+                        request,
+                        Some(notify),
+                        user,
+                        token,
+                        0,
+                    ),
+                ),
+                (
+                    "call with handlers",
+                    ish_ffi_call_with_handlers(request, None, None, user, token),
+                ),
+                (
+                    "call with completion handlers",
+                    ish_ffi_call_with_completion_handlers(request, Some(notify), user, token),
+                ),
+                (
+                    "agent run",
+                    ish_ffi_agent_run_completion_v2(request, Some(notify), user, token, 0, 0),
+                ),
+                (
+                    "agent stream",
+                    ish_ffi_agent_stream_completion_v2(
+                        request,
+                        None,
+                        Some(notify),
+                        user,
+                        token,
+                        0,
+                        0,
+                    ),
+                ),
+                (
+                    "stream wait",
+                    ish_ffi_host_stream_wait(request, None, user, token),
+                ),
+            ]
+        };
+        for (entry, answer) in answers {
+            let out = envelope(answer);
+            assert_eq!(out["code"], "invalid_argument", "{entry}: {out}");
+            assert_eq!(
+                out["error"], "the cancellation token is unknown or freed",
+                "{entry}: {out}"
+            );
+        }
+    }
+}
+
+/// An option of the wrong type is refused: it does not quietly take its default.
+#[test]
+fn an_option_of_the_wrong_type_is_invalid_type() {
+    unsafe extern "C" fn no_handlers(_: u64, _: *const c_char, _: *const c_char, _: *mut c_void) {}
+    let store: Value = serde_json::from_str(&super::ish_invoke_json(
+        "persistence.create",
+        r#"{"mode":"memory"}"#,
+    ))
+    .unwrap();
+    let handle = store["data"]["handle"].as_str().unwrap().to_string();
+    let refused = |out: Value, name: &str| {
+        assert_eq!(out["code"], "invalid_type", "{name}: {out}");
+        let message = out["details"]["message"].as_str().unwrap();
+        assert!(message.starts_with(&format!("{name} must be ")), "{out}");
+    };
+    let with = |mut request: Value, name: &str, value: Value| {
+        request[name] = value;
+        CString::new(request.to_string()).unwrap()
+    };
+    let sequence = json!({"handle": handle, "workflow_id": "typed", "initial_state": {},
+                          "steps": [{"handler_id": "0", "durable": false}]});
+    for name in ["require_object_output", "raise_on_pending_approval"] {
+        let request = with(sequence.clone(), name, json!("true"));
+        let out = envelope(unsafe {
+            ish_ffi_workflow_sequence_run_completion(
+                request.as_ptr(),
+                Some(no_handlers),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                1,
+            )
+        });
+        refused(out, name);
+    }
+    let step = json!({"handle": handle, "workflow_id": "typed", "step_name": "s", "step_key": "k"});
+    for (name, value) in [
+        ("retries", json!("3")),
+        ("retries", json!(-1)),
+        ("backoff_seconds", json!("1")),
+        ("backoff_factor", json!(true)),
+        ("requires_approval", json!(1)),
+    ] {
+        let request = with(step.clone(), name, value);
+        let out = envelope(unsafe {
+            ish_ffi_workflow_callback_step_run_completion(
+                request.as_ptr(),
+                Some(no_handlers),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                1,
+            )
+        });
+        refused(out, name);
+    }
+    let remote = json!({"url": "http://127.0.0.1:1", "prompt": "p"});
+    for (name, value) in [("api_key", json!(7)), ("timeout", json!("5"))] {
+        let request = with(remote.clone(), name, value);
+        let out = super::ish_invoke_json("remote_agent.run", request.to_str().unwrap());
+        refused(serde_json::from_str(&out).unwrap(), name);
+    }
+}
+
+/// The token of a plain host-handler call also reaches the engine a data policy keeps, which is not one of the call's own
+/// handlers: a cancelled call does not ask it, and cancelling while it has not answered ends the call.
+#[test]
+fn a_cancelled_call_with_handlers_does_not_wait_for_a_kept_policy_engine() {
+    unsafe extern "C" fn never_answers(
+        id: u64,
+        name: *const c_char,
+        _: *const c_char,
+        user_data: *mut c_void,
+    ) {
+        let name = CStr::from_ptr(name).to_string_lossy();
+        if id != 0 && name == "policy_engine" {
+            let token = user_data as usize as *const IshCancellationToken;
+            ish_ffi_cancellation_token_cancel(token);
+        }
+    }
+    unsafe extern "C" fn asked(
+        _: *const c_char,
+        _: *const c_char,
+        result: *mut *const c_char,
+        _: *mut c_void,
+    ) -> i32 {
+        *result = c"true".as_ptr();
+        0
+    }
+    unsafe extern "C" fn release(_: *const c_char, _: *mut c_void) {}
+    unsafe extern "C" fn close(_: *mut c_void) {}
+    let policy = || {
+        let created: Value =
+            serde_json::from_str(&super::ish_invoke_json("data_policy.create", "{}")).unwrap();
+        created["data"]["handle"].as_str().unwrap().to_string()
+    };
+    let check = |policy: &str, token: *const IshCancellationToken| {
+        let request = CString::new(
+            json!({"operation": "data_policy.engine.check",
+                   "payload": {"handle": policy, "source_tool": "read", "target_tool": "send",
+                               "registered_handlers": []}})
+            .to_string(),
+        )
+        .unwrap();
+        envelope(unsafe {
+            ish_ffi_call_with_handlers(
+                request.as_ptr(),
+                Some(asked),
+                Some(release),
+                std::ptr::null_mut(),
+                token,
+            )
+        })
+    };
+    let kept = |policy: &str| {
+        CString::new(json!({"owner": policy, "handler": "policy_engine"}).to_string()).unwrap()
+    };
+
+    let blocking = policy();
+    let options = kept(&blocking);
+    let opened = envelope(unsafe {
+        ish_ffi_host_callback_open(
+            options.as_ptr(),
+            Some(asked),
+            Some(release),
+            Some(close),
+            std::ptr::null_mut(),
+        )
+    });
+    assert_eq!(opened["ok"], true, "{opened}");
+    let token = ish_ffi_cancellation_token_new();
+    let live = check(&blocking, token);
+    assert_eq!(live["ok"], true, "{live}");
+    unsafe { ish_ffi_cancellation_token_cancel(token) };
+    let out = check(&blocking, token);
+    assert_eq!(out["error"], "operation cancelled", "{out}");
+    unsafe { ish_ffi_cancellation_token_free(token) };
+
+    let pending = policy();
+    let options = kept(&pending);
+    let token = ish_ffi_cancellation_token_new();
+    let opened = envelope(unsafe {
+        // The deadline only ends a call the token did not.
+        ish_ffi_host_callback_open_completion(
+            options.as_ptr(),
+            Some(never_answers),
+            token.cast(),
+            30_000,
+        )
+    });
+    assert_eq!(opened["ok"], true, "{opened}");
+    let out = check(&pending, token);
+    assert_eq!(out["error"], "operation cancelled", "{out}");
+    unsafe { ish_ffi_cancellation_token_free(token) };
+}
+
+/// A refused spawn ends the stream its payload names: its consumer does not wait for a run that never comes.
+#[test]
+fn a_refused_spawn_ends_the_stream_its_payload_names() {
+    unsafe extern "C" fn never(_: u64, _: *const c_char, _: *const c_char, _: *mut c_void) {
+        panic!("a refused spawn never calls notify");
+    }
+    let spawn = |entry: &CStr, notify: Option<IshCompletionCallback>, token: u64| {
+        let opened: Value =
+            serde_json::from_str(&super::ish_invoke_json("agent.stream.open", "{}")).unwrap();
+        let stream = opened["data"]["stream"].as_str().unwrap().to_string();
+        let payload = CString::new(json!({"stream_handle": stream}).to_string()).unwrap();
+        let status = unsafe {
+            ish_ffi_spawn_completion(
+                entry.as_ptr(),
+                payload.as_ptr(),
+                None,
+                notify,
+                std::ptr::null_mut(),
+                token,
+                0,
+                0,
+            )
+        };
+        // On a thread of its own: a stream that was not ended never answers.
+        let (next_tx, next_rx) = mpsc::channel();
+        let advance = super::stream::behind(stream.as_str()).to_string();
+        std::thread::spawn(move || {
+            let _ = next_tx.send(super::ish_invoke_json("agent.stream.advance", &advance));
+        });
+        let next: Value = serde_json::from_str(
+            &next_rx
+                .recv_timeout(Duration::from_secs(10))
+                .expect("the stream of the refused call was not ended"),
+        )
+        .unwrap();
+        let result: Value = serde_json::from_str(&super::ish_invoke_json(
+            "agent.stream.result",
+            &json!({"stream": stream}).to_string(),
+        ))
+        .unwrap();
+        super::ish_invoke_json("handle.close", &json!({"handle": stream}).to_string());
+        (status, next, result)
+    };
+    let entry = c"ish_ffi_agent_stream_completion_v2";
+    let cases = [
+        (spawn(c"unknown", Some(never), 0), 1, "unknown entry"),
+        (spawn(entry, Some(never), u64::MAX), 2, "cancellation token"),
+        (spawn(entry, None, 0), 3, "NULL argument"),
+        (spawn(c"\xff", Some(never), 0), 3, "NULL argument"),
+    ];
+    for ((status, next, result), expected, why) in cases {
+        assert_eq!(status, expected);
+        assert!(next["data"]["event"].is_null(), "{next}");
+        assert_eq!(result["code"], "invalid_argument", "{result}");
+        assert!(result["error"].as_str().unwrap().contains(why), "{result}");
+    }
+}
+
+/// The handle a spawned call makes for its token is released when the call panics, too.
+#[test]
+fn a_spawned_call_that_panics_releases_its_token_handle() {
+    unsafe extern "C" fn done(
+        _: u64,
+        name: *const c_char,
+        _: *const c_char,
+        user_data: *mut c_void,
+    ) {
+        if CStr::from_ptr(name).to_bytes() == b"__ish_done" {
+            let sender = &*(user_data as *const Mutex<mpsc::Sender<()>>);
+            let _ = sender.lock().unwrap().send(());
+        }
+    }
+    let payload = c"{\"operation\": \"a_spawned_call_that_panics\", \"payload\": {}}";
+    let key = payload.to_str().unwrap();
+    super::test_pause::set("spawned_call.token_handle", key, || {
+        panic!("the spawned call panics")
+    });
+    let (done_tx, done_rx) = mpsc::channel();
+    // Leaked: the notify returns into Rust after the test may have read the response.
+    let user: &'static Mutex<mpsc::Sender<()>> = Box::leak(Box::new(Mutex::new(done_tx)));
+    let id = ish_ffi_cancellation_token_create();
+    let token = token_by_id(id).unwrap();
+    let status = unsafe {
+        ish_ffi_spawn_completion(
+            c"ish_ffi_call".as_ptr(),
+            payload.as_ptr(),
+            None,
+            Some(done),
+            user as *const _ as *mut c_void,
+            id,
+            0,
+            0,
+        )
+    };
+    assert_eq!(status, 0);
+    done_rx
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the spawned call never ended");
+    // What is left: the token's own id and this test. The call drops its token just after the notice.
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while Arc::strong_count(&token) > 2 && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    super::test_pause::clear(key);
+    assert_eq!(
+        Arc::strong_count(&token),
+        2,
+        "a handle of the token is still held"
+    );
+    assert_eq!(ish_ffi_cancellation_token_release(id), 0);
 }

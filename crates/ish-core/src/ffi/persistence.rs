@@ -16,6 +16,23 @@ fn optional_usize(args: &Value, field: &str, default: usize) -> Result<usize, St
     }
 }
 
+/// The optional member `field` as text: unset when absent or null, `invalid_type` when it is anything
+/// else. A value of the wrong type is never replaced by the default.
+pub(super) fn text<'a>(args: &'a Value, field: &str) -> Result<Option<&'a str>, String> {
+    super::c_api::typed_option(args, field, "a string", Value::as_str)
+}
+
+/// [`text`] for a number.
+pub(super) fn number(args: &Value, field: &str) -> Result<Option<f64>, String> {
+    super::c_api::typed_option(args, field, "a number", Value::as_f64)
+}
+
+/// The time `field` names, else now, in Unix seconds.
+pub(super) fn time_or_now(args: &Value, field: &str) -> Result<f64, String> {
+    Ok(number(args, field)?
+        .unwrap_or_else(|| chrono::Utc::now().timestamp_millis() as f64 / 1000.0))
+}
+
 fn db_paths() -> &'static dashmap::DashMap<String, std::path::PathBuf> {
     static PATHS: std::sync::OnceLock<dashmap::DashMap<String, std::path::PathBuf>> =
         std::sync::OnceLock::new();
@@ -44,12 +61,12 @@ pub(super) fn forget_db_path(handle: &str) {
 
 /// `persistence.create`: open a SQLite WAL store (in memory without a path) and register it.
 fn create_store(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, String> {
-    let path = args.get("path").and_then(Value::as_str);
+    let path = text(args, "path")?;
     // persistence.create and persistence.resolve accept the same paths: SQLite files, DSNs and
     // ':memory:'; other backends are refused (not_implemented) by both.
     super::persistence_path_is_memory(path)?;
-    let mode_name = args.get("mode").and_then(Value::as_str);
-    let policy_name = args.get("overflow_policy").and_then(Value::as_str);
+    let mode_name = text(args, "mode")?;
+    let policy_name = text(args, "overflow_policy")?;
     let capacity = optional_usize(args, "capacity", 1024)?;
     let (wal_mode, capacity, overflow) =
         SqliteWalLogger::normalize_options(mode_name, Some(capacity), policy_name)
@@ -91,6 +108,19 @@ fn create_store(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, St
         "sqlite_busy_timeout_ms": sqlite.map(|(_, busy_timeout)| busy_timeout),
         "warnings": warnings,
     }))
+}
+
+/// An `intent_id` the store does not have is the caller's mistake.
+fn require_intent(
+    logger: &crate::persistence::SqliteWalLogger,
+    intent_id: &str,
+) -> Result<(), String> {
+    if let Ok(None) = logger.get_intent(intent_id) {
+        return Err(crate::ffi::invalid_argument(format!(
+            "Unknown side-effect intent '{intent_id}'"
+        )));
+    }
+    Ok(())
 }
 
 pub(super) fn dispatch(
@@ -156,7 +186,7 @@ pub(super) fn dispatch(
                 let logger = reg
                     .persistence
                     .get(handle)
-                    .ok_or("Invalid persistence handle")?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
                 let mode = logger.wal_mode();
                 return Ok(json!({
                     "handle": handle,
@@ -180,19 +210,13 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             logger
                 .start_trace(
-                    args.get("trace_id").and_then(Value::as_str).unwrap_or(""),
-                    args.get("agent_name")
-                        .and_then(Value::as_str)
-                        .unwrap_or("agent"),
-                    args.get("input_prompt")
-                        .and_then(Value::as_str)
-                        .unwrap_or(""),
-                    args.get("start_time")
-                        .and_then(Value::as_f64)
-                        .unwrap_or_else(|| chrono::Utc::now().timestamp_millis() as f64 / 1000.0),
+                    text(args, "trace_id")?.unwrap_or(""),
+                    text(args, "agent_name")?.unwrap_or("agent"),
+                    text(args, "input_prompt")?.unwrap_or(""),
+                    time_or_now(args, "start_time")?,
                 )
                 .map_err(|e| e.to_string())?;
             Ok(json!({"started": true}))
@@ -202,16 +226,12 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             logger
                 .finish_trace(
-                    args.get("trace_id").and_then(Value::as_str).unwrap_or(""),
-                    args.get("end_time")
-                        .and_then(Value::as_f64)
-                        .unwrap_or_else(|| chrono::Utc::now().timestamp_millis() as f64 / 1000.0),
-                    args.get("status")
-                        .and_then(Value::as_str)
-                        .unwrap_or("completed"),
+                    text(args, "trace_id")?.unwrap_or(""),
+                    time_or_now(args, "end_time")?,
+                    text(args, "status")?.unwrap_or("completed"),
                 )
                 .map_err(|e| e.to_string())?;
             Ok(json!({"finished": true}))
@@ -221,7 +241,7 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             let limit = optional_usize(args, "limit", 100)?;
             let traces = logger.list_traces(limit).map_err(|e| e.to_string())?.into_iter().map(|(trace_id, agent_name, status, input_prompt, start_time, end_time)| json!({"trace_id": trace_id, "agent_name": agent_name, "status": status, "input_prompt": input_prompt, "start_time": start_time, "end_time": end_time})).collect::<Vec<_>>();
             Ok(json!({"traces": traces}))
@@ -231,36 +251,19 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
-            let snapshot_id = args
-                .get("snapshot_id")
-                .and_then(Value::as_str)
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
+            let snapshot_id = text(args, "snapshot_id")?
                 .map(str::to_owned)
                 .unwrap_or_else(|| Uuid::new_v4().simple().to_string());
-            let workflow_id = args
-                .get("workflow_id")
-                .and_then(Value::as_str)
-                .unwrap_or("default");
-            let step_name = args
-                .get("step_name")
-                .and_then(Value::as_str)
-                .unwrap_or("step");
-            let step_key = args.get("step_key").and_then(Value::as_str);
-            let status = args
-                .get("status")
-                .and_then(Value::as_str)
-                .unwrap_or("completed");
+            let workflow_id = text(args, "workflow_id")?.unwrap_or("default");
+            let step_name = text(args, "step_name")?.unwrap_or("step");
+            let step_key = text(args, "step_key")?;
+            let status = text(args, "status")?.unwrap_or("completed");
             let input = args.get("input").map(Value::to_string);
             let output = super::json_or_text_field(args, "output")?;
-            let error = args.get("error").and_then(Value::as_str);
-            let duration = args
-                .get("duration_ms")
-                .and_then(Value::as_f64)
-                .unwrap_or(0.0);
-            let created_at = args
-                .get("created_at")
-                .and_then(Value::as_f64)
-                .unwrap_or_else(|| chrono::Utc::now().timestamp_millis() as f64 / 1000.0);
+            let error = text(args, "error")?;
+            let duration = number(args, "duration_ms")?.unwrap_or(0.0);
+            let created_at = time_or_now(args, "created_at")?;
             logger
                 .save_step_snapshot(
                     &snapshot_id,
@@ -282,11 +285,8 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
-            let snapshot_id = args
-                .get("snapshot_id")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
+            let snapshot_id = text(args, "snapshot_id")?.unwrap_or("");
             let record = logger
                 .get_step_snapshot(snapshot_id)
                 .map_err(|e| e.to_string())?;
@@ -298,11 +298,8 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
-            let workflow_id = args
-                .get("workflow_id")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
+            let workflow_id = text(args, "workflow_id")?.unwrap_or("");
             let steps = logger.get_workflow_steps(workflow_id).map_err(|e| e.to_string())?.into_iter().map(|r| json!({"snapshot_id":r.snapshot_id,"workflow_id":r.workflow_id,"step_name":r.step_name,"step_key":r.step_key,"status":r.status,"input":r.input_json.and_then(|s| serde_json::from_str::<Value>(&s).ok()),"output":r.output_json.and_then(|s| serde_json::from_str::<Value>(&s).ok()),"error":r.error,"duration_ms":r.duration_ms})).collect::<Vec<_>>();
             let claims = logger.get_workflow_step_claims(workflow_id).map_err(|e| e.to_string())?.into_iter().map(|r| json!({"workflow_id":r.workflow_id,"step_name":r.step_name,"step_key":r.step_key,"status":r.status,"input":serde_json::from_str::<Value>(&r.input_json).ok(),"output":r.output_json.and_then(|s| serde_json::from_str::<Value>(&s).ok()),"error":r.error,"updated_at":r.updated_at})).collect::<Vec<_>>();
             Ok(json!({"steps": steps, "execution_claims": claims}))
@@ -312,7 +309,7 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             let limit = optional_usize(args, "limit", 100)?;
             let workflows = logger.list_workflows(limit).map_err(|e| e.to_string())?.into_iter().map(|(workflow_id, step_count)| json!({"workflow_id": workflow_id, "step_count": step_count})).collect::<Vec<_>>();
             Ok(json!({"workflows": workflows}))
@@ -322,21 +319,17 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             let output = super::json_or_text_field(args, "output")?;
             logger
                 .log_span_with_parent(
-                    args.get("span_id").and_then(Value::as_str).unwrap_or(""),
-                    args.get("trace_id").and_then(Value::as_str).unwrap_or(""),
-                    args.get("name").and_then(Value::as_str).unwrap_or(""),
-                    args.get("entity_type")
-                        .and_then(Value::as_str)
-                        .unwrap_or("tool"),
-                    args.get("parent_span_id").and_then(Value::as_str),
+                    text(args, "span_id")?.unwrap_or(""),
+                    text(args, "trace_id")?.unwrap_or(""),
+                    text(args, "name")?.unwrap_or(""),
+                    text(args, "entity_type")?.unwrap_or("tool"),
+                    text(args, "parent_span_id")?,
                     output.as_deref(),
-                    args.get("duration_ms")
-                        .and_then(Value::as_f64)
-                        .unwrap_or(0.0),
+                    number(args, "duration_ms")?.unwrap_or(0.0),
                 )
                 .map_err(|e| e.to_string())?;
             Ok(json!({"logged": true}))
@@ -346,8 +339,8 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
-            let trace_id = args.get("trace_id").and_then(Value::as_str).unwrap_or("");
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
+            let trace_id = text(args, "trace_id")?.unwrap_or("");
             let spans = logger
                 .list_spans_with_parents(trace_id)
                 .map_err(|error| error.to_string())?;
@@ -360,24 +353,21 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
-            let content: Vec<_> = args
-                .get("content")
-                .and_then(Value::as_str)
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
+            // Every member is read before anything is stored.
+            let content: Vec<_> = text(args, "content")?
                 .map(|text| vec![ish_data_plane::types::MessagePart::text(text)])
                 .unwrap_or_default();
             let calls = super::json_or_text_field(args, "tool_calls")?;
             logger
                 .save_session_message(
-                    args.get("session_id").and_then(Value::as_str).unwrap_or(""),
-                    args.get("role").and_then(Value::as_str).unwrap_or("user"),
+                    text(args, "session_id")?.unwrap_or(""),
+                    text(args, "role")?.unwrap_or("user"),
                     &content,
                     calls.as_deref(),
-                    args.get("tool_call_id").and_then(Value::as_str),
-                    args.get("name").and_then(Value::as_str),
-                    args.get("created_at")
-                        .and_then(Value::as_f64)
-                        .unwrap_or_else(|| chrono::Utc::now().timestamp_millis() as f64 / 1000.0),
+                    text(args, "tool_call_id")?,
+                    text(args, "name")?,
+                    time_or_now(args, "created_at")?,
                 )
                 .map_err(|e| e.to_string())?;
             Ok(json!({"saved": true}))
@@ -387,8 +377,8 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
-            let session_id = args.get("session_id").and_then(Value::as_str).unwrap_or("");
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
+            let session_id = text(args, "session_id")?.unwrap_or("");
             let messages = logger.get_session_messages(session_id).map_err(|e| e.to_string())?.into_iter().map(|(role, parts, calls, tool_call_id, name)| json!({"role": role, "content": text_of(&parts), "tool_calls": calls.as_deref().and_then(|s| serde_json::from_str::<Value>(s).ok()), "tool_calls_text": calls, "tool_call_id": tool_call_id, "name": name})).collect::<Vec<_>>();
             Ok(json!({"messages": messages}))
         }
@@ -397,7 +387,7 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             Ok(json!({"flushed": logger.flush().map_err(|e| e.to_string())?}))
         }
         "persistence.await_durable_ack" => {
@@ -405,15 +395,16 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
-            let seq = args
-                .get("seq")
-                .and_then(Value::as_u64)
-                .ok_or("seq must be a non-negative integer")?;
-            let timeout_ms = args.get("timeout_ms").and_then(Value::as_f64);
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
+            let seq = args.get("seq").and_then(Value::as_u64).ok_or_else(|| {
+                crate::ffi::invalid_argument("seq must be a non-negative integer")
+            })?;
+            let timeout_ms = number(args, "timeout_ms")?;
             let timeout = match timeout_ms {
                 Some(ms) if !ms.is_finite() || ms < 0.0 => {
-                    return Err("timeout_ms must be finite and non-negative".into())
+                    return Err(crate::ffi::invalid_argument(
+                        "timeout_ms must be finite and non-negative",
+                    ))
                 }
                 Some(ms) => Some(
                     std::time::Duration::try_from_secs_f64(ms / 1000.0)
@@ -431,11 +422,8 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
-            let action = args
-                .get("action")
-                .and_then(Value::as_str)
-                .unwrap_or("diagnostics");
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
+            let action = text(args, "action")?.unwrap_or("diagnostics");
             match action {
                 "configure" => {
                     logger.set_diagnostic_capacity(optional_usize(
@@ -452,18 +440,19 @@ pub(super) fn dispatch(
                 }
                 "record_diagnostic" => {
                     let field = |key| {
-                        args.get(key)
-                            .and_then(Value::as_str)
-                            .ok_or_else(|| format!("{key} must be a string"))
+                        args.get(key).and_then(Value::as_str).ok_or_else(|| {
+                            crate::ffi::invalid_type(format!("{key} must be a string"))
+                        })
                     };
                     let timestamp = match args.get("timestamp") {
                         None | Some(Value::Null) => {
                             chrono::Utc::now().timestamp_millis() as f64 / 1000.0
                         }
-                        Some(value) => value
-                            .as_f64()
-                            .filter(|v| v.is_finite())
-                            .ok_or("timestamp must be finite")?,
+                        Some(value) => {
+                            value.as_f64().filter(|v| v.is_finite()).ok_or_else(|| {
+                                crate::ffi::invalid_argument("timestamp must be finite")
+                            })?
+                        }
                     };
                     logger.record_diagnostic(
                         field("operation")?,
@@ -474,17 +463,21 @@ pub(super) fn dispatch(
                     Ok(json!({"recorded":true}))
                 }
                 "record_latency" => {
-                    let elapsed = args
-                        .get("elapsed_ms")
-                        .and_then(Value::as_f64)
-                        .ok_or("elapsed_ms must be a finite non-negative number")?;
+                    let elapsed =
+                        args.get("elapsed_ms")
+                            .and_then(Value::as_f64)
+                            .ok_or_else(|| {
+                                crate::ffi::invalid_argument(
+                                    "elapsed_ms must be a finite non-negative number",
+                                )
+                            })?;
                     logger.record_commit_latency(elapsed)?;
                     Ok(json!({"recorded":true}))
                 }
                 "latency_percentiles" => Ok(logger.commit_latency_percentiles()),
-                _ => Err(format!(
+                _ => Err(crate::ffi::invalid_argument(format!(
                     "Unsupported persistence telemetry action '{action}'"
-                )),
+                ))),
             }
         }
         "persistence.ring_buffer_stats" => {
@@ -492,7 +485,7 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             let (head, durable_seq, buffered, capacity) = logger.ring_buffer_stats();
             Ok(
                 json!({"head": head, "durable_seq": durable_seq, "buffered": buffered, "capacity": capacity}),
@@ -503,14 +496,16 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
-            let intent_value = args
-                .get("intent")
-                .cloned()
-                .ok_or("persistence.intent.claim_irreversible requires intent")?;
-            let intent: SideEffectIntent =
-                serde_json::from_value(intent_from_wire(intent_value))
-                    .map_err(|e| format!("Invalid side-effect intent: {e}"))?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
+            let intent_value = args.get("intent").cloned().ok_or_else(|| {
+                crate::ffi::invalid_argument(
+                    "persistence.intent.claim_irreversible requires intent",
+                )
+            })?;
+            let intent: SideEffectIntent = serde_json::from_value(intent_from_wire(intent_value))
+                .map_err(|e| {
+                crate::ffi::invalid_argument(format!("Invalid side-effect intent: {e}"))
+            })?;
             let completed_result = logger
                 .claim_irreversible_intent(&intent)
                 .map_err(|e| e.to_string())?;
@@ -524,11 +519,10 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
-            let mut intent_value = args
-                .get("intent")
-                .cloned()
-                .ok_or("persistence.intent.save requires intent")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
+            let mut intent_value = args.get("intent").cloned().ok_or_else(|| {
+                crate::ffi::invalid_argument("persistence.intent.save requires intent")
+            })?;
             // Rust owns the defaults of a new intent: pending status, StableIdempotency tier and
             // Rust-clock timestamps; a host sends only what it sets.
             if let Some(intent) = intent_value.as_object_mut() {
@@ -544,9 +538,10 @@ pub(super) fn dispatch(
                     }
                 }
             }
-            let intent: SideEffectIntent =
-                serde_json::from_value(intent_from_wire(intent_value))
-                    .map_err(|e| format!("Invalid side-effect intent: {e}"))?;
+            let intent: SideEffectIntent = serde_json::from_value(intent_from_wire(intent_value))
+                .map_err(|e| {
+                crate::ffi::invalid_argument(format!("Invalid side-effect intent: {e}"))
+            })?;
             let sequence = logger.persist_intent(&intent).map_err(|e| e.to_string())?;
             Ok(json!({"sequence": sequence}))
         }
@@ -555,8 +550,8 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
-            let id = args.get("intent_id").and_then(Value::as_str).unwrap_or("");
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
+            let id = text(args, "intent_id")?.unwrap_or("");
             let intent = logger.get_intent(id).map_err(|e| e.to_string())?;
             Ok(json!({"intent": intent_to_wire(intent)?}))
         }
@@ -565,11 +560,8 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
-            let key = args
-                .get("idempotency_key")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
+            let key = text(args, "idempotency_key")?.unwrap_or("");
             let intent = logger
                 .get_intent_by_idempotency_key(key)
                 .map_err(|e| e.to_string())?;
@@ -580,8 +572,8 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
-            let id = args.get("intent_id").and_then(Value::as_str).unwrap_or("");
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
+            let id = text(args, "intent_id")?.unwrap_or("");
             let status = match super::overrides::choice(
                 args,
                 "status",
@@ -602,7 +594,7 @@ pub(super) fn dispatch(
                 _ => SideEffectStatus::ManualReconciliationRequired,
             };
             let result = args.get("result").map(Value::to_string);
-            let error = args.get("error").and_then(Value::as_str);
+            let error = text(args, "error")?;
             let sequence = logger
                 .update_intent_status(id, status, result.as_deref(), error)
                 .map_err(|e| e.to_string())?;
@@ -613,13 +605,15 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             let intent: SideEffectIntent = serde_json::from_value(intent_from_wire(
-                args.get("intent")
-                    .cloned()
-                    .ok_or("persistence.side_effect.prepare requires intent")?,
+                args.get("intent").cloned().ok_or_else(|| {
+                    crate::ffi::invalid_argument("persistence.side_effect.prepare requires intent")
+                })?,
             ))
-            .map_err(|error| format!("Invalid side-effect intent: {error}"))?;
+            .map_err(|error| {
+                crate::ffi::invalid_argument(format!("Invalid side-effect intent: {error}"))
+            })?;
             let prepared = logger
                 .prepare_transactional_side_effect(&intent)
                 .map_err(|error| error.to_string())?;
@@ -630,15 +624,16 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
-            let intent_id = args.get("intent_id").and_then(Value::as_str).unwrap_or("");
-            let lookup = match args.get("error").and_then(Value::as_str) {
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
+            let intent_id = text(args, "intent_id")?.unwrap_or("");
+            let lookup = match text(args, "error")? {
                 Some(error) => Err(error.to_string()),
                 None => Ok(args
                     .get("result")
                     .filter(|result| !result.is_null())
                     .map(Value::to_string)),
             };
+            require_intent(&logger, intent_id)?;
             let resolved: SideEffectPreparation = logger
                 .resolve_side_effect_status_lookup(intent_id, lookup)
                 .map_err(|error| error.to_string())?;
@@ -649,22 +644,25 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
-            let intent_id = args.get("intent_id").and_then(Value::as_str).unwrap_or("");
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
+            let intent_id = text(args, "intent_id")?.unwrap_or("");
             let stored_result = args
                 .get("result")
                 .filter(|result| !result.is_null())
                 .map(Value::to_string);
-            let result = match (
-                stored_result.as_deref(),
-                args.get("error").and_then(Value::as_str),
-            ) {
+            let result = match (stored_result.as_deref(), text(args, "error")?) {
                 (Some(result), None) => Ok(result),
                 (None, Some(error)) => Err(error),
-                _ => return Err("provide exactly one of result or error".into()),
+                _ => {
+                    return Err(crate::ffi::invalid_argument(
+                        "provide exactly one of result or error",
+                    ))
+                }
             };
+            let claim_token = text(args, "claim_token")?;
+            require_intent(&logger, intent_id)?;
             logger
-                .finish_transactional_side_effect(intent_id, result)
+                .finish_transactional_side_effect(intent_id, claim_token, result)
                 .map_err(|error| error.to_string())?;
             Ok(json!({"finished": true}))
         }
@@ -1151,6 +1149,353 @@ mod resolve_tests {
             crate::ffi::global_registry()
                 .persistence
                 .remove(created["data"]["handle"].as_str().unwrap());
+        }
+    }
+
+    #[test]
+    fn a_member_of_the_wrong_type_is_refused_and_nothing_is_stored() {
+        let call = |op: &str, payload: Value| -> Value {
+            serde_json::from_str(&ish_invoke_json(op, &payload.to_string())).unwrap()
+        };
+        let store = call("persistence.create", json!({}))["data"]["handle"].clone();
+        let with = |mut payload: Value, member: &str, value: Value| {
+            payload["handle"] = store.clone();
+            payload[member] = value;
+            payload
+        };
+        let refused = |op: &str, payload: Value, member: &str, value: Value| {
+            let answer = call(op, with(payload, member, value));
+            assert_eq!(answer["code"], "invalid_type", "{op} {member}: {answer}");
+            assert!(
+                answer["error"].as_str().unwrap().contains(member),
+                "{op} {member}: {answer}"
+            );
+        };
+
+        let message = json!({"session_id": "s", "content": "hello"});
+        for member in ["session_id", "role", "content", "tool_call_id", "name"] {
+            refused(
+                "persistence.session.save_message",
+                message.clone(),
+                member,
+                json!(5),
+            );
+        }
+        refused(
+            "persistence.session.save_message",
+            message.clone(),
+            "content",
+            json!([{"type": "text", "text": "hello"}]),
+        );
+        refused(
+            "persistence.session.save_message",
+            message.clone(),
+            "created_at",
+            json!("now"),
+        );
+        for session in ["s", "5"] {
+            let stored = call(
+                "persistence.session.get_messages",
+                json!({"handle": store, "session_id": session}),
+            );
+            assert_eq!(stored["data"]["messages"], json!([]), "{session:?}");
+        }
+        // A null member is an absent one.
+        let null = json!({"handle": store, "session_id": "s", "role": null, "content": null,
+                          "tool_call_id": null, "name": null, "created_at": null});
+        assert_eq!(call("persistence.session.save_message", null)["ok"], true);
+        let stored = call(
+            "persistence.session.get_messages",
+            json!({"handle": store, "session_id": "s"}),
+        );
+        assert_eq!(stored["data"]["messages"][0]["role"], "user");
+
+        for (op, payload, member, value) in [
+            (
+                "persistence.session.get_messages",
+                json!({}),
+                "session_id",
+                json!(5),
+            ),
+            (
+                "persistence.trace.start",
+                json!({"trace_id": "t"}),
+                "trace_id",
+                json!(5),
+            ),
+            (
+                "persistence.trace.start",
+                json!({"trace_id": "t"}),
+                "agent_name",
+                json!(5),
+            ),
+            (
+                "persistence.trace.start",
+                json!({"trace_id": "t"}),
+                "input_prompt",
+                json!(5),
+            ),
+            (
+                "persistence.trace.start",
+                json!({"trace_id": "t"}),
+                "start_time",
+                json!("1"),
+            ),
+            (
+                "persistence.trace.finish",
+                json!({"trace_id": "t"}),
+                "status",
+                json!(false),
+            ),
+            (
+                "persistence.trace.finish",
+                json!({"trace_id": "t"}),
+                "end_time",
+                json!("1"),
+            ),
+            (
+                "persistence.step.save",
+                json!({"workflow_id": "w", "step_name": "n"}),
+                "snapshot_id",
+                json!(5),
+            ),
+            (
+                "persistence.step.save",
+                json!({"workflow_id": "w", "step_name": "n"}),
+                "workflow_id",
+                json!(5),
+            ),
+            (
+                "persistence.step.save",
+                json!({"workflow_id": "w", "step_name": "n"}),
+                "step_name",
+                json!(5),
+            ),
+            (
+                "persistence.step.save",
+                json!({"workflow_id": "w", "step_name": "n"}),
+                "step_key",
+                json!(5),
+            ),
+            (
+                "persistence.step.save",
+                json!({"workflow_id": "w", "step_name": "n"}),
+                "status",
+                json!(5),
+            ),
+            (
+                "persistence.step.save",
+                json!({"workflow_id": "w", "step_name": "n"}),
+                "error",
+                json!({}),
+            ),
+            (
+                "persistence.step.save",
+                json!({"workflow_id": "w", "step_name": "n"}),
+                "duration_ms",
+                json!("1"),
+            ),
+            (
+                "persistence.step.save",
+                json!({"workflow_id": "w", "step_name": "n"}),
+                "created_at",
+                json!("1"),
+            ),
+            ("persistence.step.get", json!({}), "snapshot_id", json!(5)),
+            (
+                "persistence.workflow.steps",
+                json!({}),
+                "workflow_id",
+                json!(5),
+            ),
+            (
+                "persistence.span.log",
+                json!({"span_id": "a", "trace_id": "t", "name": "n"}),
+                "span_id",
+                json!(5),
+            ),
+            (
+                "persistence.span.log",
+                json!({"span_id": "a", "trace_id": "t", "name": "n"}),
+                "trace_id",
+                json!(5),
+            ),
+            (
+                "persistence.span.log",
+                json!({"span_id": "a", "trace_id": "t", "name": "n"}),
+                "name",
+                json!(5),
+            ),
+            (
+                "persistence.span.log",
+                json!({"span_id": "a", "trace_id": "t", "name": "n"}),
+                "entity_type",
+                json!(5),
+            ),
+            (
+                "persistence.span.log",
+                json!({"span_id": "a", "trace_id": "t", "name": "n"}),
+                "parent_span_id",
+                json!(5),
+            ),
+            (
+                "persistence.span.log",
+                json!({"span_id": "a", "trace_id": "t", "name": "n"}),
+                "duration_ms",
+                json!("1"),
+            ),
+            ("persistence.span.list", json!({}), "trace_id", json!(5)),
+            (
+                "persistence.await_durable_ack",
+                json!({"seq": 0}),
+                "timeout_ms",
+                json!("1"),
+            ),
+            ("persistence.telemetry", json!({}), "action", json!(5)),
+            ("persistence.intent.get", json!({}), "intent_id", json!(5)),
+            (
+                "persistence.intent.get_by_key",
+                json!({}),
+                "idempotency_key",
+                json!(5),
+            ),
+            (
+                "persistence.intent.update",
+                json!({"status": "failed"}),
+                "intent_id",
+                json!(5),
+            ),
+            (
+                "persistence.intent.update",
+                json!({"intent_id": "i", "status": "failed"}),
+                "error",
+                json!(5),
+            ),
+            (
+                "persistence.side_effect.resolve_status",
+                json!({}),
+                "intent_id",
+                json!(5),
+            ),
+            (
+                "persistence.side_effect.resolve_status",
+                json!({"intent_id": "i"}),
+                "error",
+                json!({}),
+            ),
+            (
+                "persistence.side_effect.finish",
+                json!({"result": 1}),
+                "intent_id",
+                json!(5),
+            ),
+            (
+                "persistence.side_effect.finish",
+                json!({"intent_id": "i", "result": 1}),
+                "error",
+                json!(5),
+            ),
+            (
+                "persistence.side_effect.finish",
+                json!({"intent_id": "i", "result": 1}),
+                "claim_token",
+                json!(5),
+            ),
+            (
+                "persistence.snapshot.save",
+                json!({"payload": {}}),
+                "snapshot_id",
+                json!(5),
+            ),
+            (
+                "persistence.snapshot.save",
+                json!({"snapshot_id": "a", "payload": {}}),
+                "updated_at",
+                json!("1"),
+            ),
+            (
+                "persistence.snapshot.save_claimed",
+                json!({"snapshot_id": "a", "expected_revision": 1, "claim_token": "c", "payload": {}}),
+                "updated_at",
+                json!("1"),
+            ),
+            (
+                "persistence.snapshot.get",
+                json!({}),
+                "snapshot_id",
+                json!(5),
+            ),
+            (
+                "approval.resume.inspect",
+                json!({"snapshot_id": "a"}),
+                "verify_environment",
+                json!("false"),
+            ),
+            (
+                "approval.resume.inspect",
+                json!({"snapshot_id": "a"}),
+                "on_drift",
+                json!(5),
+            ),
+            (
+                "approval.resume.inspect",
+                json!({"snapshot_id": "a"}),
+                "base_dir",
+                json!(5),
+            ),
+            (
+                "approval.resume.begin",
+                json!({"snapshot_id": "a", "approved": true}),
+                "expected_revision",
+                json!("7"),
+            ),
+            (
+                "approval.resume.begin",
+                json!({"snapshot_id": "a", "approved": true}),
+                "feedback",
+                json!(5),
+            ),
+            (
+                "approval.resume.finish",
+                json!({"snapshot_id": "a", "claim_token": "c"}),
+                "status",
+                json!(false),
+            ),
+            (
+                "approval.resume.history",
+                json!({"history": [], "action_results": []}),
+                "warning",
+                json!(5),
+            ),
+            (
+                "approval.resume.history",
+                json!({"history": [], "action_results": []}),
+                "actions",
+                json!({}),
+            ),
+        ] {
+            refused(op, payload, member, value);
+        }
+        for (member, value) in [
+            ("path", json!(5)),
+            ("mode", json!(5)),
+            ("overflow_policy", json!(5)),
+        ] {
+            let mut payload = json!({});
+            payload[member] = value;
+            let answer = call("persistence.create", payload);
+            assert_eq!(answer["code"], "invalid_type", "{member}: {answer}");
+        }
+        // No refused write left a record behind.
+        for (op, list) in [
+            ("persistence.trace.list", "traces"),
+            ("persistence.workflow.list", "workflows"),
+        ] {
+            assert_eq!(
+                call(op, json!({"handle": store}))["data"][list],
+                json!([]),
+                "{op}"
+            );
         }
     }
 }

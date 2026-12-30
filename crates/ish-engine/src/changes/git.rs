@@ -1,7 +1,7 @@
 //! What git is asked. Every command here only reads the repository.
 
 use super::reasons::Why;
-use super::scan::Seen;
+use super::scan::{Seen, Stop};
 use ish_caps::own_program::{commands_write_in, own_program, NoProgram};
 use ish_caps::quiet_pipe::without_sigpipe;
 use ish_data_plane::events::RecordReason;
@@ -10,6 +10,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::RecvTimeoutError;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// A git command that takes longer is ended, unless its scan has more time left.
@@ -113,11 +115,12 @@ pub(crate) fn not_ours(folder: &Path) -> Option<Why> {
 
 /// Runs git in `dir`; stdout on success, else what it said.
 pub(crate) fn git(dir: &Path, args: &[&str], input: Option<Vec<u8>>) -> Result<Vec<u8>, Why> {
-    git_within(limit(None), dir, args, input)
+    git_within(limit(None), &Stop::default(), dir, args, input)
 }
 
 fn git_within(
     limit: Duration,
+    stop: &Stop,
     dir: &Path,
     args: &[&str],
     input: Option<Vec<u8>>,
@@ -158,14 +161,24 @@ fn git_within(
         let read = stdout.read_to_end(&mut answer).map(|_| answer);
         let _ = done.send(read);
     });
-    let output = answer
-        .recv_timeout(limit)
-        .map_err(|_| {
-            let limit = limit.as_secs();
-            let text = format!("git {name} did not answer within {limit} s");
-            Why::new(RecordReason::TooSlow, text)
-        })?
-        .map_err(failed)?;
+    let began = Instant::now();
+    let output = loop {
+        let left = limit.saturating_sub(began.elapsed());
+        match answer.recv_timeout(left.min(Duration::from_millis(20))) {
+            Ok(output) => break output.map_err(failed)?,
+            // (dropping `child` ends it)
+            Err(_) if stop.now() => {
+                let text = format!("git {name} was stopped");
+                return Err(Why::new(RecordReason::Interrupted, text));
+            }
+            Err(RecvTimeoutError::Timeout) if began.elapsed() < limit => {}
+            Err(_) => {
+                let limit = limit.as_secs();
+                let text = format!("git {name} did not answer within {limit} s");
+                return Err(Why::new(RecordReason::TooSlow, text));
+            }
+        }
+    };
     let status = child.0.wait().map_err(failed)?;
     if status.success() {
         return Ok(output);
@@ -201,6 +214,8 @@ pub(crate) struct Repository {
     index: PathBuf,
     /// When the time of the scan that asks is over.
     pub(crate) until: Option<Instant>,
+    /// Ends a command of the scan that asks.
+    pub(crate) stop: Arc<Stop>,
     /// The time a command may take instead.
     #[cfg(test)]
     pub(crate) limit: Option<Duration>,
@@ -216,12 +231,48 @@ impl Repository {
         let limit = limit(self.until);
         #[cfg(test)]
         let limit = self.limit.unwrap_or(limit);
-        git_within(limit, &self.top, args, input)
+        git_within(limit, &self.stop, &self.top, args, input)
     }
 }
 
+/// What tells two folders from one another, links resolved. `None` when it is not there.
+#[cfg(unix)]
+fn identity(folder: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    // by number: a file system that ignores case answers to any spelling
+    let found = std::fs::metadata(folder).ok()?;
+    Some((found.dev(), found.ino()))
+}
+
+/// What tells two folders from one another, links resolved. `None` when it is not there.
+#[cfg(not(unix))]
+fn identity(folder: &Path) -> Option<PathBuf> {
+    // (spelt as the file system has it)
+    ish_data_plane::paths::canonicalize(folder).ok()
+}
+
+/// The top of the repository of `folder`, which git says is `top`, as the folder's own path
+/// spells it: the folder or one that contains it. The repository's configuration can name any
+/// folder as its work tree (`core.worktree`): the files there are not this folder's. `None` for
+/// such a one, and when git, run at the top as the scan runs it, would find another repository.
+fn holding(folder: &Path, top: &str) -> Option<PathBuf> {
+    let named = identity(Path::new(top))?;
+    let top = folder
+        .ancestors()
+        .find(|above| identity(above).as_ref() == Some(&named))?;
+    if top != folder {
+        let own = |from: &Path| git(from, &["rev-parse", "--absolute-git-dir"], None).ok();
+        let here = own(folder)?;
+        if own(top) != Some(here) {
+            return None;
+        }
+    }
+    Some(top.to_path_buf())
+}
+
 /// The repository whose files `folder` holds. `None` outside one, where git is not installed or
-/// refuses the repository, and in a folder the repository around it ignores.
+/// refuses the repository, where the repository's work tree is not `folder` or around it, and in
+/// a folder the repository around it ignores.
 pub(crate) fn repository(folder: &Path) -> Option<Repository> {
     if not_ours(folder).is_some() {
         return None;
@@ -235,12 +286,13 @@ pub(crate) fn repository(folder: &Path) -> Option<Repository> {
         return None;
     }
     Some(Repository {
-        top: ish_data_plane::paths::canonicalize(&top).ok()?,
+        top: holding(folder, &top)?,
         prefix,
         // relative to the folder git ran in; an absolute path stays itself
         exclude: folder.join(exclude),
         index: folder.join(index),
         until: None,
+        stop: Arc::default(),
         #[cfg(test)]
         limit: None,
     })
@@ -431,7 +483,7 @@ fn included(origin: &Path, value: &[u8]) -> Option<PathBuf> {
         return Some(origin.parent()?.join(super::paths::from_stored(value)));
     };
     let rest = rest.strip_prefix(b"/")?;
-    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let home = PathBuf::from(std::env::var_os("HOME").filter(|home| !home.is_empty())?);
     Some(home.join(super::paths::from_stored(rest)))
 }
 

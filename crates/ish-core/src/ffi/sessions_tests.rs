@@ -19,7 +19,7 @@ pub(super) struct Model {
 }
 
 impl Model {
-    fn new(reply: &str) -> Self {
+    pub(super) fn new(reply: &str) -> Self {
         Self::scripted(vec![chat_reply(reply, 3, 2)])
     }
 
@@ -96,7 +96,7 @@ fn call(op: &str, payload: Value) -> Value {
     serde_json::from_str(&ish_invoke_json(op, &payload.to_string())).unwrap()
 }
 
-fn data(op: &str, payload: Value) -> Value {
+pub(super) fn data(op: &str, payload: Value) -> Value {
     let out = call(op, payload);
     assert_eq!(out["ok"], true, "{op}: {out}");
     out["data"].clone()
@@ -109,7 +109,7 @@ fn failure(op: &str, payload: Value) -> Value {
 }
 
 /// A scratch store: a persistence handle on a temp file, so a test never touches the user's session store.
-fn store(dir: &tempfile::TempDir) -> String {
+pub(super) fn store(dir: &tempfile::TempDir) -> String {
     let path = dir.path().join("sessions.db");
     data(
         "persistence.create",
@@ -120,7 +120,7 @@ fn store(dir: &tempfile::TempDir) -> String {
         .to_string()
 }
 
-fn agent(model: &Model, persistence: &str) -> Value {
+pub(super) fn agent(model: &Model, persistence: &str) -> Value {
     json!({
         "name": "session-test",
         "instructions": "answer briefly",
@@ -137,6 +137,51 @@ fn drain(stream: &str) -> Vec<Value> {
             return events;
         }
         events.push(taken["event"].clone());
+    }
+}
+
+#[test]
+fn a_session_shows_and_sends_the_effort_in_force() {
+    let model = Model::new("ok");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    for on_the_agent in [false, true] {
+        let mut agent = agent(&model, &persistence);
+        if on_the_agent {
+            agent["reasoning_effort"] = json!("high");
+        } else {
+            agent["model_config"]["reasoning_effort"] = json!("high");
+        }
+        let opened = data("session.start", json!({"agent": agent}));
+        let handle = opened["handle"].as_str().unwrap().to_string();
+        let shown = || {
+            let options = data("session.config", json!({"handle": handle}));
+            let options = options["options"].as_array().unwrap().clone();
+            let effort = options.into_iter().find(|o| o["key"] == "effort");
+            effort.unwrap()["value"].clone()
+        };
+        let sent = || {
+            run_turn(&handle, "hi");
+            let requests = model.requests.lock().unwrap();
+            let request = requests.last().unwrap();
+            let body = &request[request.find("\r\n\r\n").unwrap() + 4..];
+            serde_json::from_str::<Value>(body).unwrap()["reasoning_effort"].clone()
+        };
+        let set = |value: &str| {
+            let change = json!({"handle": handle, "key": "effort", "value": value});
+            data("session.set_config", change);
+        };
+        assert_eq!(shown(), "high");
+        assert_eq!(sent(), "high");
+        set("low");
+        assert_eq!(shown(), "low");
+        assert_eq!(sent(), "low");
+        set("default");
+        assert_eq!(shown(), "default");
+        assert_eq!(sent(), Value::Null);
+        set("high");
+        assert_eq!(sent(), "high");
+        data("handle.close", json!({"handle": handle}));
     }
 }
 
@@ -247,7 +292,104 @@ fn a_session_runs_turns_and_reports_its_log() {
     data("handle.close", json!({"handle": persistence}));
 }
 
-/// A session offers the efforts its model takes, for each model it is given; what was chosen before stays.
+/// The parts a session tells a prompt in are the parts it takes: through `prompt_parts`, `enqueue`
+/// and `update_queued` they come back as sent, and nothing of them is refused or dropped silently.
+#[test]
+fn the_parts_a_session_tells_are_the_parts_it_takes() {
+    const PIXEL: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+    let parts = json!([
+        {"type": "text", "text": "look"},
+        {"type": "image", "data": PIXEL, "media_type": "image/png", "uri": "file:///dot.png"},
+        {"type": "resource_link", "uri": "file:///a.md", "name": "a.md", "mime_type": "text/markdown",
+         "description": "notes"},
+        {"type": "resource", "uri": "file:///b.rs", "text": "fn b() {}", "mime_type": "text/x-rust"},
+        {"type": "resource", "uri": "file:///c.bin", "blob": "AAE="},
+    ]);
+    let refused = [
+        (json!({"type": "reasoning", "text": "x"}), "invalid_request"),
+        (json!({"type": "later_kind"}), "invalid_request"),
+        // a member of another kind would be dropped: it is one the kind does not declare
+        (
+            json!({"type": "text", "text": "x", "uri": "file:///a"}),
+            "invalid_argument",
+        ),
+    ];
+    let (url, answer_now) = gated_model("seen");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let agent = json!({
+        "name": "parts", "persistence_handle": persistence,
+        "model_config": {"provider": "openai_chat", "name": "gpt-4.1", "base_url": url, "api_key": "k"},
+    });
+    let handle = data("session.start", json!({"agent": agent}))["handle"].clone();
+
+    // the turn waits for the model, so what is enqueued stays in the queue
+    let turn = data(
+        "session.prompt_parts",
+        json!({"handle": handle, "parts": parts}),
+    );
+    let queued = data("session.enqueue", json!({"handle": handle, "parts": parts}));
+    let id = queued["message_id"].clone();
+    assert_eq!(
+        data("session.queue", json!({"handle": handle}))["messages"][0]["parts"],
+        parts
+    );
+    let mut edited = parts.clone();
+    edited[0]["text"] = json!("look again");
+    let changed = data(
+        "session.update_queued",
+        json!({"handle": handle, "message_id": id, "parts": edited}),
+    );
+    assert_eq!(changed["parts"], edited);
+
+    for (part, code) in &refused {
+        let requests = [
+            (
+                "session.prompt_parts",
+                json!({"handle": handle, "parts": [part]}),
+            ),
+            (
+                "session.enqueue",
+                json!({"handle": handle, "parts": [part]}),
+            ),
+            (
+                "session.update_queued",
+                json!({"handle": handle, "message_id": id, "parts": [part]}),
+            ),
+        ];
+        for (operation, request) in requests {
+            let answer = failure(operation, request);
+            assert_eq!(answer["code"], *code, "{operation} {part}: {answer}");
+        }
+    }
+    for (operation, message) in [
+        ("session.prompt_parts", false),
+        ("session.enqueue", false),
+        ("session.update_queued", true),
+    ] {
+        let mut payload = json!({"handle": handle, "parts": parts});
+        if message {
+            payload["message_id"] = id.clone();
+        }
+        let checked = data(
+            "abi.validate",
+            json!({"operation": operation, "payload": payload}),
+        );
+        assert_eq!(checked["valid"], true, "{operation}: {checked}");
+    }
+
+    answer_now.send(()).unwrap();
+    let events = drain(turn["stream"].as_str().unwrap());
+    let started = events
+        .iter()
+        .find(|e| e["event_type"] == "turn_start")
+        .unwrap();
+    assert_eq!(started["data"]["prompt"], parts);
+    data("handle.close", json!({"handle": handle}));
+    data("handle.close", json!({"handle": persistence}));
+}
+
+/// A session offers the efforts its model takes, for each model it is given; one the new model does not take is reset.
 #[test]
 fn the_efforts_offered_follow_the_model() {
     let dir = tempfile::tempdir().unwrap();
@@ -256,26 +398,32 @@ fn the_efforts_offered_follow_the_model() {
     agent["model_config"]["provider"] = json!("anthropic");
     agent["model_config"]["name"] = json!("claude-opus-4-8");
     let handle = data("session.start", json!({"agent": agent}))["handle"].clone();
-    let efforts = || {
+    let effort = |member: &str| {
         let options = data("session.config", json!({"handle": handle}))["options"].clone();
         let options = options.as_array().unwrap().clone();
         let effort = options.iter().find(|option| option["key"] == "effort");
-        effort.unwrap()["allowed_values"].clone()
+        effort.unwrap()[member].clone()
     };
+    let efforts = || effort("allowed_values");
     let set = |key: &str, value: &str| json!({"handle": handle, "key": key, "value": value});
     let all = json!(["default", "none", "low", "medium", "high", "xhigh", "max"]);
     assert_eq!(efforts(), all);
     data("session.set_config", set("effort", "xhigh"));
     data("session.set_config", set("model", "claude-haiku-4-5"));
-    let kept = json!(["default", "none", "low", "medium", "high", "xhigh"]);
-    assert_eq!(efforts(), kept);
-    let refused = failure("session.set_config", set("effort", "max"));
-    assert_eq!(refused["code"], "invalid_option_value", "{refused}");
-    data("session.set_config", set("effort", "high"));
     let taken = json!(["default", "none", "low", "medium", "high"]);
     assert_eq!(efforts(), taken);
+    assert_eq!(effort("value"), "default");
+    for refused in ["max", "xhigh"] {
+        let refused = failure("session.set_config", set("effort", refused));
+        assert_eq!(refused["code"], "invalid_option_value", "{refused}");
+    }
+    // one the next model takes too, or that nothing is known of, stays
+    data("session.set_config", set("effort", "high"));
+    data("session.set_config", set("model", "claude-opus-4-8"));
+    assert_eq!(effort("value"), "high");
     data("session.set_config", set("model", "a-model-of-tomorrow"));
     assert_eq!(efforts().as_array().unwrap().len(), 9);
+    assert_eq!(effort("value"), "high");
     data("handle.close", json!({"handle": handle}));
     data("handle.close", json!({"handle": persistence}));
 }
@@ -324,6 +472,20 @@ fn modes_config_permissions_and_jobs_answer_through_rust() {
         json!({"handle": handle, "key": "effort", "value": "sideways"}),
     );
     assert_eq!(invalid["code"], "invalid_option_value", "{invalid}");
+    for name in ["", "  "] {
+        let blank = failure(
+            "session.set_config",
+            json!({"handle": handle, "key": "model", "value": name}),
+        );
+        assert_eq!(blank["code"], "invalid_option_value", "{blank}");
+    }
+    let options = data("session.config", json!({"handle": handle}))["options"].clone();
+    let model = options
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["key"] == "model");
+    assert_eq!(model.unwrap()["value"], "fixture");
     let unknown = failure(
         "session.set_config",
         json!({"handle": handle, "key": "nope", "value": 1}),
@@ -551,7 +713,7 @@ fn the_http_server_listens_reports_its_address_and_closes() {
 
 /// One request to 127.0.0.1:`port` with the bearer `token`: the raw answer, or `None` when nothing
 /// listens there.
-fn authorized_request(
+pub(super) fn authorized_request(
     port: u64,
     token: &str,
     method: &str,
@@ -661,7 +823,25 @@ fn a_waiting_permission_is_posted_to_the_servers_webhook() {
 
 /// The next request `hook` gets, whole and its JSON body, answered with 200.
 fn next_webhook(hook: &std::net::TcpListener) -> (String, Value) {
-    let (mut socket, _) = hook.accept().unwrap();
+    hook.set_nonblocking(true).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let mut socket = loop {
+        match hook.accept() {
+            Ok((socket, _)) => break socket,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "no webhook was posted"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(error) => panic!("{error}"),
+        }
+    };
+    socket.set_nonblocking(false).unwrap();
+    socket
+        .set_read_timeout(Some(std::time::Duration::from_secs(60)))
+        .unwrap();
     let mut raw = Vec::new();
     let posted: Value = loop {
         let mut buffer = [0u8; 4096];
@@ -758,7 +938,7 @@ fn every_request_of_a_turn_from_the_queue_is_posted_to_the_webhook() {
 }
 
 /// A turn of the session: the prompt, drained to its end.
-fn run_turn(handle: &str, text: &str) {
+pub(super) fn run_turn(handle: &str, text: &str) {
     let turn = data("session.prompt", json!({"handle": handle, "text": text}));
     drain(turn["stream"].as_str().unwrap());
 }
@@ -917,9 +1097,10 @@ fn a_session_that_fails_to_start_leaves_no_pin() {
 fn a_sessions_bash_job_is_listed_and_ended_through_the_session() {
     use super::sse_fixtures::chat_tool_call_reply;
     let shell = crate::caps::shell::resolve_shell();
-    if !(shell.is_file() && shell.to_string_lossy().contains("bash")) {
-        return;
-    }
+    assert!(
+        shell.is_file() && shell.to_string_lossy().contains("bash"),
+        "bash is missing"
+    );
     let root = tempfile::tempdir().unwrap();
     let created = data(
         "sandbox.create",
@@ -1060,9 +1241,10 @@ fn an_agents_bash_is_confined_as_its_session_says() {
 fn a_closed_session_ends_its_jobs_unless_its_sandbox_is_isolated() {
     use super::sse_fixtures::chat_tool_call_reply;
     let shell = crate::caps::shell::resolve_shell();
-    if !(shell.is_file() && shell.to_string_lossy().contains("bash")) {
-        return;
-    }
+    assert!(
+        shell.is_file() && shell.to_string_lossy().contains("bash"),
+        "bash is missing"
+    );
     for isolated in [true, false] {
         let root = tempfile::tempdir().unwrap();
         let sandbox = data(
@@ -1215,6 +1397,19 @@ fn a_prompt_stream_read_after_its_session_is_released_delivers_the_whole_turn() 
     data("handle.close", json!({"handle": persistence}));
 }
 
+/// Pull the event stream `log` up to the end of a turn; a log that ends without one, or never gets there, fails.
+fn drain_to_turn_end(log: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        let event = advance_within(log, 60)["data"]["event"].clone();
+        if event["kind"] == "turn_end" {
+            return;
+        }
+        assert!(!event.is_null(), "the event stream ended with no turn_end");
+        assert!(std::time::Instant::now() < deadline, "no turn_end: {event}");
+    }
+}
+
 /// A released session whose turn already ended stays open until the turn's stream is read to the
 /// end (or released): the order of the reader's calls, not the speed of the model, decides it.
 fn released_session_with_an_ended_unread_turn() -> (tempfile::TempDir, String, String, String) {
@@ -1235,11 +1430,21 @@ fn released_session_with_an_ended_unread_turn() -> (tempfile::TempDir, String, S
         .as_str()
         .unwrap()
         .to_string();
+    // The session's own log, not the turn's stream, tells when the turn has ended.
+    let log = data(
+        "session.events",
+        json!({"handle": handle, "after_sequence": 0}),
+    )["stream"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert_eq!(
         data("handle.release", json!({"handle": handle}))["closed"],
         false
     );
     open.send(()).unwrap();
+    drain_to_turn_end(&log);
+    data("handle.close", json!({"handle": log}));
     // The turn ends while nobody reads its stream: the session stays open all the while.
     for _ in 0..50 {
         assert!(
@@ -1317,9 +1522,10 @@ fn an_event_stream_keeps_its_released_session_open_until_it_is_released() {
 fn more_sessions_than_runtime_workers_blocked_in_sandbox_tools_at_once_all_finish() {
     use super::sse_fixtures::chat_tool_call_reply;
     let shell = crate::caps::shell::resolve_shell();
-    if !(shell.is_file() && shell.to_string_lossy().contains("bash")) {
-        return;
-    }
+    assert!(
+        shell.is_file() && shell.to_string_lossy().contains("bash"),
+        "bash is missing"
+    );
     let root = tempfile::tempdir().unwrap();
     let sandbox = data(
         "sandbox.create",
@@ -1454,7 +1660,7 @@ fn an_event_of_the_log_is_answered_until_a_pull_names_it() {
     let refused = call("session.events.advance", json!({ "stream": log }));
     assert_eq!(refused["code"], "invalid_argument", "{refused}");
     // A pull with nothing to take still ends with its token.
-    while advance_within(&log, 10)["data"]["event"]["kind"] != "turn_end" {}
+    drain_to_turn_end(&log);
     let started = std::time::Instant::now();
     let refused = super::with_call_cancellation(Some(token), || {
         call(
@@ -1632,7 +1838,7 @@ fn closing_a_session_from_its_own_policy_engine_does_not_wait_for_the_engine() {
     data("handle.close", json!({"handle": sandbox}));
 }
 
-// ───────────── a sandbox `bash` call cancelled or closed while it runs (B.0) ─────────────
+// ───────────── a sandbox `bash` call cancelled or closed while it runs ─────────────
 
 /// Kills the recorded processes that are still the recorded ones when a case ends, a failure included.
 #[derive(Default)]
@@ -1743,10 +1949,10 @@ fn linux_setsid() -> bool {
 #[test]
 fn sessions_sandbox_bash_cancelled_mid_command_stops_its_processes() {
     let shell = crate::caps::shell::resolve_shell();
-    if !(shell.is_file() && shell.to_string_lossy().contains("bash")) {
-        assert!(std::env::var_os("CI").is_none(), "bash is missing");
-        return;
-    }
+    assert!(
+        shell.is_file() && shell.to_string_lossy().contains("bash"),
+        "bash is missing"
+    );
     let reap = Reap::default();
     let root = tempfile::tempdir().unwrap();
     let sandbox = data(
@@ -1786,10 +1992,10 @@ fn sessions_sandbox_bash_cancelled_mid_command_stops_its_processes() {
 fn sessions_closed_during_a_sandbox_bash_call_leave_nothing_running() {
     use super::sse_fixtures::chat_tool_call_reply;
     let shell = crate::caps::shell::resolve_shell();
-    if !(shell.is_file() && shell.to_string_lossy().contains("bash")) {
-        assert!(std::env::var_os("CI").is_none(), "bash is missing");
-        return;
-    }
+    assert!(
+        shell.is_file() && shell.to_string_lossy().contains("bash"),
+        "bash is missing"
+    );
     let with_setsid = linux_setsid();
     let reap = Reap::default();
     let root = tempfile::tempdir().unwrap();
@@ -1842,10 +2048,10 @@ fn sessions_closed_during_a_sandbox_bash_call_leave_nothing_running() {
 fn a_command_of_an_sdk_sandbox_shows_its_output_while_it_runs() {
     use super::sse_fixtures::chat_tool_call_reply;
     let shell = crate::caps::shell::resolve_shell();
-    if !(shell.is_file() && shell.to_string_lossy().contains("bash")) {
-        assert!(std::env::var_os("CI").is_none(), "bash is missing");
-        return;
-    }
+    assert!(
+        shell.is_file() && shell.to_string_lossy().contains("bash"),
+        "bash is missing"
+    );
     let root = tempfile::tempdir().unwrap();
     let sandbox = data(
         "sandbox.create",
@@ -3009,6 +3215,89 @@ fn a_turn_whose_event_the_store_refuses_fails_its_stream_with_the_stores_error()
     data("handle.close", json!({"handle": persistence}));
 }
 
+/// Makes every read of the log that reaches an event of `kind` fail.
+fn unreadable_events(dir: &tempfile::TempDir, kind: &str) {
+    let database = rusqlite::Connection::open(dir.path().join("sessions.db")).unwrap();
+    database
+        .busy_timeout(std::time::Duration::from_secs(20))
+        .unwrap();
+    database
+        .execute_batch(&format!(
+            "CREATE TRIGGER spoil_events AFTER INSERT ON ui_events WHEN NEW.kind='{kind}' \
+             BEGIN UPDATE ui_events SET payload_json='not json' \
+             WHERE session_id=NEW.session_id AND sequence=NEW.sequence; END;"
+        ))
+        .unwrap();
+}
+
+/// The store cannot be read in the middle of a turn: the prompt stream's last event names the failure,
+/// and so does its result.
+#[test]
+fn a_turn_whose_log_cannot_be_read_fails_its_stream_with_the_stores_error() {
+    let model = Model::new("hello");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let agent = agent(&model, &persistence);
+    let opened = data("session.start", json!({"agent": agent}));
+    let handle = opened["handle"].as_str().unwrap().to_string();
+    unreadable_events(&dir, "turn_end");
+    let turn = data("session.prompt", json!({"handle": handle, "text": "hi"}));
+    let stream = turn["stream"].as_str().unwrap().to_string();
+    let events = drain(&stream);
+    let last = events.last().expect("the failure");
+    assert_eq!(last["event_type"], "error", "{events:?}");
+    let refused = failure("agent.stream.result", json!({"stream": stream}));
+    assert_eq!(refused["code"], last["data"]["code"], "{refused}");
+    assert_eq!(refused["code"], "invalid_request", "{refused}");
+    assert_eq!(refused["error"], last["data"]["message"], "{refused}");
+    let message = refused["error"].as_str().unwrap();
+    assert!(message.starts_with("session store: "), "{message}");
+    data("handle.close", json!({"handle": handle}));
+    data("handle.close", json!({"handle": persistence}));
+}
+
+/// The report of a failed read repeats the sequence of the event before it: a pull that got it and was
+/// abandoned is answered with it again, not with the end.
+#[test]
+fn a_failed_read_of_the_log_is_answered_until_a_pull_names_it() {
+    let model = Model::new("hello");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let agent = agent(&model, &persistence);
+    // After one delivered event, and before the first: the second log is spoilt from its turn's start on.
+    for delivered in [1, 0] {
+        let opened = data("session.start", json!({"agent": agent}));
+        let handle = opened["handle"].as_str().unwrap().to_string();
+        let log = data(
+            "session.events",
+            json!({"handle": handle, "after_sequence": 0}),
+        )["stream"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let mut named = json!(null);
+        if delivered == 1 {
+            let first = data("session.events.advance", json!({"stream": log}));
+            assert_eq!(first["event"]["kind"], "sandbox_state", "{first}");
+            named = first["sequence"].clone();
+            unreadable_events(&dir, "turn_start");
+        }
+        let turn = data("session.prompt", json!({"handle": handle, "text": "hi"}));
+        drain(turn["stream"].as_str().unwrap());
+        let pull = json!({"stream": log, "after": named});
+        let failed = data("session.events.advance", pull.clone());
+        assert_eq!(failed["event"]["kind"], "error", "{failed}");
+        assert_eq!(failed["event"]["sequence"], delivered, "{failed}");
+        assert_eq!(data("session.events.advance", pull), failed);
+        let next = json!({"stream": log, "after": failed["sequence"]});
+        let end = data("session.events.advance", next);
+        assert!(end["event"].is_null(), "{end}");
+        data("handle.close", json!({"handle": log}));
+        data("handle.close", json!({"handle": handle}));
+    }
+    data("handle.close", json!({"handle": persistence}));
+}
+
 /// One session id is live once: under a second agent definition over the same store (another
 /// session host of this process) it is refused until the first has closed it.
 #[test]
@@ -3392,9 +3681,9 @@ fn a_session_can_be_opened_elsewhere_as_soon_as_a_close_returned() {
         .iter()
         .map(|agent| data("session.start", json!({ "agent": agent }))["handle"].clone())
         .collect();
-    // more work than there are processors: a task that is only nearly done is seen
+    // a busy thread per processor beside the test's own work: a task that is only nearly done is seen
     let stop = Arc::new(AtomicBool::new(false));
-    let busy: Vec<_> = (0..2 * std::thread::available_parallelism().map_or(4, usize::from))
+    let busy: Vec<_> = (0..std::thread::available_parallelism().map_or(4, usize::from))
         .map(|_| {
             let stop = stop.clone();
             std::thread::spawn(move || while !stop.load(Ordering::Relaxed) {})
@@ -3457,7 +3746,7 @@ fn an_acp_server_reads_the_settings_files_when_it_is_told_to() {
 /// `session.serve_acp` for a client that makes one session and leaves; the answer to `session/new`.
 fn serve_acp_once(agent: &Value, settings_files: bool) -> Value {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
-    let host = super::sessions::host_of(agent, None).unwrap();
+    let host = super::sessions::host_of(agent, None, true).unwrap();
     super::run_on_shared_ffi_runtime_no_enter(async move {
         let (client, server) = tokio::io::duplex(1 << 16);
         let (server_read, server_write) = tokio::io::split(server);
@@ -3568,6 +3857,54 @@ fn a_sessions_tools_reach_a_folder_that_was_added() {
     assert!(after.contains("beside"), "{after}");
     read();
     assert_eq!(std::fs::read_to_string(&new).unwrap(), "there\n");
+    data("handle.close", json!({"handle": handle}));
+}
+
+/// A `coding` agent has the instruction files of a folder added to the session from the next turn
+/// on, and no longer once the folder is removed.
+#[test]
+fn a_coding_session_follows_the_instructions_of_an_added_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let added = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("AGENTS.md"), "Rule of the own folder.").unwrap();
+    std::fs::write(added.path().join("AGENTS.md"), "Rule of the added folder.").unwrap();
+    let model = Model::new("done");
+    let dir = tempfile::tempdir().unwrap();
+    let mut agent = agent_at(&model, &store(&dir), root.path());
+    agent["preset"] = json!("coding");
+    let cwd = root.path().to_str().unwrap();
+    let opened = data(
+        "session.start",
+        json!({"agent": agent, "options": {"mode": "auto", "cwd": cwd}}),
+    );
+    let handle = &opened["handle"];
+    let asked = || {
+        let turn = data("session.prompt", json!({"handle": handle, "text": "go"}));
+        drain(turn["stream"].as_str().unwrap());
+        let request = model.requests.lock().unwrap().last().unwrap().clone();
+        let (_, body) = request.split_once("\r\n\r\n").unwrap();
+        let body: Value = serde_json::from_str(body).unwrap();
+        body["messages"][0]["content"].to_string()
+    };
+    let heading = "Instructions of the added workspace folder";
+    let first = asked();
+    assert!(first.contains("Rule of the own folder."), "{first}");
+    assert!(!first.contains("Rule of the added folder."), "{first}");
+    let path = added.path().to_str().unwrap();
+    data(
+        "session.add_folder",
+        json!({"handle": handle, "path": path}),
+    );
+    let with = asked();
+    assert!(with.contains(heading), "{with}");
+    assert!(with.contains("Rule of the added folder."), "{with}");
+    assert_eq!(with.matches("Rule of the own folder.").count(), 1, "{with}");
+    data(
+        "session.remove_folder",
+        json!({"handle": handle, "path": path}),
+    );
+    let without = asked();
+    assert!(!without.contains("Rule of the added folder."), "{without}");
     data("handle.close", json!({"handle": handle}));
 }
 
@@ -3790,5 +4127,172 @@ fn a_session_without_a_sandbox_needs_a_folder_that_exists() {
         "invalid_argument"
     );
     let opened = data("session.start", start(dir.path().to_str().unwrap()));
+    data("handle.close", json!({"handle": opened["handle"]}));
+}
+
+/// The sessions of an agent whose persistence handle is not open must not go to the default store.
+#[test]
+fn a_persistence_handle_that_is_not_open_starts_no_session() {
+    let agent = json!({"model": "gpt-4o-mini", "persistence_handle": "wal_none"});
+    let out: Value = serde_json::from_str(&ish_invoke_json(
+        "session.start",
+        &json!({"agent": agent}).to_string(),
+    ))
+    .unwrap();
+    assert_eq!(out["ok"], false, "{out}");
+    assert_eq!(out["error"], "Invalid persistence handle", "{out}");
+}
+
+/// A skill that is asked for, or lies in the workspace, and is not offered is named in the warnings of a
+/// run and of each turn of a session, with why.
+#[cfg(unix)]
+#[test]
+fn a_run_and_a_session_say_which_skills_they_leave_out() {
+    let model = Model::new("ok");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let skill = |folder: std::path::PathBuf| {
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("SKILL.md"), "text").unwrap();
+    };
+    let workspace = dir.path().join("workspace");
+    skill(dir.path().join("elsewhere/far"));
+    skill(dir.path().join("skills/own"));
+    std::fs::create_dir_all(workspace.join("skills")).unwrap();
+    for link in ["skills/far", "workspace/skills/far"] {
+        std::os::unix::fs::symlink(dir.path().join("elsewhere/far"), dir.path().join(link))
+            .unwrap();
+    }
+    let mut named = agent(&model, &persistence);
+    named["skill_paths"] = json!([dir.path().join("skills")]);
+    let mut found = agent(&model, &persistence);
+    found["name"] = json!("found");
+    found["tool_toggles"] = json!({"skills": true});
+    let sandbox = data("sandbox.create", json!({"root_dir": workspace}));
+    found["sandbox_handle"] = sandbox["handle"].clone();
+
+    for (definition, link) in [(named, "skills/far"), (found, "workspace/skills/far")] {
+        let link = dir.path().join(link);
+        let link = link.to_str().unwrap();
+        let mut run = definition.clone();
+        run["prompt"] = json!("go");
+        let run = data("agent.run", run);
+        let started = data("session.start", json!({"agent": definition}));
+        let handle = started["handle"].as_str().unwrap();
+        let turn = data("session.prompt", json!({"handle": handle, "text": "go"}));
+        let events = drain(turn["stream"].as_str().unwrap());
+        for said in [run["warnings"].to_string(), json!(events).to_string()] {
+            assert!(said.contains("skill_not_loaded"), "{said}");
+            assert!(said.contains(link), "{said}");
+            assert!(said.contains("leads out of"), "{said}");
+        }
+        data("handle.close", json!({ "handle": handle }));
+    }
+}
+
+/// What `agent.run` refuses of an agent, `session.start` refuses as the session is opened, in the same words;
+/// and so where the session is loaded or served.
+#[test]
+fn a_session_refuses_at_its_start_what_a_run_refuses_of_its_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = Model::new("unused");
+    let good = agent(&model, &store(&dir));
+    for (member, value, named) in [
+        ("guardrails", json!({"input": 5}), "guardrails.input"),
+        (
+            "guardrails",
+            json!({"input": [{"denied_commands": [5]}]}),
+            "denied_commands",
+        ),
+        ("guardrails", json!({"input": [null]}), "guardrails.input"),
+        (
+            "guardrails",
+            json!({"inputs": []}),
+            "unknown option 'inputs'",
+        ),
+        ("max_cost_usd", json!(-1), "max_cost_usd"),
+        ("tool_errors", json!("throw"), "tool_errors"),
+        (
+            "structured_output_schema",
+            json!({"type": 5}),
+            "JSON Schema type",
+        ),
+        (
+            "subagents",
+            json!([{"name": "a", "description": "d", "max_turn": 1}]),
+            "unknown option 'max_turn'",
+        ),
+    ] {
+        let mut bad = good.clone();
+        bad[member] = value;
+        let mut run = bad.clone();
+        run["user_prompt"] = json!("hi");
+        run.as_object_mut().unwrap().remove("persistence_handle");
+        // as a host's call of `agent.run` reads its request, which the C ABI walks first
+        let refused_run = match super::request_walk::request("agent.run", &run.to_string()) {
+            Ok(walked) => failure("agent.run", walked),
+            Err(refusal) => crate::ffi::error_envelope(refusal),
+        };
+        for (op, payload) in [
+            ("session.start", json!({"agent": bad})),
+            ("session.load", json!({"agent": bad, "session_id": "s"})),
+            ("session.serve_acp", json!({"agent": bad})),
+            ("session.serve_http", json!({"agent": bad})),
+        ] {
+            let refused = failure(op, payload);
+            assert!(
+                refused.to_string().contains(named),
+                "{op} {member}: {refused}"
+            );
+            assert_eq!(
+                refused["code"], refused_run["code"],
+                "{op} {member}: {refused_run}"
+            );
+        }
+    }
+}
+
+/// A session's agent is read again at every turn, so what belongs to one run is refused as the session is
+/// opened: an approval given there would run its `requires_approval` tool at every turn without an ask.
+#[test]
+fn a_session_refuses_in_its_agent_what_belongs_to_one_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = Model::new("unused");
+    let mut good = agent(&model, &store(&dir));
+    good["tools"] =
+        json!([{"name": "pay", "operation": "crypto.sha256", "requires_approval": true}]);
+    let approved = json!([{"name": "pay", "arguments": {"amount": 5}}]);
+    for (member, value) in [
+        ("approved_actions", approved),
+        ("history", json!([])),
+        ("spent", json!({"turns": 1})),
+        ("user_prompt", json!("hi")),
+        ("resume_checkpoint", json!(true)),
+        ("checkpoint_run_id", json!("run")),
+        ("stream_handle", json!("stream")),
+        ("trace_id", json!("trace")),
+        ("trace_context", json!({})),
+    ] {
+        let mut bad = good.clone();
+        bad[member] = value;
+        for (op, payload) in [
+            ("session.start", json!({"agent": bad})),
+            ("session.load", json!({"agent": bad, "session_id": "s"})),
+            ("session.serve_acp", json!({"agent": bad})),
+            ("session.serve_http", json!({"agent": bad})),
+        ] {
+            let refused = failure(op, payload);
+            assert_eq!(
+                refused["code"], "invalid_argument",
+                "{op} {member}: {refused}"
+            );
+            let said = format!("{member} belongs to one run: a session's agent cannot hold it");
+            assert_eq!(refused["error"], said, "{op}: {refused}");
+        }
+    }
+    // unset is nothing held
+    good["approved_actions"] = Value::Null;
+    good["history"] = Value::Null;
+    let opened = data("session.start", json!({ "agent": good }));
     data("handle.close", json!({"handle": opened["handle"]}));
 }

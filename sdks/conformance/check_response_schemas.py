@@ -60,6 +60,9 @@ SUPPORTED = {
     "exclusiveMaximum",
     # ISH annotations for the SDK generators; they do not constrain a value.
     "x-ish-string-shorthand", "x-ish-name", "x-ish-type", "x-ish-secret",
+    "x-ish-judged-by-reader",
+    # Why the names of this object are not fixed (the caller's own, or a message sent on as it is): the check of names stops here.
+    "x-ish-free-form",
 }
 
 # The ``contentEncoding`` values the catalog uses, with the check that a string really is so encoded.
@@ -229,6 +232,41 @@ def audit(rows, catalog, failures: dict[str, set] | None = None) -> tuple[dict[s
     return violations, checked
 
 
+def response_types() -> tuple[dict, dict]:
+    """({operation: its response type}, {type: description}) of sdks/generator/describe/api.json."""
+    api = json.loads((ROOT / "sdks/generator/describe/api.json").read_text(encoding="utf-8"))
+    return {method["op"]: method["response"] for method in api["operation_methods"] if method["response"] in api["types"]}, api["types"]
+
+
+def undeclared(types: dict, ref: dict, value, path: str, schema=None, root=None) -> Iterator[str]:
+    """The names in `value` that the response type `ref` does not declare: a member Rust sends that no SDK can show by a name.
+
+    `schema` is the response schema at this place. It says where the names are not fixed: `x-ish-free-form` (with its reason),
+    or an `additionalProperties` that is itself a schema (a map keyed by the caller)."""
+    schema, root = schema if isinstance(schema, dict) else {}, root or schema or {}
+    if "$ref" in schema:
+        schema = root["$defs"][schema["$ref"].removeprefix("#/$defs/")]
+    if "x-ish-free-form" in schema:
+        return
+    branches = [schema, *schema.get("oneOf", []), *schema.get("anyOf", [])]
+    if ref["k"] == "list" and isinstance(value, list):
+        for item in value:
+            yield from undeclared(types, ref["of"], item, f"{path}[]", schema.get("items"), root)
+    elif ref["k"] == "map" and isinstance(value, dict):
+        for item in value.values():
+            yield from undeclared(types, ref["of"], item, f"{path}.*", schema.get("additionalProperties"), root)
+    elif ref["k"] == "type" and isinstance(value, dict):
+        described = types[ref["name"]]
+        variants = [types[name] for name in described.get("variants", [])] or [described]
+        fields = {field["key"]: field for variant in variants for field in variant.get("fields", []) if field.get("key")}
+        properties = {name: spec for branch in branches for name, spec in branch.get("properties", {}).items()}
+        for name, member in value.items():
+            if name in fields:
+                yield from undeclared(types, fields[name]["type"], member, f"{path}.{name}", properties.get(name), root)
+            elif not isinstance(schema.get("additionalProperties"), dict):
+                yield f"{path}.{name}"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("trace", type=Path, nargs="+", help="file(s) written via ISH_ABI_RESPONSE_TRACE_FILE")
@@ -250,7 +288,16 @@ def main() -> int:
             malformed.extend(f"{path}: {line}" for line in bad)
 
     failures: dict[str, set] = {}
-    violations, checked = audit(rows(), catalog, failures)
+    answered, types = response_types()
+    names: set[str] = set()
+
+    def noted() -> Iterator[tuple[str, dict]]:
+        for op, envelope in rows():
+            if op in answered and envelope.get("ok") is True:
+                names.update(undeclared(types, {"k": "type", "name": answered[op]}, envelope.get("data"), op, catalog[op]["response_schema"]))
+            yield op, envelope
+
+    violations, checked = audit(noted(), catalog, failures)
     if not count or not catalog:
         raise ValueError("response schema check requires nonempty traces and catalog")
     for line in malformed:
@@ -267,11 +314,15 @@ def main() -> int:
         print(f"ALWAYS FAILS {problem}", file=sys.stderr)
     print(f"{count} responses, {len(checked)}/{len(catalog)} operations with a successful response, "
           f"{len(violations)} operations drifting, {len(always_fail)} that always fail")
+    # an open object of a schema lets Rust send a name the generated type does not declare: that fails, unless the schema says why
+    for name in sorted(names):
+        print(f"UNDECLARED {name}")
+    print(f"{len(names)} names in answers that the response type does not declare")
     if unchecked:
         print(f"no successful response recorded for {len(unchecked)} operations: {', '.join(unchecked)}")
     if malformed:
         print(f"{len(malformed)} trace lines are not an operation<TAB>envelope row")
-    if malformed or violations or contract or (args.require_all and unchecked):
+    if malformed or violations or contract or names or (args.require_all and unchecked):
         return 1
     return 0
 

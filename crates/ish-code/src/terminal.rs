@@ -4,7 +4,7 @@
 
 use crate::acp::{self, EnvFn};
 use crate::agent::{approval_preview, collapsed_blanks, expand_mentions, visible, visible_lines};
-use crate::cli::{failed_turn, kept_outputs, retry_note, Interrupts, Options, Pressed};
+use crate::cli::{failed_turn, kept_outputs, retry_note, Failed, Interrupts, Options, Pressed};
 use crate::config::RunSettings;
 use crate::trust;
 use ish_data_plane::events::{
@@ -13,6 +13,7 @@ use ish_data_plane::events::{
     SandboxState, SessionOptions, SettingsChange, TrustDecision, TrustState, UiError,
 };
 use ish_data_plane::types::ChatMessage;
+use ish_engine::presets::{INSTRUCTIONS_CUT, INSTRUCTIONS_NOT_LOADED, SKILL_NOT_LOADED};
 use ish_engine::session::commands::{
     help_text, parse_terminal, terminal_commands, BuiltIn, Command, Terminal, TerminalCall,
     WorkspaceCommands,
@@ -26,6 +27,9 @@ use std::io::{BufRead, IsTerminal as _, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
+
+/// The warnings the terminal says, each once: what of the workspace is not used as it is.
+const LEFT_OUT: [&str; 3] = [INSTRUCTIONS_CUT, INSTRUCTIONS_NOT_LOADED, SKILL_NOT_LOADED];
 
 /// What sets the sandbox of a terminal session.
 const SANDBOX_SETTINGS: &str =
@@ -82,27 +86,36 @@ impl Screen {
 }
 
 /// The interactive session on this process's terminal, `input` in place of its input.
-/// `Ok(true)`: Ctrl-C ended it.
+/// `Ok(true)`: Ctrl-C or a signal ended it.
 pub(crate) async fn interactive(
     options: &Options,
     model: Option<Arc<dyn ish_models::ModelBackend>>,
     env: EnvFn,
     input: impl BufRead + Send + 'static,
-) -> Result<bool, String> {
+) -> Result<bool, Failed> {
     // A key that is missing is said now, not at the first prompt.
-    let settings = RunSettings::resolve(&options.flags, &*env, Path::new("/"), true)?;
+    let settings = RunSettings::resolve(&options.flags, &*env, Path::new("/"), true)
+        .map_err(Failed::config)?;
     let shared = Shared {
         output_dir: kept_outputs(options),
         ..Shared::default()
     };
-    let store = acp::open_store(options)?;
-    let host = acp::host(options, env, store, model, Some(shared.clone()))?;
+    let store = acp::open_store(options, &*env).map_err(Failed::other)?;
+    let host =
+        acp::host(options, env, store, model, Some(shared.clone())).map_err(Failed::config)?;
     let watcher = spawn_interrupt_watcher(shared.interrupts.clone());
     let screen = Screen::standard();
-    let left = run(options, &settings.model, &host, &shared, input, screen).await;
+    // A signal that ends ish closes the session first, which removes its container. (Ctrl-C only cancels a turn.)
+    let stop = CancellationToken::new();
+    let _terminated = crate::headless::stop_on_termination(stop.clone());
+    let session = run(options, &settings.model, &host, &shared, input, screen);
+    let left = crate::headless::until_stopped(&stop, session)
+        .await
+        .unwrap_or(Ok(true));
     acp::close(&host, acp::CLOSE_DEADLINE).await;
     watcher.abort();
-    left
+    // What ends a session is its setup: a turn that fails is said, and the session goes on.
+    left.map_err(Failed::config)
 }
 
 /// Runs a terminal session of `host` until its input ends. `Ok(true)`: Ctrl-C ended it.
@@ -140,6 +153,7 @@ pub(crate) async fn run(
         container_ready,
         chosen_model: None,
         told_sandbox: None,
+        told_left_out: Default::default(),
         lines: Lines::of(input),
         screen,
         asked_trust: HashSet::new(),
@@ -220,6 +234,8 @@ struct TerminalSession<'a> {
     chosen_model: Option<String>,
     /// The sandbox the person was told of last.
     told_sandbox: Option<(SandboxMode, Vec<SandboxLimit>)>,
+    /// The warnings of what was left out that were already shown: each turn has them again.
+    told_left_out: std::collections::HashSet<String>,
     lines: Lines,
     screen: Screen,
     /// The folders whose trust was asked about here, with their settings of then.
@@ -588,6 +604,15 @@ impl TerminalSession<'_> {
                             self.screen.say("");
                         }
                         self.screen.note(&note);
+                    }
+                }
+                kind::WARNING if LEFT_OUT.iter().any(|code| data["code"] == *code) => {
+                    let message = data["message"].as_str().unwrap_or_default();
+                    if self.told_left_out.insert(message.to_string()) {
+                        if std::mem::take(&mut line_open) {
+                            self.screen.say("");
+                        }
+                        self.screen.note(&format!("ish code: {message}"));
                     }
                 }
                 kind::TURN_END => {

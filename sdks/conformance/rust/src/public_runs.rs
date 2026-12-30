@@ -3,8 +3,8 @@
 use crate::host::{self, typed, InvokeError};
 use base64::Engine;
 use ish_harness::types::{
-    AgentRunRequest, ChatMessage, CostRateProvenance, SessionTrajectoryRequest, ToolToggles,
-    TraceTrajectoryRequest,
+    AgentRunRequest, ChatMessage, CompactionEnded, CostRateProvenance, SessionTrajectoryRequest,
+    SubagentDefinition, SubagentEnded, ToolToggles, TraceTrajectoryRequest,
 };
 use ish_harness::{
     Agent, Cancellation, McpClient, McpClientOptions, Sandbox, SandboxOptions, Tool, Trace,
@@ -169,6 +169,10 @@ fn agent(
             "finish_gate" => agent.finish_gate(value == &json!(true)),
             "enable_circuit_breaker" => agent.enable_circuit_breaker(value == &json!(true)),
             "mcp_clients" => agent.mcp_clients(clients),
+            "subagent_definitions" => {
+                agent.subagent_definitions(typed::<Vec<SubagentDefinition>>(value.clone())?)
+            }
+            "skill_paths" => agent.skill_paths(typed::<Vec<String>>(value.clone())?),
             "max_cost_usd" => agent.max_cost_usd(number()),
             "prompt_cost_per_million_tokens" => agent.prompt_cost_per_million_tokens(number()),
             "completion_cost_per_million_tokens" => {
@@ -196,9 +200,22 @@ fn agent(
 fn session_trajectory(agent: &Agent, prompts: &Value, path: &Path) -> Result<Value, InvokeError> {
     let session = agent.start_session()?;
     let mut contents = Vec::new();
+    let (mut kinds, mut typed_events) = (Vec::<String>::new(), Vec::new());
     for prompt in prompts.as_array().into_iter().flatten() {
         let stream = session.prompt(text(prompt))?;
-        while stream.next()?.is_some() {}
+        while let Some(event) = stream.next()? {
+            let kind = event.event_type;
+            let payload = host::to_json(&event.data)?;
+            match kind.as_str() {
+                "subagent" => typed_events.push(host::to_json(&typed::<SubagentEnded>(payload)?)?),
+                "compaction" => typed_events
+                    .push(json!({"archive_id": typed::<CompactionEnded>(payload)?.archive_id})),
+                _ => {}
+            }
+            if kinds.last() != Some(&kind) {
+                kinds.push(kind);
+            }
+        }
         contents.push(stream.result()?.content);
         stream.close()?;
     }
@@ -218,9 +235,16 @@ fn session_trajectory(agent: &Agent, prompts: &Value, path: &Path) -> Result<Val
             .and_then(|step| step.remove("timestamp"));
         timed &= time.is_some_and(|time| time.is_string());
     }
+    // the session's id is its own in every run
+    let id = trajectory["session_id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let trajectory: Value = serde_json::from_str(&trajectory.to_string().replace(&id, "$session"))
+        .map_err(|error| InvokeError::new(error.to_string()))?;
     Ok(
         json!({"contents": contents, "trajectory": trajectory, "written": written,
-               "same_session": same_session, "timed": timed}),
+               "same_session": same_session, "timed": timed, "kinds": kinds, "typed": typed_events}),
     )
 }
 

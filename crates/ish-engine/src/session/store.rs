@@ -511,6 +511,9 @@ pub struct SessionStore {
     /// Called at the start of each read of a session's open turn.
     #[cfg(test)]
     pub(crate) on_open_turn: Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// Called after each piece of the events of a copy.
+    #[cfg(test)]
+    pub(crate) on_fork_piece: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
 
 /// `<platform data dir>/ish/sessions.db`.
@@ -1035,8 +1038,11 @@ impl SessionStore {
         // An existing database whose mode cannot be tightened (FAT, read-only or network filesystem, another
         // owner) still opens; what could not be done is kept in `warnings()`.
         let warning = ish_storage::private_fs::prepare_private_database(path)?;
+        // Kept is the file that was opened, which what lies beside the store is named after. A URI of a
+        // store in memory names none.
+        let file = ish_storage::private_fs::database_file(path)?;
         let conn = Connection::open(path)?;
-        let mut store = Self::init(conn, Some(path.to_path_buf()))?;
+        let mut store = Self::init(conn, file)?;
         store.warnings.extend(warning);
         super::open_mark::remove_left(&store);
         Ok(store)
@@ -1119,6 +1125,8 @@ impl SessionStore {
             on_remove_files: Mutex::new(None),
             #[cfg(test)]
             on_marked: Mutex::new(None),
+            #[cfg(test)]
+            on_fork_piece: Mutex::new(None),
         })
     }
 
@@ -1129,6 +1137,7 @@ impl SessionStore {
         &self.warnings
     }
 
+    /// The file of the store, whatever way it was named; `None` for a store in memory.
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
     }
@@ -1143,16 +1152,9 @@ impl SessionStore {
             });
             return made.as_ref().map(|folder| folder.path().to_path_buf());
         };
-        let mut file = self.file().unwrap_or_else(|| path.clone()).into_os_string();
+        let mut file = path.clone().into_os_string();
         file.push(".copies");
         Some(PathBuf::from(file))
-    }
-
-    /// The file of the store, whatever way it was named; `None` for a store in memory.
-    pub(crate) fn file(&self) -> Option<PathBuf> {
-        ish_storage::private_fs::database_file(self.path.as_ref()?)
-            .ok()
-            .flatten()
     }
 
     /// This store's connection. Another thread that uses it is waited for off the async worker.

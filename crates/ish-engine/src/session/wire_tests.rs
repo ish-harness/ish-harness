@@ -41,7 +41,9 @@ impl SessionFactory for Coder {
             context_window_tokens: Some(100_000),
             ..dollar_rates()
         };
-        let helper = json!([{"name": "helper", "description": "helps", "instructions": "work"}]);
+        let inner = json!({"name": "inner", "description": "helps", "instructions": "work"});
+        let helper = json!([{"name": "helper", "description": "helps", "instructions": "work",
+                             "subagents": [inner]}]);
         let helper = crate::subagents::build_dispatch_tool(
             &helper,
             &model,
@@ -332,13 +334,13 @@ async fn notices_compactions_and_subagents_go_to_the_client_that_shows_them() {
         let id = world.acp_session(&client, "work").await;
         let answer = client.prompt(&id, "go").await.unwrap();
         let session = world.host.session(&id).unwrap();
-        session.emit(
+        session.emit_made_up(
             kind::WARNING,
             json!({"code": "test", "message": "look here"}),
         );
         let open_network = json!({"mode": "workspace", "files": "enforced",
             "network": "not_enforced", "reason": "no_backend", "limits": []});
-        session.emit(kind::SANDBOX_STATE, open_network);
+        session.emit_made_up(kind::SANDBOX_STATE, open_network);
         let ask = json!({"sessionId": id, "instructions": "short"});
         client.request("_ish/session/compact", ask).await.unwrap();
         let told = |client: &MockClient| {
@@ -656,7 +658,7 @@ async fn live_output_reaches_a_client_that_loads_meanwhile_and_is_closed_after_a
 }
 
 /// A server on stdin and stdout with one tool, `look`.
-fn docs_server(world: &World) -> Value {
+fn docs_server(world: &World, python: &[String]) -> Value {
     let script = r#"import json, sys
 for line in sys.stdin:
     m = json.loads(line)
@@ -672,13 +674,18 @@ for line in sys.stdin:
 "#;
     let file = world.path("data/docs.py");
     std::fs::write(&file, script).unwrap();
-    json!({"name": "docs", "command": "python3", "args": [file], "env": []})
+    let mut args: Vec<Value> = python[1..].iter().map(|arg| json!(arg)).collect();
+    args.push(json!(file));
+    json!({"name": "docs", "command": python[0], "args": args, "env": []})
 }
 
 /// Two sessions of one client. The first has an MCP server, an added folder, a title of the user and is in plan mode; the
 /// second has none of it, and what it changed before a cancel is its own.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_one_session_has_and_changes_is_not_the_others() {
+    let Some(python) = crate::test_python::python_for("session wire") else {
+        return;
+    };
     let world = World::new(vec![], json!({}));
     std::fs::create_dir(world.path("extra")).unwrap();
     let note = world.path("extra/note.txt");
@@ -688,7 +695,7 @@ async fn what_one_session_has_and_changes_is_not_the_others() {
         let mode = json!({"sessionId": id, "modeId": "auto"});
         client.request("session/set_mode", mode).await.unwrap();
     };
-    let new = json!({"cwd": world.path("work"), "mcpServers": [docs_server(&world)],
+    let new = json!({"cwd": world.path("work"), "mcpServers": [docs_server(&world, &python)],
                      "additionalDirectories": [world.path("extra")]});
     let made = client.request("session/new", new).await.unwrap();
     let first = made["sessionId"].as_str().unwrap().to_string();
@@ -1021,4 +1028,179 @@ async fn a_finished_call_of_a_reply_keeps_its_result_when_the_process_ends_durin
     // the command of the process that is gone ends too
     world.put("work/go-again");
     while turn.next().await.is_some() {}
+}
+
+/// A subagent's run is one typed event of the session: what it did is told once, by its own events,
+/// and the trajectory is made of them, also for a run inside a run.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_run_is_told_once_and_is_whole_in_the_trajectory() {
+    let helper = json!({"subagent_name": "helper", "prompt": "look"});
+    let script = vec![
+        response(None, vec![call("c1", "task", helper)]),
+        response(
+            Some("looking"),
+            vec![call("inner", "bash", json!({"command": "echo inside"}))],
+        ),
+        response(Some("the helper is done"), vec![]),
+        response(Some("done"), vec![]),
+    ];
+    let world = World::new(script, json!({}));
+    let client = world.client(json!({})).await;
+    let id = world.acp_session(&client, "work").await;
+    client.prompt(&id, "go").await.unwrap();
+
+    let log = world.host.stored_events(&id, 0).unwrap();
+    let told: Vec<&CoreEvent> = log.iter().filter(|e| e.kind == "subagent").collect();
+    let [ended] = told.as_slice() else {
+        panic!("one run, one event: {told:?}")
+    };
+    assert_eq!(
+        ended.payload,
+        json!({"tool_call_id": "c1", "name": "helper", "task": "look",
+               "content": "the helper is done", "stop_reason": "end_turn"})
+    );
+    assert_eq!(ended.parent_tool_call_id, None);
+    let at = |kind: &str, parent: Option<&str>| {
+        let found = |e: &&CoreEvent| e.kind == kind && e.parent_tool_call_id.as_deref() == parent;
+        log.iter().rfind(found).unwrap().sequence
+    };
+    assert!(at("token", Some("c1")) < ended.sequence);
+    assert!(ended.sequence < at("tool_end", None));
+
+    let mut trajectory = crate::atif::SessionTrajectory::new(&id, "m");
+    log.iter().for_each(|event| trajectory.push(event));
+    let doc = trajectory.finish().unwrap();
+    let child = json!(doc["subagent_trajectories"][0]["steps"]).to_string();
+    for said in ["look", "looking", "echo inside", "the helper is done"] {
+        assert!(child.contains(said), "{said}: {child}");
+    }
+}
+
+/// A run inside a run is embedded in the trajectory of the run that made it, not in the session's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_inside_a_subagent_is_in_the_trajectory_at_its_own_level() {
+    let helper = json!({"subagent_name": "helper", "prompt": "look"});
+    let inner = json!({"subagent_name": "inner", "prompt": "look deeper"});
+    let script = vec![
+        response(None, vec![call("c1", "task", helper)]),
+        response(Some("asking"), vec![call("c2", "task", inner)]),
+        response(
+            Some("digging"),
+            vec![call("c3", "bash", json!({"command": "echo deepest"}))],
+        ),
+        response(Some("found it"), vec![]),
+        response(Some("the helper is done"), vec![]),
+        response(Some("done"), vec![]),
+    ];
+    let world = World::new(script, json!({}));
+    let client = world.client(json!({})).await;
+    let id = world.acp_session(&client, "work").await;
+    client.prompt(&id, "go").await.unwrap();
+
+    let mut trajectory = crate::atif::SessionTrajectory::new(&id, "m");
+    let log = world.host.stored_events(&id, 0).unwrap();
+    log.iter().for_each(|event| trajectory.push(event));
+    let doc = trajectory.finish().unwrap();
+    let outer = &doc["subagent_trajectories"][0];
+    assert_eq!(
+        outer["final_metrics"]["extra"]["subagent_name"], "helper",
+        "{doc}"
+    );
+    let inner = &outer["subagent_trajectories"][0];
+    assert_eq!(
+        inner["final_metrics"]["extra"]["subagent_name"], "inner",
+        "{doc}"
+    );
+    assert!(inner["steps"].to_string().contains("echo deepest"), "{doc}");
+    assert!(
+        !outer["steps"].to_string().contains("echo deepest"),
+        "{doc}"
+    );
+    assert!(!doc["steps"].to_string().contains("echo deepest"), "{doc}");
+}
+
+/// A run that failed or was cancelled has no `subagent` event: the end of its call places its steps.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subagent_run_that_did_not_end_keeps_its_steps_in_the_trajectory() {
+    let helper = json!({"subagent_name": "helper", "prompt": "look"});
+    let script = vec![
+        response(None, vec![call("c1", "task", helper)]),
+        response(
+            Some("looking"),
+            vec![call("inside", "bash", json!({"command": "echo inside"}))],
+        ),
+        response(Some("the helper is done"), vec![]),
+        response(Some("done"), vec![]),
+    ];
+    let world = World::new(script, json!({}));
+    let client = world.client(json!({})).await;
+    let id = world.acp_session(&client, "work").await;
+    client.prompt(&id, "go").await.unwrap();
+    let whole = world.host.stored_events(&id, 0).unwrap();
+
+    for (status, stop_reason) in [("failed", "error"), ("cancelled", "cancelled")] {
+        // The same log, as a run that did not end leaves it.
+        let mut log = whole.clone();
+        log.retain(|event| event.kind != "subagent");
+        for event in &mut log {
+            if event.kind == "tool_end" && event.payload["id"] == "c1" {
+                event.payload["status"] = json!(status);
+                event.payload["result"] = json!("the model is gone");
+            }
+        }
+        let mut trajectory = crate::atif::SessionTrajectory::new(&id, "m");
+        log.iter().for_each(|event| trajectory.push(event));
+        let doc = trajectory.finish().unwrap();
+        let child = &doc["subagent_trajectories"][0];
+        assert_eq!(
+            child["final_metrics"]["extra"]["stop_reason"], stop_reason,
+            "{doc}"
+        );
+        assert_eq!(
+            child["final_metrics"]["extra"]["content"], "the model is gone",
+            "{doc}"
+        );
+        assert!(child["steps"].to_string().contains("echo inside"), "{doc}");
+    }
+}
+
+/// A kind the loop sends and a session does not know is a fault of ish: a test build stops on it.
+#[cfg(debug_assertions)]
+#[tokio::test]
+async fn a_loop_event_of_an_unknown_kind_reaches_no_client() {
+    let world = World::new(vec![], json!({}));
+    let client = world.client(json!({})).await;
+    let id = world.acp_session(&client, "work").await;
+    let session = world.host.session(&id).unwrap();
+    let before = world.host.stored_events(&id, 0).unwrap().len();
+    let unknown = crate::types::StreamEvent {
+        event_type: "x_unknown".to_string(),
+        ..Default::default()
+    };
+    let ingesting = session.clone();
+    let stopped = tokio::spawn(async move { ingesting.ingest(unknown) }).await;
+    let panic = stopped.expect_err("a test build stops").into_panic();
+    let said = panic.downcast_ref::<String>().map(String::as_str);
+    assert!(
+        said.is_some_and(|said| said.contains("does not know the loop event `x_unknown`")),
+        "{said:?}"
+    );
+    assert_eq!(world.host.stored_events(&id, 0).unwrap().len(), before);
+}
+
+#[test]
+fn a_forwarded_event_of_an_unknown_kind_is_refused() {
+    let event = |kind: &str| crate::types::StreamEvent {
+        event_type: kind.to_string(),
+        ..Default::default()
+    };
+    let refused = crate::session::forward_child_event("c1", event("progress")).unwrap_err();
+    assert_eq!(
+        refused.code,
+        ish_data_plane::events::UiErrorCode::InvalidArgument
+    );
+    assert_eq!(
+        crate::session::forward_child_event("c1", event("token")).ok(),
+        Some(false)
+    );
 }

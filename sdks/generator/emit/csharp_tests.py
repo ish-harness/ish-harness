@@ -163,7 +163,7 @@ public static class GeneratedRoundTripTests
     {
         var node = System.Text.Json.Nodes.JsonNode.Parse(text);
         var value = JsonSerializer.Deserialize<Ish.Harness.Types.ChatMessage>(text, Codec.Options);
-        var again = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(value, Codec.Options));
+        var again = System.Text.Json.Nodes.JsonNode.Parse(Codec.Encode(value));
         Check.That(System.Text.Json.Nodes.JsonNode.DeepEquals(node, again), what + " changed: " + again);
     }
 
@@ -195,7 +195,7 @@ public static class GeneratedRoundTripTests
         Check.Equal(1, history!.Count, "history decodes as a list of messages");
         Check.Equal("user", history[0].Role, "the message keeps its role");
         Check.Equal(typeof(Ish.Harness.Types.TextPart), history[0].Content![0].GetType(), "the message keeps its text part");
-        var again = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(details, Codec.Options))!;
+        var again = System.Text.Json.Nodes.JsonNode.Parse(Codec.Encode(details))!;
         Check.That(again["history"] is System.Text.Json.Nodes.JsonArray { Count: 1 }, "history encodes as a list");
     }
 }

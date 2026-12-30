@@ -11,7 +11,10 @@
 //! (`"city: string, days: integer?"`) wherever a tool descriptor enters Rust. [`RunResources`] holds what one run creates for
 //! its string members (`skill_paths` builds a catalog, `mcp_servers` start transports) and releases it when the run ends.
 
+use super::agent_request::operation_data;
+use super::host_argument_checks::{model_config_members, unknown_option};
 use super::{invalid_argument, invalid_type};
+use crate::engine::speculative::unset_model;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
@@ -56,7 +59,7 @@ macro_rules! agent_members {
                 #[serde(default, skip_serializing_if = "is_unset")]
                 pub $dfield: $dtype,
             )*
-            /// Members this struct does not name: kept as they are (the request schema allows additional members).
+            /// Members this struct does not name, such as what Rust writes on a planned request: kept as they are.
             #[serde(flatten)]
             pub extra: Map<String, Value>,
         }
@@ -81,7 +84,6 @@ macro_rules! agent_members {
 
         impl AgentRunRequest {
             /// The names of the per-run members, in declaration order: they exist only here, never in the definition.
-            #[cfg(test)]
             pub(crate) const PER_RUN_MEMBERS: &'static [&'static str] = &[$(stringify!($rfield)),*];
         }
     };
@@ -249,10 +251,203 @@ fn present(request: &Value, key: &str) -> bool {
 /// Check the definition members of an `agent.run` request and return the request the run works on: aliases refused, host members
 /// refused, the model resolved to its configuration, tool parameters expanded. A request that is not an object is returned as it
 /// is (the run reports it).
+#[cfg(test)]
 pub(crate) fn prepare_agent_request(request: &Value) -> Result<Value, String> {
+    prepare_agent_request_for(request, false)
+}
+
+/// The model of a sub-agent or of a draft: a model string, read as the run's `model` is, or a configuration
+/// ([`model_config_members`]). In a configuration and in each member of its cascade, `model` is a name, a string;
+/// `ModelConfig`, by which they are read, declares no `model`, so it is judged here, as the request walk judges it
+/// where it reads a provider.
+fn child_model_members(path: &str, model: &mut Value) -> Result<(), String> {
+    if let Some(name) = model.as_str() {
+        return model_configuration(name).map(drop);
+    }
+    let at = path.strip_prefix("request.").unwrap_or(path);
+    if !model.is_object() {
+        return Err(super::invalid_type(format!(
+            "{at} must be a string or an object"
+        )));
+    }
+    let named = |at: &str, configuration: &Value| {
+        let name = configuration.get("model");
+        if name.is_some_and(|name| !name.is_null() && !name.is_string()) {
+            return Err(invalid_type(format!("{at}.model must be a string")));
+        }
+        Ok(())
+    };
+    named(at, model)?;
+    let members = model.get("providers").and_then(Value::as_array);
+    for (index, member) in members.into_iter().flatten().enumerate() {
+        named(&format!("{at}.providers[{index}]"), member)?;
+    }
+    model_config_members("agent.run", path, model, true)
+}
+
+/// What stands beside `"host": true` in a draft model: what Rust reads of a model the host serves.
+const HOST_DRAFT_MEMBERS: [(&str, &str); 3] = [
+    ("host", "a boolean"),
+    ("images", "a boolean"),
+    ("model", "a string"),
+];
+
+/// The draft model: a child's model, or `{"host": true}` for one the host serves. `"host": false` says nothing.
+fn draft_model_members(draft: &mut Value) -> Result<(), String> {
+    let path = "request.speculative_draft_model";
+    let at = "speculative_draft_model";
+    let host = draft.get("host").filter(|host| !host.is_null());
+    let Some(host) = host else {
+        return child_model_members(path, draft);
+    };
+    let host = host
+        .as_bool()
+        .ok_or_else(|| invalid_type(format!("{at}.host must be a boolean")))?;
+    let Some(object) = draft.as_object_mut() else {
+        return Ok(());
+    };
+    if !host {
+        object.remove("host");
+        return child_model_members(path, draft);
+    }
+    for (key, value) in object.iter().filter(|(_, value)| !value.is_null()) {
+        let Some((_, kind)) = HOST_DRAFT_MEMBERS.iter().find(|(name, _)| name == key) else {
+            let names = HOST_DRAFT_MEMBERS.map(|(name, _)| name).to_vec();
+            return Err(unknown_option(key, path, names));
+        };
+        let fits = if *kind == "a string" {
+            value.is_string()
+        } else {
+            value.is_boolean()
+        };
+        if !fits {
+            return Err(invalid_type(format!("{at}.{key} must be {kind}")));
+        }
+    }
+    Ok(())
+}
+
+/// A child's or a draft's model that says nothing (null, `""`) is left out, as the run's own is.
+fn leave_out_unset(definition: &mut Value, member: &str) {
+    if definition.get(member).is_some_and(unset_model) {
+        if let Some(object) = definition.as_object_mut() {
+            object.remove(member);
+        }
+    }
+}
+
+/// What a run refuses of the definition of an agent before any model call, in the run's words: the one check of
+/// every place that describes an agent without running it. Returns the prepared definition.
+pub(super) fn checked_agent(agent: &Value, host_model: bool) -> Result<Value, String> {
+    super::validate_shared_agent_options(agent)?;
+    super::raise_tool_errors(agent)?;
+    let prepared = prepare_agent_request_for(agent, host_model)?;
+    // What a run would refuse by its form is refused here too.
+    crate::engine::request_members::check(&prepared).map_err(super::refused_member)?;
+    crate::engine::subagents::run_delegation_state(
+        super::resolved_agent_name(agent),
+        agent.get("delegation"),
+        agent.get("max_depth").and_then(Value::as_i64),
+    )
+    .map_err(|refusal| super::delegation_refusal_error(&refusal))?;
+    let config = super::engine_config(&prepared, host_model);
+    if let Some(error) = config.request_config_error.clone() {
+        return Err(super::refused_member(error));
+    }
+    config
+        .refused_members()
+        .and_then(|()| config.refused_output_schema())
+        .map_err(|error| super::typed_runner_error_text(&error))?;
+    // The draft's and the sub-agents' models.
+    make_subagent_models(&prepared, config.model_timeout).map_err(super::caller_mistake)?;
+    if let Some(tools) = agent.get("tools").and_then(Value::as_array) {
+        super::validate_unique_tool_names(tools)?;
+    }
+    Ok(prepared)
+}
+
+/// The model configurations of the sub-agent definitions of `definition`, at any depth. Rust serves each of them.
+pub(super) fn subagent_model_members(definition: &mut Value, at: &str) -> Result<(), String> {
+    leave_out_unset(definition, "model");
+    if let Some(model) = definition.get_mut("model") {
+        child_model_members(&format!("{at}.model"), model)?;
+    }
+    if let Some(Value::Array(children)) = definition.get_mut("subagents") {
+        for (index, child) in children.iter_mut().enumerate() {
+            subagent_model_members(child, &format!("{at}.subagents[{index}]"))?;
+        }
+    }
+    Ok(())
+}
+
+/// Write `checked`, a definition [`subagent_model_members`] read, as `given` was written where a run would
+/// read it differently: the keys of a model's `extra` go back under `extra`, for beside the members they are
+/// unknown. Whole numbers stay as they were read.
+pub(super) fn keep_extra(given: &Value, checked: &mut Value) {
+    let Some(checked) = checked.as_object_mut() else {
+        return;
+    };
+    if let (Some(given), Some(model)) = (given.get("model"), checked.get_mut("model")) {
+        keep_model_extra(given, model);
+    }
+    if let Some(Value::Array(children)) = checked.get_mut("subagents") {
+        for (index, child) in children.iter_mut().enumerate() {
+            keep_extra(&given["subagents"][index], child);
+        }
+    }
+}
+
+/// [`keep_extra`] for a model configuration and the members of its cascade.
+fn keep_model_extra(given: &Value, checked: &mut Value) {
+    let Some(checked) = checked.as_object_mut() else {
+        return;
+    };
+    if let Some(extra) = given.get("extra").and_then(Value::as_object) {
+        checked.retain(|key, _| !extra.contains_key(key));
+        checked.insert("extra".into(), Value::Object(extra.clone()));
+    }
+    if let Some(Value::Array(members)) = checked.get_mut("providers") {
+        for (index, member) in members.iter_mut().enumerate() {
+            keep_model_extra(&given["providers"][index], member);
+        }
+    }
+}
+
+/// Make the models of the sub-agents under `definition`, as a run makes them: what a run would refuse of one is
+/// refused here. `run_timeout` is the run's model's.
+pub(super) fn make_subagent_models(
+    definition: &Value,
+    run_timeout: Option<f64>,
+) -> Result<(), String> {
+    let children = definition.get("subagents").and_then(Value::as_array);
+    for child in children.into_iter().flatten() {
+        let model = child.get("model");
+        if let Some(model) = model.filter(|model| !unset_model(model)) {
+            // one code at every way in: what only the model layer refuses is the caller's too
+            crate::engine::speculative::draft_model(model, run_timeout)
+                .map_err(super::caller_mistake)?;
+        }
+        make_subagent_models(child, run_timeout)?;
+    }
+    Ok(())
+}
+
+/// [`prepare_agent_request`] for a run whose model a host function may serve (`host_model`): the model
+/// configuration is then that function's options, whose keys are its own.
+pub(crate) fn prepare_agent_request_for(
+    request: &Value,
+    host_model: bool,
+) -> Result<Value, String> {
     let Some(members) = request.as_object() else {
         return Ok(request.clone());
     };
+    // A tool list that is no list; an empty object of host children asks for nothing.
+    for member in ["tools", "host_subagents"] {
+        let nothing = |value: &Value| member == "host_subagents" && *value == serde_json::json!({});
+        if present(request, member) && !request[member].is_array() && !nothing(&request[member]) {
+            return Err(super::invalid_type(format!("{member} must be an array")));
+        }
+    }
     for (removed, replacement) in REMOVED_MEMBERS {
         if members.contains_key(*removed) {
             return Err(invalid_argument(format!(
@@ -267,6 +462,7 @@ pub(crate) fn prepare_agent_request(request: &Value) -> Result<Value, String> {
             )));
         }
     }
+    super::request_walk::agent_values(request, true)?;
     if members
         .get("model")
         .is_some_and(|model| !model.is_null() && !model.is_string())
@@ -275,7 +471,11 @@ pub(crate) fn prepare_agent_request(request: &Value) -> Result<Value, String> {
             "model must be a string ('provider:name' or a model name); use model_config for a configuration object",
         ));
     }
-    if present(request, "model") && present(request, "model_config") {
+    // (some SDKs leave an empty text out and the others send it: an empty model is not given)
+    let model_given = request
+        .get("model")
+        .is_some_and(|model| !unset_model(model));
+    if model_given && present(request, "model_config") {
         return Err(invalid_argument(
             "model and model_config were both given: use model (a string) or model_config (the full configuration), not both",
         ));
@@ -290,8 +490,9 @@ pub(crate) fn prepare_agent_request(request: &Value) -> Result<Value, String> {
         ));
     }
     let mut definition = AgentRunRequest::parse(request)?;
+    let named = definition.definition.model.take();
     let configuration = match (
-        definition.definition.model.take(),
+        named.filter(|name| !name.is_empty()),
         definition.definition.model_config.take(),
     ) {
         (Some(model), _) => Some(model_configuration(&model)?),
@@ -299,6 +500,24 @@ pub(crate) fn prepare_agent_request(request: &Value) -> Result<Value, String> {
         (None, None) => None,
     };
     let mut prepared = definition.into_value();
+    let configuration = match configuration {
+        Some(mut configuration) => {
+            let path = "request.model_config";
+            model_config_members("agent.run", path, &mut configuration, !host_model)?;
+            Some(configuration)
+        }
+        None => None,
+    };
+    leave_out_unset(&mut prepared, "speculative_draft_model");
+    if let Some(draft) = prepared.get_mut("speculative_draft_model") {
+        draft_model_members(draft)?;
+    }
+    // Only the sub-agents: the run's own `model` is not set yet.
+    if let Some(Value::Array(children)) = prepared.get_mut("subagents") {
+        for (index, child) in children.iter_mut().enumerate() {
+            subagent_model_members(child, &format!("request.subagents[{index}]"))?;
+        }
+    }
     if let (Some(object), Some(configuration)) = (prepared.as_object_mut(), configuration) {
         // The run's own member for the resolved model is `model` (an object from here on).
         object.insert("model".into(), configuration);
@@ -332,14 +551,19 @@ pub(crate) fn resolve_model_members(request: &Value) -> Result<Option<Value>, St
             "model and model_config were both given: use model (a string) or model_config (the full configuration), not both",
         )),
         (Some(model), None) => model_configuration(model).map(Some),
-        (None, Some(config)) => Ok(Some(config.clone())),
+        (None, Some(config)) => {
+            let mut config = config.clone();
+            let path = "request.model_config";
+            model_config_members("model.generate", path, &mut config, true)?;
+            Ok(Some(config))
+        }
         (None, None) => Ok(None),
     }
 }
 
 /// The model configuration a `model` string names: `provider:name` carries its provider, a bare name leaves the provider to be
 /// inferred from the name and the endpoint when the model runs.
-fn model_configuration(model: &str) -> Result<Value, String> {
+pub(super) fn model_configuration(model: &str) -> Result<Value, String> {
     let (provider, name) =
         crate::models::config::parse_model_string(model, None).map_err(invalid_argument)?;
     if name.len() == model.len() {
@@ -478,20 +702,6 @@ pub(crate) struct RunResources {
     handles: Vec<String>,
 }
 
-fn operation_data(operation: &str, payload: Value) -> Result<Value, String> {
-    let raw = super::ish_invoke_json(operation, &payload.to_string());
-    let envelope: Value = serde_json::from_str(&raw)
-        .map_err(|error| format!("{operation} returned invalid JSON: {error}"))?;
-    if envelope.get("ok").and_then(Value::as_bool) != Some(true) {
-        return Err(envelope
-            .get("error")
-            .and_then(Value::as_str)
-            .unwrap_or("operation failed")
-            .to_string());
-    }
-    Ok(envelope.get("data").cloned().unwrap_or(Value::Null))
-}
-
 /// Split a command line into its words: whitespace separates, single or double quotes group, a backslash escapes outside single quotes.
 pub(super) fn command_words(line: &str) -> Result<Vec<String>, String> {
     let mut words = Vec::new();
@@ -503,11 +713,9 @@ pub(super) fn command_words(line: &str) -> Result<Vec<String>, String> {
         match (quote, character) {
             (Some(open), close) if open == close => quote = None,
             (Some('"'), '\\') | (None, '\\') => {
-                current.push(
-                    characters
-                        .next()
-                        .ok_or("a command line must not end in a backslash")?,
-                );
+                current.push(characters.next().ok_or_else(|| {
+                    crate::ffi::invalid_argument("a command line must not end in a backslash")
+                })?);
                 started = true;
             }
             (Some(_), other) => current.push(other),
@@ -536,6 +744,10 @@ pub(super) fn command_words(line: &str) -> Result<Vec<String>, String> {
     Ok(words)
 }
 
+/// The member of a prepared request that holds what [`RunResources::acquire`] left out of the agent's
+/// skills; the plan of the run adds it to the run's warnings.
+pub(super) const SKILL_WARNINGS: &str = "skill_warnings";
+
 impl RunResources {
     /// Create what the string members of `request` ask for and put the handles in the request: `skill_paths` becomes a skill
     /// catalog (`skill_catalog_handle`), each of `mcp_servers` a started MCP transport (added to `mcp_client_handles`). On an error
@@ -545,6 +757,9 @@ impl RunResources {
         let Some(object) = request.as_object_mut() else {
             return Ok(resources);
         };
+        // Rust's own words to the run, never the caller's.
+        object.remove(SKILL_WARNINGS);
+        let mut left_out = Vec::new();
         let paths: Vec<String> = match object.remove("skill_paths") {
             Some(Value::Array(paths)) => paths
                 .into_iter()
@@ -562,14 +777,21 @@ impl RunResources {
             let handle = created["handle"].as_str().unwrap_or("").to_string();
             resources.handles.push(handle.clone());
             for path in paths {
-                operation_data(
+                let data = operation_data(
                     "skills.add_search_path",
                     json!({"handle": handle, "path": path}),
                 )?;
+                let diagnostics: Vec<(String, String)> =
+                    serde_json::from_value(data["diagnostics"].clone())
+                        .map_err(|error| error.to_string())?;
+                left_out.extend(crate::engine::presets::skill_warnings(&diagnostics));
             }
             object.insert("skill_catalog_handle".into(), Value::String(handle));
         }
-        resources.acquire_workspace(request)?;
+        resources.acquire_workspace(request, &mut left_out)?;
+        if !left_out.is_empty() {
+            request[SKILL_WARNINGS] = json!(left_out);
+        }
         let Some(object) = request.as_object_mut() else {
             return Ok(resources);
         };
@@ -614,8 +836,12 @@ impl RunResources {
     /// What the preset and the toggles add for one run: under `coding` a sandbox on the current folder when the agent takes
     /// none, and for `tool_toggles.planner`, `.context` and `.skills` a plan, a context store and a catalog of the workspace's
     /// skill folders when the agent takes no such object. Read-only mode refuses the three (the run's warnings name them).
-    fn acquire_workspace(&mut self, request: &mut Value) -> Result<(), String> {
-        use crate::engine::presets::{ToolToggles, WORKSPACE_SKILL_FOLDERS};
+    fn acquire_workspace(
+        &mut self,
+        request: &mut Value,
+        left_out: &mut Vec<crate::types::Warning>,
+    ) -> Result<(), String> {
+        use crate::engine::presets::ToolToggles;
         let registry = super::global_registry();
         let mut create = |operation: &str, payload: Value| -> Result<Value, String> {
             let handle = operation_data(operation, payload)?["handle"].clone();
@@ -642,14 +868,11 @@ impl RunResources {
             let catalog = create("skills.create", json!({}))?;
             match root {
                 super::agent_request::WorkspaceRoot::Folder(root) => {
-                    for folder in WORKSPACE_SKILL_FOLDERS {
-                        let path = root.join(folder);
-                        if path.is_dir() {
-                            operation_data(
-                                "skills.add_search_path",
-                                json!({"handle": catalog, "path": path.to_string_lossy()}),
-                            )?;
-                        }
+                    let (found, warnings) =
+                        crate::engine::session::features::load_workspace_skills(&root);
+                    left_out.extend(warnings);
+                    if let Some(catalog) = catalog.as_str().and_then(|id| registry.skills.get(id)) {
+                        catalog.add_missing(&found);
                     }
                 }
                 super::agent_request::WorkspaceRoot::Separate(_) => {
@@ -682,6 +905,7 @@ impl Drop for RunResources {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::{BTreeMap, BTreeSet};
 
     fn schema_members(operation: &str) -> Vec<String> {
         let schemas = super::super::abi_operation_schemas();
@@ -691,6 +915,28 @@ mod tests {
             .keys()
             .cloned()
             .collect()
+    }
+
+    #[test]
+    fn a_failed_run_resource_keeps_its_code_and_details() {
+        for server in ["ish-no-such-mcp-server", "http://[not-a-url"] {
+            let (operation, payload) = if server.starts_with("http") {
+                ("mcp.transport.start_http", json!({"url": server}))
+            } else {
+                ("mcp.transport.start_stdio", json!({"command": [server]}))
+            };
+            let direct: Value = serde_json::from_str(&crate::ffi::ish_invoke_json(
+                operation,
+                &payload.to_string(),
+            ))
+            .unwrap();
+            assert!(direct["code"].is_string(), "{direct}");
+            let mut request = json!({"mcp_servers": [server]});
+            let error = RunResources::acquire(&mut request).map(|_| ()).unwrap_err();
+            let acquired = super::super::error_envelope(error);
+            assert_eq!(acquired["code"], direct["code"], "{acquired}");
+            assert_eq!(acquired["details"], direct["details"], "{acquired}");
+        }
     }
 
     #[test]
@@ -914,16 +1160,62 @@ mod tests {
         std::fs::remove_dir_all(&directory).ok();
     }
 
+    #[cfg(unix)]
     #[test]
-    fn a_failing_member_releases_what_was_created_before_it() {
+    fn the_skills_toggle_offers_no_skill_a_link_takes_from_outside_the_workspace() {
+        let directory = tempfile::tempdir().unwrap();
+        let workspace = directory.path().join("workspace");
+        let skill = |folder: std::path::PathBuf, name: &str| {
+            std::fs::create_dir_all(&folder).unwrap();
+            let text = format!("---\nname: {name}\n---\ntext");
+            std::fs::write(folder.join("SKILL.md"), text).unwrap();
+        };
+        skill(workspace.join("library/near-one"), "near-one");
+        skill(directory.path().join("elsewhere/far-one"), "far-one");
+        let skills = workspace.join("skills");
+        std::fs::create_dir_all(&skills).unwrap();
+        std::os::unix::fs::symlink("../library/near-one", skills.join("near-one")).unwrap();
+        std::os::unix::fs::symlink("../../elsewhere/far-one", skills.join("far-one")).unwrap();
+        let sandbox = operation_data(
+            "sandbox.create",
+            json!({"root_dir": workspace.to_string_lossy()}),
+        )
+        .unwrap()["handle"]
+            .clone();
+        let mut request = json!({"sandbox_handle": sandbox, "tool_toggles": {"skills": true}});
+        let resources = RunResources::acquire(&mut request).unwrap();
+        let catalog = request["skill_catalog_handle"].clone();
+        let listed = operation_data("skills.list", json!({"handle": catalog}))
+            .unwrap()
+            .to_string();
+        assert!(listed.contains("near-one"), "{listed}");
+        assert!(!listed.contains("far-one"), "{listed}");
+        drop(resources);
+        operation_data("handle.close", json!({"handle": sandbox})).unwrap();
+    }
+
+    #[test]
+    fn a_failing_member_is_refused_and_no_later_handle_is_made() {
         let mut request =
             json!({"skill_paths": ["/definitely/not/a/skills/dir/xyz"], "mcp_servers": [""]});
         // The catalog member is refused first (no such directory): nothing is left behind.
         let error = RunResources::acquire(&mut request).map(|_| ()).unwrap_err();
         assert!(!error.is_empty());
         assert!(request.get("mcp_client_handles").is_none(), "{request}");
-        let mut request = json!({"mcp_servers": ["  "]});
-        assert!(RunResources::acquire(&mut request).is_err());
+        // The catalog is made before the servers are looked at: when a server is refused, or does not start,
+        // it is released.
+        let skills = tempfile::tempdir().unwrap();
+        for server in ["  ", "ish-no-such-mcp-server"] {
+            let mut request = json!({"skill_paths": [skills.path()], "mcp_servers": [server]});
+            assert!(RunResources::acquire(&mut request).is_err(), "{server}");
+            let catalog = request["skill_catalog_handle"].clone();
+            assert!(catalog.is_string(), "no catalog was made: {request}");
+            let listed = operation_data("skills.list", json!({"handle": catalog}));
+            assert!(
+                listed.is_err(),
+                "the catalog outlived the refusal: {listed:?}"
+            );
+        }
     }
 
     fn invoke(operation: &str, payload: Value) -> Value {
@@ -971,6 +1263,62 @@ mod tests {
             json!({"model": "anthropic:claude-x", "provider": "gemini"}),
         );
         assert_eq!(clash["code"], "invalid_argument", "{clash}");
+    }
+
+    /// The members a tool's calls put into the request of its operation: the fixed ones and the arguments of its
+    /// schema (at `arguments_field`, only that member).
+    fn collect_taken(tool: &Value, taken: &mut BTreeMap<String, BTreeSet<String>>) {
+        let Some(operation) = tool["operation"].as_str() else {
+            return;
+        };
+        let members = taken.entry(operation.to_string()).or_default();
+        let keys = |value: &Value| {
+            let object = value.as_object().cloned().unwrap_or_default();
+            object.into_iter().map(|(key, _)| key)
+        };
+        members.extend(keys(&tool["base_payload"]));
+        match tool["arguments_field"].as_str() {
+            Some(field) => members.extend(field.split('.').next().map(str::to_owned)),
+            None => members.extend(keys(&tool["schema"]["properties"])),
+        }
+    }
+
+    /// A host may call a tool's operation itself, with what the tool takes: a request declares all of it, so a new
+    /// tool argument cannot be forgotten. The requests that hand their members on to a tool declare nothing else.
+    fn assert_declared(taken: &BTreeMap<String, BTreeSet<String>>) {
+        const HANDED_ON: [(&str, &[&str]); 3] = [
+            ("context.blackboard.action", &[]),
+            ("context.tool_action", &[]),
+            // the same arguments, nested
+            ("async_fleet.tool_action", &["arguments"]),
+        ];
+        let mut wrong = Vec::new();
+        for (operation, members) in taken {
+            let declared: BTreeSet<String> =
+                super::super::request_walk::declared_members(operation)
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect();
+            let missing: Vec<_> = members.difference(&declared).collect();
+            if !missing.is_empty() {
+                wrong.push(format!("{operation} does not declare {missing:?}"));
+            }
+            if let Some((_, also)) = HANDED_ON.iter().find(|(name, _)| name == operation) {
+                let untaken: Vec<_> = declared
+                    .difference(members)
+                    .filter(|name| !also.contains(&name.as_str()))
+                    .collect();
+                if !untaken.is_empty() {
+                    wrong.push(format!(
+                        "{operation} declares what no tool takes: {untaken:?}"
+                    ));
+                }
+            }
+        }
+        for (operation, _) in HANDED_ON {
+            assert!(taken.contains_key(operation), "no tool runs {operation}");
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     /// Rule 13: whatever a producer hands out is accepted by `agent.run` as it is, and the full schema sits in `schema`.
@@ -1058,6 +1406,7 @@ mod tests {
             )
             .chain([("async_fleet.tool_definitions", json!({"handle": fleet}))]);
         let mut unknown = Vec::new();
+        let mut taken = BTreeMap::new();
         for (operation, payload) in produced {
             let tools = data(operation, payload)["tools"].clone();
             assert!(!tools.as_array().unwrap().is_empty(), "{operation}");
@@ -1067,6 +1416,7 @@ mod tests {
                     "{operation}: {tool}"
                 );
                 assert!(tool.get("parameters").is_none(), "{operation}: {tool}");
+                collect_taken(tool, &mut taken);
                 // a tool whose arguments go to an operation as they are is in the table of own tools
                 let text = |member: &str| tool.get(member).and_then(Value::as_str);
                 if let (Some(runs), None) = (text("operation"), text("arguments_field")) {
@@ -1089,6 +1439,16 @@ mod tests {
             }
         }
         assert!(unknown.is_empty(), "{unknown:#?}");
+        // with a storage folder the context has the artifact tools too
+        let stored = data(
+            "context.agent_tools",
+            json!({"handle": context, "storage_dir": directory.to_string_lossy()}),
+        );
+        for tool in stored["tools"].as_array().unwrap() {
+            collect_taken(tool, &mut taken);
+        }
+        assert!(taken.contains_key("context.file.write"));
+        assert_declared(&taken);
         std::fs::remove_dir_all(&directory).ok();
         if let Some(transport) = transport {
             data("handle.close", json!({"handle": transport}));

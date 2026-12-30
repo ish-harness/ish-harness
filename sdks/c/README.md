@@ -518,7 +518,7 @@ These fields were added when the Python SDK moved onto the C ABI. An opaque path
 
 | Operation | Optional fields and behavior |
 | --- | --- |
-| `security.masker.unmask_nested` | `skip_plain_policy_sanitization`, `secret_input_paths`, `tool_schema`, `opaque_paths`. In tool-backend mode tokens must be issued and the argument path must be accepted as a secret input; failures read `SecurityPolicyError: ...`. |
+| `security.masker.unmask_nested` | `skip_plain_policy_sanitization`, `secret_input_paths`, `tool_schema`, `opaque_paths`. In tool-backend mode tokens must be issued and the argument path must be accepted as a secret input (listed, marked `x-ish-secret-input`, or by its name: split into words at `_`, `-` and camel case, it ends in `secret(s)`, `password(s)`, `passwd`, `passphrase`, `credential(s)`, `auth` or `authorization`, in `token` (not after `max`, `min`, `num`, `count`, `page`, `next`, `continuation` or `cursor`), or in `key(s)` right after `api`, `access`, `secret`, `private`, `auth`, `signing`, `encryption` or `client`); failures read `SecurityPolicyError: ...`. |
 | `data_policy.sanitize_nested`, `security.find_forged_secret` | Take `value` plus `opaque_paths`. |
 | `crypto.info` | Echoes `payload_bytes` and reports `hash_algorithm`. |
 | `events.publish`, `events.publish_batch` | Entries accept `payload_text`, stored verbatim and exclusive with `payload`. |
@@ -662,7 +662,7 @@ An agent run error envelope has this shape:
 | `source_register_missing` / `_ambiguous_local` / `_ambiguous_inherited` / `_policy_error` | `kind: source_register_resolution`, `resolution`, `reference` plus `target_tool` / `sources` / `message` |
 | `security_policy_violation` | `kind`, `target_tool`, `argument_path`, `marker` |
 | `guardrail_violation` | `kind`, `stage`, `violation_type`, `message` |
-| `guardrail_configuration`, `cost_configuration`, `structured_output_configuration` | `kind`, `message` (without the `...Error:` prefix) |
+| `cost_configuration`, `structured_output_configuration` | `kind`, `message` (without the `...Error:` prefix) |
 | `session_history`, `trace_error` (`kind: trace`), `tool_execution` | `kind`, `message` (without the prefix) |
 | `tool_dispatch_error` | `kind: tool_dispatch`, `reason`, `tool_name`, `parameter_name`, `call_count`, `limit` as applicable |
 | `model_usage_error` | `kind: model_usage`, `reason`, `message` |

@@ -291,7 +291,8 @@ impl SqliteWalLogger {
     }
 
     /// Return spans grouped by the same capped, ordered trace listing used by
-    /// `list_traces`. Each backend fetches all relevant span rows in one query.
+    /// `list_traces`. Only the spans of those traces are read: SQLite in one query, a connector in one
+    /// query for each trace.
     pub fn list_spans_by_trace(
         &self,
     ) -> Result<Vec<(String, Vec<SpanWithParentRow>)>, rusqlite::Error> {

@@ -896,16 +896,27 @@ impl Journal {
         view: &View,
         dirty: Option<&HashSet<Vec<u8>>>,
         began_ms: i64,
-    ) -> Result<i64, Fault> {
-        if dirty.is_none() {
-            // no command is open: without the row of this one they mean nothing
-            self.write_all_files(view)?;
-        }
+        unknown: Option<&Why>,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<(i64, bool), Fault> {
+        // no command is open: without the row of this one they mean nothing
+        let written = dirty.is_some() || self.write_all_files(view, stop)?;
         let detail = CommandDetail {
             heads: heads.to_string(),
             rules: rules.to_string(),
             unwatched: unwatched.clone(),
-            unknown: None,
+            unknown: unknown.cloned(),
+        };
+        // without all the files the command is compared with nothing
+        let detail = match written {
+            true => detail,
+            false => CommandDetail {
+                unknown: Some(Why::known(
+                    RecordReason::Interrupted,
+                    "writing down the files before the command was stopped",
+                )),
+                ..detail
+            },
         };
         let (pid, start) = this_process();
         self.write(|conn| {
@@ -932,7 +943,7 @@ impl Journal {
                     began_ms
                 ],
             )?;
-            Ok(id)
+            Ok((id, written))
         })
     }
 
@@ -1054,18 +1065,22 @@ impl Journal {
     }
 
     /// Every file of `view` and no other. Not in one transaction: other sessions write between.
-    fn write_all_files(&self, view: &View) -> Result<(), Fault> {
+    /// `false`: it was told to `stop` before all were written.
+    fn write_all_files(&self, view: &View, stop: &dyn Fn() -> bool) -> Result<bool, Fault> {
         self.forget_files()?;
         // in the order of the key, which SQLite appends without searching
         let mut paths: Vec<_> = view.keys().collect();
         paths.sort_unstable();
         for some in paths.chunks(AT_ONCE) {
+            if stop() {
+                return Ok(false);
+            }
             self.write(|conn| {
                 some.iter()
                     .try_for_each(|path| self.write_file(conn, path, &view[*path]))
             })?;
         }
-        Ok(())
+        Ok(true)
     }
 
     fn write_changed_files(

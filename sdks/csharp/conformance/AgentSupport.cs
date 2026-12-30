@@ -317,7 +317,7 @@ internal static partial class Runner
             state.Events.Add(@event);
         }
         var ctx = Js.Clone(Js.At(req, "context"));
-        if (state.Kind == "model_lifecycle" && @event == "before_model")
+        if (state.Kind == "model_lifecycle" && @event == "before_model" && Js.At(req, "chunk") is null)
         {
             if (Js.At(ctx, "input_payload") is JsonArray arr)
             {
@@ -980,11 +980,18 @@ internal static partial class Runner
                 {
                     invoked = Js.At(step, "raw") is { } rawFlag && Js.Bool(rawFlag) == true
                         ? Host.InvokeRaw(operation, payload)
-                        : Host.Invoke(operation, payload);
+                        : Host.Invoke(operation, payload, expect is not null);
                 }
                 catch (InvokeError error)
                 {
                     invokeError = error;
+                }
+                // The typed request cannot hold a value a case is about: Rust is asked with the payload as written.
+                if ((expect is not null || Js.At(step, "as_written_if_unholdable") is not null) && invokeError is { Unholdable: true })
+                {
+                    invokeError = null;
+                    try { invoked = Host.InvokeRaw(operation, payload); }
+                    catch (InvokeError error) { invokeError = error; }
                 }
                 if ((invokeError is null) == (expect is null) || deadline.Elapsed.TotalSeconds >= pollSeconds) break;
                 Thread.Sleep(20);

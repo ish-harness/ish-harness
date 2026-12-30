@@ -17,15 +17,8 @@ HERE = Path(__file__).resolve().parent
 USINGS = ("#nullable enable\n\nusing System.Text.Json;\nusing System.Text.Json.Nodes;\nusing System.Text.Json.Serialization;\nusing Ish.Harness.Errors;\n\nnamespace Ish.Harness;\n\n")
 
 
-# `Next` and `NextAsync` of a pull stream (the agent's own and a session's events).
-ENDED = """\
-        if (item is null) Volatile.Write(ref _ended, 1);
-        if (item is null) Finish();
-"""
-
-
-def next_cs(item: str, docs: str, ended: str) -> str:
-    """`Next` and `NextAsync` of a pull stream, the same in every stream class; `ended` is what the class does at the end."""
+def next_cs(item: str, docs: str) -> str:
+    """`Next` and `NextAsync` of a pull stream, the same in every stream class."""
     return f"""{doc(docs, "    ")}    public {item}? Next(Cancellation? cancellation = null)
     {{
         return Advance(_pulls.Enter(), cancellation);
@@ -34,12 +27,17 @@ def next_cs(item: str, docs: str, ended: str) -> str:
     /// <summary>The async form of `Next`; cancelling `cancellationToken` cancels the pull as `cancellation.Cancel()` does (stream_cancelled): it then takes no event, and
     /// the next pull gets it. A task that is only no longer waited for (`WaitAsync`) goes on and owns its event: await that task again, or cancel by the token.</summary>
     public Task<{item}?> NextAsync(Cancellation? cancellation = null, CancellationToken cancellationToken = default) =>
-        _pulls.TakeAsync(Advance, cancellation, cancellationToken);
+        _pulls.TakeAsync((turn, call) => Advance(turn, call), cancellation, cancellationToken);
 
-    private {item}? Advance(Turn turn, Cancellation? cancellation)
+    /// <summary>A loop's pull: its failure closes the stream, in Rust.</summary>
+    private {item}? Step() => Advance(_pulls.Enter(), null, _pulls.Cell);
+
+    private Task<{item}?> StepAsync() => _pulls.TakeAsync((turn, call) => Advance(turn, call, _pulls.Cell), null, default);
+
+    private {item}? Advance(Turn turn, Cancellation? cancellation, ulong? cell = null)
     {{
-        var item = _pulls.Take<{item}>(turn, cancellation);
-{ended}        return item;
+        var item = _pulls.Take<{item}>(turn, cancellation, cell);
+        return item;
     }}
 
 """
@@ -282,9 +280,7 @@ class ClassesMixin:
         pr = self.fld(cr["response"], p["field"])
         ty = self.opt(self.host_ty(m["host"]) if m.get("host") else self.member_ty(m))
         field = "_" + camel(m["name"])
-        shadow = p["name"] in {x["name"] for x in c.get("shadowed_properties", [])}
-        read = (f"_created?.{member(pr['name'], cr['response'])}" if shadow
-                else f"_created is null ? {field} : _created.{member(pr['name'], cr['response'])}{'' if pr.get('render') == 'required' else ' ?? ' + field}")
+        read = f"_cell.Member<{ty}>({lit(p['field'])})"
         return (doc(m["doc"], "    ") + f"    public {ty} {pname} => {read};\n\n"
                 f"    private readonly {ty} {field};\n\n")
 
@@ -369,11 +365,11 @@ class ClassesMixin:
         lines += self.put_items("body_", m, items)
         # The members the class holds under an option of the call (`held`) lie beneath the call's.
         held = puts("held_", m["held"])
-        if pinned or held:
-            # the members the call fixes lie over the request: Rust layers them (`agent.request.layer`), as in every SDK
-            base = "held_" if held else "null"
-            if held:
-                lines.append("        var held_ = new Dictionary<string, object?>();\n" + "".join(held))
+        base = "held_" if held else "null"
+        if held:
+            lines.append("        var held_ = new Dictionary<string, object?>();\n" + "".join(held))
+        # nothing lies under or over the call's members: no `agent.request.layer`, as in every SDK
+        if held or pinned:
             lines.append("        var pinned_ = new Dictionary<string, object?>();\n" + "".join(pinned) + f"        body_ = Core.Layered({base}, body_, pinned_);\n")
         return "".join(lines)
 
@@ -397,15 +393,13 @@ class ClassesMixin:
             cancel = ", cancellation" if has_cancel else ""
             stored = next((p for p in m["params"] if p.get("stored")), None)
             if m.get("stored_functions"):
-                prelude += '        body_["registered_handlers"] = _nodes.Keys.ToList();\n'
-            run = f"        var reply_ = Core.Call<{rs}>({lit(call['op'])}, body_{cancel});\n"
+                prelude += '        var registered_ = Codec.Parse(Core.RegisteredBody(body_, "registered_handlers", _nodes.Keys.ToList(), null, false, false));\n'
+            run = f"        var reply_ = Core.Call<{rs}>({lit(call['op'])}, {'registered_' if m.get('stored_functions') else 'body_'}{cancel});\n"
             if stored is not None:
                 # `Graph.add_node(name, function)`: the function is kept on the Graph (never sent) under the node's registered name.
                 fv = next(v for v, q in items if q is stored)
-                key_member = stored["stored_name_member"]
-                name_v = next(v for v, q in items if q.get("key") == key_member)
-                answer = self.fld(resp, "handler") if self.has_key(resp, "handler") else None
-                key = f"reply_.{member(answer['name'], resp)}" if answer else (f"handler ?? {name_v}" if any(v == "handler" for v, _ in items) else name_v)
+                answer = self.fld(resp, stored["stored_under_response_member"])
+                key = f"reply_.{member(answer['name'], resp)}"
                 run += f"        _nodes[{key}] = {self.handler_expr(stored['signature'], fv, False)}.AsRoute();\n"
         else:
             raise SystemExit(f"{cname}.{m['name']}: call kind {kind!r} is emitted by method_entry_cs, not here")
@@ -465,6 +459,7 @@ class ClassesMixin:
         e, reg = self.handler_names(m)
         fallback = "null"
         omit_when = None
+        given = "false"  # whether the function that serves every other name was given
         for v, p in items:
             k = p["kind"]
             if p.get("register_omitted_when_given"):
@@ -472,26 +467,21 @@ class ClassesMixin:
             if k == "tools" and p.get("registers"):
                 # Rust keeps the server's catalog: each tool is registered first and served under the handler name Rust answers (the object keeps the route of the registration Rust says was added).
                 reg = p["registers"]
-                lines.append(f"        foreach (var tool_ in {v})\n        {{\n"
-                             f"            var entry_ = Core.Call<Ish.Harness.Types.McpServerRegisterResponse>({lit(reg['op'])}, new Dictionary<string, object?> {{ [\"handle\"] = Handle(), [\"kind\"] = {lit(reg['kind'])}, [\"descriptor\"] = tool_.Descriptor(), [\"has_handler\"] = tool_.Handler() is not null }});\n"
-                             "            names_.Add(entry_.Handler);\n            if (entry_.Added)\n            {\n                served_[entry_.Handler] = tool_.Handler()!.AsRoute();\n            }\n            routes_[entry_.Handler] = served_[entry_.Handler];\n        }\n")
+                lines.append(f"        foreach (var (name_, route_) in Core.RegisterTools(Handle(), {lit(reg['kind'])}, {v}, served_)) {{ names_.Add(name_); routes_[name_] = route_; }}\n")
             elif k == "tools":
-                lines.append(f"        foreach (var tool_ in {v})\n        {{\n            if (tool_.Function is not null)\n            {{\n                routes_[tool_.Name] = tool_.Handler()!.AsRoute();\n                names_.Add(tool_.Name);\n            }}\n        }}\n")
+                lines.append(f"        foreach (var tool_ in {v}) Core.Serve(routes_, tool_.Name, tool_.Function, tool_.Handler()?.AsRoute()!, names_);\n")
                 if p.get("request_member"):
                     lines.append(f"        body_[{lit(p['request_member'])}] = {v}.Select(tool_ => tool_.Descriptor()).ToList();\n")
             elif k == "subagents":
-                lines.append(f"        foreach (var subagent_ in {v})\n        {{\n            if (subagent_.Function is not null)\n            {{\n                routes_[subagent_.Name] = subagent_.Handler()!.AsRoute();\n                names_.Add(subagent_.Name);\n            }}\n        }}\n")
+                lines.append(f"        foreach (var subagent_ in {v}) Core.Serve(routes_, subagent_.Name, subagent_.Function, subagent_.Handler()?.AsRoute()!, names_);\n")
             elif k == "function":
                 handler = self.handler_expr(p["signature"], v, bool(p.get("async_function")))
-                eff = v
-                member_fn = next((cm for cm in c.get("members", []) if cm.get("host") and cm["name"] == p["name"]), None)
-                if member_fn is not None and not p.get("required"):
-                    eff = f"{v} ?? {names_of(self, c, member_fn)}"
                 if p.get("handler"):
-                    lines.append(f"        var {v}Fn = {eff};\n        if ({v}Fn is not null)\n        {{\n            routes_[{lit(p['handler'])}] = {self.handler_expr(p['signature'], v + 'Fn', False)}.AsRoute();\n            names_.Add({lit(p['handler'])});\n        }}\n")
+                    lines.append(f"        var {v}Fn = {v};\n        Core.Serve(routes_, {lit(p['handler'])}, {v}Fn, {self.handler_expr(p['signature'], v + 'Fn!', False)}.AsRoute(), names_);\n")
                 elif p.get("reserved"):
-                    lines.append(f"        if ({v} is not null)\n        {{\n            routes_[{lit(p['reserved'])}] = {handler}.AsRoute();\n            names_.Add({lit(p['reserved'])});\n        }}\n")
+                    lines.append(f"        Core.Serve(routes_, {lit(p['reserved'])}, {v}, {self.handler_expr(p['signature'], v + '!', bool(p.get('async_function')))}.AsRoute(), names_);\n")
                 else:
+                    given = "true" if p.get("required") else f"{v} is not null"
                     fallback = f"{v} is null ? null : {self.handler_expr(p['signature'], v + '!', bool(p.get('async_function')))}.AsRoute()" if not p.get("required") else f"{handler}.AsRoute()"
         if kind == "handlers":
             entry = "ish_ffi_call_with_completion_handlers"
@@ -500,14 +490,11 @@ class ClassesMixin:
             entry = (e or {}).get("completion_entry") or call["entry"] + "_completion"
             by = ((e or {}).get("dispatch") or {}).get("by")
             if reg and self.has_key(request, reg):
-                if by and self.has_key(request, by):
-                    lines.append(f"        if (body_.TryGetValue({lit(by)}, out var primary_) && primary_ is not null)\n        {{\n            names_.Insert(0, primary_.ToString()!);\n        }}\n")
-                if omit_when:
-                    # the description's flag: with the function given, the names are not sent (Rust serves the unnamed calls with it)
-                    lines.append(f"        if ({omit_when} is null)\n        {{\n            body_[{lit(reg)}] = names_;\n        }}\n")
-                else:
-                    lines.append(f"        body_[{lit(reg)}] = names_;\n")
-            payload = "Codec.Encode(body_)"
+                primary = lit(by) if by and self.has_key(request, by) else "null"
+                omit = "true" if omit_when else "false"  # whether Rust omits the names when that function was given
+                payload = f"Core.RegisteredBody(body_, {lit(reg)}, names_, {primary}, {given}, {omit})"
+            else:
+                payload = "Codec.Encode(body_)"
         lines.append(f"        return new Prepared({lit(entry)}, {payload}, routes_, {fallback}, 0);\n")
         mod = "private static" if static else "private"
         text = f"    {mod} Prepared {n}Prepare({', '.join(fdecl)})\n    {{\n{''.join(lines)}    }}\n\n"
@@ -538,21 +525,24 @@ class ClassesMixin:
         storage = names[when["name"]]
         close_m = next((m for m in c["members"] if m.get("host") and m["host"].get("alternative") == a["when_member"] and m["name"] != when["name"]), None)
         close = close_m and names[close_m["name"]]
-        storage_h = self.handler_expr(when["host"]["signature"], storage + "!", False)
+        storage_h = self.handler_expr(when["host"]["signature"], "host_!", False)  # not the property: the session would keep the object alive
         resp = a["response"]
         hf = next(f for f in self.T[resp]["fields"] if f["key"] == a.get("handle_response_field", "handle"))
-        hm = member(hf["name"], resp)
-        closer = ""
+        given, finish = "false", ""
         if close_m is not None:
-            close_h = self.handler_expr(close_m["host"]["signature"], close + "!", False)
-            closer = (f"            if ({close} is not null)\n            {{\n                var closeHandler = {close_h};\n                session.OnClosed(() => Task.Run(() =>\n                {{\n                    try\n                    {{\n"
-                      f"                        closeHandler.Work(new Cancellation()).GetAwaiter().GetResult();\n                    }}\n                    catch\n                    {{\n                    }}\n                }}));\n            }}\n")
+            close_h = self.handler_expr(close_m["host"]["signature"], "closing_!", False)
+            given = f"{close} is not null"
+            finish = f'            var closing_ = {close};\n            Core.Serve(routes, plan.GetProperty("close").GetString()!, closing_, {close_h}.AsRoute());\n'
         puts = self.creator_puts(c, names, a["request"]).replace("body,", "connector_,")
-        return (f"        if ({storage} is not null)\n        {{\n            var connector_ = new Dictionary<string, object?>();\n{puts.replace('        Core.Put', '            Core.Put')}"
-                f"            var routes = new Dictionary<string, Route> {{ [\"__ish_storage\"] = {storage_h}.AsRoute() }};\n"
-                f"            var session = new Session(routes, null, {lit(a['close_notice'])});\n{closer}"
-                f"            var opened = Runtime.Opened<{self.qn(resp)}>(Runtime.OpenRetained({lit(a['completion_entry'])}, Codec.Encode(connector_), session), session);\n"
-                f"            return new HandleCell(Runtime.HandleOf(opened.{hm}), true, {lit(name)});\n        }}\n")
+        choice = (f'Runtime.UnionVariant("CreatorChoice", JsonSerializer.SerializeToElement(new[] {{ new {{ name = {lit(a["when_member"])}, present = {storage} is not null }} }}))')
+        return (f"        if ({choice} == {lit(a['when_member'])})\n        {{\n            var connector_ = new Dictionary<string, object?>();\n{puts.replace('        Core.Put', '            Core.Put')}"
+                f'            var plan = Runtime.OpenEnvelope(global::Ish.Harness.Native.Library.UnionVariant("HostStorage", "{{}}"));\n'
+                f'            var host_ = {storage};\n            var routes = new Dictionary<string, Route> {{ [plan.GetProperty("storage").GetString()!] = {storage_h}.AsRoute() }};\n'
+                f'{finish}'
+                f'            connector_["close_function"] = {given};\n'
+                f'            var session = new Session(routes, null, plan.GetProperty("closed").GetString()!);\n'
+                f"            var opened = Runtime.OpenRetained({lit(a['completion_entry'])}, Codec.Encode(connector_), session);\n"
+                f"            return new HandleCell(Runtime.HandleOf(opened.GetProperty({lit(hf['key'])}).GetString()), true, {lit(name)}, opened);\n        }}\n")
 
     # ---- the classes
     def class_cs(self, name: str, c: dict) -> str:
@@ -568,7 +558,7 @@ class ClassesMixin:
 
         def given(m):
             """What the request carries: the value the caller gave (the backing field of a member the creator's answer shadows)."""
-            return "_" + camel(m["name"]) if m["name"] in shadowed else names[m["name"]]
+            return "_" + camel(m["name"]) if m["name"] in {p["name"] for p in c.get("properties", [])} else names[m["name"]]
 
         for m in c.get("members", []):
             if m.get("host") or m["name"] == "is_async":
@@ -607,12 +597,8 @@ class ClassesMixin:
             out.append("    private readonly HandleCell _cell;\n")
             if any(p.get("registers") for m in c["methods"] for p in m["params"]):
                 out.append("    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Route> served_ = new();\n")
-            if adopted:
-                out.extend(f"    private readonly {self.opt(self.cs(p['type']))} _{camel(p['name'])};\n" for p in c["properties"])
-            elif c.get("properties"):
-                out.append(f"    private {self.qn(cr['response'])}? _created;\n")
             if pulled:
-                out.append("    private int _ended;\n    private readonly Pulls _pulls;\n")
+                out.append("    private readonly Pulls _pulls;\n")
             out.append("\n")
         if any(p.get("stored") for mm in c["methods"] for p in mm["params"]):
             out.append("    private readonly Dictionary<string, Route> _nodes = new();\n\n    /// <summary>The functions the host serves as the nodes of the graph, by node name.</summary>\n    internal Dictionary<string, Route> Nodes() => _nodes;\n\n")
@@ -622,11 +608,10 @@ class ClassesMixin:
         if has_handle and ckind != "borrowed":
             if adopted:
                 given = [(self.opt(self.cs(p["type"])), camel(p["name"])) for p in c["properties"]]
-                out.append(f"    private {name}(HandleCell cell, {', '.join(t + ' ' + n for t, n in given)})\n    {{\n        _cell = cell;\n"
-                           + "".join(f"        _{n} = {n};\n" for _, n in given) + "    }\n\n"
-                           f"    /// <summary>A {name} over a handle Rust created (it releases the handle when closed), with the values its answer carried.</summary>\n"
-                           f"    internal static {name} Adopt(string handle, {', '.join(t + ' ' + n for t, n in given)}) => new(new HandleCell(handle, true, {lit(name)}), {', '.join(n for _, n in given)});\n\n"
-)
+                values = ", ".join(f"[{lit(p['field'])}] = {camel(p['name'])}" for p in c["properties"])
+                out.append(f"    private {name}(HandleCell cell) {{ _cell = cell; }}\n\n"
+                           f"    /// <summary>A {name} over a handle Rust created, with the values its answer carried.</summary>\n"
+                           f"    internal static {name} Adopt(string handle, {', '.join(t + ' ' + n for t, n in given)}) => new(new HandleCell(handle, true, {lit(name)}, new Dictionary<string, object?> {{ {values} }}));\n\n")
             else:
                 pulls = f"        _pulls = new Pulls({lit(next(m for m in c['methods'] if m['name'] == 'next')['call']['op'])}, cell);\n" if pulled else ""
                 out.append(f"    private {name}(HandleCell cell)\n    {{\n        _cell = cell;\n{pulls}    }}\n\n"
@@ -650,7 +635,7 @@ class ClassesMixin:
             rs = self.qn(cr["response"])
             hf = next(f for f in self.T[cr["response"]]["fields"] if f["key"] == cr.get("handle_response_field", "handle"))
             hm = member(hf["name"], cr["response"])
-            keep = f"        _created = response;\n" if c.get("properties") else ""
+            keep = ""
             if c.get("constructible") is False:
                 out.append("    internal HandleCell Cell() => _cell!;\n\n    internal string Handle() => Cell().Id();\n\n")
             else:
@@ -660,7 +645,7 @@ class ClassesMixin:
               out.append(f"    internal HandleCell Cell() => _cell;\n\n"
                        f"    private HandleCell Create()\n    {{\n{alt}        var body = new Dictionary<string, object?>();\n{self.creator_puts(c, names, cr['request'])}"
                        f"        var response = Core.Call<{rs}>({lit(cr['op'])}, body);\n{keep}"
-                       f"        return new HandleCell(Runtime.HandleOf(response.{hm}), true, {lit(name)});\n    }}\n\n"
+                       f"        return new HandleCell(Runtime.HandleOf(response.{hm}), true, {lit(name)}, response);\n    }}\n\n"
                        f"    internal string Handle() => Cell().Id();\n\n")
         elif ckind == "entry":
             out.append(self.entry_creator_cs(name, c, names))
@@ -668,7 +653,7 @@ class ClassesMixin:
             out.append("    internal HandleCell Cell() => _cell;\n\n")
         elif ckind == "borrowed":
             bm = next(m for m in c["members"] if m["name"] == cr["member"] or m["key"] == cr["member"] or m["key"] == cr["member"] + "_handle")
-            out.append(f"    internal string Handle() => {names[bm['name']]}.Handle();\n\n")
+            out.append(f"    internal string Handle() => Runtime.HandleOf({names[bm['name']]}?.Handle());\n\n")
         # properties: a no-argument accessor each, forcing creation
         for p in c.get("properties", []):
             if any(m["name"] == p["name"] for m in c.get("members", [])):
@@ -676,16 +661,16 @@ class ClassesMixin:
             pr = self.fld(cr["response"], p["field"])
             ty = self.opt(self.cs(p["type"]))
             pn = member(p["name"], name)
-            read = f"_{camel(p['name'])}" if adopted else f"_created?.{member(pr['name'], cr['response'])}"
+            read = f"_cell.Member<{ty}>({lit(p['field'])})"
             out.append(f"    /// <summary>`{p['field']}` of the creator's answer, or none.</summary>\n    public {ty} {pn}()\n    {{\n        return {read};\n    }}\n\n")
         for p in c.get("close_properties", []):
             pr = self.fld(p["response"], p["field"])
             out.append(f"    /// <summary>`{p['field']}` of Rust's answer to the close; none before it, and when it holds none.</summary>\n"
-                       f"    public {self.opt(self.cs(p['type']))} {member(p['name'], name)}()\n    {{\n        return _cell.CloseAnswer.HasValue ? Codec.Decode<Ish.Harness.Types.{p['response']}>(_cell.CloseAnswer.Value).{member(pr['name'], p['response'])} : null;\n    }}\n\n")
+                       f"    public {self.opt(self.cs(p['type']))} {member(p['name'], name)}()\n    {{\n        return _cell.CloseMember<{self.opt(self.cs(p['type']))}>({lit(p['field'])});\n    }}\n\n")
         if closable:
             out.append(self.close_cs(name, noop=ckind == "borrowed" or not has_handle))
         for m in c["methods"]:
-            out.append(next_cs(item, m["doc"], "") if pulled and m["name"] == "next" else self.method_all(name, c, m, names, False))
+            out.append(next_cs(item, m["doc"]) if pulled and m["name"] == "next" else self.method_all(name, c, m, names, False))
         if pulled:
             out.append(self.pull_iteration_cs(item))
         return "".join(out).rstrip("\n") + "\n}\n\n"
@@ -698,17 +683,17 @@ class ClassesMixin:
     def pull_iteration_cs(self, item: str) -> str:
         """Synchronous and asynchronous iteration over `Next`, as AgentStream iterates (a stream that ended stays ended)."""
         return (f"    /// <summary>Synchronous iteration: calls `Next` until the end; leaving the loop early, or an error from a pull, closes the stream.</summary>\n    public IEnumerator<{item}> GetEnumerator()\n    {{\n"
-                "        // A loop that stops before the end (a break, a return, an exception, an error from a pull) disposes the enumerator: that closes the stream (Dispose: a failure to close is not raised from the loop).\n        try\n        {\n            while (Volatile.Read(ref _ended) == 0)\n            {\n                var item = Next();\n                if (item is null)\n                {\n                    Volatile.Write(ref _ended, 1);\n                    yield break;\n                }\n                yield return item;\n            }\n        }\n        finally\n        {\n            if (Volatile.Read(ref _ended) == 0) Dispose();\n        }\n    }\n\n"
+                "        // A loop that stops before the end (a break, a return, an exception, an error from a pull) disposes the enumerator: that closes the stream (a failure to close is reported as a warning and replaces nothing the loop\'s body threw).\n        try\n        {\n            while (true)\n            {\n                var item = Step();\n                if (item is null) yield break;\n                yield return item;\n            }\n        }\n        finally\n        {\n            _cell.Leave();\n        }\n    }\n\n"
                 "    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();\n\n"
                 f"    /// <summary>Asynchronous iteration: calls `NextAsync` until the end; cancelling the token or leaving the loop early, or an error from a pull, closes the stream.</summary>\n    async IAsyncEnumerator<{item}> IAsyncEnumerable<{item}>.GetAsyncEnumerator(CancellationToken cancellationToken)\n    {{\n"
-                "        using var linked = cancellationToken.CanBeCanceled ? cancellationToken.Register(() => Task.Run(Close)) : default;\n"
-                "        try\n        {\n            while (Volatile.Read(ref _ended) == 0)\n            {\n                var item = await NextAsync().ConfigureAwait(false);\n                if (item is null)\n                {\n                    Volatile.Write(ref _ended, 1);\n                    yield break;\n                }\n                yield return item;\n            }\n        }\n        finally\n        {\n            await Runtime.DisposeLeft(Volatile.Read(ref _ended) == 0, DisposeAsync).ConfigureAwait(false);\n        }\n    }\n\n")
+                "        using var linked = cancellationToken.CanBeCanceled ? cancellationToken.Register(() => _cell.OnEnumerationCancelled(Dispose)) : default;\n"
+                "        try\n        {\n            while (true)\n            {\n                var item = await StepAsync().ConfigureAwait(false);\n                if (item is null) yield break;\n                yield return item;\n            }\n        }\n        finally\n        {\n            await Task.Run(() => _cell.Leave()).ConfigureAwait(false);\n        }\n    }\n\n")
 
     def close_cs(self, name: str, noop: bool = False) -> str:
         body = "        _cell.Close();\n" if not noop else ""
         return (f"    /// <summary>Releases the handle (`handle.close`) if the object created one. Idempotent.</summary>\n    public void Close()\n    {{\n{body}    }}\n\n"
                 f"    /// <summary>The async form of `Close`.</summary>\n    public Task CloseAsync() => Task.Run(Close);\n\n"
-                f"    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>\n    public void Dispose()\n    {{\n        try\n        {{\n            Close();\n        }}\n        catch (IshException)\n        {{\n        }}\n    }}\n\n"
+                f"    /// <summary>Releases the handle. A failure to close is a warning and replaces no exception of a `using` body; `Close` raises it.</summary>\n    public void Dispose() {'=> Runtime.Leave(Close);' if not noop else '{ }'}\n\n"
                 f"    /// <summary>The async form of `Dispose`.</summary>\n    public ValueTask DisposeAsync() => new(Task.Run(Dispose));\n\n")
 
     def entry_creator_cs(self, name: str, c: dict, names: dict[str, str]) -> str:
@@ -717,29 +702,24 @@ class ClassesMixin:
         h = sess["handlers"]
         req, resp = cr["request"], cr["response"]
         hf = next(f for f in self.T[resp]["fields"] if f["key"] == "handle")
-        hm = member(hf["name"], resp)
         hosts = [m for m in c["members"] if m.get("host")]
         fn = hosts[0]
         prop = names[fn["name"]]
         item = "tool" if fn["host"]["kind"] == "tools" else "subagent"
-        names_ty = self.fld(req, h["names_field"])["type"]["of"]
-        table = f"        foreach (var {item} in {prop})\n        {{\n            if ({item}.Function is not null)\n            {{\n                table[{item}.Name] = {item}.Handler()!;\n            }}\n        }}\n"
+        table = f"        foreach (var {item} in {prop}) Core.Serve(table, {item}.Name, {item}.Function, {item}.Handler()!, names);\n"
         if fn["host"].get("route"):  # named functions, each under its own name
             table = ""
             for m in hosts:
                 sig, given = self.d["runtime"]["functions"]["kinds"][m["host"]["signature"]], names[m["name"]]
-                call = f"{given}!(Codec.Decode<{self.cs(sig['params'][0]['type'])}>(arguments_))"
+                call = f"{m['name']}_!(Codec.Decode<{self.cs(sig['params'][0]['type'])}>(arguments_))"
                 run = f"Codec.ToElement({call})" if sig["returns"] else f"{{ {call}; return Codec.ToElement(null); }}"
-                table += f"        Core.Serve(table, {lit(m['host']['route'])}, {given}, ToolHandler.Blocking((name_, arguments_, cancel_) => {run}));\n"
-        wrap = "n" if names_ty["k"] == "string" else f"new {self.qn(names_ty['name'])}(n)"
+                table += f"        var {m['name']}_ = {given};\n        Core.Serve(table, {lit(m['host']['route'])}, {m['name']}_, ToolHandler.Blocking((name_, arguments_, cancel_) => {run}), names);\n"
         return (f"    internal HandleCell Cell() => _cell;\n\n"
                 f"    private HandleCell Create()\n    {{\n        var body = new Dictionary<string, object?>();\n{self.creator_puts(c, names, req)}"
-                f"        var table = new Dictionary<string, ToolHandler>();\n{table}"
-                f"        body[{lit(h['names_field'])}] = table.Keys.Select(n => {wrap}).ToList();\n"
+                f"        var table = new Dictionary<string, ToolHandler>();\n        var names = new List<string>();\n{table}"
                 f"        var session = new Session(null, ToolHandler.Table(table), {lit(cr['close_notice'])});\n"
-                f"        var response = Runtime.Opened<{self.qn(resp)}>(Runtime.OpenRetained({lit(cr['completion_entry'])}, Codec.Encode(body), session), session);\n"
-                f"{'        _created = response;' + chr(10) if c.get('properties') else ''}"
-                f"        return new HandleCell(Runtime.HandleOf(response.{hm}), true, {lit(name)});\n    }}\n\n"
+                f"        var response = Runtime.OpenRetained({lit(cr['completion_entry'])}, Core.RegisteredBody(body, {lit(h['names_field'])}, names, null, false, false), session);\n"
+                f"        return new HandleCell(Runtime.HandleOf(response.GetProperty({lit(hf['key'])}).GetString()), true, {lit(name)}, response);\n    }}\n\n"
                 f"    internal string Handle() => Cell().Id();\n\n")
 
 
@@ -805,17 +785,12 @@ def pinned(text: str) -> str:
     return "\n".join(out)
 
 
-def names_of(self, c, m):
-    """The C# property of a class member (by key)."""
-    return member(m["name"], c["name"])
-
-
 # ====================================================================================================================
 # Tool, Subagent, Agent and AgentStream
 # ====================================================================================================================
 class AgentMixin:
     def descriptor_cs(self, name: str, c: dict, names: dict[str, str]) -> str:
-        puts = "".join(f"        Core.Put(body, {lit(m['key'])}, {names[m['name']] if m.get('handle') else self.value_expr(m, names[m['name']])});\n"
+        puts = "".join(f"        Core.Put(body, {lit(m['key'])}, {self.value_expr({**m, 'required': False}, names[m['name']]) if m.get('handle') else self.value_expr(m, names[m['name']])});\n"
                        for m in c["members"] if not m.get("host") and m["name"] != "is_async")
         return (f"    /// <summary>The descriptor Rust sees (the members that are set; the function never leaves the host).</summary>\n    internal Dictionary<string, object?> Descriptor()\n    {{\n"
                 f"        var body = new Dictionary<string, object?>();\n{puts}        return body;\n    }}\n\n")
@@ -895,10 +870,10 @@ class AgentMixin:
             else:
                 asyn = bool(a.get("async_function"))
                 var = camel(m['name'])
-                expr = self.handler_expr(a["signature"], var, asyn)
-                field = ("model_provider" if a["callback"] == "__ish_model" else "draft_model_provider") if a["callback"] in ("__ish_model", "__ish_draft_model") else None
-                body = (f"        var {var} = {prop};\n        if ({var} is not null)\n        {{\n"
-                        f"            hosts.AddFunction({lit(m['name'])}, {lit(a['callback'])}, {a['mask']}u, {expr}.AsRoute(), {lit(field) if field else 'null'});\n        }}\n")
+                expr = self.handler_expr(a["signature"], var + "!", asyn)
+                model = str(a["signature"] == "model").lower()
+                body = (f"        var {var} = {prop};\n"
+                        f"        hosts.AddFunction({lit(m['name'])}, {lit(a['callback'])}, {var}, {expr}.AsRoute(), {model});\n")
             calls.append(f"        Host{prop}(hosts);\n")
             helpers.append(head + body + "    }\n\n")
         out.append(f"    /// <summary>The host members this agent carries (the one layer of a run these members make; a run's own options are another layer, and Rust chooses which serves each member).</summary>\n    internal AgentHosts Hosts()\n    {{\n        var hosts = new AgentHosts();\n{''.join(calls)}        return hosts;\n    }}\n\n" + "".join(helpers))
@@ -960,20 +935,21 @@ class AgentMixin:
         out.append(self.with_host_cs(by["start_session"]["call"]))
         out.append(
             "    private (string Request, Dictionary<string, Route> Routes, uint Mask) Compose(string prompt, Agent over, Dictionary<string, object?> extra, Cancellation? cancellation)\n    {\n"
-            "        var overrides = over.Wire();\n        foreach (var item in extra) overrides[item.Key] = item.Value;\n"
-            "        var merged = Core.Layer(Wire(), overrides, new Dictionary<string, object?> { [\"user_prompt\"] = prompt });\n"
+            "        var own = Wire(); var overrides = over.Wire(); // the agent's handles are read first, as in every SDK\n        foreach (var item in extra) overrides[item.Key] = item.Value;\n"
+            "        var merged = Core.Layer(own, overrides, new Dictionary<string, object?> { [\"user_prompt\"] = prompt });\n"
             "        return Core.ComposeAgent(merged, new[] { Hosts(), over.Hosts() }, cancellation);\n    }\n\n"
             "    private AgentStream Open(string prompt, Agent over, Dictionary<string, object?> extra, Cancellation? cancellation, bool allowAsync, CancellationToken cancellationToken)\n    {\n"
             "        var (composed, routes, mask) = Compose(prompt, over, extra, cancellation);\n"
-            "        return OpenComposed(composed, routes, mask, cancellation, allowAsync, cancellationToken);\n    }\n\n"
+            # StreamAsync calls this from another thread: the objects whose handles the request names stay reachable until the spawned run pins them.
+            "        try { return OpenComposed(composed, routes, mask, cancellation, allowAsync, cancellationToken); }\n        finally { GC.KeepAlive(this); GC.KeepAlive(over); }\n    }\n\n"
             "    /// <summary>Opens the stream of an already composed request (the conformance runner composes its own).</summary>\n"
             "    internal static AgentStream OpenComposed(string composed, Dictionary<string, Route> routes, uint mask, Cancellation? cancellation, bool allowAsync, CancellationToken cancellationToken)\n    {\n"
-            "        var opened = Core.Call<" + self.qn("AgentStreamOpenResponse") + ">(\"agent.stream.open\", new " + self.qn("AgentStreamOpenRequest") + "(), cancellation);\n"
-            "        var id = Runtime.HandleOf(opened.Stream);\n"
+            "        var opened = Pulls.Cursor(new { action = \"start\", request = JsonNode.Parse(composed) });\n"
+            "        var id = opened.GetProperty(\"stream\").GetString()!;\n"
             "        var stream = new HandleCell(id, true, \"the stream\");\n"
             "        TaskLink? link = null;\n"
             "        try\n        {\n"
-            "            var node = JsonNode.Parse(composed)!.AsObject();\n            node[\"stream_handle\"] = id;\n"
+            "            var node = JsonNode.Parse(opened.GetProperty(\"request\").GetRawText())!.AsObject();\n"
             "            var session = new Session(routes, null);\n"
             "            // The run holds a token only when the caller gave one (a Cancellation or a cancellable host task token), as in every SDK; the stream's end releases it.\n"
             "            link = new TaskLink(cancellation, cancellationToken);\n"
@@ -982,7 +958,7 @@ class AgentMixin:
             "        catch\n        {\n"
             "            // Anything that fails after the stream was opened releases the opened handle and the task link.\n"
             "            link?.Dispose();\n"
-            "            try\n            {\n                stream.Close();\n            }\n            catch\n            {\n            }\n"
+            "            Runtime.Leave(stream.Close);\n"
             "            throw;\n        }\n    }\n")
         return "".join(out)
 
@@ -993,10 +969,10 @@ class AgentMixin:
                 "    private T WithHost<T>(Dictionary<string, object?> body, Func<T> call)\n    {\n"
                 "        var (composed, routes, mask) = Core.ComposeAgent(Core.Layer(Wire()), new[] { Hosts() }, null);\n"
                 f"        body[{lit(call['members_key'])}] = Codec.Parse(composed);\n"
-                "        _ = Codec.Encode(body); // a request that cannot be sent is refused before anything is opened for it\n        var options = Codec.Encode(new Dictionary<string, object?> { [\"handlers\"] = mask });\n"
+                "        Runtime.OpenEnvelope(global::Ish.Harness.Native.Library.UnionVariant(\"HostPreflight\", Codec.Encode(body)));\n        var options = Codec.Encode(new { handlers = mask });\n"
                 f"        var session = new Session(routes, null, {lit(sessions['closed_notice'])});\n"
-                f"        var opened = Runtime.Opened<HandleReply>(Runtime.OpenRetained({lit(sessions['entry'])}, options, session), session);\n"
-                f"        body[{lit(call['host_key'])}] = Runtime.HandleOf(opened.Handle);\n"
+                f"        var opened = Runtime.OpenRetained({lit(sessions['entry'])}, options, session);\n"
+                f"        body[{lit(call['host_key'])}] = Runtime.HandleOf(opened.GetProperty(\"handle\").GetString());\n"
                 "        return call();\n    }\n\n")
 
     def self_request_cs(self, m: dict) -> str:
@@ -1024,8 +1000,8 @@ class AgentMixin:
         ev = self.cs(self.fld(adv["response"], "event")["type"])
         dret = self.qn(dem["response"])
         demand_call = f"Core.Call<{dret}>(\"agent.stream.demand\", new Dictionary<string, object?> {{ [\"stream\"] = _stream.OpenStream(), [\"n\"] = n }})"
-        result_call = f"Core.Call<{self.qn(res['response'])}>(\"agent.stream.result\", new Dictionary<string, object?> {{ [\"stream\"] = _stream.OpenStream() }}, session: _session)"
-        close_call = f"Core.Call<{self.qn(close['response'])}>(\"agent.stream.close\", new Dictionary<string, object?> {{ [\"stream\"] = _stream.Id() }})"
+        result_call = f"Core.Call<AgentRunResponse>(\"agent.stream.result\", new Dictionary<string, object?> {{ [\"stream\"] = _stream.OpenStream() }}, session: _session)"
+
         return doc(c["doc"]) + f'''public sealed class AgentStream : IEnumerable<StreamEvent>, IAsyncEnumerable<StreamEvent>, IDisposable, IAsyncDisposable
 {{
     private readonly HandleCell _stream;
@@ -1033,32 +1009,37 @@ class AgentMixin:
     private readonly Session? _session;
     private readonly Task<string>? _done;
     private readonly TaskLink? _link;
-    private int _ended;
     private int _finished;
 
     internal AgentStream(HandleCell stream, Session? session, Task<string>? done, TaskLink? link)
     {{
         _stream = stream;
-        _pulls = new Pulls("agent.stream.advance", stream);
+        _pulls = new Pulls("agent.stream.advance", stream, Follow);
         _session = session;
         _done = done;
         _link = link;
     }}
 
     /// <summary>A stream that is dropped unread unlinks the token it owns from the caller's Cancellation, which would otherwise keep it.</summary>
-    ~AgentStream() => Finish();
+    ~AgentStream()
+    {{
+        Runtime.Leave(Finish); // a finalizer never raises
+    }}
 
     /// <summary>The pull side of a stream Rust already runs (the turn of a session): there is no host task to start or release.</summary>
     internal static AgentStream Adopt(string handle) => new(new HandleCell(handle, true, "AgentStream"), null, null, null);
 
-    /// <summary>The stream's run is over (its last event, its error, its result or its close): the host task's registration and the token the stream owns are released.</summary>
+    /// <summary>Does what Rust says follows an outcome of the stream; a session's turn has no call of its own here and nothing to do.</summary>
+    private void Follow(string outcome) {{ if (_session?.Follow(outcome) == true) Finish(); }}
+
+    /// <summary>The stream's run is over: the host task's registration and the token the stream owns are released.</summary>
     private void Finish()
     {{
         if (Interlocked.Exchange(ref _finished, 1) != 0) return;
         _link?.Dispose();
     }}
 
-{next_cs("StreamEvent", "Takes the next event; null at the end (`agent.stream.advance`). The first call starts the run. Cancelling the call ends only the wait.", ENDED)}    /// <summary>Adds `n` to the outstanding demand (`agent.stream.demand`).</summary>
+{next_cs("StreamEvent", "Takes the next event; null at the end (`agent.stream.advance`). The first call starts the run. Cancelling the call ends only the wait.")}    /// <summary>Adds `n` to the outstanding demand (`agent.stream.demand`).</summary>
     public {dret} Demand(long n)
     {{
         return {demand_call};
@@ -1071,8 +1052,8 @@ class AgentMixin:
     public AgentRunResponse Result()
     {{
         // Only a result that was delivered ends the stream: a failure (stream_not_finished while the run goes on) leaves the host task link in place.
-        var response = Codec.Decode<AgentRunResponse>(Codec.ToElement({result_call}));
-        Finish();
+        var response = {result_call};
+        Follow("result");
         return response;
     }}
 
@@ -1082,16 +1063,9 @@ class AgentMixin:
     /// <summary>Stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent.</summary>
     public void Close()
     {{
-        try
-        {{
-            if (!_stream.IsClosed) {close_call};
-        }}
-        finally
-        {{
-            // Rust's error (if any) still surfaces; the local handle and token are released either way.
-            Finish();
-            _stream.Close();
-        }}
+        try {{ _stream.Close(); }}
+        catch {{ Runtime.Leave(() => Follow("close")); throw; }} // a warning: the close's failure is the caller's
+        Follow("close");
     }}
 
     /// <summary>The async form of `Close`.</summary>
@@ -1100,34 +1074,26 @@ class AgentMixin:
     /// <summary>The async form of `Dispose`.</summary>
     public ValueTask DisposeAsync() => new(Task.Run(Dispose));
 
-    /// <summary>Releases the stream; a failure to release is swallowed (`Close` reports it).</summary>
-    public void Dispose()
-    {{
-        try
-        {{
-            Close();
-        }}
-        catch (IshException)
-        {{
-        }}
-    }}
+    /// <summary>Releases the stream. A failure to close is a warning and replaces no exception of a `using` body; `Close` raises it.</summary>
+    public void Dispose() => Runtime.Leave(Close);
 
     /// <summary>Synchronous iteration: calls `Next` until the end. Leaving the loop early, or an error from a pull, closes the stream (an agent's run ends; a session's turn goes on).</summary>
     public IEnumerator<StreamEvent> GetEnumerator()
     {{
-        // A loop that stops before the end (a break, a return, an exception, an error from a pull) disposes the enumerator: that closes the stream (Dispose: a failure to close is not raised from the loop).
+        // A loop that stops before the end (a break, a return, an exception, an error from a pull) disposes the enumerator: that closes the stream (a failure to close is reported as a warning and replaces nothing the loop\'s body threw).
         try
         {{
-            while (Volatile.Read(ref _ended) == 0)
+            while (true)
             {{
-                var item = Next();
+                var item = Step();
                 if (item is null) yield break;
                 yield return item;
             }}
         }}
         finally
         {{
-            if (Volatile.Read(ref _ended) == 0) Dispose();
+            _stream.Leave(() => Follow("close"));
+            Finish(); // a loop that is left is over, whoever closed its stream
         }}
     }}
 
@@ -1136,19 +1102,20 @@ class AgentMixin:
     /// <summary>Asynchronous iteration: calls `NextAsync` until the end. Leaving the loop early, or an error from a pull, closes the stream (an agent's run ends; a session's turn goes on).</summary>
     async IAsyncEnumerator<StreamEvent> IAsyncEnumerable<StreamEvent>.GetAsyncEnumerator(CancellationToken cancellationToken)
     {{
-        using var linked = cancellationToken.CanBeCanceled ? cancellationToken.Register(() => Task.Run(Close)) : default;
+        using var linked = cancellationToken.CanBeCanceled ? cancellationToken.Register(() => _stream.OnEnumerationCancelled(Dispose)) : default;
         try
         {{
-            while (Volatile.Read(ref _ended) == 0)
+            while (true)
             {{
-                var item = await NextAsync().ConfigureAwait(false);
+                var item = await StepAsync().ConfigureAwait(false);
                 if (item is null) yield break;
                 yield return item;
             }}
         }}
         finally
         {{
-            await Runtime.DisposeLeft(Volatile.Read(ref _ended) == 0, DisposeAsync).ConfigureAwait(false);
+            await Task.Run(() => _stream.Leave(() => Follow("close"))).ConfigureAwait(false);
+            Finish();
         }}
     }}
 }}

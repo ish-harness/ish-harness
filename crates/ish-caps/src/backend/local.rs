@@ -19,7 +19,10 @@ fn file_error(sandbox: &LocalSandbox, path: &str, text: String) -> FileError {
     match std::fs::metadata(&resolved) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => FileError::NotFound,
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => FileError::PermissionDenied,
-        _ if text.contains("ermission denied") || text.contains("os error 5)") => {
+        // System error 5 is "access denied" on Windows; on Unix it is an I/O error (`EIO`).
+        _ if text.contains("ermission denied")
+            || (cfg!(windows) && text.contains("os error 5)")) =>
+        {
             FileError::PermissionDenied
         }
         _ => FileError::Other(text),
@@ -119,5 +122,24 @@ impl Sandbox {
             Sandbox::Local(sandbox) => SandboxBackend::download_files(&**sandbox, paths).await,
             Sandbox::Separate(sandbox) => sandbox.download_files(paths).await,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn system_error_5_is_access_denied_on_windows_only() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("a"), "x").unwrap();
+        let sandbox = LocalSandbox::new(root.path().to_str().unwrap());
+        let text = std::io::Error::from_raw_os_error(5).to_string();
+        let expected = if cfg!(windows) {
+            FileError::PermissionDenied
+        } else {
+            FileError::Other(text.clone())
+        };
+        assert_eq!(file_error(&sandbox, "a", text), expected);
     }
 }

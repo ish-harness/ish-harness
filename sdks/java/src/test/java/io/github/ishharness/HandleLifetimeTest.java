@@ -118,7 +118,7 @@ class HandleLifetimeTest {
 
   private static AgentSession sessionOfTemporaryAgent(String[] handle, List<WeakReference<Object>> watched) {
     Context context = new Context(new ContextOptions());
-    handle[0] = context.handleId();
+    handle[0] = io.github.ishharness.internal.Handled.id(context);
     Agent agent = new Agent().withContext(context).withModelConfig(modelConfig);
     watched.add(new WeakReference<>(context));
     watched.add(new WeakReference<>(agent));
@@ -196,6 +196,25 @@ class HandleLifetimeTest {
     return Evaluation.prepareRun(List.of(new EvalCase().withId("sum").withInput("2+2").withExpectedOutputContains("4")), new EvalRunPrepareRequest().withPersistence(persistence).withRunId("run-1"));
   }
 
+  private static Tool toolWithSkills(List<WeakReference<Object>> watched) {
+    Skills skills = new Skills();
+    watched.add(new WeakReference<>(skills));
+    return new Tool("echo", "Echo.", "text: string", (arguments, cancellation) -> "echoed").withSkills(skills);
+  }
+
+  @Test
+  void theSkillsOfAToolGivenInlineToOneRunAreHeldForIt() {
+    List<WeakReference<Object>> watched = new ArrayList<>();
+    boolean[] held = new boolean[1];
+    new Agent().withModelHandler((request, chunks) -> {
+      collectEverything();
+      held[0] = watched.get(0).get() != null;
+      return new ModelResponse().withContent("done");
+    }).run("x", new AgentRunRequest().withTools(List.of(toolWithSkills(watched))));
+    assertTrue(held[0], "the skills were collected while the run that was given their tool was going");
+    requireCollected(watched);
+  }
+
   @Test
   void anEvalRunWorksAfterItsPersistenceIsUnreachable() {
     List<WeakReference<Object>> watched = new ArrayList<>();
@@ -225,7 +244,7 @@ class HandleLifetimeTest {
   @Test
   void closingAContextASessionUsesTakesEffectAtOnce() {
     Context context = new Context(new ContextOptions());
-    String handle = context.handleId();
+    String handle = io.github.ishharness.internal.Handled.id(context);
     AgentSession session = new Agent().withContext(context).withModelConfig(modelConfig).startSession();
     assertTrue(coreContextIsOpen(handle));
     context.close();
@@ -258,7 +277,7 @@ class HandleLifetimeTest {
 
   private static AgentStream promptOfTemporarySession(Map<String, Object> model, String[] handle, List<WeakReference<Object>> watched) {
     AgentSession session = new Agent().withModelConfig(model).startSession();
-    handle[0] = session.handleId();
+    handle[0] = io.github.ishharness.internal.Handled.id(session);
     watched.add(new WeakReference<>(session));
     return session.prompt("x");
   }
@@ -299,7 +318,7 @@ class HandleLifetimeTest {
 
   private static SessionEventStream logOfTemporarySession(String[] handle, List<WeakReference<Object>> watched) {
     AgentSession session = new Agent().withModelConfig(modelConfig).startSession();
-    handle[0] = session.handleId();
+    handle[0] = io.github.ishharness.internal.Handled.id(session);
     watched.add(new WeakReference<>(session));
     try (AgentStream turn = session.prompt("x")) {
       drain(turn);

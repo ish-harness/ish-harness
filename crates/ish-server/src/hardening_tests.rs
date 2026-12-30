@@ -770,6 +770,24 @@ async fn chat_refuses_headers_with_the_server_key_and_cuts_a_providers_error_tex
     assert!(body["error"].as_str().unwrap().contains("extra_headers"));
     assert!(!body.to_string().contains("server-side-secret-key"));
 
+    // a header the model's request cannot take is the caller's mistake, with the caller's own key too
+    let (status, body) = post(
+        base,
+        ADMIN,
+        "/api/chat",
+        json!({"message": "hi", "provider": "openai", "api_key": "caller-own-key",
+               "extra_headers": {"Authorization": "Bearer another"}}),
+    )
+    .await;
+    assert_eq!(status, 400, "{body}");
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("ModelConfigurationError: "),
+        "{body}"
+    );
+
     // a provider's error text comes back cut short
     let upstream = json!({"error": {"message": "x".repeat(20_000)}}).to_string();
     let model = StubModel::start(400, upstream).await;
@@ -870,7 +888,7 @@ async fn otlp_ingest_needs_a_writing_role_and_stays_inside_the_tenants_own_trace
     assert_eq!(status, 202, "{body}");
     assert_eq!(body["spans_ingested"], 1);
 
-    // another tenant can neither write into that trace nor take its span id
+    // another tenant cannot write into that trace
     let (status, body) = post(
         base,
         "developer-key-b",
@@ -886,24 +904,26 @@ async fn otlp_ingest_needs_a_writing_role_and_stays_inside_the_tenants_own_trace
         ),
         (json!(0), json!(1))
     );
+    // a span id names a span within its trace only: in a trace of its own the other tenant may
+    // use it, and is told nothing of the first one
     let (_, body) = post(
         base,
         "developer-key-b",
         path,
-        otlp("t2", "s1", "moved", second, 2 * second),
+        otlp("t2", "s1", "its own", second, 2 * second),
     )
     .await;
-    assert_eq!(body["spans_rejected"], 1, "{body}");
+    assert_eq!(body["spans_ingested"], 1, "{body}");
 
     let conn = get_db_conn(&state).unwrap();
-    // a refused span leaves nothing behind, not even the trace it named
+    // a refused span leaves nothing behind
     let traces: i64 = conn
         .query_row("SELECT COUNT(*) FROM traces", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(traces, 1);
+    assert_eq!(traces, 2);
     let (name, trace): (String, String) = conn
         .query_row(
-            "SELECT name, trace_id FROM spans WHERE span_id='s1'",
+            "SELECT name, trace_id FROM spans WHERE span_id='s1' AND trace_id='t1'",
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -1060,6 +1080,7 @@ fn trace_state(root: &Root, limits: ServerLimits) -> Arc<AppState> {
 fn roomy_ingest() -> ServerLimits {
     ServerLimits {
         ingest_budget: Duration::from_secs(120),
+        ingest_mask_budget: Duration::from_secs(120),
         otlp_rate_limit: 100_000,
         trace_read_rate_limit: 100_000,
         ..ServerLimits::default()
@@ -1622,7 +1643,7 @@ fn a_tenants_list_of_traces_reads_only_that_tenants_traces() {
     let root = Root::new("trace-plan");
     let state = trace_state(&root, ServerLimits::default());
     let conn = get_db_conn(&state).unwrap();
-    init_sqlite_audit_table(&conn);
+    init_sqlite_audit_table(&conn).unwrap();
     let plan = |one_tenant: bool| -> String {
         let sql = format!(
             "EXPLAIN QUERY PLAN SELECT COUNT(*) FROM traces WHERE {}",
@@ -1666,7 +1687,7 @@ async fn one_audit_verification_runs_at_a_time_and_waiting_readers_share_it() {
     let state = trace_state(&root, limits);
     {
         let conn = get_db_conn(&state).unwrap();
-        init_sqlite_audit_table(&conn);
+        init_sqlite_audit_table(&conn).unwrap();
     }
     assert!(append_persistent_audit_event(
         &state,
@@ -1739,7 +1760,7 @@ async fn a_caller_does_not_set_the_size_of_an_audit_entry() {
         assert!(answer["error"].as_str().unwrap().starts_with(name));
     }
     assert_eq!(host.calls(), 0);
-    init_sqlite_audit_table(&get_db_conn(&state).unwrap());
+    init_sqlite_audit_table(&get_db_conn(&state).unwrap()).unwrap();
     assert_eq!(count(&state, "SELECT COUNT(*) FROM audit_merkle_chain"), 0);
     let body = decide_body(json!({"model": "m".repeat(MAX_MODEL_NAME_BYTES)}));
     let (status, answer) = post(&base, "developer-key-a", "/api/decide", body).await;
@@ -1956,8 +1977,12 @@ async fn the_audit_log_holds_no_part_of_a_key() {
         .unwrap();
     let admin_hash = hex::encode(Sha256::digest(ADMIN.as_bytes()));
     let issued_hash = hex::encode(Sha256::digest(issued.as_bytes()));
-    for part in [&ADMIN[..12], &issued[..12]] {
-        assert!(!log.contains(part), "{log}");
+    // an issued key's prefix (`ish_live_{role}_`) is public: its last part is the secret
+    for key in [ADMIN, issued.rsplit('_').next().unwrap()] {
+        for part in key.as_bytes().windows(8) {
+            let part = std::str::from_utf8(part).unwrap();
+            assert!(!log.contains(part), "{part} of a key: {log}");
+        }
     }
     for part in [&admin_hash[..12], &issued_hash[..12]] {
         assert!(log.contains(part), "{log}");
@@ -2076,7 +2101,7 @@ async fn an_audit_log_that_cannot_be_read_is_an_error_reply() {
     let root = Root::new("audit-unreadable");
     let state = trace_state(&root, ServerLimits::default());
     let conn = get_db_conn(&state).unwrap();
-    init_sqlite_audit_table(&conn);
+    init_sqlite_audit_table(&conn).unwrap();
     conn.execute_batch("ALTER TABLE audit_merkle_chain RENAME COLUMN entry_hash TO moved;")
         .unwrap();
     let server = Served::start(state);
@@ -2172,7 +2197,7 @@ async fn the_verification_does_not_use_up_the_deadline_of_reading_the_entries() 
     };
     let state = trace_state(&root, limits);
     let conn = get_db_conn(&state).unwrap();
-    init_sqlite_audit_table(&conn);
+    init_sqlite_audit_table(&conn).unwrap();
     for _ in 0..200 {
         assert!(append_persistent_audit_event(
             &state,
@@ -2206,8 +2231,10 @@ async fn a_session_closed_for_a_client_that_left_still_has_its_audit_entry() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_close_that_outlasts_the_wait_for_session_calls_is_still_recorded_at_a_stop() {
-    // the close ends after 4 s and its entry after 8 s: past the first wait of 5 s
-    close_for_a_client_that_left(Duration::from_secs(3), Some(Duration::from_secs(4))).await;
+    // the close ends after 3 s and its entry after 6.5 s: past the first wait of 5 s, with each
+    // hold well within the 5 s that a write waits for its database
+    let audit_held = Some(Duration::from_millis(3_500));
+    close_for_a_client_that_left(Duration::from_secs(2), audit_held).await;
 }
 
 /// A client closes a session and leaves, and the server is stopped, while the session store is
@@ -2499,7 +2526,7 @@ async fn far_off_times_do_not_break_the_analytics() {
 async fn a_span_whose_output_is_not_json_is_shown_as_text() {
     let root = Root::new("text-output");
     let state = trace_state(&root, ServerLimits::default());
-    init_sqlite_audit_table(&get_db_conn(&state).unwrap());
+    init_sqlite_audit_table(&get_db_conn(&state).unwrap()).unwrap();
     // as `persistence.span.log` stores a text output
     let logger =
         ish_storage::wal::SqliteWalLogger::new(root.join("control.sqlite3").to_str().unwrap())
@@ -3304,6 +3331,29 @@ async fn a_closed_mock_session_leaves_no_script_behind_and_a_prompt_takes_eight_
     server.shutdown(Duration::from_secs(5));
 }
 
+/// A host may delete the workspace as soon as the stop returns (on Windows an open file cannot
+/// be). SQLite removes the write-ahead log with the last connection, so the log tells.
+#[test]
+fn shutdown_returns_with_the_session_store_closed() {
+    let root = Root::new("store-closed");
+    for attempt in 0..20 {
+        let (mut server, state) = control_plane(&root, ADMIN);
+        // the embedder's `start_control_plane` keeps no state
+        drop(state);
+        assert!(root
+            .join(format!("{}-wal", crate::SESSION_STORE_FILE))
+            .exists());
+        server.shutdown(Duration::from_secs(5));
+        for log in ["-wal", "-shm"] {
+            let file = root.join(format!("{}{log}", crate::SESSION_STORE_FILE));
+            assert!(
+                !file.exists(),
+                "the store was still open (attempt {attempt}): {file:?}"
+            );
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn shutdown_returns_once_the_live_sessions_are_closed() {
     let root = Root::new("shutdown");
@@ -3641,4 +3691,1000 @@ async fn a_revocation_or_rollback_that_fails_leaves_no_audit_record() {
     assert_eq!(review.audited("API_KEY_REVOKED"), 1);
     assert_eq!(review.audited("SKILL_ROLLED_BACK"), 1);
     review.stop();
+}
+
+#[tokio::test]
+async fn ingested_spans_are_stored_without_their_secrets() {
+    const KEY: &str = "sk-abcdefghij0123456789ABCDEFGHIJ";
+    const OWN: &str = "the-servers-own-provider-key";
+    let root = Root::new("ingest-secrets");
+    let mut state = state_with_keys(&root, RecordingHost::new(), ServerLimits::default(), &[]);
+    state
+        .settings
+        .provider_api_keys
+        .insert("openai".into(), OWN.into());
+    let state = Arc::new(state);
+    let server = Served::start(state.clone());
+    let attribute = |key: &str, value: String| json!({"key": key, "value": {"stringValue": value}});
+    let body = json!({"resourceSpans": [{
+        "resource": {"attributes": [attribute("service.name", format!("agent {KEY}"))]},
+        "scopeSpans": [{"spans": [{
+            "traceId": "t", "spanId": "s", "name": format!("call {KEY}"),
+            "attributes": [
+                attribute("gen_ai.prompt", format!("use {KEY}")),
+                attribute("gen_ai.completion", format!("used {OWN}")),
+                attribute("http.header", format!("Bearer {KEY}")),
+                attribute("gen_ai.request.model", OWN.to_string()),
+                {"key": format!("ish.score.{KEY}"), "value": {"doubleValue": 1.0}},
+            ],
+        }]}],
+    }]});
+    let (status, reply) = post(&server.base, ADMIN, "/api/otel/v1/traces", body).await;
+    assert_eq!(status, 202, "{reply}");
+    let conn = get_db_conn(&state).unwrap();
+    for sql in [
+        "SELECT agent_name || '|' || input_prompt FROM traces",
+        "SELECT name || '|' || input || '|' || output || '|' || output_json FROM spans",
+        "SELECT name FROM studio_scores",
+    ] {
+        let stored: String = conn.query_row(sql, [], |row| row.get(0)).unwrap();
+        assert!(!stored.contains(KEY) && !stored.contains(OWN), "{stored}");
+        assert!(stored.contains("[redacted]"), "{stored}");
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_change_the_database_refuses_is_an_error_with_no_audit_entry() {
+    let root = Root::new("refused-changes");
+    let state = Arc::new(state_with_keys(
+        &root,
+        RecordingHost::new(),
+        ServerLimits::default(),
+        &[],
+    ));
+    let server = Served::start(state.clone());
+    let base = &server.base;
+    let saved = post(
+        base,
+        ADMIN,
+        "/api/skills",
+        json!({"id": "s1", "prompt": "p"}),
+    )
+    .await;
+    assert_eq!(saved.0, 200, "{saved:?}");
+    let written = post(
+        base,
+        ADMIN,
+        "/api/blackboard",
+        json!({"key": "k", "value": 1}),
+    )
+    .await;
+    assert_eq!(written.0, 200, "{written:?}");
+    let conn = get_db_conn(&state).unwrap();
+    conn.execute_batch(
+        "INSERT INTO traces(trace_id) VALUES('t');
+         CREATE TRIGGER r1 BEFORE DELETE ON studio_skills BEGIN SELECT RAISE(ABORT,'refused'); END;
+         CREATE TRIGGER r2 BEFORE DELETE ON studio_blackboard BEGIN SELECT RAISE(ABORT,'refused'); END;
+         CREATE TRIGGER r3 BEFORE UPDATE ON studio_blackboard BEGIN SELECT RAISE(ABORT,'refused'); END;
+         CREATE TRIGGER r4 BEFORE INSERT ON studio_skill_revisions BEGIN SELECT RAISE(ABORT,'refused'); END;
+         CREATE TRIGGER r5 BEFORE INSERT ON studio_skills BEGIN SELECT RAISE(ABORT,'refused'); END;
+         CREATE TRIGGER r6 BEFORE INSERT ON tenant_quotas BEGIN SELECT RAISE(ABORT,'refused'); END;
+         CREATE TRIGGER r7 BEFORE INSERT ON issued_api_keys BEGIN SELECT RAISE(ABORT,'refused'); END;
+         CREATE TRIGGER r8 BEFORE INSERT ON studio_scores BEGIN SELECT RAISE(ABORT,'refused'); END;",
+    )
+    .unwrap();
+    let entries = || count(&state, "SELECT COUNT(*) FROM audit_merkle_chain");
+    let before = entries();
+    for path in ["/api/skills/s1", "/api/blackboard?key=k"] {
+        let status = client()
+            .delete(format!("{base}{path}"))
+            .bearer_auth(ADMIN)
+            .send()
+            .await
+            .unwrap()
+            .status();
+        assert_eq!(status, 500, "{path}");
+    }
+    for (path, body) in [
+        ("/api/skills", json!({"id": "s1", "prompt": "q"})),
+        ("/api/skills", json!({"id": "s2", "prompt": "q"})),
+        ("/api/skills/commit", json!({"id": "s1", "content": "q"})),
+        ("/api/blackboard", json!({"key": "k", "value": 2})),
+        (
+            "/api/tenants/quotas",
+            json!({"tenant": "a", "req_per_min": 5}),
+        ),
+        ("/api/auth/keys", json!({"tenant": "a"})),
+        ("/api/traces/t/scores", json!({"name": "n", "value": 1})),
+    ] {
+        let (status, reply) = post(base, ADMIN, path, body).await;
+        assert_eq!(status, 500, "{path}: {reply}");
+    }
+    assert_eq!(entries(), before);
+    assert_eq!(state.skills.read()["s1"].prompt, "p");
+    assert_eq!(state.blackboard.read()["k"].revision, 1);
+    server.stop().await;
+}
+
+#[test]
+fn a_schema_change_that_fails_stops_the_start_and_is_not_recorded_as_done() {
+    let root = Root::new("failed-schema");
+    let database = root.join("control.sqlite3");
+    // A table of another program's: an index of the server's cannot be made on it.
+    let conn = Connection::open(&database).unwrap();
+    conn.execute_batch("CREATE TABLE traces(trace_id TEXT PRIMARY KEY)")
+        .unwrap();
+    let started = spawn_studio_server_with_admin_key(
+        "127.0.0.1",
+        0,
+        database.to_str().unwrap(),
+        root.to_str().unwrap(),
+        ADMIN,
+    );
+    let error = started.map(|_| ()).expect_err("the server does not start");
+    assert!(error.to_string().contains("start_time"), "{error}");
+    let tables: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(tables, ["traces"], "nothing of the change is kept");
+}
+
+#[tokio::test]
+async fn a_request_does_not_run_the_schema_statements() {
+    let root = Root::new("schema-once");
+    let state = Arc::new(state_with_keys(
+        &root,
+        RecordingHost::new(),
+        ServerLimits::default(),
+        &[],
+    ));
+    let server = Served::start(state.clone());
+    let base = &server.base;
+    get(base, ADMIN, "/api/traces").await;
+    let conn = get_db_conn(&state).unwrap();
+    conn.execute_batch("DROP INDEX idx_traces_tenant").unwrap();
+    for path in [
+        "/api/traces",
+        "/api/traces/t",
+        "/api/analytics",
+        "/api/audit",
+    ] {
+        get(base, ADMIN, path).await;
+    }
+    post(
+        base,
+        ADMIN,
+        "/api/blackboard",
+        json!({"key": "k", "value": 1}),
+    )
+    .await;
+    post(
+        base,
+        ADMIN,
+        "/api/otel/v1/traces",
+        otlp("t", "s", "n", 0, 1),
+    )
+    .await;
+    let index = "SELECT COUNT(*) FROM sqlite_master WHERE name='idx_traces_tenant'";
+    assert_eq!(count(&state, index), 0);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_list_that_cannot_be_read_is_an_error_and_a_long_one_is_cut() {
+    let root = Root::new("lists");
+    let database = root.join("control.sqlite3");
+    let state = Arc::new(state_with_keys(
+        &root,
+        RecordingHost::new(),
+        ServerLimits::default(),
+        &[],
+    ));
+    let server = Served::start(state.clone());
+    let base = &server.base;
+    let lists = [
+        ("/api/workflows", "steps"),
+        ("/api/checkpoints", "checkpoints"),
+        ("/api/side-effects", "intents"),
+        ("/api/evaluations", "runs"),
+        ("/api/approvals", "approvals"),
+    ];
+    // no run has written the database: it has none of the run log's tables
+    for (path, member) in lists {
+        let (status, body) = get(base, ADMIN, path).await;
+        assert_eq!(status, 200, "{path}: {body}");
+        assert_eq!(body[member], json!([]), "{path}");
+    }
+    drop(ish_storage::wal::SqliteWalLogger::new(&database).unwrap());
+    let conn = get_db_conn(&state).unwrap();
+    let many = |insert: &str| {
+        let sql = format!(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<={MAX_LISTED_ROWS}) {insert} FROM n"
+        );
+        conn.execute_batch(&sql).unwrap();
+    };
+    many("INSERT INTO step_snapshots(snapshot_id,workflow_id,step_name,created_at) SELECT i,'w','s',i");
+    many("INSERT INTO runner_checkpoints(run_id,revision,sequence,status,state_json,state_sha256,updated_at) SELECT i,1,1,'ready','{}','h',i");
+    many("INSERT INTO side_effect_intents(intent_id,created_at) SELECT i,i");
+    many("INSERT INTO evaluation_runs(run_id,artifact_json,input_sha256,report_sha256,total,passed,failed,created_at) SELECT i,'{}','a','b',1,1,0,i");
+    many("INSERT INTO snapshots(snapshot_id,payload_json,updated_at) SELECT i,'{}',i");
+    for (path, member) in lists {
+        let (status, body) = get(base, ADMIN, path).await;
+        assert_eq!(status, 200, "{path}: {body}");
+        assert_eq!(
+            body[member].as_array().unwrap().len(),
+            MAX_LISTED_ROWS,
+            "{path}"
+        );
+        assert_eq!(body["truncated"], true, "{path}");
+    }
+    conn.execute_batch(
+        "ALTER TABLE step_snapshots RENAME COLUMN step_name TO gone;
+         UPDATE runner_checkpoints SET revision='x';
+         UPDATE side_effect_intents SET created_at='x';
+         UPDATE evaluation_runs SET total='x';
+         UPDATE snapshots SET updated_at='x';
+         INSERT INTO issued_api_keys VALUES('h','a','developer','k','x');
+         INSERT INTO studio_skill_revisions VALUES('r','s','n','v','d','p','x');",
+    )
+    .unwrap();
+    let others = [("/api/auth/keys", ""), ("/api/skills/s/revisions", "")];
+    for (path, _) in lists.into_iter().chain(others) {
+        let (status, body) = get(base, ADMIN, path).await;
+        assert_eq!(status, 500, "{path}: {body}");
+    }
+    server.stop().await;
+}
+
+#[test]
+fn stored_state_that_cannot_be_read_stops_the_start() {
+    for (name, row) in [
+        ("quota", "INSERT INTO tenant_quotas VALUES('a','x',0)"),
+        (
+            "key",
+            "INSERT INTO issued_api_keys VALUES(x'00','a','developer','k',0)",
+        ),
+        (
+            "entry",
+            "INSERT INTO studio_blackboard VALUES('k','a','p','x',0)",
+        ),
+    ] {
+        let root = Root::new(name);
+        let database = root.join("control.sqlite3");
+        let start = || {
+            spawn_studio_server_with_admin_key(
+                "127.0.0.1",
+                0,
+                database.to_str().unwrap(),
+                root.to_str().unwrap(),
+                ADMIN,
+            )
+        };
+        start().unwrap().stop();
+        Connection::open(&database)
+            .unwrap()
+            .execute_batch(row)
+            .unwrap();
+        assert!(start().is_err(), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn a_failed_span_fails_its_trace_whenever_it_arrives() {
+    let root = Root::new("trace-status");
+    let state = trace_state(&root, roomy_ingest());
+    let server = Served::start(state.clone());
+    let span = |trace: &str, span: &str, code: u8| {
+        let mut request = otlp(trace, span, "x", 0, 1);
+        request["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["status"] = json!({"code": code});
+        request
+    };
+    conn_run(
+        &state,
+        "INSERT INTO traces(trace_id,status) VALUES('own','completed')",
+    );
+    // the administrator may add to a trace of the server's own run, whose status stays
+    for (key, trace, id, code) in [
+        ("developer-key-a", "t", "s1", 1),
+        ("developer-key-a", "t", "s2", 2),
+        ("developer-key-a", "t", "s3", 1),
+        (ADMIN, "own", "s4", 2),
+    ] {
+        let (status, body) = post(&server.base, key, INGEST, span(trace, id, code)).await;
+        assert_eq!(
+            (status, &body["spans_ingested"]),
+            (202, &json!(1)),
+            "{body}"
+        );
+    }
+    let failed = "SELECT COUNT(*) FROM traces WHERE status=";
+    assert_eq!(
+        count(&state, &format!("{failed}'error' AND trace_id='t'")),
+        1
+    );
+    assert_eq!(
+        count(&state, &format!("{failed}'completed' AND trace_id='own'")),
+        1
+    );
+    server.stop().await;
+}
+
+fn conn_run(state: &AppState, sql: &str) {
+    get_db_conn(state).unwrap().execute_batch(sql).unwrap();
+}
+
+#[test]
+fn a_database_keyed_by_span_id_alone_keeps_its_spans_and_takes_the_id_in_another_trace() {
+    let root = Root::new("span-key");
+    let database = root.join("control.sqlite3");
+    drop(ish_storage::wal::SqliteWalLogger::new(&database).unwrap());
+    let conn = Connection::open(&database).unwrap();
+    conn.execute_batch("INSERT INTO spans(span_id,trace_id,name) VALUES('s','t1','kept')")
+        .unwrap();
+    spawn_studio_server_with_admin_key(
+        "127.0.0.1",
+        0,
+        database.to_str().unwrap(),
+        root.to_str().unwrap(),
+        ADMIN,
+    )
+    .unwrap()
+    .stop();
+    conn.execute_batch("INSERT INTO spans(span_id,trace_id,name) VALUES('s','t2','other')")
+        .unwrap();
+    let names: String = conn
+        .query_row("SELECT group_concat(name) FROM spans", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(names, "kept,other");
+}
+
+#[test]
+fn a_turn_without_its_run_log_says_so() {
+    use ish_engine::session::{SessionFactory, TurnBuild};
+    let root = Root::new("no-run-log");
+    // a folder where the database file should be
+    let factory = ServerSessionFactory::new(
+        root.to_path_buf(),
+        root.to_path_buf(),
+        ResolvedSettings::default(),
+    );
+    let config = std::collections::BTreeMap::new();
+    let agent = json!({"provider": "mock"});
+    let turn = factory
+        .build_turn(&TurnBuild {
+            agent: Some(&agent),
+            ..TurnBuild::new("s", ish_data_plane::events::Mode::Auto, &config)
+        })
+        .unwrap();
+    assert!(turn.config.wal_logger.is_none());
+    let codes: Vec<_> = turn
+        .config
+        .startup_warnings
+        .iter()
+        .map(|w| w.code.as_str())
+        .collect();
+    assert_eq!(codes, ["run_log_unavailable"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn skill_discovery_follows_no_link_and_keeps_a_changed_skill() {
+    let root = Root::new("discovery");
+    let workspace = root.join("workspace");
+    let outside = root.join("outside");
+    for folder in [
+        workspace.join("edited"),
+        workspace.join("untouched"),
+        workspace.join("linked-file"),
+        outside.clone(),
+    ] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let write = |folder: &str, text: &str| {
+        std::fs::write(workspace.join(folder).join("SKILL.md"), text).unwrap();
+    };
+    write("edited", "first");
+    write("untouched", "first");
+    std::fs::write(outside.join("SKILL.md"), "not the workspace's").unwrap();
+    std::os::unix::fs::symlink(&outside, workspace.join("linked-folder")).unwrap();
+    std::os::unix::fs::symlink(
+        outside.join("SKILL.md"),
+        workspace.join("linked-file").join("SKILL.md"),
+    )
+    .unwrap();
+    let database = root.join("control.sqlite3");
+    let start = || {
+        spawn_studio_server_with_admin_key(
+            "127.0.0.1",
+            0,
+            database.to_str().unwrap(),
+            workspace.to_str().unwrap(),
+            ADMIN,
+        )
+        .unwrap()
+        .stop();
+    };
+    start();
+    let conn = Connection::open(&database).unwrap();
+    conn.execute_batch("UPDATE studio_skills SET prompt='mine', version='v2' WHERE id='edited'")
+        .unwrap();
+    write("edited", "second");
+    write("untouched", "second");
+    start();
+    let stored: String = conn
+        .query_row(
+            "SELECT group_concat(id||'='||prompt) FROM (SELECT * FROM studio_skills ORDER BY id)",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(stored, "edited=mine,untouched=second");
+}
+
+#[tokio::test]
+async fn a_session_request_body_is_parsed_once() {
+    let root = Root::new("parsed-once");
+    let state = trace_state(&root, ServerLimits::default());
+    let auth = AuthIdentity {
+        key_prefix: String::new(),
+        tenant: "default".into(),
+        role: UserRole::Admin,
+    };
+    let body = json!({"option_id": ish_data_plane::events::PermissionOption::ALLOW_PROJECT});
+    let before = sessions::BODIES_READ.get();
+    // answered on this thread, the runtime's only one, also where it runs as a task of its own
+    let answered = sessions::handle(
+        &state,
+        &auth,
+        &Method::POST,
+        "/api/sessions/absent/permissions/request",
+        "",
+        &HeaderMap::new(),
+        body.to_string().into_bytes(),
+    )
+    .await;
+    assert!(answered.is_some());
+    assert_eq!(sessions::BODIES_READ.get() - before, 1);
+}
+
+/// Start a server on `workspace` and stop it again: its warnings' codes. A start that takes a
+/// minute fails the test instead of holding it.
+#[cfg(unix)]
+fn start_warnings(root: &Root, workspace: PathBuf) -> Vec<String> {
+    let database = root.join("control.sqlite3");
+    let (started, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut server = spawn_studio_server_with_admin_key(
+            "127.0.0.1",
+            0,
+            database.to_str().unwrap(),
+            workspace.to_str().unwrap(),
+            ADMIN,
+        )
+        .unwrap();
+        let codes = server.warnings().iter().map(|w| w.code.clone()).collect();
+        server.stop();
+        let _ = started.send(codes);
+    });
+    finished
+        .recv_timeout(Duration::from_secs(60))
+        .expect("the server starts")
+}
+
+#[cfg(unix)]
+#[test]
+fn links_in_the_workspace_do_not_hold_up_the_start() {
+    let root = Root::new("link-cycle");
+    let workspace = root.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    // followed, these two make a tree of 2^40 paths
+    std::os::unix::fs::symlink(".", workspace.join("a")).unwrap();
+    std::os::unix::fs::symlink(".", workspace.join("b")).unwrap();
+    let codes = start_warnings(&root, workspace);
+    assert!(
+        !codes
+            .iter()
+            .any(|code| code == "skill_discovery_incomplete"),
+        "{codes:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_skill_link_out_of_the_workspace_is_warned_about() {
+    let root = Root::new("skill-link");
+    let skill = |folder: PathBuf| {
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("SKILL.md"), "text").unwrap();
+    };
+    let workspace = root.join("workspace");
+    skill(workspace.join("own"));
+    skill(root.join("elsewhere").join("far"));
+    skill(root.join("library").join("one"));
+    let link = |from: &str, to: PathBuf| std::os::unix::fs::symlink(to, workspace.join(from));
+    link("far", root.join("elsewhere").join("far")).unwrap();
+    link("borrowed", root.join("library")).unwrap();
+    link("again", workspace.join("own")).unwrap();
+    link("nothing", root.join("gone")).unwrap();
+    let mut state = state_with_keys(&root, RecordingHost::new(), ServerLimits::default(), &[]);
+    state.workspace = workspace.clone();
+    let mut said: Vec<_> = discover_workspace_skills(&state)
+        .unwrap()
+        .into_iter()
+        .map(|warning| (warning.code, warning.message))
+        .collect();
+    said.sort();
+    let expected = ["borrowed", "far"].map(|name| {
+        let path = workspace.join(name);
+        let message = format!(
+            "skill '{}' is not loaded: it is a link that leads out of the workspace",
+            path.display()
+        );
+        ("skill_not_loaded".to_string(), message)
+    });
+    assert_eq!(said, expected);
+}
+
+#[test]
+fn a_skill_of_the_workspace_that_is_too_large_is_left_out_with_a_warning() {
+    let root = Root::new("skill-large");
+    let workspace = root.join("workspace");
+    std::fs::create_dir_all(workspace.join("large")).unwrap();
+    let most = ish_context::skills::MAX_SKILL_MANIFEST_BYTES;
+    std::fs::write(workspace.join("large/SKILL.md"), "a".repeat(most + 1)).unwrap();
+    let mut state = state_with_keys(&root, RecordingHost::new(), ServerLimits::default(), &[]);
+    state.workspace = workspace.clone();
+    let said = discover_workspace_skills(&state).unwrap();
+    // Joined part by part: the message shows the separator of the system.
+    let path = workspace.join("large").join("SKILL.md");
+    let message = format!(
+        "skill '{}' is not loaded: it is larger than {most} bytes",
+        path.display()
+    );
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(said[0].code, "skill_not_loaded");
+    assert_eq!(said[0].message, message);
+    assert!(state.skills.read().is_empty());
+}
+
+#[test]
+fn the_search_for_skills_is_bounded_in_depth_and_folders() {
+    let search = |root: &Root, limits: ServerLimits| {
+        let state = state_with_keys(root, RecordingHost::new(), limits, &[]);
+        let warning = discover_workspace_skills(&state).unwrap();
+        let mut ids: Vec<_> = state.skills.read().keys().cloned().collect();
+        ids.sort();
+        (warning.into_iter().next().map(|warning| warning.code), ids)
+    };
+    let skill = |folder: PathBuf| {
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("SKILL.md"), "text").unwrap();
+    };
+    let cut = Some("skill_discovery_incomplete".to_string());
+
+    let root = Root::new("skill-depth");
+    skill(root.join("one").join("two"));
+    skill(root.join("one").join("two").join("three"));
+    let limits = ServerLimits {
+        max_skill_depth: 2,
+        ..ServerLimits::default()
+    };
+    assert_eq!(
+        search(&root, limits),
+        (cut.clone(), vec!["two".to_string()])
+    );
+
+    // breadth first: what is near the workspace is found before the bound is reached
+    let root = Root::new("skill-folders");
+    skill(root.join("near"));
+    skill(root.join("near").join("far"));
+    let limits = ServerLimits {
+        max_skill_folders: 2,
+        ..ServerLimits::default()
+    };
+    assert_eq!(search(&root, limits), (cut, vec!["near".to_string()]));
+    let all = vec!["far".to_string(), "near".to_string()];
+    assert_eq!(search(&root, ServerLimits::default()), (None, all));
+}
+
+#[tokio::test]
+async fn a_database_that_cannot_be_read_is_an_error_on_every_read() {
+    let root = Root::new("unreadable");
+    let mut state = state_with_keys(&root, RecordingHost::new(), ServerLimits::default(), &[]);
+    // a folder is not a database file
+    state.db_path = root.to_path_buf();
+    let server = Served::start(Arc::new(state));
+    for path in [
+        "/api/status",
+        "/api/skills/s/revisions",
+        "/api/workflows",
+        "/api/checkpoints",
+        "/api/side-effects",
+        "/api/evaluations",
+        "/api/approvals",
+    ] {
+        let (status, body) = get(&server.base, ADMIN, path).await;
+        assert_eq!(status, 500, "{path}: {body}");
+    }
+    server.stop().await;
+}
+
+/// One span of `trace` with `attributes`, sent by a resource with `resource`.
+fn otlp_one(trace: &str, resource: Value, attributes: Value) -> Value {
+    json!({"resourceSpans": [{"resource": {"attributes": resource}, "scopeSpans": [{"spans": [
+        {"traceId": trace, "spanId": format!("{trace}-s"), "name": "n", "attributes": attributes,
+         "startTimeUnixNano": "0", "endTimeUnixNano": "1"}
+    ]}]}]})
+}
+
+fn otlp_text(key: &str, value: &str) -> Value {
+    json!({"key": key, "value": {"stringValue": value}})
+}
+
+#[tokio::test]
+async fn an_ingest_request_over_its_masking_budget_holds_up_no_other_tenant() {
+    let root = Root::new("ingest-mask-budget");
+    let limits = ServerLimits {
+        ingest_mask_steps: 100_000,
+        ..roomy_ingest()
+    };
+    let state = trace_state(&root, limits);
+    let server = Served::start(state.clone());
+    let first = [("t0".to_string(), "s0".to_string(), None)];
+    let (status, body) = post(&server.base, "developer-key-a", INGEST, otlp_spans(&first)).await;
+    assert_eq!(status, 202, "{body}");
+    // every database read thread is busy: reading a request needs none of them
+    let (open, closed) = std::sync::mpsc::channel::<()>();
+    let closed = Arc::new(parking_lot::Mutex::new(closed));
+    for _ in 0..64 {
+        let closed = closed.clone();
+        // ends when `open` is dropped
+        drop(state.db.run(false, move || closed.lock().recv().is_err()));
+    }
+    let assignments: String = (0..5_000)
+        .map(|at| format!("token=\"a{at:07}\" "))
+        .collect();
+    let big = otlp_one(
+        "t-big",
+        json!([]),
+        json!([otlp_text("gen_ai.prompt", &assignments)]),
+    );
+    let answer = tokio::time::timeout(
+        Duration::from_secs(60),
+        post(&server.base, "developer-key-a", INGEST, big),
+    )
+    .await;
+    let (status, body) = answer.expect("read without a database thread");
+    assert_eq!(status, 503, "{body}");
+    assert!(body["error"]
+        .as_str()
+        .unwrap()
+        .contains("nothing was stored"));
+    let small = [("t1".to_string(), "s1".to_string(), None)];
+    let answer = tokio::time::timeout(
+        Duration::from_secs(60),
+        post(&server.base, "developer-key-b", INGEST, otlp_spans(&small)),
+    )
+    .await;
+    let (status, body) = answer.expect("stored without a database read thread");
+    assert_eq!(status, 202, "{body}");
+    drop(open);
+    assert_eq!(count(&state, "SELECT COUNT(*) FROM traces"), 2);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_trace_is_named_by_its_service_name_wherever_it_stands() {
+    let root = Root::new("ingest-service-name");
+    let state = trace_state(&root, roomy_ingest());
+    let server = Served::start(state.clone());
+    let other = otlp_text("telemetry.sdk.name", "opentelemetry");
+    for (trace, resource, agent) in [
+        (
+            "second",
+            json!([other, otlp_text("service.name", "billing")]),
+            "billing",
+        ),
+        ("none", json!([other]), "otel"),
+    ] {
+        let request = otlp_one(trace, resource, json!([]));
+        let (status, body) = post(&server.base, "developer-key-a", INGEST, request).await;
+        assert_eq!(status, 202, "{body}");
+        let stored: String = get_db_conn(&state)
+            .unwrap()
+            .query_row(
+                "SELECT agent_name FROM traces WHERE trace_id LIKE ?1",
+                [format!("%{trace}")],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored, agent, "{trace}");
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn every_cost_figure_reads_a_span_the_same_way() {
+    let root = Root::new("span-cost");
+    let state = trace_state(&root, roomy_ingest());
+    let server = Served::start(state.clone());
+    let request = otlp_one("costed", json!([]), json!([]));
+    let (status, body) = post(&server.base, "developer-key-a", INGEST, request).await;
+    assert_eq!(status, 202, "{body}");
+    for (column, output) in [
+        ("0.5", "{}"),
+        ("NULL", r#"{"estimated_cost_usd":0.5}"#),
+        ("NULL", r#"{"usage":{"estimated_cost_usd":0.5}}"#),
+    ] {
+        get_db_conn(&state)
+            .unwrap()
+            .execute(
+                &format!("UPDATE spans SET cost_usd={column}, output_json=?1"),
+                [output],
+            )
+            .unwrap();
+        let read = |path: &'static str| get(&server.base, ADMIN, path);
+        let (status, analytics) = read("/api/analytics").await;
+        assert_eq!(status, 200, "{analytics}");
+        let (status, evaluations) = read("/api/evaluations").await;
+        assert_eq!(status, 200, "{evaluations}");
+        let (status, traces) = read("/api/traces").await;
+        assert_eq!(status, 200, "{traces}");
+        let shown = [
+            &analytics["total_cost_usd"],
+            &analytics["models"][0]["cost_usd"],
+            &analytics["agents"][0]["cost_usd"],
+            &evaluations["agent_metrics"][0]["mean_cost_usd"],
+            &traces["traces"][0]["estimated_cost_usd"],
+        ];
+        assert_eq!(shown, [&json!(0.5); 5], "{column} {output}");
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_chat_refused_for_its_skill_records_nothing() {
+    let root = Root::new("chat-skill");
+    let state = trace_state(&root, ServerLimits::default());
+    let server = Served::start(state.clone());
+    let request = json!({"message": "hi", "provider": "openai", "api_key": "caller-own-key",
+                         "skill_id": "no-such-skill"});
+    let (status, body) = post(&server.base, ADMIN, "/api/chat", request).await;
+    assert_eq!(status, 404, "{body}");
+    let rows: i64 = get_db_conn(&state)
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE name='studio_trace_sessions'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    if rows > 0 {
+        assert_eq!(
+            count(&state, "SELECT COUNT(*) FROM studio_trace_sessions"),
+            0
+        );
+    }
+    server.stop().await;
+}
+
+/// Every route of this server that reads a body as a JSON object. A new one is added here: the
+/// count below fails until it is.
+const BODY_ROUTES: &[(&str, &str)] = &[
+    ("POST", "/api/decide"),
+    ("POST", "/api/chat"),
+    ("POST", "/api/skills"),
+    ("PUT", "/api/skills/x"),
+    ("POST", "/api/skills/x/rollback"),
+    ("POST", "/api/skills/commit"),
+    ("POST", "/api/tenants/quotas"),
+    ("POST", "/api/auth/keys"),
+    ("POST", "/api/traces/x/scores"),
+    ("POST", "/api/blackboard"),
+    ("POST", "/api/policy/test-mask"),
+    ("POST", "/api/side-effects/x/reconcile"),
+    ("POST", "/api/approvals/x/resolve"),
+];
+
+#[tokio::test]
+async fn every_route_that_reads_a_body_refuses_a_member_it_does_not_declare() {
+    // one read of the body in the source per entry of the list; `PUT /api/skills/{id}` shares its
+    // read with `POST /api/skills`
+    let source = include_str!("lib.rs");
+    let reads =
+        source.matches("body.object(&[").count() + source.matches("body.coded_members(").count();
+    assert_eq!(
+        reads,
+        BODY_ROUTES.len() - 1,
+        "a route that reads a body is not in BODY_ROUTES"
+    );
+    assert_eq!(
+        source.matches("body.otlp()").count(),
+        1,
+        "only OTLP ingest is left open"
+    );
+    assert_eq!(
+        source.matches("body.session()").count(),
+        1,
+        "only the session routes, whose reader checks the members, take the bytes"
+    );
+
+    let root = Root::new("body-members");
+    let host = RecordingHost::new();
+    let state = Arc::new(state_with_keys(
+        &root,
+        host.clone(),
+        ServerLimits::default(),
+        &[],
+    ));
+    let server = Served::start(state);
+    for (method, path) in BODY_ROUTES {
+        let send = |body: &'static str| {
+            client()
+                .request(method.parse().unwrap(), format!("{}{path}", server.base))
+                .bearer_auth(ADMIN)
+                .header("content-type", "application/json")
+                .body(body)
+                .send()
+        };
+        let response = send(r#"{"zz_undeclared": 1}"#).await.unwrap();
+        assert_eq!(response.status().as_u16(), 400, "{method} {path}");
+        let reply: Value = response.json().await.unwrap();
+        let error = reply["error"].as_str().unwrap();
+        assert!(
+            error.starts_with("unknown option 'zz_undeclared'; options are ["),
+            "{method} {path}: {reply}"
+        );
+        if matches!(*path, "/api/decide" | "/api/chat") {
+            assert_eq!(
+                reply["code"], "invalid_argument",
+                "{method} {path}: {reply}"
+            );
+        }
+        for (body, says) in [
+            ("", "Invalid JSON body"),
+            ("{", "Invalid JSON body"),
+            ("[]", "Request body must be a JSON object"),
+        ] {
+            let response = send(body).await.unwrap();
+            assert_eq!(response.status().as_u16(), 400, "{method} {path} {body:?}");
+            let reply: Value = response.json().await.unwrap();
+            assert_eq!(reply["error"], says, "{method} {path} {body:?}");
+        }
+    }
+    assert_eq!(host.calls(), 0, "nothing refused reaches the core");
+    server.stop().await;
+}
+
+/// What Studio sends beside the members a route acts on is declared, and so not refused.
+#[tokio::test]
+async fn the_members_studio_sends_are_declared() {
+    let root = Root::new("body-studio");
+    let state = Arc::new(state_with_keys(
+        &root,
+        RecordingHost::new(),
+        ServerLimits::default(),
+        &[],
+    ));
+    let server = Served::start(state);
+    for (path, body) in [
+        (
+            "/api/policy/test-mask",
+            json!({"text": "t", "patterns": []}),
+        ),
+        (
+            "/api/blackboard",
+            json!({"key": "k", "value": 1, "author": "a", "expected_rev": 0}),
+        ),
+        (
+            "/api/skills",
+            json!({"id": "s", "name": "n", "description": "d", "prompt": "p"}),
+        ),
+    ] {
+        let (status, reply) = post(&server.base, ADMIN, path, body).await;
+        assert_eq!(status, 200, "{path}: {reply}");
+    }
+    let (status, reply) = post(
+        &server.base,
+        ADMIN,
+        "/api/traces/none/scores",
+        json!({"name": "q", "value": 1, "comment": "c", "source": "studio"}),
+    )
+    .await;
+    assert_eq!(status, 404, "{reply}");
+    let (status, reply) = post(
+        &server.base,
+        ADMIN,
+        "/api/traces/none/scores",
+        json!({"name": "q", "value": 1, "source": 1}),
+    )
+    .await;
+    assert_eq!(status, 400, "{reply}");
+    assert_eq!(reply["error"], "source must be a string");
+    // the route masks with its own rules: it takes none of the caller's
+    for patterns in [json!(["a"]), json!("a"), json!({}), json!(1)] {
+        let asked = json!({"text": "t", "patterns": patterns});
+        let (status, reply) = post(&server.base, ADMIN, "/api/policy/test-mask", asked).await;
+        assert_eq!(status, 400, "{patterns}: {reply}");
+        assert_eq!(
+            reply["error"],
+            "`patterns` is not supported: the text is masked with the server's own rules"
+        );
+    }
+    for asked in [json!({"text": "t"}), json!({"text": "t", "patterns": null})] {
+        let (status, reply) = post(&server.base, ADMIN, "/api/policy/test-mask", asked).await;
+        assert_eq!(status, 200, "{reply}");
+    }
+    server.stop().await;
+}
+
+/// The session routes read their bodies in ish-engine, which refuses a stray member in the same words.
+#[tokio::test]
+async fn every_session_route_that_reads_a_body_refuses_a_member_it_does_not_declare() {
+    let root = Root::new("body-session");
+    let state = Arc::new(state_with_keys(
+        &root,
+        RecordingHost::new(),
+        ServerLimits::default(),
+        &[],
+    ));
+    let server = Served::start(state);
+    let (status, made) = post(&server.base, ADMIN, "/api/sessions", json!({})).await;
+    assert_eq!(status, 200, "{made}");
+    let session = format!("/api/sessions/{}", made["session_id"].as_str().unwrap());
+    // (method, path below the session or a whole one, the members the route requires first)
+    for (method, path, mut body) in [
+        ("POST", "/api/sessions", json!({})),
+        ("POST", "/api/sessions/search", json!({})),
+        ("POST", "prompt", json!({})),
+        ("POST", "load", json!({})),
+        ("POST", "permissions/r", json!({})),
+        ("PUT", "mode", json!({})),
+        ("PATCH", "config", json!({})),
+        ("POST", "queue", json!({})),
+        ("POST", "queue/resume", json!({})),
+        ("PATCH", "queue/m", json!({})),
+        ("POST", "questions/r", json!({})),
+        ("POST", "plans/r", json!({})),
+        ("PUT", "trust", json!({})),
+        ("POST", "folders", json!({"path": "p"})),
+        ("POST", "folders/remove", json!({"path": "p"})),
+        ("POST", "checkpoints/clear_files", json!({})),
+        ("POST", "checkpoints/c/preview", json!({})),
+        ("POST", "checkpoints/c/restore", json!({})),
+        ("PUT", "title", json!({"title": "t"})),
+        ("POST", "fork", json!({})),
+        ("POST", "compact", json!({})),
+    ] {
+        let path = if path.starts_with('/') {
+            path.to_string()
+        } else {
+            format!("{session}/{path}")
+        };
+        body["zz_undeclared"] = json!(1);
+        let response = client()
+            .request(method.parse().unwrap(), format!("{}{path}", server.base))
+            .bearer_auth(ADMIN)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 400, "{method} {path}");
+        let reply: Value = response.json().await.unwrap();
+        let error = reply["error"].as_str().unwrap();
+        assert!(
+            error.starts_with("unknown option 'zz_undeclared'; options are ["),
+            "{method} {path}: {reply}"
+        );
+        assert_eq!(
+            reply["code"], "invalid_argument",
+            "{method} {path}: {reply}"
+        );
+    }
+    server.stop().await;
 }

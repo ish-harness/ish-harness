@@ -11,10 +11,12 @@ pub mod canonical_json;
 pub mod crypto;
 pub mod events;
 pub mod fingerprint;
+pub mod folder_file;
 pub mod guardrails;
 pub mod host_error;
 pub mod http_wire;
 pub mod interceptors;
+pub mod mask_budget;
 pub mod masking;
 pub mod net;
 pub mod object_table;
@@ -36,12 +38,12 @@ pub use blob_table::{
     DEFAULT_BLOB_CACHE_CAPACITY_BYTES, MAX_CROSS_SDK_BLOB_CACHE_CAPACITY_BYTES,
 };
 pub use guardrails::{
-    normalize_policy_callback_result, sanitize_data_plane, AsyncDataPlaneAccessControl,
-    DataPlaneAccessControl, NativeDataPlanePolicy, PolicyCallbackAction, PolicyCallbackDecision,
-    RegisterAccessRule,
+    check_mask_patterns, normalize_policy_callback_result, sanitize_data_plane,
+    AsyncDataPlaneAccessControl, DataPlaneAccessControl, NativeDataPlanePolicy,
+    PolicyCallbackAction, PolicyCallbackDecision, RegisterAccessRule,
 };
 pub use masking::{
     ArgumentPath, CanonicalToolId, Principal, SecretMasker, SecretMetadata, SecretRef, SecretValue,
     SecurityPolicyError, SecurityPolicyFailure,
 };
-pub use object_table::{ObjectTable, DEFAULT_OBJECT_TABLE_CAPACITY_BYTES};
+pub use object_table::{ObjectTable, ObjectTooLarge, DEFAULT_OBJECT_TABLE_CAPACITY_BYTES};

@@ -69,10 +69,204 @@ pub fn accepts_secret_at_path(
     {
         return true;
     }
-    let lower = normalized.to_ascii_lowercase();
-    ["token", "secret", "key", "auth", "password", "credential"]
-        .iter()
-        .any(|marker| lower.contains(marker))
+    match property_schema {
+        Some(property) => match takes_text(property) {
+            Some(false) => false,
+            typed => takes_a_secret(normalized, typed == Some(true)),
+        },
+        None => takes_a_secret(normalized, false),
+    }
+}
+
+/// Whether a schema says that a value is text; `None` when it does not say what the value is.
+pub(crate) fn takes_text(schema: &serde_json::Value) -> Option<bool> {
+    let string = |name: &serde_json::Value| name.as_str() == Some("string");
+    match schema.get("type") {
+        Some(serde_json::Value::Array(names)) => Some(names.iter().any(string)),
+        Some(name) => Some(string(name)),
+        None => {
+            let branches = schema.get("anyOf").or_else(|| schema.get("oneOf"))?;
+            let branches = branches.as_array()?;
+            Some(
+                branches
+                    .iter()
+                    .any(|branch| takes_text(branch) != Some(false)),
+            )
+        }
+    }
+}
+
+/// Whether the name of a parameter or argument says that it takes a secret. A secret is put where this
+/// says so, so it goes by what the name ends in, its words split at `_`, `-` and the humps:
+///
+/// - `secret(s)`, `password(s)`, `passwd`, `passphrase`, `pwd`, `credential(s)`, `jwt`, `cookie(s)`, `auth`,
+///   `authorization`, and `header` after one of the last two;
+/// - `token`, unless the word right before it makes it a count or a position ([`COUNT_OR_POSITION`]);
+/// - `key` or `keys` right after a kind of secret key ([`KEY_KINDS`]).
+///
+/// So `api_key`, `apiKeys`, `accessToken`, `ssh_key` and `client_secret` do, and `keywords`, `author`,
+/// `tokens`, `token_count`, `page_token`, `sort_key` and `primary_key` do not. Of a path the last part
+/// decides, and the one before it only when the last is a plain word for the content (`value`, `text`,
+/// `data`, `content`): `auth.value` does, `auth.username` does not. Only what takes text takes a secret;
+/// for a name whose type is not known (`typed` false), a word such as `require` or `show` before the last
+/// makes it a flag. The one rule for argument paths and for the schema read off a function's signature.
+/// What is hidden from a text goes by wider rules of its own.
+pub(crate) fn takes_a_secret(name: &str, typed: bool) -> bool {
+    let parts = name.split(['.', '[', ']']).map(words);
+    for words in parts.rev().filter(|words| !words.is_empty()) {
+        if names_a_secret(&words, typed) {
+            return true;
+        }
+        if words.len() != 1 || !CONTENT_WORDS.contains(&words[0].as_str()) {
+            break;
+        }
+    }
+    false
+}
+
+/// [`takes_a_secret`] for the words of one name.
+fn names_a_secret(words: &[String], typed: bool) -> bool {
+    let Some((last, before)) = words.split_last() else {
+        return false;
+    };
+    if !typed
+        && before
+            .iter()
+            .any(|word| FLAG_WORDS.contains(&word.as_str()))
+    {
+        return false;
+    }
+    let previous = before.last().map(String::as_str);
+    match last.as_str() {
+        "token" => !previous.is_some_and(|word| COUNT_OR_POSITION.contains(&word)),
+        "key" | "keys" => previous.is_some_and(|word| KEY_KINDS.contains(&word)),
+        "phrase" => previous == Some("pass"),
+        "header" => matches!(previous, Some("auth" | "authorization")),
+        last => SECRET_ENDS.contains(&last),
+    }
+}
+
+/// The last parts of a path that only say "what is in it".
+const CONTENT_WORDS: [&str; 4] = ["value", "text", "data", "content"];
+
+/// The words that make a name without a type a flag.
+const FLAG_WORDS: [&str; 12] = [
+    "require", "requires", "show", "is", "has", "use", "enable", "disable", "skip", "include",
+    "with", "allow",
+];
+
+/// The words before `token` that make it a count or a position.
+const COUNT_OR_POSITION: [&str; 23] = [
+    "max",
+    "min",
+    "num",
+    "count",
+    "page",
+    "next",
+    "continuation",
+    "cursor",
+    "pagination",
+    "sync",
+    "resume",
+    "stop",
+    "start",
+    "end",
+    "eos",
+    "bos",
+    "pad",
+    "sep",
+    "mask",
+    "unk",
+    "special",
+    "first",
+    "last",
+];
+
+/// The words before `key` that make it a secret one.
+const KEY_KINDS: [&str; 18] = [
+    "api",
+    "access",
+    "secret",
+    "private",
+    "auth",
+    "signing",
+    "encryption",
+    "client",
+    "ssh",
+    "account",
+    "consumer",
+    "hmac",
+    "deploy",
+    "license",
+    "storage",
+    "shared",
+    "master",
+    "service",
+];
+
+/// The last words that alone say a secret, also those written together.
+const SECRET_ENDS: [&str; 35] = [
+    "pwd",
+    "jwt",
+    "cookie",
+    "cookies",
+    "authheader",
+    "authorizationheader",
+    "secret",
+    "secrets",
+    "password",
+    "passwords",
+    "passwd",
+    "passphrase",
+    "credential",
+    "credentials",
+    "auth",
+    "authorization",
+    "apikey",
+    "apikeys",
+    "accesskey",
+    "secretkey",
+    "privatekey",
+    "authkey",
+    "signingkey",
+    "encryptionkey",
+    "clientkey",
+    "secretaccesskey",
+    "accesstoken",
+    "authtoken",
+    "apitoken",
+    "bearertoken",
+    "refreshtoken",
+    "sessiontoken",
+    "apisecret",
+    "apipassword",
+    "clientsecret",
+];
+
+/// The words of a name, in lower case: parts between anything that is no letter (`api_key`, `items[0].key`)
+/// and at the humps (`apiKey`, `APIKey`).
+fn words(name: &str) -> Vec<String> {
+    let chars: Vec<char> = name.chars().collect();
+    let mut words = vec![String::new()];
+    for (at, c) in chars.iter().enumerate() {
+        let before = at.checked_sub(1).map(|at| chars[at]);
+        let hump = c.is_uppercase()
+            && before.is_some_and(|before| {
+                before.is_lowercase()
+                    || before.is_uppercase() && chars.get(at + 1).is_some_and(|c| c.is_lowercase())
+            });
+        if hump || !c.is_alphabetic() {
+            words.push(String::new());
+        }
+        if c.is_alphabetic() {
+            words
+                .last_mut()
+                .expect("there is one")
+                .extend(c.to_lowercase());
+        }
+    }
+    words.retain(|word| !word.is_empty());
+    words
 }
 
 pub fn find_secret_marker_path(value: &serde_json::Value, path: &str) -> Option<(String, String)> {
@@ -239,7 +433,8 @@ pub trait ToolBackend: Send + Sync {
     fn description(&self) -> &str;
     async fn call(&self, arguments: serde_json::Value) -> Result<String, String>;
     /// Invoke this tool with a typed failure classification. Existing backends
-    /// keep implementing `call`; the default preserves legacy marker behavior.
+    /// keep implementing `call`, whose failures the model reads; a tool that can end the run
+    /// overrides this.
     async fn call_classified(&self, arguments: serde_json::Value) -> Result<String, ToolCallError> {
         self.call(arguments)
             .await
@@ -584,29 +779,30 @@ impl ToolCallError {
         Self::Fatal(format!("{SANDBOX_UNAVAILABLE}{message}"))
     }
 
+    /// The call was cancelled. The run ends with `stream_cancelled`: a cancelled call is never an answer for the model.
+    pub fn cancelled(message: impl std::fmt::Display) -> Self {
+        Self::Fatal(format!("StreamCancelled: {message}"))
+    }
+
     /// Why the sandbox cannot be used, when the fatal failure `text` says that.
     pub fn sandbox_unavailable_reason(text: &str) -> Option<&str> {
         text.strip_prefix(SANDBOX_UNAVAILABLE)
     }
 
-    /// Classify a legacy string error from a backend that has not implemented
-    /// typed tool failures yet. A recoverable failure loses its callback failure marker
-    /// ([`crate::callback_failure`]); a fatal one keeps it.
+    /// A failure a backend reports as text: the model reads it, whatever it says. A failure that ends
+    /// the run is returned as [`Self::Fatal`] by the tool's typed calls, where the error is made.
     pub fn from_legacy(message: String) -> Self {
-        let fatal = message.starts_with("FATAL:")
-            || message.starts_with("Fatal")
-            || message.contains("FatalPythonError")
-            || message.starts_with("ApprovalRequired")
-            || message.contains("ApprovalRequired")
-            || message.contains("AccessControlError")
-            || message.contains("CycleDetectedError")
-            || message.contains("DataPlanePolicyViolationError")
-            || message.contains("SecurityPolicyError");
-        if fatal {
-            Self::Fatal(message)
-        } else {
-            // The model sees a recoverable failure: it names no failed host callback.
-            Self::Recoverable(crate::callback_failure::strip_owned(message))
+        // The model sees it: it names no failed host callback.
+        Self::Recoverable(crate::callback_failure::strip_owned(message))
+    }
+
+    /// The failure's text.
+    pub fn into_message(self) -> String {
+        match self {
+            Self::Recoverable(message)
+            | Self::RecoverableObservation(message)
+            | Self::Fatal(message)
+            | Self::NotStarted(message) => message,
         }
     }
 
@@ -692,6 +888,123 @@ mod execution_metadata_tests {
             assert!(normalize_tool_execution_metadata(&descriptor)
                 .unwrap_err()
                 .contains("must be a boolean or None"));
+        }
+    }
+}
+
+#[cfg(test)]
+mod secret_word_tests {
+    use super::accepts_secret_at_path;
+
+    #[test]
+    fn only_what_takes_text_takes_a_secret() {
+        let of = |kind: &str| {
+            let schema = serde_json::json!({"type":"object","properties":{
+                "show_password":{"type":kind}, "api_key":{"type":kind}
+            }});
+            ["show_password", "api_key"]
+                .map(|name| accepts_secret_at_path(&[], Some(&schema), name))
+        };
+        assert_eq!(of("string"), [true, true]);
+        for kind in ["boolean", "integer", "number", "array"] {
+            assert_eq!(of(kind), [false, false], "{kind}");
+        }
+    }
+
+    #[test]
+    fn a_name_takes_a_secret_by_what_it_ends_in() {
+        let schema = serde_json::json!({"type":"object"});
+        for path in [
+            "keywords",
+            "author",
+            "monkey",
+            "tokenizer",
+            "max_tokens",
+            "keyboard.layout",
+            "secretary",
+            "key",
+            "tokens",
+            "token_count",
+            "max_token",
+            "page_token",
+            "nextPageToken",
+            "pagination_token",
+            "sync_token",
+            "resume_token",
+            "stop_token",
+            "start_token",
+            "end_token",
+            "eos_token",
+            "bos_token",
+            "pad_token",
+            "sep_token",
+            "mask_token",
+            "unk_token",
+            "special_token",
+            "first_token",
+            "last_token",
+            "require_auth",
+            "skip_auth",
+            "show_password",
+            "is_secret",
+            "has_password",
+            "use_auth",
+            "enable_auth",
+            "include_secrets",
+            "with_credentials",
+            "secret.name",
+            "auth.username",
+            "credentials.user",
+            "credentials.region",
+            "request_header",
+            "sort_key",
+            "idempotency_key",
+            "primary_key",
+            "api_key_id",
+            "secret_name",
+        ] {
+            assert!(!accepts_secret_at_path(&[], Some(&schema), path), "{path}");
+        }
+        for path in [
+            "end_user_token",
+            "end_user_access_token",
+            "first_party_auth_token",
+            "last_login_token",
+            "api_key",
+            "api_keys",
+            "accessToken",
+            "passwd",
+            "pass_phrase",
+            "signingKey",
+            "apiKey",
+            "APIKey",
+            "apikey",
+            "x-api-key",
+            "$.auth.value",
+            "headers.Authorization",
+            "items[0].token",
+            "password2",
+            "client_secret",
+            "credentials.value",
+            "password.value.text",
+            "ssh_key",
+            "account_key",
+            "consumer_key",
+            "hmac_key",
+            "deploy_key",
+            "license_key",
+            "storage_key",
+            "shared_key",
+            "master_key",
+            "serviceKey",
+            "db_pwd",
+            "jwt",
+            "cookie",
+            "session_cookies",
+            "auth_header",
+            "authorizationHeader",
+        ] {
+            assert!(accepts_secret_at_path(&[], Some(&schema), path), "{path}");
         }
     }
 }

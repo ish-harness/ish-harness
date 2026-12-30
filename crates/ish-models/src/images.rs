@@ -1,4 +1,4 @@
-//! Image validation before sending (plan B.6): the format is read from the bytes, the image is
+//! Image validation before sending: the format is read from the bytes, the image is
 //! decoded, converted when the provider does not accept it (and for grayscale or CMYK JPEGs) to
 //! RGB PNG, and scaled down when it is over the provider's size limit. To a model that takes no
 //! images an image becomes a text note.
@@ -8,6 +8,7 @@ use crate::wire::{WireMessage, WirePart};
 use base64::Engine as _;
 use image::{DynamicImage, ImageFormat};
 use std::io::Cursor;
+use std::time::{Duration, Instant};
 
 const ALL_FORMATS: &[&str] = &["png", "jpeg", "gif", "webp"];
 
@@ -19,6 +20,8 @@ pub struct ImagePolicy {
     pub max_edge_px: u32,
     pub max_bytes: u64,
     pub accepted_formats: &'static [&'static str],
+    /// The most images one request may carry; `None`: no known limit.
+    pub max_images: Option<u32>,
 }
 
 impl ImagePolicy {
@@ -31,12 +34,14 @@ impl ImagePolicy {
                 max_edge_px: limits.max_edge_px,
                 max_bytes: limits.max_bytes,
                 accepted_formats: limits.accepted_formats,
+                max_images: limits.max_images_per_request,
             },
             None => Self {
                 enabled,
                 max_edge_px: UNKNOWN_IMAGE_MAX_EDGE_PX,
                 max_bytes: UNKNOWN_IMAGE_MAX_BYTES,
                 accepted_formats: ALL_FORMATS,
+                max_images: None,
             },
         }
     }
@@ -71,22 +76,81 @@ enum Prepared {
 /// How many prepared images are remembered. Every model call sends the whole history again, so
 /// without it each image would be decoded (and converted) again on every call of the run.
 const PREPARED_CACHE_ENTRIES: usize = 64;
+/// The most the remembered conversions take together.
+const PREPARED_CACHE_BYTES: usize = 32 * 1024 * 1024;
+/// An image not asked for this long is forgotten when the cache is next used.
+const PREPARED_CACHE_IDLE: Duration = Duration::from_secs(10 * 60);
 
+#[derive(Default)]
 struct PreparedCache {
     hasher: std::collections::hash_map::RandomState,
-    entries: std::collections::HashMap<u64, Prepared>,
+    entries: std::collections::HashMap<u64, (Prepared, Instant)>,
+    /// The keys, the one unused longest first.
     order: std::collections::VecDeque<u64>,
+    bytes: usize,
+}
+
+impl Prepared {
+    /// The bytes an entry holds besides itself: an image kept as it came holds none.
+    fn size(&self) -> usize {
+        match self {
+            Self::AsIs(_) => 0,
+            Self::Converted(_, data) => data.len(),
+            Self::Failed(error) => error.len(),
+        }
+    }
+}
+
+impl PreparedCache {
+    fn get(&mut self, key: u64, now: Instant) -> Option<Prepared> {
+        self.forget_idle(now);
+        let (prepared, used) = self.entries.get_mut(&key)?;
+        *used = now;
+        let prepared = prepared.clone();
+        self.order.retain(|other| *other != key);
+        self.order.push_back(key);
+        Some(prepared)
+    }
+
+    fn insert(&mut self, key: u64, prepared: Prepared, now: Instant) {
+        self.forget_idle(now);
+        let size = prepared.size();
+        if size > PREPARED_CACHE_BYTES || self.entries.contains_key(&key) {
+            return;
+        }
+        while self.order.len() >= PREPARED_CACHE_ENTRIES || self.bytes + size > PREPARED_CACHE_BYTES
+        {
+            self.forget_oldest();
+        }
+        self.bytes += size;
+        self.entries.insert(key, (prepared, now));
+        self.order.push_back(key);
+    }
+
+    fn forget_idle(&mut self, now: Instant) {
+        while self.order.front().is_some_and(|key| {
+            self.entries.get(key).is_some_and(|(_, used)| {
+                now.saturating_duration_since(*used) >= PREPARED_CACHE_IDLE
+            })
+        }) {
+            self.forget_oldest();
+        }
+    }
+
+    fn forget_oldest(&mut self) {
+        if let Some((prepared, _)) = self
+            .order
+            .pop_front()
+            .and_then(|key| self.entries.remove(&key))
+        {
+            self.bytes -= prepared.size();
+        }
+    }
 }
 
 fn prepared_cache() -> &'static std::sync::Mutex<PreparedCache> {
     static CACHE: std::sync::OnceLock<std::sync::Mutex<PreparedCache>> = std::sync::OnceLock::new();
-    CACHE.get_or_init(|| {
-        std::sync::Mutex::new(PreparedCache {
-            hasher: Default::default(),
-            entries: Default::default(),
-            order: Default::default(),
-        })
-    })
+    CACHE.get_or_init(Default::default)
 }
 
 #[cfg(test)]
@@ -107,7 +171,7 @@ pub fn prepare_image(
     use std::hash::BuildHasher;
     let data = data_base64.trim();
     let key = {
-        let cache = prepared_cache().lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache = prepared_cache().lock().unwrap_or_else(|e| e.into_inner());
         let key = cache.hasher.hash_one((
             data,
             policy.enabled,
@@ -115,8 +179,9 @@ pub fn prepare_image(
             policy.max_bytes,
             policy.accepted_formats,
         ));
-        if let Some(found) = cache.entries.get(&key) {
-            return unpack(found.clone(), data);
+        if let Some(found) = cache.get(key, Instant::now()) {
+            drop(cache);
+            return unpack(found, data);
         }
         key
     };
@@ -125,15 +190,10 @@ pub fn prepare_image(
         Ok((mime, out)) => Prepared::Converted(static_mime(&mime), out.into()),
         Err(error) => Prepared::Failed(error),
     };
-    let mut cache = prepared_cache().lock().unwrap_or_else(|e| e.into_inner());
-    if cache.entries.insert(key, prepared.clone()).is_none() {
-        cache.order.push_back(key);
-        while cache.order.len() > PREPARED_CACHE_ENTRIES {
-            if let Some(oldest) = cache.order.pop_front() {
-                cache.entries.remove(&oldest);
-            }
-        }
-    }
+    prepared_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(key, prepared.clone(), Instant::now());
     unpack(prepared, data)
 }
 
@@ -289,7 +349,7 @@ pub fn image_paths<'a, M>(
 }
 
 /// The path argument of a call on one line, at most 300 characters.
-fn path_argument(arguments: &serde_json::Value) -> Option<String> {
+pub fn path_argument(arguments: &serde_json::Value) -> Option<String> {
     let path = ish_data_plane::tool_arguments::PATH_NAMES
         .iter()
         .find_map(|name| arguments.get(*name)?.as_str())?;
@@ -319,7 +379,8 @@ pub fn omitted_note(media_type: &str, data_base64: &str, path: Option<&str>) -> 
 
 /// Apply the policy to every image of the conversation. Images off: each becomes a text note. A
 /// corrupt image becomes a text note naming the decoding error (the loop rejects corrupt images
-/// as tool errors when they are returned, with [`prepare_image`]).
+/// as tool errors when they are returned, with [`prepare_image`]). Of more images than one request
+/// may carry, the oldest become text notes.
 pub fn prepare_messages(messages: &[WireMessage], policy: &ImagePolicy) -> Vec<WireMessage> {
     if messages.iter().all(|message| {
         message
@@ -335,9 +396,9 @@ pub fn prepare_messages(messages: &[WireMessage], policy: &ImagePolicy) -> Vec<W
         |message| message.tool_call_id.as_deref(),
         |message| message.images().count(),
     );
-    messages
+    let mut prepared: Vec<WireMessage> = messages
         .iter()
-        .zip(paths)
+        .zip(&paths)
         .map(|(message, path)| {
             let path = path.as_deref();
             let mut message = message.clone();
@@ -362,7 +423,35 @@ pub fn prepare_messages(messages: &[WireMessage], policy: &ImagePolicy) -> Vec<W
                 .collect();
             message
         })
-        .collect()
+        .collect();
+    drop_over_count(&mut prepared, &paths, policy);
+    prepared
+}
+
+/// Replace the oldest images over the request's limit with text notes.
+fn drop_over_count(messages: &mut [WireMessage], paths: &[Option<String>], policy: &ImagePolicy) {
+    let Some(max) = policy.max_images else {
+        return;
+    };
+    let count: usize = messages
+        .iter()
+        .map(|message| message.images().count())
+        .sum();
+    let mut excess = count.saturating_sub(max as usize);
+    for (message, path) in messages.iter_mut().zip(paths) {
+        for part in &mut message.parts {
+            if excess == 0 {
+                return;
+            }
+            if let WirePart::Image { media_type, data } = part {
+                *part = WirePart::Text(format!(
+                    "[image not shown: over the limit of {max} images per request ({})]",
+                    describe_image(media_type, data, path.as_deref())
+                ));
+                excess -= 1;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -474,6 +563,7 @@ mod tests {
             max_edge_px: 2048,
             max_bytes: 5 << 20,
             accepted_formats: ONLY_JPEG,
+            max_images: None,
         };
         let (mime, out) = prepare_image("image/png", &png(8, 8), &policy).unwrap();
         assert_eq!(mime, "image/jpeg");
@@ -528,6 +618,34 @@ mod tests {
         let broken = on[3].text_content();
         assert!(broken.contains("image could not be decoded"), "{broken}");
         assert!(broken.ends_with("(file two.png)]"), "{broken}");
+    }
+
+    #[test]
+    fn remembered_images_are_bounded_in_bytes_and_go_when_unused() {
+        let converted = |size: usize| Prepared::Converted("image/png", "a".repeat(size).into());
+        let held = |cache: &PreparedCache| {
+            let mut keys: Vec<u64> = cache.entries.keys().copied().collect();
+            keys.sort();
+            keys
+        };
+        let start = Instant::now();
+        let mut cache = PreparedCache::default();
+        let half = PREPARED_CACHE_BYTES / 2;
+        cache.insert(1, converted(half), start);
+        cache.insert(2, converted(half), start);
+        assert!(cache.get(1, start).is_some());
+        // no room for a third: the one unused longest goes
+        cache.insert(3, converted(1), start);
+        assert_eq!(held(&cache), [1, 3]);
+        assert_eq!(cache.bytes, half + 1);
+        // one that does not fit at all is not remembered and puts nothing out
+        cache.insert(4, converted(PREPARED_CACHE_BYTES + 1), start);
+        assert_eq!(held(&cache), [1, 3]);
+        let later = start + PREPARED_CACHE_IDLE / 2;
+        assert!(cache.get(3, later).is_some());
+        assert!(cache.get(1, start + PREPARED_CACHE_IDLE).is_none());
+        assert_eq!(held(&cache), [3]);
+        assert_eq!(cache.bytes, 1);
     }
 
     #[test]

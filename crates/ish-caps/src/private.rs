@@ -452,37 +452,32 @@ mod tests {
         }
         const REAL: libc::uid_t = 65534;
         const EFFECTIVE: libc::uid_t = 4242;
+        // A process of its own changes its ids: this test binary, told to run this test alone.
+        const CHILD: &str = "ISH_TEST_PER_USER_TEMP";
+        if let Some(temp) = std::env::var_os(CHILD) {
+            assert_eq!(unsafe { libc::setgid(EFFECTIVE) }, 0);
+            assert_eq!(unsafe { libc::setreuid(REAL, EFFECTIVE) }, 0);
+            let root = crate::os_sandbox::per_user_root_in(Path::new(&temp), own_uid());
+            assert_eq!(root.file_name(), Some(std::ffi::OsStr::new("ish-4242")));
+            ensure_user_dir(&root, own_uid()).unwrap();
+            let meta = std::fs::symlink_metadata(&root).unwrap();
+            assert_eq!((meta.uid(), mode(&root)), (EFFECTIVE, 0o700));
+            return;
+        }
         let temp = tempfile::tempdir().unwrap();
         // A shared temp folder, as /tmp is.
         std::fs::set_permissions(temp.path(), std::fs::Permissions::from_mode(0o1777)).unwrap();
-        let temp_path = temp.path().to_path_buf();
-        let pid = unsafe { libc::fork() };
-        assert!(pid >= 0, "fork");
-        if pid == 0 {
-            let code = (|| {
-                if unsafe { libc::setgid(EFFECTIVE) } != 0
-                    || unsafe { libc::setreuid(REAL, EFFECTIVE) } != 0
-                {
-                    return 2;
-                }
-                let root = crate::os_sandbox::per_user_root_in(&temp_path, own_uid());
-                if root.file_name() != Some(std::ffi::OsStr::new("ish-4242")) {
-                    return 3;
-                }
-                if ensure_user_dir(&root, own_uid()).is_err() {
-                    return 4;
-                }
-                match std::fs::symlink_metadata(&root) {
-                    Ok(meta) if meta.uid() == EFFECTIVE && mode(&root) == 0o700 => 0,
-                    _ => 5,
-                }
-            })();
-            unsafe { libc::_exit(code) };
-        }
-        let mut status = 0;
-        unsafe { libc::waitpid(pid, &mut status, 0) };
-        assert!(libc::WIFEXITED(status), "{status}");
-        assert_eq!(libc::WEXITSTATUS(status), 0, "the child's check failed");
+        let module = module_path!().split_once("::").unwrap().1;
+        let name = format!("{module}::the_per_user_folder_is_the_effective_users");
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &name, "--test-threads=1"])
+            .env(CHILD, temp.path())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{}\n{said}", output.status);
+        // The child ran this test, not nothing.
+        assert!(said.contains("1 passed"), "{said}");
     }
 
     #[test]

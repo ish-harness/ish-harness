@@ -435,6 +435,42 @@ fn a_prefix_covers_no_argument_that_is_run_later() {
     }
 }
 
+/// The value of a one-dash option may be attached to its letter, also after other letters: `-oFILE`, `-sSoFILE`.
+#[test]
+fn a_prefix_covers_no_attached_value_that_is_run_later() {
+    let place = place();
+    let rules = rules(&["curl"]);
+    let program = [place.folders.cwd().path().join("hook.sh")];
+    let scope = CommandScope {
+        programs: &program,
+        ..place.scope()
+    };
+    let covered = |text: &str| covered_on(text, &[&rules[0]], &scope, false).is_ok();
+    for text in [
+        "curl -o page.html x",
+        "curl -opage.html x",
+        "curl -sS x",
+        "curl -ohook.txt x",
+    ] {
+        assert!(covered(text), "{text}");
+    }
+    for text in [
+        "curl -o hook.sh x",
+        "curl --output=hook.sh x",
+        "curl -ohook.sh x",
+        "curl -sSohook.sh x",
+        "curl -o.git x",
+        "curl -o.ish x",
+    ] {
+        assert!(!covered(text), "{text}");
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("/etc/hosts", place.folders.cwd().path().join("away")).unwrap();
+        assert!(!covered("curl -oaway x"));
+    }
+}
+
 /// A folder written by the model whose settings name programs: `cd x && git status` ran one of them.
 #[test]
 fn git_is_covered_only_in_a_session_folders_own_repository() {
@@ -1083,6 +1119,22 @@ fn a_prefix_that_says_too_little_allows_nothing() {
     }
 }
 
+/// An asking or rejecting rule is not passed by with a file name pattern: the line cannot be read, or it is the rule's.
+#[test]
+fn a_command_with_a_file_name_pattern_is_asked_about_or_rejected() {
+    let bash = Path::new("/bin/bash");
+    let rm = &rules(&["rm"])[0];
+    for text in ["rm *.txt", "rm *", "rm ?.log", "ls && rm *x"] {
+        assert_eq!(
+            restricts_on(rm, text, bash, false),
+            Match::Unknown,
+            "{text}"
+        );
+    }
+    let exact = CommandRule::exact("rm *.txt".into(), None).unwrap();
+    assert_eq!(restricts_on(&exact, "rm *.txt", bash, false), Match::Yes);
+}
+
 #[test]
 fn a_rejected_command_is_found_wherever_it_stands_in_a_line() {
     let bash = Path::new("/bin/bash");
@@ -1138,19 +1190,16 @@ fn a_rejected_command_is_found_wherever_it_stands_in_a_line() {
     for text in [
         "git status",
         "git commit -m x",
-        "git --no-pager log",
         "npm test --watch",
         "find . -name x",
         "ls",
         "cd x && ls",
         "echo git push",
     ] {
-        if text.starts_with("git --") {
-            assert_eq!(deny("rm -rf", text), Match::No, "{text}");
-            continue;
-        }
         assert_eq!(deny("git push", text), Match::No, "{text}");
     }
+    // An option before the subcommand may take the next word as its value: which command runs is not certain.
+    assert_eq!(deny("git push", "git --no-pager log"), Match::Unknown);
     // Programs nothing is known of, given the command.
     for text in [
         "wrapper git push",
@@ -1432,7 +1481,7 @@ fn a_real_shell_runs_what_was_parsed_and_nothing_else() {
             .args(["-c", &format!("{text}\nwait")])
             .current_dir(&cwd)
             .env_clear()
-            .env("PATH", bin.path())
+            .envs(&as_of_a_multibyte_host(bin.path()))
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -1466,4 +1515,36 @@ fn a_real_shell_runs_what_was_parsed_and_nothing_else() {
         }
         assert_eq!(files(), before, "{shell} {text:?} made a file");
     }
+}
+
+/// What a shell of ish gets on a host whose character set holds `\\` as a second byte of characters. The shell
+/// never sees that set, so the tests need no such locale installed.
+#[cfg(unix)]
+fn as_of_a_multibyte_host(path: &Path) -> std::collections::BTreeMap<String, String> {
+    let host = [
+        ("PATH", path.to_str().unwrap()),
+        ("LANG", "zh_CN.GBK"),
+        ("LC_ALL", "zh_CN.GBK"),
+        ("LC_CTYPE", "ja_JP.SJIS"),
+    ];
+    let host = host.map(|(name, value)| (name.to_string(), value.to_string()));
+    crate::shell::shell_environment(&host.into(), false, &[], &[])
+}
+
+/// Read as GBK, `中\"` is two characters and a quote that ends the word, and the next line a command of its own.
+#[cfg(unix)]
+#[test]
+fn a_quoted_word_ends_where_it_was_read_to_end_whatever_the_hosts_locale() {
+    let line = "true \"中\\\"\ntouch ran #\"";
+    assert_eq!(parse(line).unwrap().len(), 1);
+    let dir = tempfile::tempdir().unwrap();
+    let status = std::process::Command::new("/bin/bash")
+        .args(["-c", line])
+        .current_dir(dir.path())
+        .env_clear()
+        .envs(&as_of_a_multibyte_host(Path::new("/usr/bin")))
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert!(!dir.path().join("ran").exists());
 }

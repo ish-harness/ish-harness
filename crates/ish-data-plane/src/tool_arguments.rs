@@ -145,8 +145,9 @@ fn shell_quote(s: &str) -> String {
 ///   spelling with the same value is dropped, one with another value stays;
 /// * on a tool with an `edits` array parameter, a flat
 ///   `{path, old_string, new_string}` is one edit;
-/// * on a tool with a `command` parameter and no `cwd`/`workdir`, a `cwd` or
-///   `workdir` runs the command in that folder.
+/// * on ish's own shell tool (with [`OWN_SPELLINGS`]), one with a `command` parameter and no name for
+///   a folder ([`CWD_NAMES`]), a `cwd` or `workdir` runs the command in that folder. A host's or an
+///   MCP server's command is never rewritten.
 pub fn normalize_arguments(schema: &Value, arguments: Value, spellings: &[&[&str]]) -> Value {
     let Value::Object(mut args) = arguments else {
         return arguments;
@@ -214,8 +215,11 @@ pub fn normalize_arguments(schema: &Value, arguments: Value, spellings: &[&[&str
             args.insert("edits".into(), Value::Array(vec![Value::Object(edit)]));
         }
     }
-    // cwd/workdir on a shell tool that does not declare it.
-    if props.iter().any(|p| p == "command") && !props.iter().any(|p| p == "cwd") {
+    // cwd/workdir on a shell tool of ish that does not declare it.
+    if spellings.contains(&CWD_NAMES)
+        && props.iter().any(|p| p == "command")
+        && !props.iter().any(|p| CWD_NAMES.contains(&p.as_str()))
+    {
         let dir = CWD_NAMES
             .iter()
             .find_map(|name| args.remove(*name))
@@ -228,6 +232,18 @@ pub fn normalize_arguments(schema: &Value, arguments: Value, spellings: &[&[&str
         }
     }
     Value::Object(args)
+}
+
+/// The arguments of one tool call as an object, `None` when the call carries something else: a
+/// tool is then not run, since it would run with arguments the model did not send. No value, and an
+/// empty string (which providers send for a call without arguments), are no arguments.
+pub fn argument_object(arguments: &Value) -> Option<Map<String, Value>> {
+    match arguments {
+        Value::Object(members) => Some(members.clone()),
+        Value::Null => Some(Map::new()),
+        Value::String(text) if text.trim().is_empty() => Some(Map::new()),
+        _ => None,
+    }
 }
 
 /// The arguments of a call to one of ish's own tools under the names its `schema` declares, or the
@@ -346,6 +362,29 @@ mod tests {
                 "{schema}"
             );
         }
+    }
+
+    #[test]
+    fn only_ishs_own_shell_tool_has_its_command_put_in_a_folder() {
+        let declares_workdir =
+            json!({"type":"object","properties":{"command":{},"workdir":{"type":"string"}}});
+        let bare = json!({"type":"object","properties":{"command":{}}});
+        let call = json!({"command":"ls","workdir":"/x"});
+        for spellings in [COMMON_SPELLINGS, OWN_SPELLINGS] {
+            assert_eq!(
+                normalize_arguments(&declares_workdir, call.clone(), spellings),
+                call
+            );
+        }
+        // A host's or an MCP server's tool keeps what was sent.
+        assert_eq!(
+            normalize_arguments(&bare, call.clone(), COMMON_SPELLINGS),
+            call
+        );
+        assert_eq!(
+            normalize_arguments(&bare, call, OWN_SPELLINGS),
+            json!({"command":"cd '/x' && { ls\n}"})
+        );
     }
 
     #[test]

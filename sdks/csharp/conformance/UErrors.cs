@@ -157,7 +157,33 @@ internal static class UErrors
         {
             paused = error;
         }
+        Func<JsonNode?, Cancellation, string> unreadable = (_, _) => throw new ApprovalRequiredError(
+            "Approval required: needs sign-off",
+            new ApprovalRequiredDetails
+            {
+                Reason = "needs sign-off",
+                Spent = new RunSpent { Turns = 1, ToolCalls = 1, CostUsd = -1, CostEstimateComplete = true },
+            });
+        // a resume claim settled as `failed` ends `uncertain`. The claim is of an earlier pause, held while this
+        // run is made: Rust does not tie the two, so this shows the outcome a host may give, not one Rust chose
+        var store = Js.At(Js.At(Call("persistence.create", Js.Obj(("mode", "memory"))), "data"), "handle");
+        Call("persistence.snapshot.save", Js.Obj(("handle", store?.DeepClone()), ("snapshot_id", "snap_unreadable"),
+            ("payload", Js.Obj(("snapshot_id", "snap_unreadable"), ("trace_id", "tr_unreadable"), ("status", "pending_approval"),
+                ("step_index", 0), ("history_json", "[]"),
+                ("pending_actions_json", "[{\"id\":\"call_1\",\"name\":\"ship\",\"arguments\":{}}]")))));
+        var session = Js.At(Js.At(Call("approval.resume.session.begin",
+            Js.Obj(("persistence_handle", store?.DeepClone()), ("snapshot_id", "snap_unreadable"), ("approved", true))), "data"), "handle");
+        var refusing = new Probe(ToolCallScript("ship"), unreadable);
+        var refused = Host.Envelope(() => RunRaw(refusing, ToolRequest("ship"), null));
+        var settled = Call("approval.resume.session.settle", Js.Obj(("handle", session?.DeepClone()), ("outcome", "failed")));
+        var claim = Call("persistence.snapshot.get_resume_claim", Js.Obj(("handle", store?.DeepClone()), ("snapshot_id", "snap_unreadable")));
+        Call("handle.close", Js.Obj(("handle", session?.DeepClone())));
+        Call("handle.close", Js.Obj(("handle", store?.DeepClone())));
         return Js.Obj(
+            ("unreadable_spent", Js.Obj(("code", Js.At(refused, "code")),
+                ("names_member", Js.At(refused, "error")?.ToString().Contains("`spent`") == true), ("model_calls", refusing.ModelCalls),
+                ("settled_status", Js.At(Js.At(settled, "data"), "status")?.DeepClone()),
+                ("claim_status", Js.At(Js.At(Js.At(claim, "data"), "claim"), "status")?.DeepClone()))),
             ("error_type", ErrorType(EnvelopeCode(envelope))),
             ("code", Js.At(envelope, "code")),
             ("message", Js.At(envelope, "error")),
@@ -219,6 +245,11 @@ internal static class UErrors
             if (item is null) break;
             eventTypes.Add(item.EventType);
         }
+        var eventsAfterEnd = 0; // a loop over an ended stream has nothing left
+        foreach (var _ in stream)
+        {
+            eventsAfterEnd++;
+        }
         try
         {
             stream.Result();
@@ -278,6 +309,17 @@ internal static class UErrors
         {
             resultAfterClose = failure.Code;
         }
+        JsonNode? loopAfterClose = null;
+        try
+        {
+            foreach (var _ in stream2)
+            {
+            }
+        }
+        catch (IshException failure)
+        {
+            loopAfterClose = failure.Code;
+        }
         // Opening does not start the run: a close before any pull never does; a Result() before any pull never does; the first pull does.
         var lazyProbe = new Probe(ToolCallScript("lookup"), (_, _) => "found");
         var lazy = streamRequest(lazyProbe);
@@ -310,7 +352,8 @@ internal static class UErrors
                 ("result_before_pull", resultBeforePull),
                 ("model_calls_after_result_before_pull", modelCallsAfterResultBeforePull), ("run_started_by_pull", runStartedByPull))),
             ("event_types", eventTypes),
-            ("early_stop", Js.Obj(("events_seen", eventsSeen), ("closed", closed), ("next_after_close", nextAfterClose), ("result_after_close", resultAfterClose))));
+            ("events_after_end", eventsAfterEnd),
+            ("early_stop", Js.Obj(("events_seen", eventsSeen), ("closed", closed), ("next_after_close", nextAfterClose), ("result_after_close", resultAfterClose), ("loop_after_close", loopAfterClose))));
         // Rust drops the streams at the end of the scope, the later one first.
         stream2.Dispose();
         stream.Dispose();
@@ -606,8 +649,9 @@ internal static class UErrors
         }
         JsonNode? nanCode = null;
         JsonNode? nanMessage = null;
-        var published = new Dictionary<string, object?> { ["handle"] = Js.Str(bus), ["topic"] = "n", ["payload"] = new Dictionary<string, object?> { ["n"] = double.NaN } };
-        var nan = Host.Envelope(() => { Runtime.NativeCall("events.publish", Codec.Encode(published)); return null; });
+        // The typed request holds a NaN, which JSON cannot: it is handed to the call, not written as a payload first.
+        var published = new Ish.Harness.Types.EventsPublishRequest { Handle = Js.Str(bus)!, Topic = "n", Payload = new Dictionary<string, object?> { ["n"] = double.NaN } };
+        var nan = Host.Envelope(() => { Core.Call<Ish.Harness.Types.EventsPublishResponse>("events.publish", published); return null; });
         nanCode = Js.Clone(Js.At(nan, "code"));
         nanMessage = Js.Clone(Js.At(nan, "error"));
         Call("handle.close", Js.Obj(("handle", bus)));

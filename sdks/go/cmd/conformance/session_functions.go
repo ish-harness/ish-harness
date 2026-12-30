@@ -7,6 +7,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -729,7 +730,7 @@ func driveMovedFolder(spec map[string]any, folder string) (_ any, err error) {
 	defer func() { err = errors.Join(err, sandbox.Close()) }()
 	agent := observed.agent(store, asSlice(spec["tools"]))
 	agent.Sandbox = sandbox
-	first, err := agent.StartSessionWith(types.AgentSessionOptions{Cwd: asString(spec["cwd"])})
+	first, err := agent.StartSessionWith(types.AgentSessionOptions{Cwd: new(asString(spec["cwd"]))})
 	if err != nil {
 		return nil, err
 	}
@@ -742,7 +743,7 @@ func driveMovedFolder(spec map[string]any, folder string) (_ any, err error) {
 		load := asMap(item)
 		var session *ish.AgentSession
 		if cwd, given := load["cwd"].(string); given {
-			session, err = agent.LoadSessionWith(started, types.SessionLoadRequest{Cwd: cwd})
+			session, err = agent.LoadSessionWith(started, types.SessionLoadRequest{Cwd: new(cwd)})
 		} else {
 			session, err = agent.LoadSession(started)
 		}
@@ -793,7 +794,7 @@ func driveFolders(spec map[string]any, folder string) (_ any, err error) {
 	for _, item := range asSlice(spec["cwds"]) {
 		start := asMap(item)
 		cwd := asString(start["cwd"])
-		session, err := agent.StartSessionWith(types.AgentSessionOptions{Cwd: cwd})
+		session, err := agent.StartSessionWith(types.AgentSessionOptions{Cwd: new(cwd)})
 		if code := errorCode(err); code != nil {
 			refusal, missing := refusalOf(start)
 			if missing != nil {
@@ -856,11 +857,11 @@ func driveFleetJob(spec map[string]any, store *ish.Persistence) (_ any, err erro
 	defer func() { err = errors.Join(err, fleet.Close()) }()
 	defer release()
 	defer answeredTurns()
-	handle, err := fleet.FleetHandle()
+	handle, err := core.HandleOf(fleet)
 	if err != nil {
 		return nil, err
 	}
-	defs, err := rawCall("async_fleet.tool_definitions", map[string]any{"handle": handle})
+	defs, err := (&IshClient{}).Invoke("async_fleet.tool_definitions", map[string]any{"handle": handle})
 	if err != nil {
 		return nil, err
 	}

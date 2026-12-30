@@ -112,6 +112,115 @@ fn process_is_alive(_pid: u32) -> bool {
     true
 }
 
+/// Where the process that owns a job runs: the machine's name, which boot of it, and which process id namespace.
+/// A process id says something only within one boot and namespace (two containers may share the database, not their
+/// process ids).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct OwnerHost {
+    name: String,
+    boot: String,
+    pid_space: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum OwnerPids {
+    /// This process id space: a process id can be looked up.
+    Here,
+    /// An earlier boot of this machine: its processes are gone.
+    Gone,
+    /// Another machine or container: whether the owner runs cannot be told.
+    Unknown,
+}
+
+impl OwnerHost {
+    fn current() -> &'static Self {
+        static CURRENT: OnceLock<OwnerHost> = OnceLock::new();
+        CURRENT.get_or_init(|| {
+            let (name, boot, pid_space) = host_identity();
+            Self {
+                name,
+                boot,
+                pid_space,
+            }
+        })
+    }
+
+    fn encode(&self) -> String {
+        json!([self.name, self.boot, self.pid_space]).to_string()
+    }
+
+    /// How the process ids of the owner stored as `owner` relate to those of this process. A job of a release that
+    /// stored no owner host (`""`) is looked up here.
+    fn pids_of(&self, owner: &str) -> OwnerPids {
+        if owner.is_empty() {
+            return OwnerPids::Here;
+        }
+        let Ok((name, boot, pid_space)) = serde_json::from_str::<(String, String, String)>(owner)
+        else {
+            return OwnerPids::Unknown;
+        };
+        if boot == self.boot && pid_space == self.pid_space {
+            OwnerPids::Here
+        } else if name == self.name && !boot.is_empty() && boot != self.boot {
+            OwnerPids::Gone
+        } else {
+            OwnerPids::Unknown
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn host_identity() -> (String, String, String) {
+    let text = |path: &str| {
+        std::fs::read_to_string(path)
+            .map(|text| text.trim().to_string())
+            .unwrap_or_default()
+    };
+    let pid_space = std::fs::read_link("/proc/self/ns/pid")
+        .map(|link| link.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    (
+        text("/proc/sys/kernel/hostname"),
+        text("/proc/sys/kernel/random/boot_id"),
+        pid_space,
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn host_identity() -> (String, String, String) {
+    fn text(buffer: &[u8]) -> String {
+        let end = buffer.iter().position(|b| *b == 0).unwrap_or(buffer.len());
+        String::from_utf8_lossy(&buffer[..end]).into_owned()
+    }
+    let mut name = [0u8; 256];
+    let mut boot = [0u8; 64];
+    let mut length = boot.len();
+    // SAFETY: each call writes at most the length it is given into its buffer.
+    unsafe {
+        if libc::gethostname(name.as_mut_ptr().cast(), name.len()) != 0 {
+            name[0] = 0;
+        }
+        if libc::sysctlbyname(
+            c"kern.bootsessionuuid".as_ptr(),
+            boot.as_mut_ptr().cast(),
+            &mut length,
+            std::ptr::null_mut(),
+            0,
+        ) != 0
+        {
+            boot[0] = 0;
+        }
+    }
+    (text(&name), text(&boot), String::new())
+}
+
+/// Elsewhere there is no boot identity: a computer of another name (a Windows container has its own) is another one.
+#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+fn host_identity() -> (String, String, String) {
+    let name = std::env::var("COMPUTERNAME").unwrap_or_default();
+    (name.clone(), String::new(), name)
+}
+
 struct SqliteAsyncJobs {
     connection: Mutex<Connection>,
     owner_token: String,
@@ -157,6 +266,46 @@ impl Drop for SqliteAsyncJobs {
     }
 }
 
+/// The most jobs that have ended a store in memory keeps; the one that ended first goes. A durable store keeps
+/// every job.
+const MAX_FINISHED_JOBS: usize = 1_000;
+
+fn new_job_id() -> String {
+    format!("job_{}", &Uuid::new_v4().simple().to_string()[..8])
+}
+
+/// `drawn()` until it gives an id that no job of `jobs` has: a job is never written over.
+fn unused_job_id(jobs: &BTreeMap<String, Value>, mut drawn: impl FnMut() -> String) -> String {
+    loop {
+        let job_id = drawn();
+        if !jobs.contains_key(&job_id) {
+            return job_id;
+        }
+    }
+}
+
+/// Removes the jobs that ended first until [`MAX_FINISHED_JOBS`] ended ones are left.
+fn forget_old_jobs(jobs: &mut BTreeMap<String, Value>) {
+    let ended = |job: &Value| job.get("status").and_then(Value::as_str) != Some("running");
+    let at = |job: &Value| {
+        job.get("completed_at")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0)
+    };
+    let mut over = jobs.values().filter(|job| ended(job)).count();
+    over = over.saturating_sub(MAX_FINISHED_JOBS);
+    while over > 0 {
+        let first = jobs
+            .iter()
+            .filter(|(_, job)| ended(job))
+            .min_by(|(_, a), (_, b)| at(a).total_cmp(&at(b)))
+            .map(|(job_id, _)| job_id.clone());
+        let Some(first) = first else { return };
+        jobs.remove(&first);
+        over -= 1;
+    }
+}
+
 /// SQLite `synchronous` setting of a durable job store when none is requested.
 pub const DEFAULT_ASYNC_JOBS_SQLITE_SYNCHRONOUS: &str = "FULL";
 
@@ -199,7 +348,9 @@ impl AsyncJobStore {
 
     /// Open a multi-process durable store. Each store instance owns only jobs
     /// it creates. On open and durable reads, stale jobs are marked
-    /// `interrupted` only after confirming their owning process has exited.
+    /// `interrupted` only after confirming their owning process has exited; a
+    /// job owned on another machine or in another process id namespace (another
+    /// container) stays `running`, since that cannot be confirmed here.
     /// Running jobs may also be claimed with expiring, token-validated worker
     /// leases. Interrupted jobs are never automatically re-executed.
     /// [`AsyncJobStore::open_sqlite`] with a SQLite `synchronous` setting; `None` keeps the default.
@@ -249,6 +400,7 @@ impl AsyncJobStore {
                     completed_at REAL,
                     owner_pid INTEGER NOT NULL DEFAULT 0,
                     owner_token TEXT NOT NULL DEFAULT '',
+                    owner_host TEXT NOT NULL DEFAULT '',
                     claim_worker TEXT,
                     claim_token TEXT,
                     lease_expires_at REAL,
@@ -259,7 +411,7 @@ impl AsyncJobStore {
 
         ensure_async_job_owner_columns(&mut connection).map_err(AsyncJobStoreError::Migration)?;
 
-        recover_dead_owner_jobs(&mut connection).map_err(AsyncJobStoreError::Recovery)?;
+        recover_dead_owner_jobs(&mut connection, None).map_err(AsyncJobStoreError::Recovery)?;
         active_async_job_sessions()
             .lock()
             .insert(owner_token.clone());
@@ -296,7 +448,12 @@ impl AsyncJobStore {
         prompt: &str,
     ) -> Result<Value, AsyncJobStoreError> {
         Self::validate_subagent_name(subagent_name)?;
-        let job_id = format!("job_{}", &Uuid::new_v4().simple().to_string()[..8]);
+        // A durable store refuses an id it has; the store in memory draws another one, under its lock.
+        let mut jobs = self.sqlite.is_none().then(|| self.jobs.write());
+        let job_id = match &jobs {
+            Some(jobs) => unused_job_id(jobs, new_job_id),
+            None => new_job_id(),
+        };
         let job = json!({"job_id":job_id,"subagent_name":subagent_name,"prompt":prompt,"started_at":now_seconds(),"status":"running","result":null,"error":null,"completed_at":null});
         if let Some(sqlite) = &self.sqlite {
             let encoded = serde_json::to_string(&job).map_err(AsyncJobStoreError::Serialize)?;
@@ -304,12 +461,12 @@ impl AsyncJobStore {
                 .connection
                 .lock()
                 .execute(
-                    "INSERT INTO ish_async_jobs(job_id,payload,status,started_at,owner_pid,owner_token) VALUES (?1,?2,'running',?3,?4,?5)",
-                    params![job_id, encoded, now_seconds(), std::process::id(), sqlite.owner_token],
+                    "INSERT INTO ish_async_jobs(job_id,payload,status,started_at,owner_pid,owner_token,owner_host) VALUES (?1,?2,'running',?3,?4,?5,?6)",
+                    params![job_id, encoded, now_seconds(), std::process::id(), sqlite.owner_token, OwnerHost::current().encode()],
                 )
                 .map_err(AsyncJobStoreError::Query)?;
-        } else {
-            self.jobs.write().insert(job_id, job.clone());
+        } else if let Some(jobs) = &mut jobs {
+            jobs.insert(job_id, job.clone());
         }
         Ok(job)
     }
@@ -322,7 +479,8 @@ impl AsyncJobStore {
     pub fn try_get(&self, job_id: &str) -> Result<Option<Value>, AsyncJobStoreError> {
         if let Some(sqlite) = &self.sqlite {
             let mut connection = sqlite.connection.lock();
-            recover_dead_owner_jobs(&mut connection).map_err(AsyncJobStoreError::Recovery)?;
+            recover_dead_owner_jobs(&mut connection, Some(job_id))
+                .map_err(AsyncJobStoreError::Recovery)?;
             let encoded: Option<String> = connection
                 .query_row(
                     "SELECT payload FROM ish_async_jobs WHERE job_id=?1",
@@ -349,7 +507,7 @@ impl AsyncJobStore {
     pub fn try_list(&self) -> Result<Vec<Value>, AsyncJobStoreError> {
         if let Some(sqlite) = &self.sqlite {
             let mut connection = sqlite.connection.lock();
-            recover_dead_owner_jobs(&mut connection).map_err(AsyncJobStoreError::Recovery)?;
+            recover_dead_owner_jobs(&mut connection, None).map_err(AsyncJobStoreError::Recovery)?;
             let mut statement = connection
                 .prepare("SELECT payload FROM ish_async_jobs ORDER BY started_at, job_id")
                 .map_err(AsyncJobStoreError::Query)?;
@@ -684,9 +842,12 @@ impl AsyncJobStore {
         })?;
         let completed_at = job["completed_at"].as_f64();
         let encoded = serde_json::to_string(&job).map_err(AsyncJobStoreError::Serialize)?;
+        // The lease ends with the job: a job that stays `running` is still its worker's.
         tx.execute(
             "UPDATE ish_async_jobs SET payload=?1, status=?2, completed_at=?3,
-                claim_worker=NULL, claim_token=NULL, lease_expires_at=NULL
+                claim_worker=CASE WHEN ?2='running' THEN claim_worker END,
+                claim_token=CASE WHEN ?2='running' THEN claim_token END,
+                lease_expires_at=CASE WHEN ?2='running' THEN lease_expires_at END
              WHERE job_id=?4 AND claim_worker=?5 AND claim_token=?6",
             params![
                 encoded,
@@ -903,47 +1064,23 @@ impl AsyncJobStore {
                 )));
             }
             update(job);
-            Ok(job.clone())
+            let updated = job.clone();
+            forget_old_jobs(&mut jobs);
+            Ok(updated)
         }
     }
 }
 
-fn recover_dead_owner_jobs(connection: &mut Connection) -> Result<(), String> {
+/// Interrupt the running jobs whose owner is gone: `only` that job, else all of them.
+fn recover_dead_owner_jobs(connection: &mut Connection, only: Option<&str>) -> Result<(), String> {
+    // Read first: the database's write lock is taken only when there is something to write.
+    if dead_owner_jobs(connection, only)?.is_empty() {
+        return Ok(());
+    }
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| error.to_string())?;
-    let mut statement = tx
-        .prepare("SELECT job_id, payload, owner_pid, owner_token, claim_token FROM ish_async_jobs WHERE status='running'")
-        .map_err(|error| error.to_string())?;
-    let unresolved = statement
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, u32>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, Option<String>>(4)?,
-            ))
-        })
-        .map_err(|error| error.to_string())?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| error.to_string())?;
-    drop(statement);
-    let active_sessions = active_async_job_sessions().lock();
-    for (job_id, payload, owner_pid, session_token, claim_token) in unresolved {
-        // The worker lease, rather than the process that enqueued the job,
-        // governs a claimed job. Expired claims remain eligible for adoption.
-        if claim_token.is_some() {
-            continue;
-        }
-        let owner_is_active = if owner_pid == std::process::id() {
-            active_sessions.contains(&session_token)
-        } else {
-            process_is_alive(owner_pid)
-        };
-        if owner_is_active {
-            continue;
-        }
+    for (job_id, payload) in dead_owner_jobs(&tx, only)? {
         let mut job: Value = serde_json::from_str(&payload).map_err(|error| error.to_string())?;
         job["status"] = Value::String("interrupted".to_string());
         job["error"] = Value::String(
@@ -959,6 +1096,49 @@ fn recover_dead_owner_jobs(connection: &mut Connection) -> Result<(), String> {
     }
     tx.commit().map_err(|error| error.to_string())?;
     Ok(())
+}
+
+/// The id and payload of each running job whose owner is gone.
+fn dead_owner_jobs(
+    connection: &Connection,
+    only: Option<&str>,
+) -> Result<Vec<(String, String)>, String> {
+    // A claimed job is governed by the worker's lease, not by the process that enqueued it;
+    // an expired claim stays eligible for adoption.
+    let mut statement = connection
+        .prepare("SELECT job_id, payload, owner_pid, owner_token, owner_host FROM ish_async_jobs WHERE status='running' AND claim_token IS NULL AND (?1 IS NULL OR job_id=?1)")
+        .map_err(|error| error.to_string())?;
+    let unresolved = statement
+        .query_map([only], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+            ))
+        })
+        .map_err(|error| error.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())?;
+    let active_sessions = active_async_job_sessions().lock();
+    Ok(unresolved
+        .into_iter()
+        .filter(|(_, _, owner_pid, session_token, owner_host)| {
+            // a number that is no process id names no running owner
+            let owner_is_active = match OwnerHost::current().pids_of(owner_host) {
+                OwnerPids::Here => match u32::try_from(*owner_pid) {
+                    Ok(pid) if pid == std::process::id() => active_sessions.contains(session_token),
+                    Ok(pid) => process_is_alive(pid),
+                    Err(_) => false,
+                },
+                OwnerPids::Gone => false,
+                OwnerPids::Unknown => true,
+            };
+            !owner_is_active
+        })
+        .map(|(job_id, payload, ..)| (job_id, payload))
+        .collect())
 }
 
 fn ensure_async_job_owner_columns(connection: &mut Connection) -> Result<(), String> {
@@ -984,6 +1164,13 @@ fn ensure_async_job_owner_columns(connection: &mut Connection) -> Result<(), Str
     if !columns.contains("owner_token") {
         tx.execute(
             "ALTER TABLE ish_async_jobs ADD COLUMN owner_token TEXT NOT NULL DEFAULT ''",
+            [],
+        )
+        .map_err(|error| error.to_string())?;
+    }
+    if !columns.contains("owner_host") {
+        tx.execute(
+            "ALTER TABLE ish_async_jobs ADD COLUMN owner_host TEXT NOT NULL DEFAULT ''",
             [],
         )
         .map_err(|error| error.to_string())?;
@@ -1066,7 +1253,7 @@ fn prepare_database(
 
 #[cfg(test)]
 mod async_job_store_tests {
-    use super::{now_seconds, prepare_database, AsyncJobStore, AsyncJobStoreError};
+    use super::{now_seconds, prepare_database, AsyncJobStore, AsyncJobStoreError, OwnerHost};
     use crate::private_fs::test_support::file_uri;
     #[cfg(unix)]
     use crate::private_fs::test_support::Umask022;
@@ -1076,6 +1263,37 @@ mod async_job_store_tests {
 
     fn temp_db() -> std::path::PathBuf {
         std::env::temp_dir().join(format!("ish-async-jobs-{}.sqlite", uuid::Uuid::new_v4()))
+    }
+
+    #[test]
+    fn a_job_id_in_use_is_drawn_again() {
+        let jobs =
+            std::collections::BTreeMap::from([("job_a".to_string(), serde_json::Value::Null)]);
+        let mut drawn = ["job_a", "job_a", "job_b"].into_iter().map(str::to_string);
+        let job_id = super::unused_job_id(&jobs, || drawn.next().unwrap());
+        assert_eq!(job_id, "job_b");
+    }
+
+    #[test]
+    fn a_store_in_memory_keeps_a_bounded_number_of_ended_jobs_and_every_running_one() {
+        let store = super::AsyncJobStore::new();
+        let create = || {
+            let job = store.create("worker", "do it").unwrap();
+            job["job_id"].as_str().unwrap().to_string()
+        };
+        let running = create();
+        let first = create();
+        store.try_complete(&first, "done").unwrap();
+        // Ends after the first one on every clock.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let ids: Vec<String> = (0..super::MAX_FINISHED_JOBS).map(|_| create()).collect();
+        for job_id in &ids {
+            store.try_complete(job_id, "done").unwrap();
+        }
+        assert!(store.get(&first).unwrap().is_none());
+        assert!(store.get(&running).unwrap().is_some());
+        assert!(store.get(ids.last().unwrap()).unwrap().is_some());
+        assert_eq!(store.list().unwrap().len(), super::MAX_FINISHED_JOBS + 1);
     }
 
     #[test]
@@ -1474,6 +1692,43 @@ mod async_job_store_tests {
     }
 
     #[test]
+    fn a_read_with_nothing_to_recover_does_not_wait_for_the_write_lock() {
+        let path = temp_db();
+        let store = AsyncJobStore::open_sqlite(&path).unwrap();
+        let job = store.create("worker", "prompt").unwrap();
+        let writer = rusqlite::Connection::open(&path).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let read = store.get(job["job_id"].as_str().unwrap());
+        let listed = store.list();
+        writer.execute_batch("ROLLBACK").unwrap();
+        assert_eq!(read.unwrap().unwrap()["status"], "running");
+        assert_eq!(listed.unwrap().len(), 1);
+        drop(store);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_job_whose_owner_id_is_no_process_id_is_interrupted() {
+        let path = temp_db();
+        let store = AsyncJobStore::open_sqlite(&path).unwrap();
+        for owner_pid in [-1_i64, i64::from(u32::MAX) + 1, i64::MAX, i64::MIN] {
+            let job = store.create("worker", "prompt").unwrap();
+            let id = job["job_id"].as_str().unwrap();
+            rusqlite::Connection::open(&path)
+                .unwrap()
+                .execute(
+                    "UPDATE ish_async_jobs SET owner_pid=?1 WHERE job_id=?2",
+                    rusqlite::params![owner_pid, id],
+                )
+                .unwrap();
+            let read = store.get(id).unwrap().unwrap();
+            assert_eq!(read["status"], "interrupted", "{owner_pid}");
+        }
+        drop(store);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
     fn live_reads_recover_dead_owner_jobs_without_reopening_the_store() {
         const CHILD_DB_ENV: &str = "ISH_ASYNC_JOB_SHARED_DB";
         const CHILD_PARENT_JOB_ENV: &str = "ISH_ASYNC_JOB_PARENT_ID";
@@ -1697,9 +1952,9 @@ mod async_job_store_tests {
             .as_str()
             .unwrap()
             .contains("[Updated Guidance]: more detail"));
-        // A guidance update releases its lease, so finish this job before
-        // requesting the next claim in this test.
-        store.complete(&update_id, "guidance updated").unwrap();
+        store
+            .complete_claimed(&update_id, "worker-a", &update_token, "guidance updated")
+            .unwrap();
 
         let (cancel_id, cancel_token) = create_claimed();
         let typed = store
@@ -1721,6 +1976,82 @@ mod async_job_store_tests {
 
         drop(store);
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn guidance_to_a_claimed_job_leaves_it_with_its_worker() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("jobs.db");
+        let store = AsyncJobStore::open_sqlite(&path).unwrap();
+        let other = AsyncJobStore::open_sqlite(&path).unwrap();
+        let job = store.create("worker", "external effect").unwrap();
+        let job_id = job["job_id"].as_str().unwrap();
+        let claim = store.claim_next("worker-a", 30.0).unwrap().unwrap();
+        let token = claim["claim"]["token"].as_str().unwrap();
+
+        store
+            .update_prompt_claimed(job_id, "worker-a", token, "more detail")
+            .unwrap();
+
+        assert!(other.claim_next("worker-b", 30.0).unwrap().is_none());
+        store.renew_claim(job_id, "worker-a", token, 30.0).unwrap();
+        let done = store
+            .complete_claimed(job_id, "worker-a", token, "done once")
+            .unwrap();
+        assert_eq!(done["status"], "completed");
+        assert!(done["prompt"].as_str().unwrap().contains("more detail"));
+        assert!(store.renew_claim(job_id, "worker-a", token, 30.0).is_err());
+    }
+
+    #[test]
+    fn a_job_of_another_container_or_machine_is_not_taken_for_dead() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("jobs.db");
+        let store = AsyncJobStore::open_sqlite(&path).unwrap();
+        // A process of this test that has ended: its id names no running process here.
+        let mut ended = Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let ended_pid = ended.id();
+        ended.wait().unwrap();
+        let here = OwnerHost::current().clone();
+        let owned_by = |owner: &OwnerHost, pid: u32| {
+            let job = store.create("worker", "external effect").unwrap();
+            let job_id = job["job_id"].as_str().unwrap().to_string();
+            rusqlite::Connection::open(&path)
+                .unwrap()
+                .execute(
+                    "UPDATE ish_async_jobs SET owner_pid=?1, owner_token='theirs', owner_host=?2 WHERE job_id=?3",
+                    params![pid, owner.encode(), job_id],
+                )
+                .unwrap();
+            job_id
+        };
+        let status = |job_id: &str| store.get(job_id).unwrap().unwrap()["status"].clone();
+        let container = OwnerHost {
+            name: "other-container".into(),
+            pid_space: "pid:[1]".into(),
+            ..here.clone()
+        };
+        let machine = OwnerHost {
+            name: "other-machine".into(),
+            boot: "another-boot".into(),
+            ..here.clone()
+        };
+        assert_eq!(status(&owned_by(&container, ended_pid)), "running");
+        assert_eq!(status(&owned_by(&machine, ended_pid)), "running");
+        assert_eq!(status(&owned_by(&here, ended_pid)), "interrupted");
+        if cfg!(any(target_os = "linux", target_os = "macos")) {
+            // The same machine before it restarted: the id now names another process, here this one.
+            let before_restart = OwnerHost {
+                boot: "an-earlier-boot".into(),
+                ..here.clone()
+            };
+            let job_id = owned_by(&before_restart, std::process::id());
+            assert_eq!(status(&job_id), "interrupted");
+        }
     }
 
     #[test]

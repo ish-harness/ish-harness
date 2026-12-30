@@ -209,6 +209,29 @@ class AtifTest(unittest.TestCase):
         self.assertTrue(check.check_trajectory_content(doc, "stub answer", "bash", "bye"))
         self.assertTrue(check.check_trajectory_content(doc, "different", "bash", "hi"))
 
+    def test_only_the_tool_result_itself_counts_as_its_output(self):
+        for content in ("this", "could not run echo hi", "hi there", "", None, 7):
+            doc = traj()
+            doc["steps"][1]["observation"]["results"][0]["content"] = content
+            self.assertTrue(check.check_trajectory_content(doc, "stub answer", "bash", "hi"), content)
+
+    def test_values_that_are_not_objects_are_reported(self):
+        for key, value in [("tool_calls", 7), ("observation", "hi"), ("observation", {"results": 7}),
+                           ("observation", {"results": ["hi", None]})]:
+            doc = traj()
+            doc["steps"][1][key] = value
+            self.assertTrue(check.check_trajectory_content(doc, "stub answer", "bash", "hi"), (key, value))
+
+    def test_the_stub_script_prints_what_the_workflow_expects_and_does_not_hold_it(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "headless_stub_script.json"), encoding="utf-8") as handle:
+            script = handle.read()
+        with open(os.path.join(here, "..", ".github", "workflows", "ci.yml"), encoding="utf-8") as handle:
+            workflow = handle.read()
+        self.assertIn("--tool-output ish-headless-7f3a9c-ran", workflow)
+        self.assertIn("printf 'ish-%s-ran\\\\n' headless-7f3a9c", script)
+        self.assertNotIn("ish-headless-7f3a9c-ran", script)
+
 
 class CliTest(unittest.TestCase):
     def run_main(self, result=RESULT, trajectory=TRAJECTORY, exit_code=0, stdout_lines=None, extra_files=None, extra_args=()):
@@ -234,7 +257,7 @@ class CliTest(unittest.TestCase):
                 "--stdout", os.path.join(tmp, "stdout.json"), "--log-dir", logs,
                 "--trajectory", os.path.join(logs, "trajectory.json"),
                 "--answer", "stub answer", "--tool", "bash", "--tool-output", "hi",
-                "--exit-code", str(exit_code), "--stderr", os.path.join(tmp, "stderr.txt"), *extra,
+                *([] if exit_code is None else ["--exit-code", str(exit_code)]), "--stderr", os.path.join(tmp, "stderr.txt"), *extra,
             ])
 
     def test_pass(self):
@@ -247,6 +270,18 @@ class CliTest(unittest.TestCase):
         bad["steps"][1]["observation"]["results"][0]["content"] = "zzz"
         self.assertEqual(self.run_main(trajectory=bad), 1)
         self.assertEqual(self.run_main(stdout_lines=["{}", "{}"]), 1)
+
+    def test_a_result_that_is_not_an_object_fails(self):
+        for value in (None, 7, "text", []):
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(self.run_main(result=value), 1, value)
+                self.assertEqual(self.run_main(stdout_lines=[json.dumps(value)]), 1, value)
+
+    def test_without_the_option_the_recorded_exit_code_is_checked(self):
+        self.assertEqual(self.run_main(exit_code=None, extra_files={"exit-code": "0\n"}), 0)
+        for recorded in ({"exit-code": "3\n"}, {"exit-code": ""}, {}):
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(self.run_main(exit_code=None, extra_files=recorded), 1, recorded)
 
 
 

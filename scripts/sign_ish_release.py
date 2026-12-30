@@ -17,7 +17,9 @@ With none of its platform's variables set the binary is left as built (ad-hoc si
 the result says so. With some but not all of them set, or when any step of signing fails, it exits non-zero. `--self-test`
 is for a throw-away self-signed certificate in a test run (ish-binaries.yml): it needs no notary key, asks no timestamp server
 and notarizes nothing. On Windows no system trusts such a certificate, so there it requires an intact signature made with
-exactly that certificate; without --self-test the signature must be trusted and timestamped. It prints `signed=true|false` and `notarized=true|false`, also into $GITHUB_OUTPUT.
+exactly that certificate; without --self-test the signature must be trusted and timestamped. With REQUIRE_SIGNED_RELEASE set to
+`true` (the release workflow passes the repository variable of that name) a binary with no certificate is an error instead;
+any value other than `true`, `false` or nothing is an error too. It prints `signed=true|false` and `notarized=true|false`, also into $GITHUB_OUTPUT.
 
 `assemble` takes the prepared release archives (`<prepared>/ish-*`) and, from `<signed>`, one `status-<target>.json` per
 macOS and Windows target (with the new archive and its sha256 beside it when that binary was signed), and writes
@@ -52,6 +54,7 @@ VARIABLES = {
     "windows": ("WINDOWS_CERTIFICATE_PFX_BASE64", "WINDOWS_CERTIFICATE_PASSWORD"),
 }
 NOTARY_VARIABLES = VARIABLES["macos"][2:]
+REQUIRE = "REQUIRE_SIGNED_RELEASE"
 SIGNED_TARGETS = [target for target in packager.TARGETS if packager.system_of(target) != "linux"]
 TIMESTAMP_SERVER = "http://timestamp.digicert.com"
 # Self-test on Windows. The certificate chain is not trusted, which PowerShell reports as UnknownError; a missing signature is
@@ -242,12 +245,22 @@ def same_release(signed: pathlib.Path, unsigned: pathlib.Path) -> list[str]:
     return problems
 
 
+def signature_required() -> bool:
+    value = os.environ.get(REQUIRE, "")
+    if value not in ("", "false", "true"):
+        raise SystemExit(f"{REQUIRE} is {value!r}; set it to true or false")
+    return value == "true"
+
+
 def sign(args) -> int:
     system = packager.system_of(args.target)
     if system == "linux":
         raise SystemExit("Linux binaries are not signed")
+    required = signature_required()
     values = credentials(system, args.self_test)
     signed = notarized = False
+    if values is None and required:
+        raise SystemExit(f"{args.target}: {REQUIRE} is true and no signing certificate is configured; nothing is released unsigned")
     if values is None:
         print(f"::notice::{args.target}: no signing certificate is configured; the binary stays "
               f"{'ad-hoc signed, not notarized' if system == 'macos' else 'unsigned'}")

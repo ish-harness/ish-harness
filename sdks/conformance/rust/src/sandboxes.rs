@@ -3,7 +3,8 @@
 
 use crate::host::InvokeError;
 use ish_harness::errors::{
-    Error, SandboxGoneError, SandboxUnavailableDetails, SandboxUnavailableError,
+    CancelledDetails, CancelledError, Error, SandboxGoneError, SandboxUnavailableDetails,
+    SandboxUnavailableError,
 };
 use ish_harness::types::{
     AgentRunResponse, AgentSessionOptions, ContainerEngine, ContainerOptions, ContentPart,
@@ -56,6 +57,10 @@ impl AppSandbox {
         }
         if command.contains("lost the box") {
             return Err(SandboxGoneError::new("the box is gone").into());
+        }
+        if command.contains("stop the work") {
+            let details = CancelledDetails::default();
+            return Err(CancelledError::new("the work was stopped", details).into());
         }
         let mut said = "ran in the app";
         if command.contains("wait for the second") {
@@ -185,6 +190,7 @@ pub fn sandbox_backend(_case: &Value) -> Result<Value, InvokeError> {
     out["failed"] = failure(sandbox.execute("refuse this"));
     out["unavailable"] = failure(sandbox.execute("no box today"));
     out["gone"] = failure(sandbox.execute("lost the box"));
+    out["cancelled"] = failure(sandbox.execute("stop the work"));
     let nobody = SandboxExecuteRequest::new().session_id("nobody");
     out["unknown_session"] = failure(sandbox.execute_with("the second", nobody))["code"].clone();
 
@@ -208,6 +214,7 @@ pub fn sandbox_backend(_case: &Value) -> Result<Value, InvokeError> {
     };
     out["agent"] = json!(agent("build it").run("Build it.")?.content);
     out["agent_without_a_box"] = failure(agent("no box today").run("Build it."))["code"].clone();
+    out["agent_cancelled"] = failure(agent("stop the work").run("Build it."))["code"].clone();
     let ran = |c: &SandboxCommand| c.command.contains("build it");
     out["agent_ran_in_app"] = json!(app.asked.lock()[before..].iter().any(ran));
     backend.close()?;

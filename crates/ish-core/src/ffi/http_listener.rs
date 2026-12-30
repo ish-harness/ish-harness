@@ -270,6 +270,62 @@ fn write_within(mut socket: &TcpStream, bytes: &[u8], limit: Duration) -> std::i
     Ok(())
 }
 
+/// The interim response that asks a client whether it is still there: HTTP/1.1 clients pass over it.
+const INTERIM_PROBE: &[u8] = b"HTTP/1.1 100 Continue\r\n\r\n";
+/// What every response of this server starts with. HTTP/1.0 has no interim responses: its client
+/// is asked with the next byte of the response itself.
+const STATUS_START: &[u8] = b"HTTP/1.1 ";
+/// When the first probe after a client's end of input is written; the waits then double up to the
+/// keepalive interval.
+const FIRST_PROBE: Duration = Duration::from_millis(100);
+
+/// What a request has written to its client. One lock for the response sink and the watcher, so
+/// that a probe never lands inside a frame.
+#[derive(Default)]
+struct Wire {
+    /// Set with the stream head: the bytes that fit into the body of that stream and say nothing.
+    stream_probe: Option<&'static [u8]>,
+    /// How much of [`STATUS_START`] probes have sent already.
+    status_sent: usize,
+}
+
+impl Wire {
+    /// The next probe of a client that ended its input (empty: nothing can be written anymore).
+    fn next_probe(&mut self, http11: bool) -> &'static [u8] {
+        match self.stream_probe {
+            Some(probe) => probe,
+            None if http11 => INTERIM_PROBE,
+            None => {
+                let sent = self.status_sent;
+                self.status_sent = (sent + 1).min(STATUS_START.len());
+                &STATUS_START[sent..self.status_sent]
+            }
+        }
+    }
+
+    /// What is left to send of a response head, or of a whole response.
+    fn rest_of<'a>(&self, response: &'a [u8]) -> &'a [u8] {
+        &response[self.status_sent.min(response.len())..]
+    }
+
+    /// The stream head was written: a comment line in an event stream, and in NDJSON a space,
+    /// which the next record's JSON allows before it.
+    fn stream_started(&mut self, head: &Value) {
+        let events = head["headers"]["Content-Type"]
+            .as_str()
+            .is_some_and(|kind| kind.starts_with("text/event-stream"));
+        let chunked = head["wire"]
+            .as_str()
+            .is_some_and(|wire| wire.contains("\r\nTransfer-Encoding: chunked\r\n"));
+        self.stream_probe = Some(match (events, chunked) {
+            (true, _) => b": keepalive\n\n",
+            (false, true) => b"1\r\n \r\n",
+            (false, false) => b" ",
+        });
+        self.status_sent = 0;
+    }
+}
+
 /// Sets its flag when dropped, on a panic too.
 struct SetOnDrop<'a>(&'a AtomicBool);
 
@@ -301,6 +357,8 @@ struct Server {
     registered: Vec<String>,
     request_timeout: Duration,
     handler_timeout: Option<Duration>,
+    /// The longest wait between two probes of a client that ended its input.
+    keepalive: Duration,
     state: Mutex<State>,
     /// Cancelled by `http_server.stop`: every request token is a child of it.
     shutdown: CancellationToken,
@@ -443,6 +501,10 @@ pub(crate) fn open(options: &Value, callbacks: Arc<Callbacks>) -> Result<Value, 
             ))
         }
     };
+    let mut seen = std::collections::HashSet::new();
+    if let Some(name) = registered.iter().find(|name| !seen.insert(name.as_str())) {
+        return Err(super::host_dispatch::duplicate_name(name));
+    }
     if !registered.iter().any(|name| name == "run") {
         return Err(super::invalid_argument(
             "the agent HTTP server needs the run handler",
@@ -465,6 +527,11 @@ pub(crate) fn open(options: &Value, callbacks: Arc<Callbacks>) -> Result<Value, 
         .as_u64()
         .filter(|ms| *ms > 0)
         .map(Duration::from_millis);
+    let keepalive = Duration::from_secs_f64(
+        resolved["keepalive_seconds"]
+            .as_f64()
+            .unwrap_or(server_host::DEFAULT_KEEPALIVE_SECONDS),
+    );
     let max_connections = match fields.get("max_connections") {
         None | Some(Value::Null) => crate::session_http::DEFAULT_MAX_CONNECTIONS,
         Some(value) => server_host::max_connections(value)?,
@@ -476,6 +543,7 @@ pub(crate) fn open(options: &Value, callbacks: Arc<Callbacks>) -> Result<Value, 
         registered,
         request_timeout,
         handler_timeout,
+        keepalive,
         state: Mutex::new(State::default()),
         shutdown: CancellationToken::new(),
         _pins: super::handles::Pins::of(options),
@@ -541,8 +609,19 @@ fn address_json(address: Option<SocketAddr>) -> Value {
 
 fn start(args: &Value) -> Result<Value, String> {
     let handle = handle_of(args, "http_server.start")?;
-    let server = lookup(&handle)?;
+    start_server(&lookup(&handle)?)
+}
+
+fn start_server(server: &Arc<Server>) -> Result<Value, String> {
     let mut state = server.state.lock();
+    // `stop` cancels the token before it takes this lock: a server it has reached must not start,
+    // as its accept loop would end at once.
+    if server.shutdown.is_cancelled() {
+        return Err(super::coded_error(
+            "invalid_state",
+            "the agent HTTP server was stopped",
+        ));
+    }
     if state.started {
         return Err(super::coded_error(
             "invalid_state",
@@ -550,6 +629,7 @@ fn start(args: &Value) -> Result<Value, String> {
         ));
     }
     let resolved = server_host::resolve_options(&Value::Object(server.options.clone()))?;
+    check_webhook(&server.options, &resolved)?;
     let host = resolved["host"].as_str().unwrap_or_default().to_owned();
     let port = resolved["port"]
         .as_u64()
@@ -573,7 +653,7 @@ fn start(args: &Value) -> Result<Value, String> {
     listener
         .set_nonblocking(true)
         .map_err(|error| super::coded_error("bind_failed", error))?;
-    let accepting = Arc::clone(&server);
+    let accepting = Arc::clone(server);
     let accept = server
         .callbacks
         .thread("accept")
@@ -583,6 +663,29 @@ fn start(args: &Value) -> Result<Value, String> {
     state.address = Some(address);
     state.accept = Some(accept);
     Ok(address_json(Some(address)))
+}
+
+/// The approval webhook is checked once, as the server starts: a URL no webhook could go to is
+/// refused here, not when a run pauses.
+fn check_webhook(options: &Map<String, Value>, resolved: &Value) -> Result<(), String> {
+    let mut webhook = super::webhook::PermissionWebhook::default();
+    for key in [
+        "webhook_url",
+        "webhook_timeout_seconds",
+        "webhook_max_redirects",
+        "public_base_url",
+    ] {
+        if let Some(value) = resolved.get(key).filter(|value| !value.is_null()) {
+            webhook.set(key, value)?;
+        }
+    }
+    if let Some(value) = options.get("allow_private_webhooks") {
+        if !value.is_null() {
+            webhook.set("allow_private_webhooks", value)?;
+        }
+    }
+    webhook.notice()?;
+    Ok(())
 }
 
 fn address(args: &Value) -> Result<Value, String> {
@@ -989,14 +1092,27 @@ struct RequestHost<'a> {
     /// Bounds `stream_close`, which runs even after the request token fired: cancelled only by
     /// `http_server.stop`.
     shutdown: &'a CancellationToken,
+    /// Shared with the watcher, which probes a client that ended its input.
+    wire: &'a Mutex<Wire>,
 }
 
 impl HostCall for RequestHost<'_> {
     fn call(&self, name: &str, args: &Value) -> Result<Value, String> {
         if name == RESPONSE_SINK {
-            let wire = args.get("wire").and_then(Value::as_str).unwrap_or("");
-            return match write_within(self.socket, wire.as_bytes(), self.write_timeout) {
-                Ok(()) => Ok(Value::Null),
+            let text = args.get("wire").and_then(Value::as_str).unwrap_or("");
+            let head = args["kind"] == json!("head");
+            let mut wire = self.wire.lock();
+            let bytes = match head {
+                true => wire.rest_of(text.as_bytes()),
+                false => text.as_bytes(),
+            };
+            return match write_within(self.socket, bytes, self.write_timeout) {
+                Ok(()) => {
+                    if head {
+                        wire.stream_started(args);
+                    }
+                    Ok(Value::Null)
+                }
                 Err(error) => {
                     self.gone.store(true, Ordering::SeqCst);
                     self.token.cancel();
@@ -1178,6 +1294,18 @@ impl Server {
 
     /// Write a response plan outcome and close.
     fn answer(&self, socket: &TcpStream, outcome: &str, args: Value, head_request: bool) {
+        self.answer_after(socket, outcome, args, head_request, &Wire::default());
+    }
+
+    /// [`Self::answer`] to a client that `wire` may have been probed.
+    fn answer_after(
+        &self,
+        socket: &TcpStream,
+        outcome: &str,
+        args: Value,
+        head_request: bool,
+        wire: &Wire,
+    ) {
         if let Ok(plan) = crate::http_server::response_plan(outcome, &args) {
             let response = json!({
                 "status": plan["status"],
@@ -1185,7 +1313,10 @@ impl Server {
                 "headers": {"Content-Type": plan["content_type"]},
                 "body": plan["body"],
             });
-            self.refuse(socket, &response, head_request);
+            let bytes = plain_bytes_for(&response, false, head_request);
+            if self.write(socket, wire.rest_of(&bytes)).is_ok() {
+                self.linger_close(socket);
+            }
         }
     }
 
@@ -1287,6 +1418,7 @@ impl Server {
         let token = self.shutdown.child_token();
         let gone = AtomicBool::new(false);
         let timed_out = AtomicBool::new(false);
+        let wire = Mutex::new(Wire::default());
         let host = RequestHost {
             callbacks: &self.callbacks,
             request_id,
@@ -1296,11 +1428,14 @@ impl Server {
             gone: &gone,
             timed_out: &timed_out,
             shutdown: &self.shutdown,
+            wire: &wire,
         };
         let done = AtomicBool::new(false);
         let (outcome, pipelined) = std::thread::scope(|scope| {
             let watcher = match self.callbacks.thread("watcher").and_then(|thread| {
-                thread.spawn_scoped(scope, || self.watch(socket, &token, &done, &timed_out))
+                thread.spawn_scoped(scope, || {
+                    self.watch(socket, head.http11, &wire, &token, &done, &timed_out)
+                })
             }) {
                 Ok(watcher) => watcher,
                 Err(error) => return (Err(no_thread("watcher", error)), Vec::new()),
@@ -1314,14 +1449,16 @@ impl Server {
         // the bytes of a next request the watcher read are the next request's first bytes
         reader.buffer.extend_from_slice(&pipelined);
         // The watcher changed the socket's read timeout; the next read sets its own.
+        let wire = wire.into_inner();
         let response = match outcome {
             Ok(result) => result["response"].clone(),
             Err(message) => {
-                self.answer(
+                self.answer_after(
                     socket,
                     "server_error",
                     json!({"error": message}),
                     head_request,
+                    &wire,
                 );
                 return false;
             }
@@ -1340,7 +1477,7 @@ impl Server {
         }
         let keep_alive = reusable && !token.is_cancelled();
         let bytes = plain_bytes_for(&response, keep_alive, head_request);
-        let written = self.write(socket, &bytes).is_ok();
+        let written = self.write(socket, wire.rest_of(&bytes)).is_ok();
         if written && args.get("transport_error").is_some() {
             // a body that could not be read whole (over the limit, malformed): drain the rest
             self.linger_close(socket);
@@ -1348,8 +1485,12 @@ impl Server {
         written && keep_alive
     }
 
-    /// While a request is being answered: cancel its token when the client closes the connection
-    /// or the hard handler timeout is spent.
+    /// While a request is being answered: cancel its token when the client has left or the hard
+    /// handler timeout is spent.
+    /// A client has left when its connection is reset or a write to it fails, not at the end of
+    /// its input: it may have shut down only its sending side and still wait for the answer.
+    /// The two look the same until something is written, so from then on the client is probed
+    /// ([`Wire`]), which a client that closed the connection answers with a reset.
     /// `timed_out` is set before the timeout cancels the token, so a failure that cancellation
     /// causes is always judged a timeout.
     /// Bytes a client pipelines meanwhile (a next request) are read and returned, so that a close
@@ -1357,6 +1498,8 @@ impl Server {
     fn watch(
         &self,
         socket: &TcpStream,
+        http11: bool,
+        wire: &Mutex<Wire>,
         token: &CancellationToken,
         done: &AtomicBool,
         timed_out: &AtomicBool,
@@ -1365,6 +1508,12 @@ impl Server {
         let _ = socket.set_read_timeout(Some(POLL));
         let mut probe = [0u8; 1];
         let mut pipelined = Vec::new();
+        // Set at the client's end of input: when to probe next, and the wait that led there.
+        let mut ended: Option<(Instant, Duration)> = None;
+        let first_probe = || {
+            let wait = FIRST_PROBE.min(self.keepalive);
+            Some((Instant::now() + wait, wait))
+        };
         while !done.load(Ordering::SeqCst) && !token.is_cancelled() {
             if self
                 .handler_timeout
@@ -1374,21 +1523,34 @@ impl Server {
                 token.cancel();
                 break;
             }
-            match socket.peek(&mut probe) {
-                Ok(0) => {
+            if let Some((due, wait)) = ended {
+                if !matches!(socket.take_error(), Ok(None)) {
                     token.cancel();
                     break;
                 }
+                // a write of the response sink that is under way tells as much as a probe
+                if Instant::now() >= due {
+                    if let Some(mut wire) = wire.try_lock() {
+                        if self.write(socket, wire.next_probe(http11)).is_err() {
+                            token.cancel();
+                            break;
+                        }
+                        let next = wait.saturating_mul(2).min(self.keepalive);
+                        ended = Some((Instant::now() + next, next));
+                    }
+                }
+                std::thread::sleep(POLL);
+                continue;
+            }
+            match socket.peek(&mut probe) {
+                Ok(0) => ended = first_probe(),
                 // Pipelined bytes of a next request: the client is still there. They are kept for
                 // the next request, so that the next peek sees a close behind them.
                 Ok(_) if pipelined.len() < MAX_HEAD_BYTES => {
                     let mut chunk = [0u8; 4096];
                     let room = (MAX_HEAD_BYTES - pipelined.len()).min(chunk.len());
                     match (&mut &*socket).read(&mut chunk[..room]) {
-                        Ok(0) => {
-                            token.cancel();
-                            break;
-                        }
+                        Ok(0) => ended = first_probe(),
                         Ok(read) => pipelined.extend_from_slice(&chunk[..read]),
                         Err(_) => {}
                     }
@@ -1424,6 +1586,8 @@ mod tests {
         endless: AtomicBool,
         /// `stream` does not return while this is set.
         hold_open: AtomicBool,
+        /// `stream_next` does not return while this is set.
+        hold_pull: AtomicBool,
         /// A `run` with the prompt `hold` waits while this is set.
         hold_run: AtomicBool,
         /// Opens made through the completion form's awaited call.
@@ -1459,12 +1623,22 @@ mod tests {
                     }
                     "big" => Ok(json!({"pad": "x".repeat(8 * 1024 * 1024)})),
                     "panic" => panic!("a host that panics (expected by its test)"),
+                    "pause" => Err(crate::ffi::host_failure::record(
+                        "handler",
+                        Some("run"),
+                        json!({"type": "ApprovalRequiredError", "message": "Approval required: r",
+                               "code": "approval_required",
+                               "details": {"snapshot_id": "s1", "reason": "r",
+                                           "action": {"name": "run", "arguments": {}}}})
+                        .to_string(),
+                    )),
                     "approve" => Err(crate::ffi::host_failure::record(
                         "handler",
                         Some("run"),
                         json!({"type": "ApprovalRequiredError", "message": "Approval required: r",
                                "code": "approval_required",
-                               "details": {"snapshot_id": "", "reason": "r", "action": {}}})
+                               "details": {"snapshot_id": "", "reason": "r",
+                                           "action": {"name": "run", "arguments": {}}}})
                         .to_string(),
                     )),
                     prompt => Ok(json!({"echo": prompt})),
@@ -1483,6 +1657,12 @@ mod tests {
                 "stream_close" => Ok(Value::Null),
                 "stream_next" if self.endless.load(Ordering::SeqCst) => {
                     Ok(json!({"events": [{"pad": "x".repeat(64 * 1024)}], "done": false}))
+                }
+                "stream_next" if self.hold_pull.load(Ordering::SeqCst) => {
+                    while self.hold_pull.load(Ordering::SeqCst) {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    self.call(name, args)
                 }
                 "stream_next" => match self.pulls.fetch_add(1, Ordering::SeqCst) {
                     0 => Ok(json!({"events": [{"n": 1}], "done": false})),
@@ -1583,6 +1763,93 @@ mod tests {
         )
     }
 
+    /// A paused run is answered 202 while the webhook's name is still being looked up. The one
+    /// lookup is checked and pinned: the post goes to its address, whatever the name says next.
+    #[test]
+    fn a_paused_run_is_answered_before_the_webhook_name_is_looked_up() {
+        let hook = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = hook.local_addr().unwrap().port();
+        // The first lookup is the start-time check; the second, the webhook's, is held.
+        let lookups = Arc::new(AtomicUsize::new(0));
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        let released = Arc::new(AtomicBool::new(false));
+        let (counted, returned) = (Arc::clone(&lookups), Arc::clone(&released));
+        crate::ffi::ssrf::test_names::name("held.webhook.invalid", move |port| {
+            let lookup = counted.fetch_add(1, Ordering::SeqCst);
+            if lookup == 1 {
+                let _ = held.lock().recv_timeout(Duration::from_secs(5));
+                returned.store(true, Ordering::SeqCst);
+            }
+            let ip = if lookup < 2 { "127.0.0.1" } else { "192.0.2.1" };
+            vec![SocketAddr::new(ip.parse().unwrap(), port)]
+        });
+        let server = running(json!({
+            "webhook_url": format!("http://held.webhook.invalid:{port}/hook"),
+            "allow_private_webhooks": true,
+            "webhook_timeout_seconds": 30,
+        }));
+        let answer = server.exchange(&post("/run", r#"{"prompt":"pause"}"#));
+        assert!(answer.starts_with("HTTP/1.1 202 "), "{answer}");
+        assert!(
+            !released.load(Ordering::SeqCst),
+            "the answer waited for the name lookup"
+        );
+        release.send(()).unwrap();
+        hook.set_nonblocking(true).unwrap();
+        let mut posted = None;
+        wait_until_mut(
+            &mut || {
+                posted = hook.accept().ok().map(|(socket, _)| socket);
+                posted.is_some()
+            },
+            "the webhook was not posted",
+        );
+        let mut socket = posted.unwrap();
+        socket.set_nonblocking(false).unwrap();
+        let mut head = [0u8; 16];
+        socket.read_exact(&mut head).unwrap();
+        assert_eq!(&head, b"POST /hook HTTP/");
+        assert_eq!(lookups.load(Ordering::SeqCst), 2);
+        server.stop();
+    }
+
+    fn wait_until_mut(condition: &mut dyn FnMut() -> bool, what: &str) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !condition() {
+            assert!(Instant::now() < deadline, "{what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// `start` looks the server up before it takes its lock, so a `stop` can come in between.
+    #[test]
+    fn a_start_that_a_stop_overtook_is_refused() {
+        let server = running(json!({}));
+        let overtaken = {
+            let opened = open(
+                &json!({"handlers": ["run", "stream"], "options": {"port": 0}}),
+                Callbacks::new(
+                    Arc::new(Host::default()) as Arc<dyn HostCall + Send>,
+                    true,
+                    Box::new(|| {}),
+                ),
+            )
+            .unwrap();
+            let handle = opened["handle"].as_str().unwrap().to_owned();
+            let found = lookup(&handle).unwrap();
+            stop(&json!({"handle": handle})).unwrap();
+            found
+        };
+        let error = start_server(&overtaken).unwrap_err();
+        assert!(
+            error.contains("the agent HTTP server was stopped"),
+            "{error}"
+        );
+        assert!(overtaken.state.lock().address.is_none());
+        server.stop();
+    }
+
     #[test]
     fn a_connection_that_gets_no_thread_is_answered_503_and_accepting_goes_on() {
         let server = running(json!({}));
@@ -1614,6 +1881,25 @@ mod tests {
         drop(held);
         drop(open);
         server.stop();
+    }
+
+    #[test]
+    fn a_webhook_url_is_checked_as_the_server_starts() {
+        let start = |options: Value| {
+            let host = Arc::new(Host::default());
+            let callbacks = Callbacks::new(host as Arc<dyn HostCall + Send>, true, Box::new(|| {}));
+            let mut options = options;
+            options["port"] = json!(0);
+            let opened = open(&json!({"handlers": ["run"], "options": options}), callbacks)?;
+            let handle = json!({"handle": opened["handle"]});
+            let started = dispatch("http_server.start", &handle).unwrap();
+            dispatch("http_server.stop", &handle).unwrap()?;
+            started
+        };
+        let url = "http://127.0.0.1:9/hook";
+        let refused = start(json!({"webhook_url": url})).unwrap_err();
+        assert!(refused.contains("target rejected"), "{refused}");
+        start(json!({"webhook_url": url, "allow_private_webhooks": true})).unwrap();
     }
 
     #[test]
@@ -1836,14 +2122,153 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         socket.write_all(b"G").unwrap();
-        socket.shutdown(std::net::Shutdown::Write).unwrap();
+        drop(socket);
         let deadline = Instant::now() + Duration::from_secs(5);
         while !server.host.cancelled.load(Ordering::SeqCst) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(server.host.cancelled.load(Ordering::SeqCst));
-        drop(socket);
         server.stop();
+    }
+
+    /// A request whose client has shut down its sending side is answered as any other: it is
+    /// asked whether it is still there, which HTTP/1.1 clients pass over.
+    #[test]
+    fn a_half_closed_client_gets_the_answer_of_its_run() {
+        for http11 in [true, false] {
+            let server = running(json!({}));
+            server.host.hold_run.store(true, Ordering::SeqCst);
+            let mut socket = server.connect();
+            let mut request = local(&post("/run", r#"{"prompt":"hold"}"#));
+            if !http11 {
+                request = request.replacen("HTTP/1.1", "HTTP/1.0", 1);
+            }
+            socket.write_all(request.as_bytes()).unwrap();
+            socket.shutdown(Shutdown::Write).unwrap();
+            // several probes: the first after 100 ms, the third after 700 ms
+            std::thread::sleep(Duration::from_millis(900));
+            assert!(!server.host.cancelled.load(Ordering::SeqCst), "{http11}");
+            server.host.hold_run.store(false, Ordering::SeqCst);
+            let mut answer = String::new();
+            socket.read_to_string(&mut answer).unwrap();
+            let mut rest = answer.as_str();
+            let mut probes = 0;
+            while let Some(after) = rest.strip_prefix("HTTP/1.1 100 Continue\r\n\r\n") {
+                (rest, probes) = (after, probes + 1);
+            }
+            assert_eq!(probes >= 2, http11, "{answer}");
+            assert!(rest.starts_with("HTTP/1.1 200 OK\r\n"), "{answer}");
+            assert!(rest.ends_with("\r\n\r\n{\"echo\":\"hold\"}"), "{answer}");
+            server.stop();
+        }
+    }
+
+    /// A client that half-closed and leaves later, while nothing but probes is written, ends its
+    /// run: with a probe's reset.
+    #[test]
+    fn a_half_closed_client_that_leaves_cancels_its_silent_run() {
+        for version in ["HTTP/1.1", "HTTP/1.0"] {
+            let server = running(json!({"keepalive_seconds": 0.2}));
+            let mut socket = server.connect();
+            let request = local(&post("/run", r#"{"prompt":"block"}"#));
+            socket
+                .write_all(request.replacen("HTTP/1.1", version, 1).as_bytes())
+                .unwrap();
+            socket.shutdown(Shutdown::Write).unwrap();
+            std::thread::sleep(Duration::from_millis(500));
+            assert!(!server.host.cancelled.load(Ordering::SeqCst), "{version}");
+            drop(socket);
+            wait_until(
+                &|| server.host.cancelled.load(Ordering::SeqCst),
+                "the run of a client that left was not cancelled",
+            );
+            server.stop();
+        }
+    }
+
+    /// The same of an event stream and an NDJSON stream whose producer says nothing: a client
+    /// that half-closed keeps the stream (its probes mean nothing in it), one that closed the
+    /// connection ends it.
+    #[test]
+    fn a_silent_stream_outlives_a_half_close_and_ends_when_its_client_leaves() {
+        for (ndjson, version) in [(false, "HTTP/1.1"), (true, "HTTP/1.1"), (true, "HTTP/1.0")] {
+            let target = if ndjson {
+                "/stream?prompt=p&format=ndjson"
+            } else {
+                "/stream?prompt=p"
+            };
+            let request = local(&format!("GET {target} {version}\r\n\r\n"));
+            // half-close, then the producer goes on: the whole stream arrives
+            let server = running(json!({}));
+            server.host.hold_pull.store(true, Ordering::SeqCst);
+            let mut socket = server.connect();
+            socket
+                .write_all(
+                    request
+                        .replace("\r\n\r\n", "\r\nConnection: close\r\n\r\n")
+                        .as_bytes(),
+                )
+                .unwrap();
+            socket.shutdown(Shutdown::Write).unwrap();
+            std::thread::sleep(Duration::from_millis(500));
+            assert_eq!(stream_calls(&server, "stream_close"), 0, "{target}");
+            server.host.hold_pull.store(false, Ordering::SeqCst);
+            let mut answer = String::new();
+            socket.read_to_string(&mut answer).unwrap();
+            let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+            assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{answer}");
+            let body = match head.contains("Transfer-Encoding: chunked") {
+                true => dechunk(body),
+                false => body.to_owned(),
+            };
+            if ndjson {
+                assert!(body.starts_with(' '), "no probe: {body:?}");
+                let records: Vec<Value> = body
+                    .lines()
+                    .map(|line| serde_json::from_str(line).unwrap())
+                    .collect();
+                assert_eq!(records[0], json!({"n": 1}), "{body:?}");
+                assert_eq!(records.len(), 2, "{body:?}");
+            } else {
+                assert!(body.starts_with(": keepalive\n\n"), "no probe: {body:?}");
+                assert!(body.contains("data: {\"n\":1}\n\nevent: error"), "{body:?}");
+            }
+            server.stop();
+
+            // a full close while the producer says nothing
+            let server = running(json!({}));
+            server.host.hold_pull.store(true, Ordering::SeqCst);
+            let mut socket = server.connect();
+            socket.write_all(request.as_bytes()).unwrap();
+            wait_until(
+                &|| stream_calls(&server, "stream_next") == 1,
+                "the producer was never pulled from",
+            );
+            drop(socket);
+            wait_until(
+                &|| server.host.cancelled.load(Ordering::SeqCst),
+                "the stream of a client that left went on",
+            );
+            server.host.hold_pull.store(false, Ordering::SeqCst);
+            wait_until(
+                &|| stream_calls(&server, "stream_close") == 1,
+                "stream_close never reached the host",
+            );
+            server.stop();
+        }
+    }
+
+    fn dechunk(mut body: &str) -> String {
+        let mut text = String::new();
+        while let Some((size, rest)) = body.split_once("\r\n") {
+            let size = usize::from_str_radix(size, 16).unwrap();
+            if size == 0 {
+                break;
+            }
+            text.push_str(&rest[..size]);
+            body = &rest[size + 2..];
+        }
+        text
     }
 
     /// A request pipelined while the previous one is answered is served next, from its first byte
@@ -2076,6 +2501,15 @@ mod tests {
 
     #[test]
     fn open_validates_its_options_and_retains_nothing_on_an_error() {
+        let twice = Callbacks::new(
+            Arc::new(Host::default()) as Arc<dyn HostCall + Send>,
+            true,
+            Box::new(|| {}),
+        );
+        assert_eq!(
+            open(&json!({"handlers": ["run", "run"]}), twice).unwrap_err(),
+            "Duplicate tool name: run"
+        );
         for options in [
             json!({"handlers": ["stream"]}),
             json!({"handlers": ["run", "nope"]}),
@@ -2542,7 +2976,7 @@ mod tests {
             (401, "/ HTTP/1.1\r\n\r\n".to_string()),
             (404, format!("/ HTTP/1.1\r\n{own}\r\n")),
             // a stream too: the agent does not run for a HEAD
-            (404, format!("/stream?prompt=p HTTP/1.1\r\n{own}\r\n")),
+            (405, format!("/stream?prompt=p HTTP/1.1\r\n{own}\r\n")),
             (
                 403,
                 format!("/ HTTP/1.1\r\n{own}Origin: http://evil.example\r\n\r\n"),

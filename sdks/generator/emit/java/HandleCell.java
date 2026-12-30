@@ -1,101 +1,110 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.github.ishharness.internal.Kernel;
+import io.github.ishharness.internal.Wire;
 import java.lang.ref.Cleaner;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
-/** The handle of a class: Rust made it when the class was constructed (the class's members are the creator's request); closed by `close` or, as the finalizer, told to Rust as no longer referred to (`handle.release`) when the class is garbage collected. */
+/** The core's ownership state for a host handle. */
 final class HandleCell implements AutoCloseable {
   private static final Cleaner CLEANER = Cleaner.create();
-
+  private final long key;
   private final String label;
   private final String subject;
-  private final AtomicReference<String> id = new AtomicReference<>();
-  private final AtomicBoolean closed = new AtomicBoolean();
-  private final boolean borrowed;
+  private final Cleaner.Cleanable cleanup;
 
-  private HandleCell(String handle, String label, String subject, boolean borrowed) {
+  private HandleCell(String handle, String label, String subject, boolean borrowed, JsonNode answer) {
+    ObjectNode request = Wire.object();
+    request.put("action", "new");
+    request.put("handle", handle);
+    request.put("owned", !borrowed);
+    request.set("response", answer);
+    key = call(request).path("id").longValue();
     this.label = label;
     this.subject = subject;
-    this.borrowed = borrowed;
-    this.id.set(handle);
-    if (!borrowed) {
-      CLEANER.register(this, new Release(id, closed));
+    cleanup = CLEANER.register(this, new Release(key));
+  }
+
+  private static JsonNode call(ObjectNode request) {
+    return Wire.readEnvelope(Kernel.load().unionVariant("HostHandle", Wire.text(request)));
+  }
+
+  /** A command about this cell's handle: the cleaner cannot release the handle before Rust answered. */
+  private JsonNode send(ObjectNode request) {
+    try {
+      return call(request);
+    } finally {
+      java.lang.ref.Reference.reachabilityFence(this);
     }
   }
 
-  /** A cell over a handle Rust already made (the creator's answer, or the answer of the call that returns it); `close` releases it. */
-  static HandleCell of(String handle, String label) {
-    return of(handle, label, "handle");
+  private static ObjectNode action(long key, String action) {
+    ObjectNode request = Wire.object();
+    request.put("id", key);
+    request.put("action", action);
+    return request;
   }
 
-  /** A cell over a handle another object owns: closing it or dropping it never releases the handle. */
-  static HandleCell borrowed(String handle, String label) {
-    return new HandleCell(handle, label, "handle", true);
+  static HandleCell of(String handle, String label) { return of(handle, label, "handle"); }
+  static HandleCell borrowed(String handle, String label) { return new HandleCell(handle, label, "handle", true, null); }
+  /** The cell of a handle with the answer that made it: Rust keeps it, and `member` reads from it. */
+  static HandleCell answered(String handle, String label, JsonNode answer) { return new HandleCell(handle, label, "handle", false, answer); }
+  static HandleCell of(String handle, String label, String subject) { return new HandleCell(handle, label, subject, false, null); }
+
+  /** A member of the answer that made the handle (null when it holds none); a closed handle refuses it. */
+  JsonNode member(String field) {
+    id();
+    JsonNode value = send(action(key, "member").put("field", field));
+    return value.isNull() ? null : value;
   }
 
-  /** A cell over a handle Rust already made, whose closed state Rust words by `subject` (a stream is `stream_closed`, not `handle_closed`). */
-  static HandleCell of(String handle, String label, String subject) {
-    return new HandleCell(handle, label, subject, false);
+  /** The cell Rust holds the handle in (a loop's pull names it). */
+  long key() { return key; }
+
+  private JsonNode handle() { return send(action(key, "read")).path("handle"); }
+
+  /** Stops a subscription to the stream at once; whether the caller closes the stream (the first cancellation of one that had not ended). */
+  boolean cancel() {
+    ObjectNode command = Wire.object().put("action", "cancel");
+    command.set("stream", handle());
+    try {
+      return Wire.readEnvelope(Kernel.load().unionVariant("HostStream", Wire.text(command))).path("close").booleanValue();
+    } finally {
+      java.lang.ref.Reference.reachabilityFence(this);
+    }
   }
 
-  /** Whether the handle was closed. */
-  boolean isClosed() {
-    return closed.get();
+  /** A subscriber of the stream this holds (of no stream once it is closed): Rust counts its demand under the id answered. */
+  long subscription() {
+    ObjectNode command = Wire.object().put("action", "subscribe");
+    command.set("stream", handle());
+    try {
+      return Wire.readEnvelope(Kernel.load().unionVariant("HostStream", Wire.text(command))).path("subscription").longValue();
+    } finally {
+      java.lang.ref.Reference.reachabilityFence(this);
+    }
   }
 
-  /** The handle id; a closed handle fails with Rust's `handle_closed` error. */
   String id() {
-    if (closed.get()) {
-      throw Ish.require(subject, "closed", label);
-    }
-    return id.get();
+    return send(action(key, "read").put("subject", subject).put("name", label)).path("handle").textValue();
   }
 
-  private volatile JsonNode answer;
-
-  /** What Rust answered to the close; null before it. */
   JsonNode closeAnswer() {
-    return answer;
+    JsonNode answer = send(action(key, "answer"));
+    return answer.isNull() ? null : answer;
   }
 
-  /** Releases the handle if Rust made it. Idempotent. */
   @Override
   public void close() {
-    String made = id.get();
-    if (!borrowed && !closed.getAndSet(true) && made != null) {
-      answer = Ish.closeHandle(made);
-    }
+    Wire.readEnvelope(send(action(key, "close_native")).textValue());
   }
 
-  /** Tells Rust the SDK no longer refers to the handle, as the finalizer does. The cell is closed from then on. */
-  void release() {
-    if (!borrowed) {
-      new Release(id, closed).run();
-    }
-  }
+  void release() { cleanup.clean(); }
 
-  /** The finalizer: tells Rust the SDK no longer refers to the handle, once, best effort, never raising. */
-  private static final class Release implements Runnable {
-    private final AtomicReference<String> id;
-    private final AtomicBoolean closed;
-
-    Release(AtomicReference<String> id, AtomicBoolean closed) {
-      this.id = id;
-      this.closed = closed;
-    }
-
-    @Override
-    public void run() {
-      if (closed.getAndSet(true)) {
-        return;
-      }
-      try {
-        Ish.releaseHandle(id.get());
-      } catch (RuntimeException ignored) {
-        // a finalizer never raises
-      }
+  private record Release(long key) implements Runnable {
+    @Override public void run() {
+      io.github.ishharness.internal.Errors.unheard(() -> call(action(key, "dispose_native")));
     }
   }
 }

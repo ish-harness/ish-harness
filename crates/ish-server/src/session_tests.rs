@@ -21,7 +21,7 @@ struct Env {
 
 impl Env {
     fn start(root: &Path, database: &str, settings: ControlPlaneSettings) -> Self {
-        Self::start_with(root, database, settings.resolve())
+        Self::start_with(root, database, hermetic(settings))
     }
 
     fn start_with(root: &Path, database: &str, settings: ResolvedSettings) -> Self {
@@ -698,6 +698,68 @@ async fn every_route_under_an_unknown_session_is_404_session_not_found() {
         ("DELETE", "/api/sessions/nope", None),
         ("GET", "/api/sessions/nope", None),
         ("POST", "/api/sessions/nope/fork", None),
+        ("POST", "/api/sessions/nope/compact", None),
+        ("GET", "/api/sessions/nope/jobs/j1/output", None),
+        (
+            "POST",
+            "/api/sessions/nope/queue",
+            Some(json!({"parts": [{"type": "text", "text": "x"}]})),
+        ),
+        ("GET", "/api/sessions/nope/queue", None),
+        ("POST", "/api/sessions/nope/queue/resume", None),
+        (
+            "PATCH",
+            "/api/sessions/nope/queue/m1",
+            Some(json!({"parts": [{"type": "text", "text": "x"}]})),
+        ),
+        ("DELETE", "/api/sessions/nope/queue/m1", None),
+        (
+            "POST",
+            "/api/sessions/nope/questions/r1",
+            Some(json!({"text": "a"})),
+        ),
+        (
+            "POST",
+            "/api/sessions/nope/plans/r1",
+            Some(json!({"decision": "approved"})),
+        ),
+        ("GET", "/api/sessions/nope/rules", None),
+        ("DELETE", "/api/sessions/nope/rules/r1", None),
+        ("GET", "/api/sessions/nope/trust", None),
+        (
+            "PUT",
+            "/api/sessions/nope/trust",
+            Some(json!({"path": "/", "decision": "trusted", "content_hash": "h"})),
+        ),
+        (
+            "POST",
+            "/api/sessions/nope/folders",
+            Some(json!({"path": "/"})),
+        ),
+        (
+            "POST",
+            "/api/sessions/nope/folders/remove",
+            Some(json!({"path": "/"})),
+        ),
+        ("GET", "/api/sessions/nope/checkpoints", None),
+        ("POST", "/api/sessions/nope/checkpoints/clear_files", None),
+        (
+            "POST",
+            "/api/sessions/nope/checkpoints/c1/preview",
+            Some(json!({"restore": "files"})),
+        ),
+        (
+            "POST",
+            "/api/sessions/nope/checkpoints/c1/restore",
+            Some(json!({"restore": "files"})),
+        ),
+        ("GET", "/api/sessions/nope/changes", None),
+        (
+            "PUT",
+            "/api/sessions/nope/title",
+            Some(json!({"title": "a"})),
+        ),
+        ("GET", "/api/sessions/nope/history", None),
     ];
     for (method, path, body) in routes {
         let (status, reply) = env.json(method, path, body).await;
@@ -767,6 +829,33 @@ async fn sessions_are_listed_shown_and_forked_with_exact_matching() {
     env.stop();
 }
 
+/// The bytes of a file of a server that is running. Windows refuses to read the bytes a lock holds, and SQLite holds
+/// locks on eight bytes of the `-shm` file of an open database, which hold nothing: those come out as zeros. Any other
+/// file, and any other error, is a failure.
+fn bytes_of(file: &std::path::Path) -> Vec<u8> {
+    use std::io::{Read, Seek, SeekFrom};
+    // ERROR_LOCK_VIOLATION
+    let locked = |error: &std::io::Error| cfg!(windows) && error.raw_os_error() == Some(33);
+    let shared = file.to_string_lossy().ends_with("-shm");
+    match std::fs::read(file) {
+        Ok(bytes) => bytes,
+        Err(error) if shared && locked(&error) => {
+            let mut open = std::fs::File::open(file).unwrap();
+            let mut bytes = vec![0; open.metadata().unwrap().len() as usize];
+            for (at, block) in bytes.chunks_mut(8).enumerate() {
+                open.seek(SeekFrom::Start(8 * at as u64)).unwrap();
+                match open.read_exact(block) {
+                    Ok(()) => {}
+                    Err(error) if locked(&error) => block.fill(0),
+                    Err(error) => panic!("{}: {error}", file.display()),
+                }
+            }
+            bytes
+        }
+        Err(error) => panic!("{}: {error}", file.display()),
+    }
+}
+
 #[tokio::test]
 async fn the_agent_option_is_accepted_here_and_a_key_member_is_rejected_and_never_stored() {
     let env = Env::new();
@@ -825,7 +914,7 @@ async fn the_agent_option_is_accepted_here_and_a_key_member_is_rejected_and_neve
         .await;
     assert_eq!(
         (status, body["code"].as_str()),
-        (400, Some("invalid_request"))
+        (400, Some("invalid_argument"))
     );
     let (_, listed) = env.json("GET", "/api/sessions", None).await;
     assert_eq!(
@@ -833,9 +922,6 @@ async fn the_agent_option_is_accepted_here_and_a_key_member_is_rejected_and_neve
         1,
         "nothing else was created"
     );
-    let store = std::fs::read(env.root.join(SESSION_STORE_FILE)).unwrap();
-    assert!(!store.windows(secret.len()).any(|w| w == secret.as_bytes()));
-
     // the factory refuses it too when a turn is built
     let factory = ServerSessionFactory::new(
         env.root.clone(),
@@ -853,10 +939,38 @@ async fn the_agent_option_is_accepted_here_and_a_key_member_is_rejected_and_neve
         .expect("a key member is an error");
     assert_eq!(error.code, UiErrorCode::InvalidRequest);
     assert!(!error.message.contains(secret));
+    // Every file of the server: the session store, what SQLite has not written into it yet (its -wal
+    // file), and the control database (whose -wal file is there only while a connection is open).
+    let files = files_under(&env.root);
+    let log = format!("{SESSION_STORE_FILE}-wal");
+    for file in [SESSION_STORE_FILE, &log, "control.sqlite3"] {
+        assert!(files.contains(&env.root.join(file)), "{file}: {files:?}");
+    }
+    for file in files {
+        let bytes = bytes_of(&file);
+        assert!(
+            !bytes.windows(secret.len()).any(|w| w == secret.as_bytes()),
+            "{}",
+            file.display()
+        );
+    }
     // The second API and the factory hold the session store (and the database): let go of them
     // first, so the folder can be removed.
     drop((plain, factory));
     env.stop();
+}
+
+fn files_under(folder: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            files.extend(files_under(&path));
+        } else {
+            files.push(path);
+        }
+    }
+    files
 }
 
 #[tokio::test]
@@ -932,7 +1046,7 @@ async fn a_provider_turn_uses_the_server_key_and_the_model_option_and_sends_no_t
         .provider_api_keys
         .insert("openai".into(), "server-side-test-key".into());
     // the stub is a model endpoint the operator allowed for the server's key
-    let mut settings = settings.resolve();
+    let mut settings = hermetic(settings);
     settings.allowed_base_urls = vec![format!("http://{address}/v1")];
     let env = Env::start_with(&root, "control.sqlite3", settings);
     let id = env
@@ -1093,6 +1207,8 @@ fn touch(marker: &Path) -> (String, Vec<String>) {
 #[tokio::test]
 async fn the_servers_provider_keys_are_hidden_in_a_session() {
     let root = policy_root("keys");
+    // The control database is opened in it, or the run logs nothing.
+    std::fs::create_dir_all(&*root).unwrap();
     let key = "server-provider-key-01";
     let mut settings = ControlPlaneSettings::default();
     settings
@@ -1121,6 +1237,39 @@ async fn the_servers_provider_keys_are_hidden_in_a_session() {
     let events = serde_json::to_string(&host.stored_events(session.id(), 0).unwrap()).unwrap();
     assert!(events.contains("the key is [redacted]"), "{events}");
     assert!(!events.contains(key), "{events}");
+    let state = host.store().load_state(session.id()).unwrap().unwrap();
+    let history = serde_json::to_string(&state.history).unwrap();
+    assert!(history.contains("the key is [redacted]"), "{history}");
+    assert!(!history.contains(key), "{history}");
+    // What the run itself logged: its spans and messages in the control database.
+    let database = rusqlite::Connection::open(root.join("engine.sqlite3")).unwrap();
+    for table in ["traces", "spans", "session_messages"] {
+        let rows = table_text(&database, table);
+        assert!(!rows.contains(key), "{table}: {rows}");
+    }
+    let spans = table_text(&database, "spans");
+    assert!(spans.contains("the key is [redacted]"), "{spans}");
+}
+
+/// Every text and blob value of `table`, one row a line.
+fn table_text(database: &rusqlite::Connection, table: &str) -> String {
+    let mut statement = database.prepare(&format!("SELECT * FROM {table}")).unwrap();
+    let columns = statement.column_count();
+    let mut rows = statement.query([]).unwrap();
+    let mut text = String::new();
+    while let Some(row) = rows.next().unwrap() {
+        for column in 0..columns {
+            match row.get_ref(column).unwrap() {
+                rusqlite::types::ValueRef::Text(bytes) | rusqlite::types::ValueRef::Blob(bytes) => {
+                    text.push_str(&String::from_utf8_lossy(bytes));
+                }
+                _ => {}
+            }
+            text.push('|');
+        }
+        text.push('\n');
+    }
+    text
 }
 
 /// Settings with no environment fallbacks, so the policies are at their defaults.
@@ -2077,16 +2226,23 @@ async fn the_sessions_of_a_0_2_0_control_database_are_listed_and_a_copy_is_kept(
     let root = std::env::temp_dir().join(format!("ish-session-import-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&root).unwrap();
     let database = root.join("control.sqlite3");
-    rusqlite::Connection::open(&database)
-        .unwrap()
+    // As 0.2.0 left it: its whole schema, and messages as its chat route stored them.
+    let source = rusqlite::Connection::open(&database).unwrap();
+    source
+        .execute_batch(include_str!("testdata/control_0_2_0.sql"))
+        .unwrap();
+    source
         .execute_batch(
-            "CREATE TABLE session_messages(session_id TEXT, role TEXT, content TEXT,
-                 tool_calls_json TEXT, tool_call_id TEXT, name TEXT, created_at REAL);
-             INSERT INTO session_messages VALUES ('old', 'user', 'remember the owls', NULL, NULL, NULL, 1.0);
-             INSERT INTO session_messages VALUES ('old', 'assistant', 'I will.', NULL, NULL, NULL, 2.0);
-             INSERT INTO session_messages VALUES (NULL, 'user', 'whose?', NULL, NULL, NULL, 3.0);",
+            r#"INSERT INTO session_messages VALUES ('old', 'user', 'remember the owls', NULL, NULL, NULL, 1.0);
+             INSERT INTO session_messages VALUES ('old', 'assistant', NULL, '[{"id":"c1","name":"read","arguments":{"path":"owls.md"}}]', NULL, NULL, 2.0);
+             INSERT INTO session_messages VALUES ('old', 'tool', 'three owls', NULL, 'c1', 'read', 3.0);
+             INSERT INTO session_messages VALUES ('old', 'assistant', 'I will.', NULL, NULL, NULL, 4.0);
+             INSERT INTO session_messages VALUES ('other', 'user', 'and the "larks" – 2', NULL, NULL, NULL, 5.0);
+             INSERT INTO session_messages VALUES (NULL, 'user', 'whose?', NULL, NULL, NULL, 6.0);"#,
         )
         .unwrap();
+    let written = table_text(&source, "session_messages");
+    drop(source);
 
     let env = Env::start(&root, "control.sqlite3", ControlPlaneSettings::default());
     assert!(
@@ -2100,20 +2256,268 @@ async fn the_sessions_of_a_0_2_0_control_database_are_listed_and_a_copy_is_kept(
     let (status, list) = env.json("GET", "/api/sessions", None).await;
     assert_eq!(status, 200, "{list}");
     assert!(list.to_string().contains("\"old\""), "{list}");
+    let history = |id: &str| {
+        let store = env.state.sessions.host().store().clone();
+        serde_json::to_value(store.load_state(id).unwrap().unwrap().history).unwrap()
+    };
+    let text = |text: &str| json!([{"type": "text", "text": text}]);
+    let owls = json!([
+        {"role": "user", "content": text("remember the owls")},
+        {"role": "assistant", "content": [],
+         "tool_calls": [{"id": "c1", "name": "read", "arguments": {"path": "owls.md"}}]},
+        {"role": "tool", "content": text("three owls"), "tool_call_id": "c1", "name": "read"},
+        {"role": "assistant", "content": text("I will.")},
+    ]);
+    assert_eq!(history("old"), owls);
+    assert_eq!(
+        history("other"),
+        json!([{"role": "user", "content": text("and the \"larks\" – 2")}])
+    );
     let (status, forked) = env
         .json("POST", "/api/sessions/old/fork", Some(json!({})))
         .await;
     assert_eq!(status, 200, "{forked}");
+    assert_eq!(history(forked["session_id"].as_str().unwrap()), owls);
 
-    // the copy holds the database as 0.2.0 wrote it
+    // the copy holds the messages as 0.2.0 wrote them
     let copy = rusqlite::Connection::open(root.join("control.sqlite3.before-0.2.1")).unwrap();
-    let content: String = copy
-        .query_row(
-            "SELECT content FROM session_messages WHERE role = 'assistant'",
-            [],
-            |row| row.get(0),
+    assert_eq!(table_text(&copy, "session_messages"), written);
+    env.stop();
+}
+
+/// A score keeps the `source` given with it, also in a control database made by 0.2.0, whose scores had
+/// no such column.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_score_keeps_its_source_in_a_0_2_0_control_database() {
+    let root = std::env::temp_dir().join(format!("ish-score-source-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let source = rusqlite::Connection::open(root.join("control.sqlite3")).unwrap();
+    source
+        .execute_batch(include_str!("testdata/control_0_2_0.sql"))
+        .unwrap();
+    source
+        .execute_batch(
+            "INSERT INTO traces(trace_id, agent_name, start_time, status) VALUES ('t', 'a', 1.0, 'OK');
+             INSERT INTO studio_scores(score_id, trace_id, name, value, created_at) VALUES ('old', 't', 'q', 1.0, 1.0);",
         )
         .unwrap();
-    assert_eq!(content, "I will.");
+    drop(source);
+
+    let env = Env::start(&root, "control.sqlite3", ControlPlaneSettings::default());
+    let (status, made) = env
+        .json(
+            "POST",
+            "/api/traces/t/scores",
+            Some(json!({"name": "q", "value": 0, "source": "studio"})),
+        )
+        .await;
+    assert_eq!(status, 201, "{made}");
+    for path in ["/api/traces/t/scores", "/api/traces/t"] {
+        let (status, reply) = env.json("GET", path, None).await;
+        assert_eq!(status, 200, "{path}: {reply}");
+        let scores = reply.get("scores").unwrap_or(&reply["trace"]["scores"]);
+        let sources: Vec<(&str, &Value)> = scores
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|score| (score["score_id"].as_str().unwrap(), &score["source"]))
+            .collect();
+        assert_eq!(
+            sources,
+            [
+                (made["score_id"].as_str().unwrap(), &json!("studio")),
+                ("old", &Value::Null)
+            ],
+            "{path}"
+        );
+    }
     env.stop();
+}
+
+/// The skills of a folder added to a session are offered as commands and can be read in a turn,
+/// as those of its own folder are.
+#[tokio::test]
+async fn the_skills_of_an_added_folder_are_the_sessions() {
+    let root = policy_root("added-skills");
+    for (folder, skill) in [("main", "own-skill"), ("added", "extra-skill")] {
+        let at = root.join(folder).join(".agents/skills").join(skill);
+        std::fs::create_dir_all(&at).unwrap();
+        let text =
+            format!("---\nname: {skill}\ndescription: Of {folder}\n---\nThe body of {skill}.\n");
+        std::fs::write(at.join("SKILL.md"), text).unwrap();
+    }
+    let env = Env::start_with(
+        &root,
+        "control.sqlite3",
+        hermetic(ControlPlaneSettings::default()),
+    );
+    let call = json!([{"id": "s", "name": "read_skill", "arguments": {"name": "extra-skill"}}]);
+    let turns = json!([{ "tool_calls": call }, {"content": "done"}]);
+    let agent = json!({"provider": "mock", "workspace_tools": true, "mock_responses": turns});
+    let id = env
+        .create(json!({"mode": "auto", "cwd": "main", "agent": agent, "commands": true}))
+        .await;
+    let set = Some(json!({"key": "skills", "value": true}));
+    let (status, body) = env
+        .json("PATCH", &format!("/api/sessions/{id}/config"), set)
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let added = ish_data_plane::paths::canonicalize(root.join("added")).unwrap();
+    let folders = format!("/api/sessions/{id}/folders");
+    let (status, body) = env
+        .json("POST", &folders, Some(json!({"path": added})))
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let offered = || async {
+        let history = format!("/api/sessions/{id}/history?limit=50");
+        let (_, body) = env.json("GET", &history, None).await;
+        let events = body["events"].as_array().unwrap().iter().rev();
+        let last = events
+            .filter(|event| event["kind"] == "available_commands")
+            .map(|event| event["payload"].to_string())
+            .next()
+            .unwrap();
+        (
+            last.contains("\"own-skill\""),
+            last.contains("\"extra-skill\""),
+        )
+    };
+    assert_eq!(offered().await, (true, true));
+    let events = env.prompt(&id, "go").await.until("turn_end").await;
+    let read = events.iter().find(|e| e.event == "tool_end").unwrap();
+    let result = read.data["payload"]["result"].to_string();
+    assert!(result.contains("The body of extra-skill"), "{result}");
+
+    let (status, body) = env
+        .json(
+            "POST",
+            &format!("{folders}/remove"),
+            Some(json!({"path": added})),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(offered().await, (true, false));
+    env.stop();
+}
+
+/// A skill of the workspace that a session does not offer is a warning of its turn, with why.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_turn_says_which_skills_of_the_workspace_it_leaves_out() {
+    let outside = policy_root("skill-outside");
+    std::fs::create_dir_all(&*outside).unwrap();
+    std::fs::write(outside.join("SKILL.md"), "text").unwrap();
+    let root = policy_root("skill-left-out");
+    std::fs::create_dir_all(root.join("skills")).unwrap();
+    std::os::unix::fs::symlink(&*outside, root.join("skills/far")).unwrap();
+    let env = Env::start_with(
+        &root,
+        "control.sqlite3",
+        hermetic(ControlPlaneSettings::default()),
+    );
+    let agent =
+        json!({"provider": "mock", "workspace_tools": true, "mock_responses": [{"content": "hi"}]});
+    let id = env.create(json!({"agent": agent})).await;
+    let (status, body) = env
+        .json(
+            "PATCH",
+            &format!("/api/sessions/{id}/config"),
+            Some(json!({"key": "skills", "value": true})),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let events = env.prompt(&id, "go").await.until("turn_end").await;
+    let warning = &find(&events, "warning").data["payload"];
+    assert_eq!(warning["code"], "skill_not_loaded", "{warning}");
+    let message = warning["message"].as_str().unwrap();
+    assert!(message.contains("skills/far/SKILL.md"), "{message}");
+    assert!(message.contains("leads out of"), "{message}");
+    env.stop();
+}
+
+/// An empty model is the session's default here; blanks are no name of a model and are refused.
+#[tokio::test]
+async fn a_model_of_blanks_is_refused() {
+    let env = Env::new();
+    let id = env.create(json!({"agent": fixture_agent()})).await;
+    let path = format!("/api/sessions/{id}/config");
+    let set = |value: &str| Some(json!({"key": "model", "value": value}));
+    let (status, body) = env.json("PATCH", &path, set("   ")).await;
+    assert_eq!(status, 400, "{body}");
+    let (status, body) = env.json("PATCH", &path, set("")).await;
+    assert_eq!(status, 200, "{body}");
+    env.stop();
+}
+
+#[tokio::test]
+async fn a_new_session_refuses_what_no_agent_declares_at_any_depth_and_a_stored_one_still_loads() {
+    let root = std::env::temp_dir().join(format!("ish-session-agent-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let api = engine_api(&root);
+    let factory = ServerSessionFactory::new(
+        root.clone(),
+        root.join("x.sqlite3"),
+        ResolvedSettings::default(),
+    );
+    let create = |agent: Value| {
+        let body = json!({"options": {"agent": agent}})
+            .to_string()
+            .into_bytes();
+        api.handle(ApiRequest {
+            method: "POST".into(),
+            path: "/api/sessions".into(),
+            query: None,
+            headers: vec![],
+            body,
+            origin: None,
+        })
+    };
+    // (the agent, what names the refused member, and whether an earlier session of it could be stored)
+    for (agent, named, stored) in [
+        (json!({"max_turn": 1}), "unknown option 'max_turn'", false),
+        (
+            json!({"budget": {"tokens": 1}}),
+            "unknown option 'tokens'",
+            false,
+        ),
+        (
+            json!({"mock_responses": [{"contnet": "x"}]}),
+            "unknown option 'contnet'",
+            true,
+        ),
+        (
+            json!({"mock_responses": [{"tool_calls": [{"nam": "x"}]}]}),
+            "unknown option 'nam'",
+            true,
+        ),
+        (
+            json!({"mock_responses": [{"tool_calls": [{"name": 5}]}]}),
+            "agent.mock_responses[0].tool_calls[0].name must be a string",
+            true,
+        ),
+        (
+            json!({"mock_tools": [{"name": "bash", "delay": 1}]}),
+            "unknown option 'delay'",
+            true,
+        ),
+    ] {
+        let ApiReply::Json { status, body } = create(agent.clone()).await else {
+            panic!("a refusal answers JSON");
+        };
+        assert_eq!(status, 400, "{agent}: {body}");
+        let message = body["error"].as_str().unwrap();
+        assert!(message.contains(named), "{agent}: {message}");
+        // what a load asks of the agent a session was stored with
+        assert_eq!(
+            factory.admit(Some(&agent), None, &[]).is_ok(),
+            stored,
+            "{agent}"
+        );
+    }
+    let ApiReply::Json { status, body } = create(fixture_agent()).await else {
+        panic!("create answers JSON");
+    };
+    assert!(status < 300, "{body}");
+    drop((api, factory));
+    remove_test_root(&root);
 }

@@ -64,9 +64,7 @@ pub fn holds_a_credential(name: &str) -> bool {
 /// Whether a part of a URL or an argument, with no name beside it, is a key by its look: a known form, a
 /// UUID, or a long run of letters that has digits or both cases.
 pub fn looks_like_a_credential(part: &str) -> bool {
-    let known = crate::masking::secret_patterns()
-        .iter()
-        .any(|(form, _)| form.is_match(part));
+    let known = crate::masking::secret_forms(part).next().is_some();
     known
         || uuid::Uuid::try_parse(part).is_ok()
         || part.split(['-', '_', '.', '~']).any(|run| {

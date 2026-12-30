@@ -455,6 +455,17 @@ impl Checks {
     }
 }
 
+/// A prompt part of each kind, with every member its kind has. The schema's `type` is an open string (a later version
+/// may add kinds), so a sample made from it names no kind Rust has.
+fn prompt_parts() -> Value {
+    json!([
+        {"type": "text", "text": "t"},
+        {"type": "image", "data": "eA==", "media_type": "image/png", "uri": "file:///i.png"},
+        {"type": "resource_link", "uri": "file:///l", "name": "l", "mime_type": "text/plain", "description": "d"},
+        {"type": "resource", "uri": "file:///r", "text": "t", "blob": "eA==", "mime_type": "text/plain"},
+    ])
+}
+
 fn run_checks() -> Checks {
     let mut checks = Checks::new();
     let c = &mut checks;
@@ -1014,9 +1025,14 @@ fn session_checks(c: &mut Checks) {
         "ish-data-plane::CheckpointPreview",
         &["session.preview_checkpoint response"],
     );
-    c.data::<events::CheckpointRestored>(
+    c.data_with::<events::CheckpointRestored>(
         "ish-data-plane::CheckpointRestored",
         &["session.restore_checkpoint response"],
+        &[],
+        &[(
+            "conversation",
+            json!({"turns": 1, "from_sequence": 1, "hidden": [[1, 1]], "prompt": prompt_parts()}),
+        )],
     );
     c.data::<events::Checkpoints>(
         "ish-data-plane::Checkpoints",
@@ -1151,27 +1167,47 @@ fn session_checks(c: &mut Checks) {
         "ish-data-plane::QueueResumed",
         &["session.resume_queue response"],
     );
-    c.data::<events::QueueView>("ish-data-plane::QueueView", &["session.queue response"]);
+    let waiting = json!({"message_id": "m", "position": 1, "delivery": "queue", "parts": prompt_parts(), "created_at": "c"});
+    // what a session tells as a `PromptPart`, a kind at a time
+    c.written(
+        "ish-data-plane::ContentPart",
+        "session.queue response messages [] parts []",
+        serde_json::from_value::<Vec<events::ContentPart>>(prompt_parts())
+            .unwrap()
+            .iter()
+            .map(|part| serde_json::to_value(part).unwrap())
+            .collect(),
+    );
+    c.data_with::<events::QueueView>(
+        "ish-data-plane::QueueView",
+        &["session.queue response"],
+        &[],
+        &[("messages", json!([waiting]))],
+    );
     c.mapped::<events::QueuedChange>(
         "ish-data-plane::QueuedChange",
         "session.update_queued request",
         &[("", "handle"), ("", "message_id")],
     );
-    c.data::<events::QueuedMessage>(
+    c.data_with::<events::QueuedMessage>(
         "ish-data-plane::QueuedMessage",
         &[
             "session.update_queued response",
             "session.queue response messages []",
         ],
+        &[],
+        &[("parts", prompt_parts())],
     );
     c.mapped::<events::RestoreRequest>(
         "ish-data-plane::RestoreRequest",
         "session.restore_checkpoint request",
         &[("", "checkpoint_id"), ("", "handle")],
     );
-    c.data::<events::RestoredConversation>(
+    c.data_with::<events::RestoredConversation>(
         "ish-data-plane::RestoredConversation",
         &["session.restore_checkpoint response conversation"],
+        &[],
+        &[("prompt", prompt_parts())],
     );
     c.data::<events::RestoredCounts>(
         "ish-data-plane::RestoredCounts",
@@ -1535,6 +1571,15 @@ fn graph_checks(c: &mut Checks) {
 
 /// The serialised types that no schema publishes as such, each with why. Everything else is checked above.
 const NOT_PUBLISHED: &[(&str, &str)] = &[
+    // Read only, never written: whether a record a host reported has what its type requires.
+    (
+        "ish-core::PausedCall",
+        "the members an approval pause's `action` must have; the record itself is handed on",
+    ),
+    (
+        "ish-core::PausedStep",
+        "the members an entry of a pause's `approvals` must have; the entry itself is handed on",
+    ),
     // Files and rows Rust writes for itself.
     ("ish-caps::PersistedCall", "a job file of the supervisor"),
     ("ish-engine::JobRecord", "a row of the session store"),
@@ -1606,10 +1651,6 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
     (
         "ish-data-plane::SecurityPolicyError",
         "a Rust error; its details are checked by code",
-    ),
-    (
-        "ish-engine::TerminationPolicy",
-        "a Rust setting of the loop",
     ),
     (
         "ish-engine::SessionSummary",
@@ -2028,10 +2069,6 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
     ),
     ("ish-data-plane::ReceivedMessage", "how ChatMessage is read"),
     (
-        "ish-data-plane::ContentPart",
-        "a content block of a tool call's event",
-    ),
-    (
         "ish-data-plane::JobInfo",
         "a job of a session's event; session.jobs answers it",
     ),
@@ -2117,6 +2154,7 @@ const DEFINITIONS: &[(&str, Held)] = &[
     ("StateReducer", Held::Checked),
     ("WorkflowGraph", Held::Checked),
     ("ContentPart", Held::Checked),
+    ("PromptPart", Held::Checked),
     ("TextPart", Held::Checked),
     ("ImagePart", Held::Checked),
     ("ReasoningPart", Held::Checked),

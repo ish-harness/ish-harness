@@ -33,6 +33,8 @@
 //! `not_configured` response and never called, except `events`: without it `GET /events` is an
 //! empty event stream (200, the SSE head and no frame). Approval webhooks are delivered by the Rust
 //! `server.notify_webhook` operation, not by a host handler.
+//! Once a run has paused for approval the answer is the 202: a failing `on_approval_required` or
+//! webhook is logged and never turns it into an error.
 
 use super::host_ops::HostCall;
 use crate::http_server::{
@@ -64,9 +66,13 @@ pub(crate) const DEADLINE_EXCEEDED: &str = "context deadline exceeded";
 
 type Notify<'a> = &'a dyn Fn(&str, Value) -> Result<Value, String>;
 
-/// Runs a catalog operation through the same entry point every host uses.
+/// Runs a catalog operation through the same entry point every host uses. The approval webhook
+/// of a request is not waited for: its name is looked up after the request was answered.
 pub(super) fn notify(op: &str, payload: Value) -> Result<Value, String> {
-    invoke_operation(op, payload)
+    match op {
+        "server.notify_webhook" => super::webhook::notify_in_background(&payload),
+        _ => invoke_operation(op, payload),
+    }
 }
 
 fn invoke_operation(op: &str, payload: Value) -> Result<Value, String> {
@@ -123,11 +129,11 @@ pub(super) fn admit_request(args: &Value) -> Result<Value, String> {
     let method = args
         .get("method")
         .and_then(Value::as_str)
-        .ok_or("server.admit_request requires method")?;
+        .ok_or_else(|| crate::ffi::invalid_argument("server.admit_request requires method"))?;
     let target = args
         .get("target")
         .and_then(Value::as_str)
-        .ok_or("server.admit_request requires target")?;
+        .ok_or_else(|| crate::ffi::invalid_argument("server.admit_request requires target"))?;
     let options = Options::parse(args)?;
     let resolved = options.bind.to_json();
     let max_body_bytes = options.bind.max_body_bytes;
@@ -150,6 +156,11 @@ pub(super) fn admit_request(args: &Value) -> Result<Value, String> {
                     Some(outcome_response("not_found", json!({"path": path}))?),
                     None,
                 )
+            }
+            Ok(route)
+                if route.get("action").and_then(Value::as_str) == Some("method_not_allowed") =>
+            {
+                (Some(outcome_response("method_not_allowed", route)?), None)
             }
             _ => (None, Some(framing)),
         },
@@ -223,7 +234,9 @@ impl BindSettings {
             match source.get(field) {
                 None | Some(Value::Null) => Ok(None),
                 Some(Value::String(value)) => Ok(Some(value.clone())),
-                Some(_) => Err(format!("{prefix}{field} must be a string")),
+                Some(_) => Err(crate::ffi::invalid_type(format!(
+                    "{prefix}{field} must be a string"
+                ))),
             }
         };
         let max_body_bytes =
@@ -236,11 +249,11 @@ impl BindSettings {
             };
         let webhook_timeout_seconds = match source.get("webhook_timeout_seconds") {
             None | Some(Value::Null) => None,
-            Some(value) => Some(
-                value
-                    .as_f64()
-                    .ok_or_else(|| format!("{prefix}webhook_timeout_seconds must be a number"))?,
-            ),
+            Some(value) => Some(value.as_f64().ok_or_else(|| {
+                crate::ffi::invalid_argument(format!(
+                    "{prefix}webhook_timeout_seconds must be a number"
+                ))
+            })?),
         };
         let webhook_max_redirects = match source.get("webhook_max_redirects") {
             None | Some(Value::Null) => None,
@@ -253,21 +266,29 @@ impl BindSettings {
             Some(value) => value
                 .as_u64()
                 .filter(|port| *port <= u64::from(u16::MAX))
-                .ok_or_else(|| format!("{prefix}port must be an integer between 0 and 65535"))?,
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument(format!(
+                        "{prefix}port must be an integer between 0 and 65535"
+                    ))
+                })?,
         };
         let request_timeout_seconds = match source.get("request_timeout_seconds") {
             None | Some(Value::Null) => DEFAULT_REQUEST_TIMEOUT_SECONDS,
             Some(value) => value
                 .as_f64()
                 .filter(|seconds| seconds.is_finite())
-                .ok_or_else(|| format!("{prefix}request_timeout_seconds must be a finite number"))?
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument(format!(
+                        "{prefix}request_timeout_seconds must be a finite number"
+                    ))
+                })?
                 .max(0.1),
         };
         if request_timeout_seconds > MAX_TIMEOUT_SECONDS {
-            return Err(format!(
+            return Err(crate::ffi::invalid_argument(format!(
                 "{prefix}request_timeout_seconds must be at most {}",
                 MAX_TIMEOUT_SECONDS
-            ));
+            )));
         }
         // Omitted: the default deadline (the request timeout). Given: a hard bound, 0 for none.
         let (handler_timeout_ms, handler_deadline_ms) = match source.get("handler_timeout_ms") {
@@ -292,9 +313,9 @@ impl BindSettings {
                     seconds
                 }
                 _ => {
-                    return Err(format!(
+                    return Err(crate::ffi::invalid_argument(format!(
                         "{prefix}keepalive_seconds must be a number above 0 and at most 86400 (0 or omitted selects 15)"
-                    ))
+                    )))
                 }
             },
         };
@@ -352,7 +373,7 @@ impl Options {
         let options = match args.get("options") {
             None | Some(Value::Null) => Value::Object(Map::new()),
             Some(value @ Value::Object(_)) => value.clone(),
-            Some(_) => return Err("options must be an object".into()),
+            Some(_) => return Err(crate::ffi::invalid_type("options must be an object")),
         };
         let auth_token = match options.get("auth_token") {
             None | Some(Value::Null) => None,
@@ -362,12 +383,18 @@ impl Options {
                     .map_err(|problem| format!("options.auth_token {problem}"))?;
                 Some(value.clone())
             }
-            Some(_) => return Err("options.auth_token must be a string".into()),
+            Some(_) => {
+                return Err(crate::ffi::invalid_type(
+                    "options.auth_token must be a string",
+                ))
+            }
         };
         let flag = |field: &str| match options.get(field) {
             None | Some(Value::Null) => Ok(false),
             Some(Value::Bool(value)) => Ok(*value),
-            Some(_) => Err(format!("options.{field} must be a boolean")),
+            Some(_) => Err(crate::ffi::invalid_type(format!(
+                "options.{field} must be a boolean"
+            ))),
         };
         let stream_events = flag("stream_events")?;
         let allow_private_webhooks = flag("allow_private_webhooks")?;
@@ -405,13 +432,17 @@ fn push_header_values(
         Value::String(text) => headers.push((name.to_ascii_lowercase(), text.clone())),
         Value::Array(items) => {
             for item in items {
-                let text = item
-                    .as_str()
-                    .ok_or("header values must be strings or arrays of strings")?;
+                let text = item.as_str().ok_or_else(|| {
+                    crate::ffi::invalid_type("header values must be strings or arrays of strings")
+                })?;
                 headers.push((name.to_ascii_lowercase(), text.to_owned()));
             }
         }
-        _ => return Err("header values must be strings or arrays of strings".into()),
+        _ => {
+            return Err(crate::ffi::invalid_type(
+                "header values must be strings or arrays of strings",
+            ))
+        }
     }
     Ok(())
 }
@@ -438,15 +469,18 @@ fn parse_headers(value: Option<&Value>) -> Result<Vec<(String, String)>, String>
                     _ => (None, None),
                 };
                 let (Some(name), Some(value)) = (name, value) else {
-                    return Err(
-                        "header list entries must be {name, value} objects or [name, value] pairs"
-                            .into(),
-                    );
+                    return Err(crate::ffi::invalid_argument(
+                        "header list entries must be {name, value} objects or [name, value] pairs",
+                    ));
                 };
                 push_header_values(&mut headers, name, value)?;
             }
         }
-        Some(_) => return Err("headers must be an object or a list of headers".into()),
+        Some(_) => {
+            return Err(crate::ffi::invalid_type(
+                "headers must be an object or a list of headers",
+            ))
+        }
     }
     Ok(headers)
 }
@@ -456,11 +490,11 @@ impl<'a> Request<'a> {
         let method = args
             .get("method")
             .and_then(Value::as_str)
-            .ok_or("server.handle_request requires method")?;
+            .ok_or_else(|| crate::ffi::invalid_argument("server.handle_request requires method"))?;
         let target = args
             .get("target")
             .and_then(Value::as_str)
-            .ok_or("server.handle_request requires target")?;
+            .ok_or_else(|| crate::ffi::invalid_argument("server.handle_request requires target"))?;
         Self::with_parts(method, target, args)
     }
 
@@ -474,15 +508,19 @@ impl<'a> Request<'a> {
         let text_body = match args.get("body") {
             None | Some(Value::Null) => None,
             Some(Value::String(body)) => Some(body),
-            Some(_) => return Err("body must be a string".into()),
+            Some(_) => return Err(crate::ffi::invalid_type("body must be a string")),
         };
         let base64_body = match args.get("body_base64") {
             None | Some(Value::Null) => None,
             Some(Value::String(body)) => Some(body),
-            Some(_) => return Err("body_base64 must be a string".into()),
+            Some(_) => return Err(crate::ffi::invalid_type("body_base64 must be a string")),
         };
         let body = match (text_body, base64_body) {
-            (Some(_), Some(_)) => return Err("provide body or body_base64, not both".into()),
+            (Some(_), Some(_)) => {
+                return Err(crate::ffi::invalid_argument(
+                    "provide body or body_base64, not both",
+                ))
+            }
             (Some(text), None) => text.as_bytes().to_vec(),
             (None, Some(encoded)) => {
                 use base64::Engine as _;
@@ -496,7 +534,11 @@ impl<'a> Request<'a> {
             None | Some(Value::Null) => true,
             Some(Value::String(version)) if version == "HTTP/1.1" => true,
             Some(Value::String(version)) if version == "HTTP/1.0" => false,
-            Some(_) => return Err("http_version must be \"HTTP/1.1\" or \"HTTP/1.0\"".into()),
+            Some(_) => {
+                return Err(crate::ffi::invalid_argument(
+                    "http_version must be \"HTTP/1.1\" or \"HTTP/1.0\"",
+                ))
+            }
         };
         Ok(Self {
             method,
@@ -541,19 +583,21 @@ fn registered_handlers(args: &Value) -> Result<Option<HashSet<String>>, String> 
         Some(Value::Array(names)) => names
             .iter()
             .map(|name| {
-                name.as_str()
-                    .map(str::to_owned)
-                    .ok_or_else(|| "registered_handlers must be an array of strings".to_string())
+                name.as_str().map(str::to_owned).ok_or_else(|| {
+                    crate::ffi::invalid_type("registered_handlers must be an array of strings")
+                })
             })
             .collect::<Result<_, _>>()
             .map(Some),
-        Some(_) => Err("registered_handlers must be an array of strings".into()),
+        Some(_) => Err(crate::ffi::invalid_type(
+            "registered_handlers must be an array of strings",
+        )),
     }
 }
 
 /// `{status, reason_phrase, headers, body, streaming: false}` from a `server.response_plan` result.
 fn plain_response(plan: &Value) -> Value {
-    json!({
+    let mut response = json!({
         "status": plan["status"],
         "reason_phrase": plan["reason_phrase"],
         "headers": {
@@ -562,7 +606,11 @@ fn plain_response(plan: &Value) -> Value {
         },
         "body": plan["body"],
         "streaming": false,
-    })
+    });
+    if let Some(allow) = plan.get("allow") {
+        response["headers"]["Allow"] = allow.clone();
+    }
+    response
 }
 
 /// The browser guard's refusal (`ish_engine::http_api::guard_request`) in this server's error
@@ -620,7 +668,7 @@ fn request_acts(method: &str, target: &str) -> bool {
     match plan_http_route(method, target, b"", "") {
         Ok(route) => !matches!(
             route.get("action").and_then(Value::as_str),
-            Some("health" | "events" | "approval_lookup" | "not_found")
+            Some("health" | "events" | "approval_lookup" | "not_found" | "method_not_allowed")
         ),
         Err(_) => true,
     }
@@ -719,15 +767,15 @@ pub(super) fn handle_request_with(
         match (failure.get("kind"), failure.get("outcome")) {
             (Some(kind), None) => {
                 fact = Some(
-                    kind.as_str().and_then(TransportFact::parse).ok_or(
-                        "transport_error.kind must be body_exceeded_limit, body_read_timeout, body_read_error, body_not_utf8, handler_failed, handler_cancelled or handler_timeout",
-                    )?,
+                    kind.as_str().and_then(TransportFact::parse).ok_or_else(|| crate::ffi::invalid_argument("transport_error.kind must be body_exceeded_limit, body_read_timeout, body_read_error, body_not_utf8, handler_failed, handler_cancelled or handler_timeout"))?,
                 );
                 if failure
                     .get("detail")
                     .is_some_and(|detail| !detail.is_null() && !detail.is_string())
                 {
-                    return Err("transport_error.detail must be a string".into());
+                    return Err(crate::ffi::invalid_type(
+                        "transport_error.detail must be a string",
+                    ));
                 }
             }
             (None, Some(_)) => {
@@ -737,15 +785,17 @@ pub(super) fn handle_request_with(
                     .filter(|outcome| {
                         matches!(*outcome, "timeout" | "bad_request" | "request_too_large")
                     })
-                    .ok_or(
-                        "transport_error.outcome must be timeout, bad_request or request_too_large",
-                    )?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("transport_error.outcome must be timeout, bad_request or request_too_large"))?;
                 let message = failure.get("message").and_then(Value::as_str).unwrap_or("");
                 return Ok(
                     json!({"response": outcome_response(outcome, json!({"error": message}))?}),
                 );
             }
-            _ => return Err("transport_error needs exactly one of kind or outcome".into()),
+            _ => {
+                return Err(crate::ffi::invalid_argument(
+                    "transport_error needs exactly one of kind or outcome",
+                ))
+            }
         }
     }
     let options = Options::parse(args)?;
@@ -911,9 +961,9 @@ impl Server<'_> {
         if self.host.attached() {
             Ok(())
         } else {
-            Err(format!(
+            Err(crate::ffi::invalid_argument(format!(
                 "server.handle_request needs host handler '{handler}'; call it through ish_ffi_call_with_handlers"
-            ))
+            )))
         }
     }
 
@@ -992,6 +1042,7 @@ impl Server<'_> {
         match route.get("action").and_then(Value::as_str).unwrap_or("") {
             "health" => outcome_response("health", json!({})),
             "not_found" => outcome_response("not_found", json!({"path": text("path")})),
+            "method_not_allowed" => outcome_response("method_not_allowed", route.clone()),
             "run" => self.run(text("prompt")),
             "stream" => {
                 if !self.is_registered("stream") {
@@ -1091,7 +1142,7 @@ impl Server<'_> {
                 if message.starts_with(super::completion::HANDLER_TIMEOUT_PREFIX) {
                     return TransportFact::HandlerTimeout.response();
                 }
-                if message == CANCELLED || message.contains("StreamCancelled:") {
+                if message == CANCELLED || super::is_cancellation_text(&message) {
                     // A cancelled run (the client left, or the handler deadline cancelled the
                     // token) is Rust's `cancelled` response, not a 500 carrying the sentinel.
                     return TransportFact::HandlerCancelled.response();
@@ -1127,8 +1178,9 @@ impl Server<'_> {
                               "message": ish_data_plane::host_error::approval_required_text(reason),
                               "details": {"kind": "approval_required", "snapshot_id": snapshot_id,
                                           "reason": reason, "action": action}});
+            // The snapshot is stored: a failed notice must not cost the client its id.
             if let Err(message) = self.call("on_approval_required", &hook) {
-                return server_error(message);
+                crate::warnings::ish_warn!("on_approval_required failed: {message}");
             }
         }
         let mut plan_request = json!({
@@ -1159,8 +1211,9 @@ impl Server<'_> {
             if self.options.allow_private_webhooks {
                 webhook["allow_private_hosts"] = json!(true);
             }
+            // The message names the webhook's host or address: for this log, not for the client.
             if let Err(message) = (self.notify)("server.notify_webhook", webhook) {
-                return server_error(message);
+                crate::warnings::ish_warn!("approval webhook not sent: {message}");
             }
         }
         Ok(plain_response(&plan))
@@ -1904,16 +1957,22 @@ mod tests {
     #[test]
     fn an_observed_oversize_body_still_checks_auth_first() {
         let host = quiet();
-        let request = with(
+        let request = |headers: Value| {
             with(
-                post("/run", r#"{"prompt":"this is over the limit"}"#),
-                "options",
-                json!({"auth_token": "t", "max_body_bytes": 4}),
-            ),
-            "headers",
-            json!({"Authorization": "Bearer t"}),
-        );
-        assert_eq!(serve(&host, request)["status"], 413);
+                with(
+                    post("/run", r#"{"prompt":"this is over the limit"}"#),
+                    "options",
+                    json!({"auth_token": "t", "max_body_bytes": 4}),
+                ),
+                "headers",
+                headers,
+            )
+        };
+        let status = |headers| serve(&host, request(headers))["status"].clone();
+        assert_eq!(status(json!({"Authorization": "Bearer t"})), 413);
+        // Without the token nothing is said about the size.
+        assert_eq!(status(json!({"Authorization": "Bearer wrong"})), 401);
+        assert_eq!(status(json!({})), 401);
     }
 
     #[test]
@@ -2288,7 +2347,7 @@ mod tests {
         assert_eq!(body["status"], "approval_required");
         assert_eq!(body["snapshot_id"], "snap 1");
         assert_eq!(body["reason"], "needs a human");
-        assert_eq!(body["action"], json!({"name": "deploy"}));
+        assert_eq!(body["action"], json!({"name": "deploy", "arguments": {}}));
         assert_eq!(
             body["resume_url"],
             "https://agents.example.com/v1/approvals/snap%201"
@@ -2352,10 +2411,10 @@ mod tests {
         assert_eq!(host.names(), ["run", "on_approval_required"]);
         assert_eq!(
             host.calls.lock()[1].1,
-            json!({"snapshot_id": "snap-9", "reason": "needs a human", "action": {"name": "deploy"},
+            json!({"snapshot_id": "snap-9", "reason": "needs a human", "action": {"name": "deploy", "arguments": {}},
                    "message": "Approval required: needs a human",
                    "details": {"kind": "approval_required", "snapshot_id": "snap-9",
-                               "reason": "needs a human", "action": {"name": "deploy"}}})
+                               "reason": "needs a human", "action": {"name": "deploy", "arguments": {}}}})
         );
         let sent = sent.lock();
         assert_eq!(sent.len(), 1);
@@ -2368,7 +2427,7 @@ mod tests {
                 "port": 4312,
                 "snapshot_id": "snap-9",
                 "reason": "needs a human",
-                "action": {"name": "deploy"},
+                "action": {"name": "deploy", "arguments": {}},
                 "public_base_url": "https://agents.example.com",
                 "timeout_seconds": 2.5,
             })
@@ -2393,7 +2452,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failing_webhook_or_hook_turns_the_approval_response_into_a_500() {
+    fn a_failing_webhook_or_hook_still_answers_202_with_the_snapshot() {
         let host = Mock::new(|_, _| Err(approval_error("s")));
         let failing =
             |_: &str, _: Value| Err("server.notify_webhook target rejected: private".to_string());
@@ -2403,11 +2462,10 @@ mod tests {
             json!({"webhook_url": "http://127.0.0.1/hook"}),
         );
         let response = handle_request_with(&request, &host, &failing).unwrap()["response"].clone();
-        assert_eq!(response["status"], 500);
-        assert!(body_json(&response)["error"]
-            .as_str()
-            .unwrap()
-            .contains("target rejected"));
+        assert_eq!(response["status"], 202);
+        assert_eq!(body_json(&response)["snapshot_id"], "s");
+        assert_eq!(body_json(&response)["resume_url"], "/v1/approvals/s");
+        assert!(!response.to_string().contains("target rejected"));
 
         let hook_fails = Mock::new(|name, _| match name {
             "run" => Err(approval_error("s")),
@@ -2419,12 +2477,12 @@ mod tests {
             json!(["run", "on_approval_required"]),
         );
         let response = serve(&hook_fails, request);
-        assert_eq!(response["status"], 500);
-        assert_eq!(body_json(&response), json!({"error": "hook failed"}));
+        assert_eq!(response["status"], 202);
+        assert_eq!(body_json(&response)["snapshot_id"], "s");
     }
 
     #[test]
-    fn the_real_webhook_operation_rejects_a_private_target_with_a_500() {
+    fn a_target_the_real_webhook_operation_rejects_is_not_told_to_the_client() {
         let host = Mock::new(|_, _| Err(approval_error("s")));
         let request = with(
             post("/run", "{}"),
@@ -2432,11 +2490,10 @@ mod tests {
             json!({"webhook_url": "http://127.0.0.1:9/hook"}),
         );
         let response = handle_request_with(&request, &host, &notify).unwrap()["response"].clone();
-        assert_eq!(response["status"], 500);
-        assert!(body_json(&response)["error"]
-            .as_str()
-            .unwrap()
-            .contains("non-public"));
+        assert_eq!(response["status"], 202);
+        assert_eq!(body_json(&response)["snapshot_id"], "s");
+        assert!(!response.to_string().contains("non-public"));
+        assert!(!response.to_string().contains("127.0.0.1:9"));
     }
 
     #[test]
@@ -3030,7 +3087,7 @@ mod tests {
                 json!({"approval_required": {"snapshot_id": "s2", "reason": "again", "action": {}}}),
             ),
             Err(approval_report(
-                json!({"snapshot_id": "s2", "reason": "again", "action": {}}),
+                json!({"snapshot_id": "s2", "reason": "again", "action": {"name": "deploy"}}),
             )),
         ] {
             let host = Mock::new(move |_, _| answer.clone());
@@ -3162,11 +3219,12 @@ mod tests {
             with(
                 get("/stream?format=ndjson"),
                 "options",
-                json!({"handler_timeout_ms": 50}),
+                json!({"handler_timeout_ms": 500}),
             ),
         );
+        // The producer is never done: only the timeout ends the stream, after at most one pull per 30 ms of it.
         let frames = response["frames"].as_array().unwrap().len();
-        assert!((1..=3).contains(&frames), "{frames} frames");
+        assert!((1..=17).contains(&frames), "{frames} frames");
         assert_eq!(host.names().last().unwrap(), STREAM_CLOSE);
     }
 
@@ -3197,7 +3255,11 @@ mod tests {
         let quick = Mock::new(|_, _| Err("boom".into()));
         let response = serve(
             &quick,
-            with(post("/run", r#"{"prompt":"p"}"#), "options", options),
+            with(
+                post("/run", r#"{"prompt":"p"}"#),
+                "options",
+                json!({"handler_timeout_ms": 60_000}),
+            ),
         );
         assert_eq!(response["status"], 500);
     }
@@ -3273,6 +3335,36 @@ mod tests {
     fn refused(response: &Value, status: u16) {
         assert_eq!(response["status"], status, "{response}");
         assert!(body_json(response)["error"].is_string(), "{response}");
+    }
+
+    #[test]
+    fn every_host_function_a_route_reaches_is_handed_an_object() {
+        let host = everything();
+        for request in [
+            post("/run", r#"{"prompt":"p"}"#),
+            post("/run", "[1]"),
+            post("/run", "null"),
+            get("/stream?prompt=p"),
+            get("/events?topic=t"),
+            get("/v1/approvals/s1"),
+            post("/v1/approvals/s1", r#"{"approved":true,"feedback":[1]}"#),
+            post("/v1/approvals/s1", "[true]"),
+        ] {
+            serve(&host, request);
+        }
+        let calls = host.calls.lock();
+        for name in [
+            "run",
+            "stream",
+            "events",
+            "approval_lookup",
+            "approval_resume",
+        ] {
+            assert!(calls.iter().any(|call| call.0 == name), "{name}");
+        }
+        for (name, args) in calls.iter() {
+            assert!(args.is_object(), "{name}: {args}");
+        }
     }
 
     #[test]
@@ -3411,6 +3503,20 @@ mod tests {
                                "Content-Type": "application/json"}}),
         );
         assert_eq!(public["status"], 200, "{public}");
+    }
+
+    #[test]
+    fn the_stream_route_answers_get_and_post_only() {
+        let host = everything();
+        for method in ["PUT", "DELETE", "PATCH", "OPTIONS", "HEAD", "TRACE"] {
+            let response = serve(
+                &host,
+                json!({"method": method, "target": "/stream?prompt=p"}),
+            );
+            assert_eq!(response["status"], 405, "{method}: {response}");
+            assert_eq!(response["headers"]["Allow"], "GET, POST", "{method}");
+        }
+        assert!(host.names().is_empty(), "{:?}", host.names());
     }
 
     #[test]

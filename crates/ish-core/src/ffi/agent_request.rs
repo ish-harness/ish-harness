@@ -14,24 +14,26 @@ pub(super) fn dispatch(
     })
 }
 
-/// `payload` without its null members: a member the request does not have is absent, never null.
-fn without_null(mut payload: Value) -> Value {
-    if let Some(members) = payload.as_object_mut() {
-        members.retain(|_, member| !member.is_null());
-    }
-    payload
-}
+use super::wire_present;
 
-fn operation_data(operation: &str, payload: Value) -> Result<Value, String> {
+pub(super) fn operation_data(operation: &str, payload: Value) -> Result<Value, String> {
     let raw = ish_invoke_json(operation, &payload.to_string());
     let envelope: Value = serde_json::from_str(&raw)
         .map_err(|error| format!("{operation} returned invalid JSON: {error}"))?;
     if envelope.get("ok").and_then(Value::as_bool) != Some(true) {
-        return Err(envelope
+        let message = envelope
             .get("error")
             .and_then(Value::as_str)
-            .unwrap_or("Rust request planning operation failed")
-            .to_string());
+            .unwrap_or("Rust request planning operation failed");
+        // The failed operation's envelope is handed on with its code and details as they are.
+        return Err(match envelope.get("code").and_then(Value::as_str) {
+            Some(code) => format!(
+                "{}{}",
+                super::TYPED_RUNNER_ERROR_PREFIX,
+                json!({"message": message, "code": code, "details": envelope["details"]})
+            ),
+            None => message.to_string(),
+        });
     }
     envelope
         .get("data")
@@ -223,15 +225,76 @@ fn base_prompt(args: &Value, registry: &UniversalHandleRegistry) -> Result<Strin
             return Ok(composed.to_string());
         }
     }
-    let files = if preset == presets::Preset::Coding {
-        match workspace_root(args, registry)? {
-            WorkspaceRoot::Folder(root) => presets::read_workspace_instructions(&root),
-            WorkspaceRoot::Separate(sandbox) => separate_instructions(sandbox)?,
-        }
-    } else {
-        Vec::new()
+    let files = match preset {
+        presets::Preset::Coding => workspace_instructions(args, registry)?.texts,
+        presets::Preset::Generic => Vec::new(),
     };
     Ok(presets::assemble_prompt(preset, instructions, &files))
+}
+
+/// The instruction files of the folder the agent works in, read where its files are.
+fn workspace_instructions(
+    args: &Value,
+    registry: &UniversalHandleRegistry,
+) -> Result<crate::engine::presets::Instructions, String> {
+    Ok(match workspace_root(args, registry)? {
+        WorkspaceRoot::Folder(root) => crate::engine::presets::read_workspace_instructions(&root),
+        WorkspaceRoot::Separate(sandbox) => separate_instructions(sandbox, None)?,
+    })
+}
+
+/// The warnings of the instruction files a run of `request` does not have as they are: under the `coding` preset
+/// alone. Its prompt may have been composed before the run, so the files are looked at again here.
+pub(super) fn instruction_warnings(
+    request: &Value,
+    registry: &UniversalHandleRegistry,
+) -> Vec<crate::types::Warning> {
+    use crate::engine::presets::Preset;
+    let preset = Preset::parse(request.get("preset").and_then(Value::as_str));
+    if !matches!(preset, Ok(Preset::Coding)) {
+        return Vec::new();
+    }
+    // A sandbox that gives no answer fails where the run uses it.
+    workspace_instructions(request, registry)
+        .map(|found| found.warnings)
+        .unwrap_or_default()
+}
+
+/// The instruction files of the folders added to a session, for a `coding` agent: its prompt has
+/// those of the folder it works in already. Read where the agent's files are.
+pub(super) fn added_instructions(
+    args: &Value,
+    registry: &UniversalHandleRegistry,
+    added: &[String],
+) -> Result<crate::engine::presets::Instructions, String> {
+    use crate::engine::presets;
+    let mut found = presets::Instructions::default();
+    let preset = presets::Preset::parse(args.get("preset").and_then(Value::as_str))
+        .map_err(super::invalid_argument)?;
+    if preset != presets::Preset::Coding || added.is_empty() {
+        return Ok(found);
+    }
+    match workspace_root(args, registry)? {
+        WorkspaceRoot::Folder(root) => {
+            let added: Vec<_> = added.iter().map(std::path::PathBuf::from).collect();
+            found = presets::read_added_instructions(&root, &added);
+        }
+        WorkspaceRoot::Separate(sandbox) => {
+            for folder in added {
+                // (a folder the sandbox does not reach brings nothing)
+                let Ok(there) = sandbox.clone().with_working_dir(folder) else {
+                    continue;
+                };
+                let files = separate_instructions(there, Some(folder))?;
+                if !files.texts.is_empty() {
+                    found.texts.push(presets::added_folder_heading(folder));
+                    found.texts.extend(files.texts);
+                }
+                found.warnings.extend(files.warnings);
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// Where the agent works.
@@ -281,21 +344,28 @@ pub(super) fn workspace_root(
     }
 }
 
-/// The instruction files of a separate sandbox's working folder.
+/// The instruction files of a separate sandbox's working folder; a warning names a file by `folder`, when given.
 fn separate_instructions(
     sandbox: crate::caps::backend::SeparateSandbox,
-) -> Result<Vec<String>, String> {
+    folder: Option<&str>,
+) -> Result<crate::engine::presets::Instructions, String> {
+    use crate::engine::presets::{Instructions, MAX_INSTRUCTION_FILE_BYTES};
+    let folder = folder.map(str::to_string);
     through(async move {
-        let paths = crate::engine::presets::WORKSPACE_INSTRUCTION_FILES
-            .iter()
-            .map(|name| sandbox.resolve(name))
-            .collect::<Result<Vec<_>, _>>()?;
-        let files = sandbox.download_files(paths).await?;
-        Ok(files
-            .into_iter()
-            .flatten()
-            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-            .collect())
+        let mut found = Instructions::default();
+        for name in crate::engine::presets::WORKSPACE_INSTRUCTION_FILES {
+            let shown = match &folder {
+                Some(folder) => format!("{folder}/{name}"),
+                None => name.to_string(),
+            };
+            let most = MAX_INSTRUCTION_FILE_BYTES + 4;
+            match sandbox.file_in_folder(name, most).await? {
+                Ok(bytes) => found.take(&shown, &bytes),
+                Err(crate::data_plane::folder_file::Unread::Absent) => {}
+                Err(why) => found.leave_out(&shown, why),
+            }
+        }
+        Ok(found)
     })
 }
 
@@ -320,6 +390,9 @@ pub(super) fn plan_agent_request(
     args: &Value,
     registry: &UniversalHandleRegistry,
 ) -> Result<Value, String> {
+    for member in ["tools", "host_subagents"] {
+        super::request_walk::tools(args, member)?;
+    }
     plan_agent_request_in_mode(args, registry, read_only_run(args, registry))
 }
 
@@ -363,14 +436,20 @@ pub(super) fn plan_agent_request_in_mode(
             for workflow in workflows {
                 let mut workflow = workflow.clone();
                 let Some(object) = workflow.as_object_mut() else {
-                    return Err("Each agent workflow must be a tool descriptor object".into());
+                    return Err(crate::ffi::invalid_argument(
+                        "Each agent workflow must be a tool descriptor object",
+                    ));
                 };
                 object.insert("entity_type".into(), json!(WORKFLOW_ENTITY));
                 host_names.push(name(&workflow).to_string());
                 tools.push(workflow);
             }
         }
-        Some(_) => return Err("workflows must be an array of tool descriptors or None".into()),
+        Some(_) => {
+            return Err(crate::ffi::invalid_type(
+                "workflows must be an array of tool descriptors or None",
+            ))
+        }
     }
     let mut user_names = HashSet::new();
     for tool in &tools {
@@ -387,7 +466,9 @@ pub(super) fn plan_agent_request_in_mode(
             )));
         }
         if !user_names.insert(tool_name.to_string()) {
-            return Err(format!("Duplicate tool name: {tool_name}"));
+            return Err(crate::ffi::invalid_argument(format!(
+                "Duplicate tool name: {tool_name}"
+            )));
         }
     }
 
@@ -450,7 +531,7 @@ pub(super) fn plan_agent_request_in_mode(
     if let Some(handle) = skill_handle {
         let skill_data = operation_data(
             "skills.agent_tools",
-            without_null(json!({
+            wire_present(json!({
                 "handle":handle,
                 "max_active":args.get("max_active_skills").cloned().unwrap_or(Value::Null)
             })),
@@ -469,7 +550,7 @@ pub(super) fn plan_agent_request_in_mode(
     if let Some(handle) = context_handle {
         let context_data = operation_data(
             "context.agent_tools",
-            without_null(json!({
+            wire_present(json!({
                 "handle":handle,
                 "agent_name":agent_name,
                 "default_key":args.get("context_default_key"),
@@ -498,7 +579,7 @@ pub(super) fn plan_agent_request_in_mode(
         (
             "sandbox_handle",
             "sandbox.tools",
-            without_null(json!({"tool_toggles": args.get("tool_toggles")})),
+            wire_present(json!({"tool_toggles": args.get("tool_toggles")})),
         ),
         ("plan_handle", "plan.agent_tools", json!({})),
         (
@@ -716,7 +797,7 @@ pub(super) fn plan_agent_request_in_mode(
             prompt.contains("[Shared Context Active (") || prompt.contains("### Shared Context:");
         let prompt_data = operation_data(
             "context.prompt",
-            without_null(json!({
+            wire_present(json!({
                 "handle":handle,
                 "include_context":context_projections.is_empty() && !context_already_attached,
                 "storage_dir":args.get("context_storage_dir")
@@ -790,7 +871,9 @@ pub(super) fn plan_agent_request_in_mode(
     for tool in &tools {
         let tool_name = name(tool);
         if !names.insert(tool_name.to_string()) {
-            return Err(format!("Duplicate tool name: {tool_name}"));
+            return Err(crate::ffi::invalid_argument(format!(
+                "Duplicate tool name: {tool_name}"
+            )));
         }
     }
     // `order_host_tools: true`: Rust's precedence and order for the names the host sent, then the host's other
@@ -960,8 +1043,12 @@ fn compose_agent_request(
         "context_tool_names": planned["context_tool_names"],
         "primitive_order": order,
         "subagent_runs": applied.subagent_runs,
+        "handler_mask": super::agent_host_facts::handler_mask(&applied.host_members),
+        "host_subagent_route": {"callback": super::HOST_SUBAGENT_CALLBACK_NAME,
+            "selector": "subagent_name", "subject": "subagent", "active": !applied.host_subagents.is_empty()},
         "host_members": applied.host_members,
         "host_primitives": applied.host_primitives,
+        "host_subagents": applied.host_subagents,
     }))
 }
 
@@ -969,9 +1056,10 @@ fn compose_agent_request(
 /// facade's constructor values, a runner's configuration, the run's own fields), lowest layer first.
 ///
 /// A member that is absent from a layer (a missing key) leaves the lower layers' value; a member that is
-/// present overrides it, whatever its value: `null`, `""`, `0`, `false`, an empty array or object. Arrays and
-/// objects replace as a whole, they are never merged. A `null` layer is an empty one.
-fn layer_agent_request(args: &Value) -> Result<Value, String> {
+/// present overrides it, whatever its value: `0`, `false`, an empty array or object. Arrays and objects replace
+/// as a whole, they are never merged. A `null` layer is an empty one. The entry has left out what is unset in a
+/// declared member of an agent's request (`null`, an empty plain text) before the layers are read here.
+pub(super) fn layer_agent_request(args: &Value) -> Result<Value, String> {
     let layers = args
         .get("layers")
         .and_then(Value::as_array)
@@ -1404,12 +1492,12 @@ for line in sys.stdin:
 
     #[test]
     fn a_request_rust_plans_with_never_carries_a_null_member() {
-        let sent = without_null(json!({"handle": "h", "storage_dir": null, "default_key": null}));
+        let sent = wire_present(json!({"handle": "h", "storage_dir": null, "default_key": null}));
         assert_eq!(sent, json!({"handle": "h"}));
         // what is given stays, however empty: false, 0, "" and {} are values
         let given = json!({"handle": "h", "include_context": false, "max_active": 0, "storage_dir": "", "extra": {}});
-        assert_eq!(without_null(given.clone()), given);
-        assert_eq!(without_null(json!("not an object")), json!("not an object"));
+        assert_eq!(wire_present(given.clone()), given);
+        assert_eq!(wire_present(json!("not an object")), json!("not an object"));
     }
 
     #[test]
@@ -1484,7 +1572,7 @@ for line in sys.stdin:
                 &registry
             )
             .unwrap_err(),
-            "Duplicate tool name: publish"
+            crate::ffi::invalid_argument("Duplicate tool name: publish")
         );
         assert!(plan_agent_request(&json!({"workflows": "publish"}), &registry).is_err());
         assert!(plan_agent_request(&json!({"workflows": ["publish"]}), &registry).is_err());
@@ -1550,7 +1638,7 @@ for line in sys.stdin:
         });
         assert_eq!(
             plan_agent_request(&duplicate, &registry).unwrap_err(),
-            "Duplicate tool name: lookup"
+            crate::ffi::invalid_argument("Duplicate tool name: lookup")
         );
 
         let reserved = json!({
@@ -1800,7 +1888,10 @@ for line in sys.stdin:
             &UniversalHandleRegistry::default(),
         )
         .unwrap_err();
-        assert_eq!(error, "Duplicate tool name: a");
+        assert_eq!(
+            error,
+            crate::ffi::invalid_argument("Duplicate tool name: a")
+        );
     }
 
     #[test]
@@ -1842,12 +1933,12 @@ for line in sys.stdin:
     }
 
     /// Composes with the facts of one layer holding every host member at once: `host` names the facts of that
-    /// layer (`primitives`, `model_arguments`, `persistence_hooks`) beside the host members that are not layered.
+    /// layer (`primitives`, `host_model`, `persistence_hooks`) beside the host members that are not layered.
     fn compose(request: Value, host: Value) -> Result<Value, String> {
         let mut host = host;
         if let Some(members) = host.as_object_mut() {
             let facts: serde_json::Map<String, Value> =
-                ["primitives", "model_arguments", "persistence_hooks"]
+                ["primitives", "host_model", "persistence_hooks"]
                     .into_iter()
                     .filter_map(|fact| members.remove(fact).map(|value| (fact.to_string(), value)))
                     .collect();
@@ -1862,6 +1953,16 @@ for line in sys.stdin:
 
     fn compose_layers(request: Value, host: Value) -> Result<Value, String> {
         compose_agent_request(&json!({"request": request, "host": host}), &registry())
+    }
+
+    #[test]
+    fn host_subagent_route_is_supplied_by_rust() {
+        let composed = compose(json!({}), json!({})).unwrap();
+        assert_eq!(
+            composed["host_subagent_route"],
+            json!({"callback": super::super::HOST_SUBAGENT_CALLBACK_NAME,
+                "selector": "subagent_name", "subject": "subagent", "active": false})
+        );
     }
 
     #[test]
@@ -1942,13 +2043,19 @@ for line in sys.stdin:
             {"kind": "workflow", "name": "a", "has_executor": true}
         ]))
         .unwrap_err();
-        assert_eq!(error, "Duplicate tool name: a");
+        assert_eq!(
+            error,
+            crate::ffi::invalid_argument("Duplicate tool name: a")
+        );
         let error = refused(json!([
             {"kind": "tool", "name": "task", "has_executor": true},
             {"kind": "host_subagent", "name": "task", "has_executor": true}
         ]))
         .unwrap_err();
-        assert_eq!(error, "Duplicate tool name: task");
+        assert_eq!(
+            error,
+            crate::ffi::invalid_argument("Duplicate tool name: task")
+        );
         let error =
             refused(json!([{"kind": "tool", "name": "", "has_executor": true}])).unwrap_err();
         assert_eq!(
@@ -1992,11 +2099,29 @@ for line in sys.stdin:
         .unwrap_err();
         assert_eq!(error, "read_only must be a boolean or None");
         let error = compose(json!({}), json!({"bogus": 1})).unwrap_err();
-        assert!(error.contains("host has no member 'bogus'"), "{error}");
+        assert!(error.contains("unknown option 'bogus'"), "{error}");
         let error = compose(json!({}), json!([])).unwrap_err();
         assert!(error.contains("host must be an object"), "{error}");
         // An absent or null host changes nothing.
         assert!(compose_agent_request(&json!({"request": {}, "host": null}), &registry()).is_ok());
+    }
+
+    #[test]
+    fn only_a_primitive_with_a_function_is_the_hosts_to_serve() {
+        let route = |index| json!({"member": "tools", "layer": 0, "index": index});
+        let composed = compose(
+            json!({"user_prompt": "go"}),
+            json!({"primitives": [
+                {"kind": "tool", "name": "served", "has_executor": true, "route": route(0), "descriptor": {}},
+                {"kind": "tool", "name": "in_rust", "has_executor": false, "route": route(1),
+                 "descriptor": {"operation": "context.get"}}
+            ]}),
+        )
+        .unwrap();
+        assert_eq!(
+            composed["host_primitives"],
+            json!([{"name": "served", "member": "all", "layer": 0, "index": 0}])
+        );
     }
 
     fn tool_fact(name: &str) -> Value {
@@ -2018,7 +2143,7 @@ for line in sys.stdin:
 
     #[test]
     fn a_model_handler_beside_an_async_model_handler_is_refused() {
-        let model = |member: &str| json!({"member": member, "model_arguments": [{"field": "model_provider", "host_provider": true}]});
+        let model = |member: &str| json!({"member": member, "host_model": true});
         // In one layer or across layers: both would serve `__ish_model`.
         for layers in [
             json!([{"members": [model("model_handler"), model("async_model_handler")]}]),
@@ -2039,6 +2164,29 @@ for line in sys.stdin:
             let layers = json!([{"members": [model(member)]}]);
             assert!(compose_layers(json!({}), json!({ "layers": layers })).is_ok());
         }
+    }
+
+    #[test]
+    fn a_member_the_host_has_nothing_for_is_not_one_of_its_layer() {
+        let member =
+            |given: bool| json!({"member": "model_handler", "given": given, "host_model": true});
+        // Only the given one serves the model: the other is neither listed nor a second handler.
+        let other = json!({"member": "async_model_handler", "given": false, "host_model": true});
+        let composed = |first: Value| {
+            compose_layers(json!({}), json!({"layers": [{"members": [first, other]}]})).unwrap()
+        };
+        assert_eq!(
+            composed(member(true)),
+            compose_layers(
+                json!({}),
+                json!({"layers": [{"members": [{"member": "model_handler", "host_model": true}]}]})
+            )
+            .unwrap()
+        );
+        assert_eq!(
+            composed(member(false)),
+            compose_layers(json!({}), json!({"layers": [{"members": []}]})).unwrap()
+        );
     }
 
     #[test]
@@ -2066,11 +2214,13 @@ for line in sys.stdin:
         );
         assert_eq!(
             composed["host_primitives"],
-            json!([
-                {"name": "run_tool", "member": "tools", "layer": 1, "index": 0},
-                {"name": "helper", "member": "subagents", "layer": 0, "index": 0},
-            ])
+            json!([{"name": "run_tool", "member": "tools", "layer": 1, "index": 0}])
         );
+        assert_eq!(
+            composed["host_subagents"],
+            json!([{"name": "helper", "member": "subagents", "layer": 0, "index": 0}])
+        );
+        assert_eq!(composed["host_subagent_route"]["active"], true);
         assert_eq!(
             composed["request"]["host_persistence"],
             json!({"hooks": ["start_trace"]})
@@ -2096,6 +2246,7 @@ for line in sys.stdin:
             composed["host_primitives"],
             json!([{"name": "run_tool", "member": "tools", "layer": 1, "index": 0}])
         );
+        assert_eq!(composed["host_subagents"], json!([]));
         assert!(composed["request"].get("host_persistence").is_none());
         assert_eq!(composed["request"]["host_subagents"], Value::Null);
     }
@@ -2107,6 +2258,7 @@ for line in sys.stdin:
         let composed = compose_layers(json!({}), json!({"layers": [agent, empty]})).unwrap();
         assert!(tool_names(&composed).is_empty());
         assert_eq!(composed["host_primitives"], json!([]));
+        assert_eq!(composed["host_subagents"], json!([]));
         assert_eq!(
             composed["host_members"],
             json!([{"member": "tools", "layer": 1}])
@@ -2151,7 +2303,7 @@ for line in sys.stdin:
         let error = refused(json!([3]));
         assert!(error.contains("layers entry must be an object"), "{error}");
         let error = refused(json!([{"bogus": []}]));
-        assert!(error.contains("layer has no member 'bogus'"), "{error}");
+        assert!(error.contains("unknown option 'bogus'"), "{error}");
         let error = refused(json!([{"members": "tools"}]));
         assert!(error.contains("layer members must be an array"), "{error}");
         let error = refused(json!([{"members": [{"member": ""}]}]));
@@ -2159,7 +2311,7 @@ for line in sys.stdin:
         let error = refused(json!([{"members": [{"primitives": []}]}]));
         assert!(error.contains("need a non-empty member"), "{error}");
         let error = refused(json!([{"members": [{"member": "tools", "bogus": 1}]}]));
-        assert!(error.contains("has no fact 'bogus'"), "{error}");
+        assert!(error.contains("unknown option 'bogus'"), "{error}");
         let error = refused(json!([{"members": [{"member": "tools"}, {"member": "tools"}]}]));
         assert!(
             error.contains("lists the host member 'tools' twice"),
@@ -2184,12 +2336,15 @@ for line in sys.stdin:
 
     #[test]
     fn model_facts_replace_the_model_and_the_draft_in_rust() {
-        let facts = |arguments: Value, options: Value| {
+        let facts = |arguments: Value, options: Value| -> Result<Value, String> {
             let mut request = json!({"model": null, "speculative_draft_model": null});
             if !options.is_null() {
                 request["model_config"] = options;
             }
-            compose(request, json!({"model_arguments": arguments}))
+            let mut request = request.as_object().unwrap().clone();
+            let host = serde_json::Map::from_iter([("model_arguments".to_string(), arguments)]);
+            super::super::agent_host_facts::apply_models(&mut request, &host)?;
+            Ok(json!({"request": request}))
         };
         // A host model provider's options are the model; a draft provider is the host draft marker.
         let composed = facts(
@@ -2328,9 +2483,9 @@ for line in sys.stdin:
         // Empty or null model facts are none given: the request keeps its defaults, no error.
         let bare = compose(json!({}), json!({})).unwrap();
         for host in [
-            json!({"model_arguments": []}),
-            json!({"model_arguments": null}),
-            json!({"persistence_hooks": [], "model_arguments": []}),
+            json!({"host_model": false}),
+            json!({"host_model": null}),
+            json!({"persistence_hooks": [], "host_model": false}),
         ] {
             assert_eq!(
                 compose(json!({}), host).unwrap()["request"],
@@ -2391,5 +2546,34 @@ for line in sys.stdin:
         assert!(error.contains("requires a layers array"), "{error}");
         let error = layer_agent_request(&json!({"layers": {}})).unwrap_err();
         assert!(error.contains("requires a layers array"), "{error}");
+    }
+
+    #[test]
+    fn a_failed_nested_operation_keeps_its_code_and_details() {
+        let invoke = |operation: &str, payload: &Value| -> Value {
+            serde_json::from_str(&crate::ffi::ish_invoke_json(
+                operation,
+                &payload.to_string(),
+            ))
+            .unwrap()
+        };
+        let direct = invoke(
+            "mcp.transport.agent_tools",
+            &json!({"handle": "mcp_client_gone"}),
+        );
+        let composed = invoke(
+            "agent.request.compose",
+            &json!({"request": {"mcp_client_handles": ["mcp_client_gone"]}}),
+        );
+        assert_eq!(direct["code"], "missing_handle", "{direct}");
+        assert_eq!(composed, direct);
+
+        // Details pass through the error text the planner hands on.
+        let directory = tempfile::tempdir().unwrap();
+        let read = json!({"storage_dir": directory.path(), "filename": "absent"});
+        let direct = invoke("context.file.read", &read);
+        assert_eq!(direct["code"], "file_not_found", "{direct}");
+        let error = operation_data("context.file.read", read).unwrap_err();
+        assert_eq!(super::super::error_envelope(error), direct);
     }
 }

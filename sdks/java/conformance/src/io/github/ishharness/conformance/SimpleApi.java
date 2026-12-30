@@ -514,6 +514,42 @@ final class SimpleApi {
     return out;
   }
 
+  private static JsonNode toolSkillCatalog(JsonNode testCase) {
+    List<Skills> catalogs = List.of(new Skills(), new Skills());
+    for (Skills catalog : catalogs) {
+      catalog.register("deploy", "---\nname: deploy\ndescription: d\n---\nbody");
+    }
+    catalogs.get(1).activate("deploy");
+    List<String> names = List.of("shut", "open");
+    List<Tool> tools = new ArrayList<>();
+    for (int i = 0; i < names.size(); i++) {
+      tools.add(new Tool(names.get(i), names.get(i), "city: string", (arguments, cancel) -> "x")
+          .withRequiresSkill("deploy").withSkills(catalogs.get(i)));
+    }
+    Scripted model = new Scripted(null);
+    new Agent().withTools(tools).withModelHandler(model).run(promptOf(testCase));
+    catalogs.forEach(Skills::close);
+    ObjectNode out = obj();
+    out.put("shut_offered", model.tools.get(0).contains("shut"));
+    out.put("open_offered", model.tools.get(0).contains("open"));
+    return out;
+  }
+
+  private static JsonNode evalSuiteStore(JsonNode testCase) {
+    try (Persistence store = new Persistence(new PersistenceOptions().withMode(WalMode.of("memory")))) {
+      List<EvalArtifactCase> cases = List.of(new EvalArtifactCase().withId("only")
+          .withObserved(Map.of("content", "one")).withExpected(Map.of("expected_output_contains", "one")));
+      EvalSuiteResponse suite = Evaluation.buildSuite(cases, new EvalSuiteRequest().withPersistence(store).withRunId("suite-1"));
+      EvalArtifact stored = Evaluation.loadRun("suite-1", new EvalRunGetRequest().withPersistence(store));
+      ObjectNode out = obj();
+      ArrayNode built = out.putArray("suite_case_ids");
+      suite.getCases().forEach(result -> built.add(result.getId()));
+      ArrayNode loaded = out.putArray("stored_case_ids");
+      stored.getCases().forEach(result -> loaded.add(result.getId()));
+      return out;
+    }
+  }
+
   private static Sandbox sandboxOf(JsonNode testCase) {
     String root = storage(testCase);
     return root.isEmpty() ? new Sandbox(new SandboxOptions()) : new Sandbox(new SandboxOptions().withRootDir(root));
@@ -641,6 +677,8 @@ final class SimpleApi {
       out.set("persistence_private", warningCodes(store.warnings()));
     }
     try (Persistence store = new Persistence(new PersistenceOptions().withPath(Path.of(folder, "persistence.db").toString()))) {
+      store.warnings().forEach(read -> read.withCode("")); // what is read is the caller's own: the next read is whole
+      out.set("persistence_read_again", warningCodes(store.warnings()));
       out.set("persistence", warningCodes(store.warnings()));
     }
     try (Mailbox mailbox = new Mailbox(new MailboxOptions().withPath(Path.of(folder, "mailbox.db").toString()))) {
@@ -697,7 +735,7 @@ final class SimpleApi {
     Object first = effect.execute("intent-1", "step-1", "send_email", SideEffectCapabilityTier.STABLE_IDEMPOTENCY, send);
     Object again = effect.execute("intent-1", "step-1", "send_email", SideEffectCapabilityTier.STABLE_IDEMPOTENCY, send);
     Object nextStep = effect.execute("intent-1", "step-2", "send_email", SideEffectCapabilityTier.STABLE_IDEMPOTENCY, send);
-    JsonNode stored = Host.invoke("persistence.intent.get", obj().put("handle", persistence.handleId()).put("intent_id", "intent-1"));
+    JsonNode stored = Host.invoke("persistence.intent.get", obj().put("handle", io.github.ishharness.internal.Handled.id(persistence)).put("intent_id", "intent-1"));
     JsonNode intent = stored.has("intent") ? stored.get("intent") : stored;
     persistence.close();
     ObjectNode out = obj();
@@ -1012,6 +1050,8 @@ final class SimpleApi {
       Map.entry("function_answers_later", SimpleApi::functionAnswersLater),
       Map.entry("agent_borrows_context", SimpleApi::agentBorrowsContext),
       Map.entry("agent_skill_paths", SimpleApi::agentSkillPaths),
+      Map.entry("tool_skill_catalog", SimpleApi::toolSkillCatalog),
+      Map.entry("eval_suite_store", SimpleApi::evalSuiteStore),
       Map.entry("facade_required_positional", SimpleApi::facadeRequiredPositional),
       Map.entry("facade_bare_result", SimpleApi::facadeBareResult),
       Map.entry("mailbox_path", SimpleApi::mailboxPath),

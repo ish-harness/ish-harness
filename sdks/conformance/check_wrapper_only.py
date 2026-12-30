@@ -162,6 +162,8 @@ HOST_ACCESSOR = {
 ACCESSOR_DEFINITION = {"csharp": re.compile(r"^(?:.*\.)?HostErrors\.(?:Make|Raise|Fail|StateUnexpected)$")}
 ACCESSOR_MAKER = {"csharp": r"(?<![\w.])Make"}
 ASKED = {"rust": {"require": "HOST_STATE_REQUIRE", "variant_refused": "decode_failed("}, "java": {"require": "\"host.state.require\""}, "python": {"require": "_ops.HOST_STATE_REQUIRE"}}
+# the function of each SDK that asks Rust's union function, by which `require` asks for the error of a host state
+HOST_REQUIRE_UNION = {"python": "native_union_answer", "rust": "union_answer", "java": "unionVariant"}
 HOST_CODES = frozenset(json.loads((ROOT / "crates/ish-core/schemas/error-codes.json").read_text(encoding="utf-8"))["host_codes"])
 
 
@@ -211,7 +213,13 @@ def _live_calls(sdk: str, root_node):
 
 
 def _call_asks_rust(sdk: str, fn_name: str, call_node) -> bool:
-    """Whether `call_node` is a real call that asks Rust for `fn_name`."""
+    """Whether `call_node` is a real call that asks Rust for `fn_name`: of the operation `host.state.require`, or of the union function
+    with the type `HostRequire`, which is how the generated runtimes ask it."""
+    if fn_name == "require" and sdk in HOST_REQUIRE_UNION:
+        called = _call_base_name(sdk, call_node)
+        args = call_node.child_by_field_name("arguments")
+        if called == HOST_REQUIRE_UNION[sdk] and args is not None and args.named_children and text_of(args.named_children[0]).strip() == '"HostRequire"':
+            return True
     if sdk == "python" and fn_name == "require":
         fn = call_node.child_by_field_name("function")
         callee = text_of(fn) if fn is not None else ""

@@ -1,4 +1,4 @@
-//! Messy replies become "tell the model and continue" (plan A.2).
+//! Messy replies become "tell the model and continue".
 //!
 //! A reply is classified from facts the model layer reports. The decision says
 //! what to record in the history and whether the run goes on. Nudges go into a

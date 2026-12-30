@@ -31,6 +31,8 @@ public final class Host {
     public final String code;
     public final JsonNode details;
     public final String cause;
+    /** The typed request could not hold the payload, so nothing was sent. */
+    public boolean unholdable;
 
     public InvokeError(String message) {
       this(message, null, null, null);
@@ -48,7 +50,9 @@ public final class Host {
       JsonNode details = detailsNode(error);
       boolean empty = details == null || details.isNull() || (details.isObject() && details.isEmpty());
       Throwable cause = error.getCause();
-      return new InvokeError(error.getMessage(), error.getCode(), empty ? null : details, cause == null ? null : cause.getMessage());
+      InvokeError out = new InvokeError(error.getMessage(), error.getCode(), empty ? null : details, cause == null ? null : cause.getMessage());
+      out.unholdable = error instanceof Unholdable;
+      return out;
     }
   }
 
@@ -91,10 +95,14 @@ public final class Host {
     return Dispatch.typed(type, value);
   }
 
-  /** The details of an error as a JSON object. */
+  /** The raw details of an error as a JSON object; a reading Rust refuses shows as {@code {"refused": code}}, never as no details. */
   public static JsonNode detailsNode(IshError error) {
     ObjectNode out = F.objectNode();
-    error.getRawDetails().forEach(out::set);
+    try {
+      error.getRawDetails().forEach(out::set);
+    } catch (IshError refused) {
+      out.put("refused", refused.getCode());
+    }
     return out;
   }
 
@@ -132,7 +140,6 @@ public final class Host {
 
   /** The request members the generated request codecs encode but do not decode (a handle of an SDK object): a request JSON that
    * carries one loses it in `Dispatch.typed` (handoff-0.2.0/issues-emit-java.md, "conformance runner"). */
-  private static final Map<String, List<String>> DECODE_DROPS = Map.of();
 
   /** The SDK type of an operation's request or response (`a2a.message.send` + Response: A2aMessageSendResponse); null when none. */
   private static Class<?> operationType(String operation, String suffix) {
@@ -149,80 +156,223 @@ public final class Host {
     }
   }
 
-  /** Whether the typed request of `payload` cannot carry what the payload says: a handle member the request codec drops, or a
-   * member given as JSON null that the typed request omits (an `Object` member cannot hold JSON null). Both are generated-SDK
-   * defects; such a call is sent as the payload (validated by the typed decode first) and its response decoded through the SDK. */
-  private static boolean lossyRequest(String operation, JsonNode payload) {
-    if (!(payload instanceof ObjectNode object)) {
-      return false;
+  /** The typed request cannot hold the payload, found before anything is sent. Only this sends a payload as written. */
+  static final class Unholdable extends IshError {
+    Unholdable(String message) {
+      super(message, java.util.Optional.of("decode_failed"), java.util.Map.of());
     }
-    for (String member : DECODE_DROPS.getOrDefault(operation, List.of())) {
-      if (object.hasNonNull(member)) {
-        return true;
-      }
-    }
-    Class<?> type = operationType(operation, "Request");
-    if (type == null) {
-      return false;
-    }
-    List<String> nulls = new ArrayList<>();
-    object.fields().forEachRemaining(field -> {
-      if (field.getValue().isNull()) {
-        nulls.add(field.getKey());
-      }
-    });
-    if (nulls.isEmpty()) {
-      return false;
-    }
-    JsonNode encoded;
-    try {
-      encoded = toJson(typed(type, payload));
-    } catch (RuntimeException error) {
-      return false;
-    }
-    return nulls.stream().anyMatch(member -> !encoded.has(member) && knownMember(type, member));
   }
 
-  /** Whether `member` is a member of the request type (its encoding writes it when set). */
-  private static boolean knownMember(Class<?> type, String member) {
-    StringBuilder camel = new StringBuilder();
-    boolean upper = true;
-    for (char ch : member.toCharArray()) {
-      if (ch == '_') {
-        upper = true;
-      } else {
-        camel.append(upper ? Character.toUpperCase(ch) : ch);
-        upper = false;
+  /** What goes to Rust for `payload` where the typed request leaves a member of it out: the typed JSON with the members the SDK
+   * fills itself, which is what the SDK's class writes; null where it holds them all (the typed call) or no request type does.
+   * The request type has no member for those, so it cannot be the generated operation's argument.
+   * A payload the request cannot hold (a name its type does not declare, and a value the step wants refused: `refused`) is
+   * {@link Unholdable}; a declared member it loses fails the run. */
+  private static JsonNode typedAndFilled(String operation, JsonNode payload, boolean refused) {
+    Class<?> type = operationType(operation, "Request");
+    // agent.run is the SDK's Agent (AgentRun checks what its request holds), not a request written as a whole
+    if (type == null || operation.equals("agent.run")) {
+      return null;
+    }
+    JsonNode sent = toJson(build(type, payload)); // a payload that is no object is unholdable here, as in every runner
+    if (!(payload instanceof ObjectNode)) {
+      return null;
+    }
+    Comparison found = new Comparison(operation, refused);
+    found.whole(requestKind(operation), payload, sent, "");
+    found.done();
+    return found.filled ? sent : null;
+  }
+
+  /** The SDK's request of a payload; one it cannot read is {@link Unholdable}. */
+  static <T> T build(Class<T> type, JsonNode payload) {
+    try {
+      return typed(type, payload);
+    } catch (IshError error) {
+      if ("decode_failed".equals(error.getCode())) {
+        throw new Unholdable(error.getMessage());
+      }
+      throw error;
+    }
+  }
+
+  /** The description's name of an operation's request type. */
+  private static String requestKind(String operation) {
+    for (JsonNode method : Api.DESCRIPTION.path("operation_methods")) {
+      if (method.path("op").asText().equals(operation)) {
+        return method.path("request").asText();
       }
     }
-    for (java.lang.reflect.Method method : type.getMethods()) {
-      if (method.getName().equals("get" + camel)) {
-        return true;
+    return "";
+  }
+
+  /** Whether the request may leave `value` out of the member the description calls `field`: JSON null is no value, the SDK fills the
+   * member itself (handle ids, registered handler names, objects given as such), or the member is plain (its zero or empty value is
+   * not set and reads as none). */
+  private static boolean omitted(JsonNode field, JsonNode value) {
+    return value.isNull() || field.path("render").asText().equals("filled") || field.path("type").path("k").asText().equals("class") || field.path("type").path("of").path("k").asText().equals("class")
+        || (field.path("render").asText().equals("plain") && !field.path("empty_is_a_value").asBoolean()
+            && (value.equals(F.booleanNode(false)) || (value.isNumber() && value.asDouble() == 0) || value.asText("-").isEmpty()
+                || (value.isContainerNode() && value.isEmpty())));
+  }
+
+  /** What comparing a payload with its typed request found. */
+  static final class Comparison {
+    private final String operation;
+    private final boolean refused;
+    /** A member the SDK fills itself was added to what is sent. */
+    boolean filled;
+    /** A member of the payload that the request cannot hold, so the payload goes as written; null where there is none. */
+    private String asWritten;
+
+    Comparison(String operation, boolean refused) {
+      this.operation = operation;
+      this.refused = refused;
+    }
+
+    void done() {
+      if (asWritten != null) {
+        throw new Unholdable("the typed request of " + operation + " does not hold `" + asWritten + "` as the payload has it");
       }
     }
-    return false;
+
+    private AssertionError lost(String member) {
+      return new AssertionError("the typed request of " + operation + " loses the declared member `" + member + "`");
+    }
+
+    /** Checks that `sent` has every member of `given`, at any depth, where it was, and adds to it the members the SDK fills itself;
+     * `kind` is the description's type of them. */
+    void whole(String kind, JsonNode given, JsonNode sent, String at) {
+      if (given.isObject() && sent.isObject()) {
+        // The rule for a required member the payload leaves out: sdks/conformance/README.md, "The typed send".
+        for (JsonNode declared : fields(kind)) {
+          String name = declared.path("key").asText();
+          if (refused && declared.path("required").asBoolean() && !declared.path("render").asText().equals("filled")
+              && sent.hasNonNull(name) && !given.hasNonNull(name)) {
+            asWritten = at + "." + name;
+          }
+        }
+        for (Iterator<String> names = given.fieldNames(); names.hasNext();) {
+          String name = names.next();
+          JsonNode field = F.objectNode();
+          for (JsonNode declared : fields(kind)) {
+            if (declared.path("key").asText().equals(name)) {
+              field = declared;
+            }
+          }
+          String of = field.path("type").path("name").asText(field.path("type").path("of").path("name").asText());
+          if (sent.has(name)) {
+            whole(of, given.get(name), sent.get(name), at + "." + name);
+          } else if (filled(field)) {
+            ((ObjectNode) sent).set(name, given.get(name).deepCopy());
+            filled = true;
+          } else if (omitted(field, given.get(name))) {
+            if (refused) {
+              asWritten = at + "." + name;
+            }
+          } else if (field.isEmpty() && Api.DESCRIPTION.path("types").has(kind)) {
+            asWritten = at + "." + name;
+          } else {
+            throw lost(at + "." + name);
+          }
+        }
+      } else if (given.isArray() && sent.isArray()) {
+        if (given.size() != sent.size()) {
+          throw lost(at);
+        }
+        for (int index = 0; index < given.size(); index++) {
+          whole(kind, given.get(index), sent.get(index), at + "[" + index + "]");
+        }
+      }
+    }
+  }
+
+  /** The members a type declares; those of a union are its variants'. */
+  private static java.util.List<JsonNode> fields(String kind) {
+    JsonNode type = Api.DESCRIPTION.path("types").path(kind);
+    java.util.List<JsonNode> out = new java.util.ArrayList<>();
+    type.path("fields").forEach(out::add);
+    type.path("variants").forEach(variant -> out.addAll(fields(variant.asText())));
+    return out;
+  }
+
+  /** The three outcomes a step depends on, checked at every start of the runner. */
+  static void selfCheck() {
+    try {
+      typedAndFilled("abi.validate", MAPPER.readTree("{\"operation\":\"x\",\"no_such_member\":1}"), false);
+      throw new AssertionError("the typed send: a payload the request cannot hold is not unholdable");
+    } catch (Unholdable expected) {
+      // as written
+    } catch (com.fasterxml.jackson.core.JsonProcessingException error) {
+      throw new java.io.UncheckedIOException(error);
+    }
+    try {
+      typedAndFilled("abi.validate", F.textNode("x"), false);
+      throw new AssertionError("the typed send: a payload that is no object is not unholdable");
+    } catch (Unholdable expected) {
+      // as written
+    }
+    try {
+      AgentRun.run(F.objectNode().put("user_prompt", "x").put("memory_handle", true), new AgentHandlers(), null);
+      throw new AssertionError("the typed send: a run request that cannot be built is not unholdable");
+    } catch (InvokeError expected) {
+      if (!expected.unholdable) {
+        throw new AssertionError("the typed send: a run request that cannot be built is not unholdable", expected);
+      }
+    }
+    fails("a lost member does not fail the run",
+        () -> new Comparison("abi.validate", true).whole("AbiValidateRequest", F.objectNode().put("operation", "x"), F.objectNode(), ""));
+    fails("an unreadable answer does not fail the run",
+        () -> answered("abi.validate", data -> typed(operationType("abi.validate", "Response"), data), F.booleanNode(true)));
+  }
+
+  private static void fails(String what, Runnable act) {
+    try {
+      act.run();
+    } catch (AssertionError expected) {
+      return;
+    }
+    throw new AssertionError("the typed send: " + what);
+  }
+
+  private static boolean filled(JsonNode field) {
+    return field.path("render").asText().equals("filled") || field.path("type").path("k").asText().equals("class") || field.path("type").path("of").path("k").asText().equals("class");
+  }
+
+  /** sdks/generator/describe/api.json, beside the filled members data the run names. */
+  private static final class Api {
+    static final JsonNode DESCRIPTION = read();
+
+    private static JsonNode read() {
+      try {
+        return MAPPER.readTree(java.nio.file.Path.of(System.getenv("ISH_CONFORMANCE_FILLED_MEMBERS")).toAbsolutePath().getParent()
+            .resolveSibling("generator/describe/api.json").toFile());
+      } catch (java.io.IOException error) {
+        throw new java.io.UncheckedIOException(error);
+      }
+    }
   }
 
   /** The typed call of one operation: the payload becomes the SDK's request type, the typed response comes back as JSON. */
   public static JsonNode call(String operation, JsonNode payload) {
+    return call(operation, payload, false);
+  }
+
+  /** {@code call} for an operation step of a case: `refused` says that the step wants an error. */
+  private static JsonNode call(String operation, JsonNode payload, boolean refused) {
     if (operation.equals("workflow.graph.validate") && payload instanceof ObjectNode given && given.path("graph").isObject()) {
       // A graph given as its JSON definition: Rust validates a graph by its handle, so it is built first.
       ObjectNode request = given.deepCopy();
       String built = withGraphHandle(request, "handle");
       try {
-        return call(operation, request);
+        return call(operation, request, refused);
       } finally {
         closeBuilt(built);
       }
     }
-    if (lossyRequest(operation, payload)) {
-      Class<?> request = operationType(operation, "Request");
-      Class<?> response = operationType(operation, "Response");
-      if (request != null) {
-        typed(request, payload);
-      }
-      JsonNode data = Raw.nativeCall(operation, payload);
-      return response == null ? data : toJson(typed(response, data));
+    JsonNode written = typedAndFilled(operation, payload, refused);
+    if (written != null) {
+      return checked(operation, operationType(operation, "Response"), Raw.nativeCall(operation, written));
     }
     Optional<JsonNode> answer = Dispatch.call(operation, payload);
     if (answer.isPresent()) {
@@ -236,7 +386,7 @@ public final class Host {
       ObjectNode body = F.objectNode();
       body.put("operation", operation);
       body.set("payload", payload);
-      return toJson(typed(ENTRY_ONLY.get(operation), Raw.run(Raw.CALL_WITH_HANDLERS, body, Map.of(), null, null, false, 0)));
+      return checked(operation, ENTRY_ONLY.get(operation), Raw.run(Raw.CALL_WITH_HANDLERS, body, Map.of(), null, null, false, 0));
     }
     throw new IllegalStateException("the typed SDK has no method for the operation " + operation + "; change the case to use the public SDK path");
   }
@@ -245,7 +395,21 @@ public final class Host {
   public static JsonNode entryCall(String operation, JsonNode payload, Map<String, ? extends Raw.Handler> handlers, Cancellation cancel) {
     JsonNode data = Raw.runHandlers(operation, payload, handlers, cancel);
     Class<?> type = ENTRY_ONLY.get(operation);
-    return type == null ? data : toJson(typed(type, data));
+    return checked(operation, type, data);
+  }
+
+  /** Rust's answer as the response type reads it. One it cannot read fails the run: no expected error answers for it. */
+  public static <T> T answered(String operation, java.util.function.Function<JsonNode, T> decoder, JsonNode data) {
+    try {
+      return decoder.apply(data);
+    } catch (RuntimeException error) {
+      throw new AssertionError("the response type of " + operation + " cannot read the answer: " + error.getMessage(), error);
+    }
+  }
+
+  /** Rust's answer as the SDK's response type reads and writes it; one it cannot read fails the run. */
+  private static JsonNode checked(String operation, Class<?> type, JsonNode data) {
+    return type == null ? data : toJson(answered(operation, answer -> typed(type, answer), data));
   }
 
   /** A call whose SDK error is an InvokeError. */
@@ -259,8 +423,12 @@ public final class Host {
   }
 
   public static JsonNode invoke(String operation, JsonNode payload) {
+    return invoke(operation, payload, false);
+  }
+
+  static JsonNode invoke(String operation, JsonNode payload, boolean refused) {
     try {
-      return call(operation, payload);
+      return call(operation, payload, refused);
     } catch (IshError error) {
       throw InvokeError.from(error);
     }
@@ -277,8 +445,9 @@ public final class Host {
       out.put("ok", false);
       out.put("error", error.getMessage());
       out.put("code", error.getCode());
-      if (!error.getRawDetails().isEmpty()) {
-        out.set("details", detailsNode(error));
+      JsonNode details = detailsNode(error);
+      if (!details.isEmpty()) {
+        out.set("details", details);
       }
     }
     return out;
@@ -324,13 +493,13 @@ public final class Host {
 
   /** One agent run with the handlers given; the typed response as JSON. */
   public static JsonNode runAgent(JsonNode request, AgentHandlers handlers, Cancellation cancel) {
-    return toJson(typed(AgentRunResponse.class, Raw.runAgent(agentRequest(request), handlers, cancel)));
+    return checked("agent.run", AgentRunResponse.class, Raw.runAgent(agentRequest(request), handlers, cancel));
   }
 
   /** One agent run in the async form (Rust serves an asynchronous call's handlers concurrently, a blocking call's one at a time). */
   public static JsonNode runAgentAsync(JsonNode request, AgentHandlers handlers, Cancellation cancel) {
     try {
-      return toJson(typed(AgentRunResponse.class, Raw.runAgentAsync(agentRequest(request), handlers, cancel).join()));
+      return checked("agent.run", AgentRunResponse.class, Raw.runAgentAsync(agentRequest(request), handlers, cancel).join());
     } catch (java.util.concurrent.CompletionException error) {
       throw error.getCause() instanceof RuntimeException cause ? cause : error;
     }
@@ -472,9 +641,7 @@ public final class Host {
     ObjectNode body = request == null || !request.isObject() ? F.objectNode() : ((ObjectNode) request).deepCopy();
     ArrayNode names = body.putArray("subagents");
     handlers.keySet().forEach(names::add);
-    Over fleet = openEntry("ish_ffi_async_jobs_open_fleet_completion", body, handlers, "__ish_fleet_closed", "async_fleet");
-    toJson(typed(AsyncJobsOpenFleetResponse.class, fleet.opened()));
-    return fleet;
+    return openEntry("ish_ffi_async_jobs_open_fleet_completion", body, handlers, "__ish_fleet_closed", "async_fleet");
   }
 
   /** The agent HTTP server: Rust owns the socket, the host serves the routes; the handlers' names are the request's handlers. */
@@ -482,17 +649,19 @@ public final class Host {
     ObjectNode body = request == null || !request.isObject() ? F.objectNode() : ((ObjectNode) request).deepCopy();
     ArrayNode names = body.putArray("handlers");
     handlers.keySet().forEach(names::add);
-    Over server = openEntry("ish_ffi_http_server_open_completion", body, handlers, "__ish_http_server_closed", "http_server");
-    toJson(typed(HttpServerOpenResponse.class, server.opened()));
-    return server;
+    return openEntry("ish_ffi_http_server_open_completion", body, handlers, "__ish_http_server_closed", "http_server");
   }
 
-  /** A persistence store whose records the host stores (a storage connector); `onClose` runs at the connector's closed notice. */
+  /** A persistence store whose records the host stores (a storage connector); `onClose` answers the connector's close request. */
   public static Over openPersistenceConnector(JsonNode request, StorageHandler storage, Runnable onClose) {
-    Raw.Session session = new Raw.Session(Map.of("__ish_storage", storage.route()), null, true, List.of("__ish_storage_closed"));
-    if (onClose != null) {
-      session.onClosed = onClose;
-    }
+    Raw.Route close = (name, arguments, cancel, id) -> {
+      if (onClose != null) {
+        onClose.run();
+      }
+      return com.fasterxml.jackson.databind.node.NullNode.getInstance();
+    };
+    Raw.Session session = new Raw.Session(Map.of("__ish_storage", storage.route(), "__ish_storage_close", close), null, true,
+        List.of("__ish_storage_closed"));
     JsonNode data;
     try {
       io.github.ishharness.internal.Native lib = Raw.lib();
@@ -502,7 +671,6 @@ public final class Host {
       session.release();
       throw error;
     }
-    toJson(typed(PersistenceOpenConnectorResponse.class, data));
     return new Over(data.path("handle").asText(), "persistence", data, session);
   }
 
@@ -551,7 +719,7 @@ public final class Host {
         flat.remove("name");
         if (fallback) {
           flat.put("name", name);
-          flat.put("handle", graph.handleId());
+          flat.put("handle", io.github.ishharness.internal.Handled.id(graph));
           call("workflow.graph.add_node", flat);
         } else {
           Raw.Handler handler = handlers.apply(key);
@@ -642,7 +810,7 @@ public final class Host {
   private static Graph rawGraph(ObjectNode payload) {
     Graph graph = graphOf(payload.path("graph"), key -> null, true);
     payload.remove("graph");
-    payload.put("graph_handle", graph.handleId());
+    payload.put("graph_handle", io.github.ishharness.internal.Handled.id(graph));
     return graph;
   }
 
@@ -875,7 +1043,7 @@ public final class Host {
 
     /** The storage function of `Persistence.connect`: one StorageRequest in, the answer out. */
     public Function<StorageRequest, Object> storage() {
-      return request -> serve(io.github.ishharness.internal.Unions.encodeStorageRequest(request));
+      return request -> serve(toJson(request));
     }
 
     /** The storage handler: one StorageRequest in, the answer out. */
@@ -884,6 +1052,8 @@ public final class Host {
     }
 
     public JsonNode serve(JsonNode request) {
+      // the typed request keeps the members its type does not name in a record; the store keeps plain rows
+      request = io.github.ishharness.internal.Wire.folded(request);
       String operation = request.path("op").asText("");
       String collection = request.path("collection").asText("");
       String key = request.path("key").asText("");

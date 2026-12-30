@@ -1,5 +1,5 @@
 //! Reasoning effort: the one mapping table, validation, thinking budgets and the reply-limit room
-//! rules (plan A.1).
+//! rules.
 
 use crate::limits::{anthropic_surface, AnthropicThinking, AnthropicThinkingOff};
 
@@ -244,9 +244,13 @@ pub enum Room {
 /// The room when no reply limit is sent (Gemini with the limit unknown) and the window W is known:
 /// min(W/4, W − C − 4,096) on the first request and W − C − 4,096 later.
 pub fn room_without_limit(window: u64, prompt: u64, first_request: bool) -> i64 {
-    let after_prompt = window as i64 - prompt as i64 - 4_096;
+    // a count too large for the arithmetic is the largest one, never a negative or a small one
+    let signed = |tokens: u64| i64::try_from(tokens).unwrap_or(i64::MAX);
+    let after_prompt = signed(window)
+        .saturating_sub(signed(prompt))
+        .saturating_sub(4_096);
     if first_request {
-        (window as i64 / 4).min(after_prompt)
+        (signed(window) / 4).min(after_prompt)
     } else {
         after_prompt
     }
@@ -292,7 +296,10 @@ pub fn plan_turn_thinking(provider: &str, model: &str, effort: &str, room: Room)
         table
     };
     let budget = match room_tokens {
-        Some(room) => table.min((room - REPLY_MARGIN as i64).max(0) as u32),
+        Some(room) => {
+            let left = room.saturating_sub(REPLY_MARGIN as i64).max(0);
+            table.min(u32::try_from(left).unwrap_or(u32::MAX))
+        }
         None => table,
     };
     if provider == "anthropic" && budget < ANTHROPIC_MIN_BUDGET {
@@ -644,6 +651,28 @@ mod tests {
             plan_turn_thinking("gemini", "gemini-2.5-flash", "high", Room::Computed(5_904)),
             Thinking::Budget(4_880)
         );
+    }
+
+    #[test]
+    fn an_absurdly_large_window_leaves_the_whole_thinking_budget() {
+        let budget = |room| plan_turn_thinking("gemini", "gemini-2.5-flash", "high", room);
+        let whole = budget(Room::Unbounded);
+        // a quarter of the first window, less the reply margin, is 2^32 + 100
+        for window in [17_179_873_680, 1 << 63, u64::MAX] {
+            for first in [true, false] {
+                let room = room_without_limit(window, 10_000, first);
+                assert_eq!(budget(Room::Computed(room)), whole, "{window} {first}");
+            }
+        }
+        assert_eq!(budget(Room::Computed(i64::MAX)), whole);
+        assert!(matches!(
+            budget(Room::Computed(room_without_limit(100_000, u64::MAX, true))),
+            Thinking::Skipped { .. }
+        ));
+        assert!(matches!(
+            budget(Room::Computed(i64::MIN)),
+            Thinking::Skipped { .. }
+        ));
     }
 
     #[test]

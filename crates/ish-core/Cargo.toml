@@ -50,7 +50,8 @@ ish-storage = { version = "0.2.1", path = "../ish-storage" }
 ish-workflows = { version = "0.2.1", path = "../ish-workflows" }
 base64.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# `unbounded_depth` only for `read_wrapped`, which checks the nesting itself before it lifts the reader's limit.
+serde_json = { workspace = true, features = ["unbounded_depth"] }
 tokio.workspace = true
 tokio-util.workspace = true
 rusqlite.workspace = true

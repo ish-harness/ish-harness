@@ -206,7 +206,7 @@ final class Coverage021 {
     ObjectNode insideForm;
     try (Fleet inside = new Fleet(List.of(worker), new FleetOptions())) {
       try {
-        JsonNode tools = Host.invoke("async_fleet.tool_definitions", obj().put("handle", inside.handleId())).path("tools");
+        JsonNode tools = Host.invoke("async_fleet.tool_definitions", obj().put("handle", io.github.ishharness.internal.Handled.id(inside))).path("tools");
         JsonNode launch = null;
         for (JsonNode tool : tools) {
           if ("launch_subagent".equals(tool.path("name").asText())) {
@@ -325,7 +325,7 @@ final class Coverage021 {
         .withContext(context).startSession();
     ObjectNode after = obj();
     try {
-      String handle = context.handleId();
+      String handle = io.github.ishharness.internal.Handled.id(context);
       context.close();
       try {
         Host.invoke("context.list", obj().put("handle", handle));

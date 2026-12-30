@@ -187,7 +187,8 @@ def python_api(path: Path) -> list[str]:
     classes = {c.name: c for c in tree.body if isinstance(c, ast.ClassDef)}
 
     def emit_class(node: ast.ClassDef) -> None:
-        bases = ", ".join(ast.unparse(b) for b in [*node.bases, *node.keywords])
+        # a private generic base (`_PulledStream[StreamEvent]`) is no name a program has: its members are listed under the class
+        bases = ", ".join(ast.unparse(b) for b in [*node.bases, *node.keywords] if not (isinstance(b, ast.Subscript) and ast.unparse(b.value).startswith("_")))
         parents = [classes[b.id] for b in node.bases if isinstance(b, ast.Name) and b.id in classes]
         held = {m.target.id for p in parents for m in p.body if isinstance(m, ast.AnnAssign) and isinstance(m.target, ast.Name)}
         # A field declared again is the base's member with a narrower signature, which the subclass's `__init__` line records; the decorator
@@ -201,7 +202,10 @@ def python_api(path: Path) -> list[str]:
         def declared(m) -> str:
             return m.target.id if isinstance(m, ast.AnnAssign) and isinstance(m.target, ast.Name) else getattr(m, "name", "")
 
-        inherited, pending, own = [], [b for b in node.bases if isinstance(b, ast.Name)], {declared(m) for m in node.body}
+        # a subscripted base (`_PulledStream[StreamEvent]`) is the base with its type variable read as that argument, `Self` as the class
+        given = [ast.unparse(b.slice) for b in node.bases if isinstance(b, ast.Subscript)]
+        read_as = lambda line: re.sub(r"\bSelf\b", node.name, re.sub(r"\b_Event\b", given[0], line)) if given else line
+        inherited, pending, own = [], [getattr(b, "value", b) for b in node.bases if isinstance(b, (ast.Name, ast.Subscript))], {declared(m) for m in node.body}
         while pending:
             base = private.get(pending.pop(0).id)
             if base is not None:
@@ -214,7 +218,7 @@ def python_api(path: Path) -> list[str]:
             out.append(f"{mod}: def {node.name}.__init__({init}) -> None")
         for member in [*node.body, *inherited]:
             if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)) and public(member.name):
-                out.append(func(member, f"{node.name}."))
+                out.append(read_as(func(member, f"{node.name}.")) if member in inherited else func(member, f"{node.name}."))
             elif isinstance(member, ast.AnnAssign) and isinstance(member.target, ast.Name) and public(member.target.id) and not (narrows and member.target.id in declares):
                 value = f" = {ast.unparse(member.value)}" if member.value is not None else ""
                 out.append(f"{mod}: field {node.name}.{member.target.id}: {ast.unparse(member.annotation)}{value}")

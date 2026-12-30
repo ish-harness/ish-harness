@@ -21,6 +21,7 @@ CASES: list[tuple[str, str | None, str, str | None]] = [
     ("a_failure_whose_error_is_not_a_string", '{"ok":false,"error":5}', "envelope_malformed", None),
     ("details_that_are_not_an_object", '{"ok":false,"error":"x","code":"a","details":[1]}', "envelope_malformed", None),
     ("a_failure_without_a_code", '{"ok":false,"error":"x"}', "unclassified_error", "x"),
+    ("a_failure_with_an_unknown_code", '{"ok":false,"error":"x","code":"not_in_the_catalogue"}', "unclassified_error", "x"),
     ("a_failure_with_an_empty_code", '{"ok":false,"error":"x","code":""}', "unclassified_error", "x"),
 ]
 SUCCESS_WITHOUT_DATA = '{"ok":true}'
@@ -65,9 +66,7 @@ def test_a_raw_native_answer_is_raised_as_rust_normalises_it(name, raw, code, me
     _kernel.load_native()
     with pytest.raises(IshError) as caught:
         _kernel.open_envelope(raw)
-    details = caught.value.details
-    members = details if isinstance(details, dict) else {{key: value for key, value in vars(details).items() if value is not None}}
-    assert (caught.value.code, caught.value.message, members) == (code, message, {{}})
+    assert (caught.value.code, caught.value.message, caught.value.raw_details) == (code, message, {{}})
 
 
 def test_a_success_without_data_answers_null():
@@ -101,7 +100,7 @@ for (const [name, raw, code, message] of CASES) {{
   test(`a raw native answer is raised as Rust normalises it: ${{name}}`, () => {{
     assert.throws(
       () => openEnvelope(raw),
-      (error) => error instanceof IshError && error.code === code && error.message === message && Object.keys(error.details).length === 0,
+      (error) => error instanceof IshError && error.code === code && error.message === message && Object.keys(error.rawDetails).length === 0,
     );
   }});
 }}
@@ -155,8 +154,8 @@ func TestARawNativeAnswerIsRaisedAsRustNormalisesIt(t *testing.T) {{
 		if !errors.As(err, &raised) {{
 			t.Fatalf("%s: not an ISH error: %v", c.name, err)
 		}}
-		if raised.Code() == nil || *raised.Code() != c.code || raised.Message() != c.message || len(raised.Details) != 0 {{
-			t.Errorf("%s: raised %v %q %v, want %s %q", c.name, raised.Code(), raised.Message(), raised.Details, c.code, c.message)
+		if raw, err := raised.RawDetails(); err != nil || raised.Code() == nil || *raised.Code() != c.code || raised.Message() != c.message || len(raw) != 0 {{
+			t.Errorf("%s: raised %v %q %v, want %s %q", c.name, raised.Code(), raised.Message(), raw, c.code, c.message)
 		}}
 	}}
 }}
@@ -244,8 +243,8 @@ public static class GeneratedEnvelopeTests
         foreach (var (name, raw, code, message) in Cases)
         {{
             var raised = Check.Throws<IshException>(() => Runtime.OpenEnvelope(raw), name);
-            if (raised.Code != code || raised.Message != message || raised.Details.Count != 0)
-                throw new Exception($"{{name}}: raised {{raised.Code}} \\"{{raised.Message}}\\" ({{raised.Details.Count}} details), want {{code}} \\"{{message}}\\"");
+            if (raised.Code != code || raised.Message != message || raised.RawDetails.Count != 0)
+                throw new Exception($"{{name}}: raised {{raised.Code}} \\"{{raised.Message}}\\" ({{raised.RawDetails.Count}} details), want {{code}} \\"{{message}}\\"");
         }}
     }}
 
@@ -282,7 +281,7 @@ fn a_raw_native_answer_is_raised_as_rust_normalises_it() {{
     ];
     for (name, raw, code, message) in cases {{
         let raised = decode_envelope(raw.map(str::to_string)).expect_err(name);
-        assert_eq!((raised.code(), raised.message(), raised.raw_details().len()), (Some(*code), *message, 0), "{{name}}");
+        assert_eq!((raised.code(), raised.message(), raised.raw_details().unwrap().len()), (Some(*code), *message, 0), "{{name}}");
     }}
 }}
 

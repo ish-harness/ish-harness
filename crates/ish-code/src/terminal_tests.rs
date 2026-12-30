@@ -77,7 +77,7 @@ impl Folder {
 
     fn trust(&self) -> TrustState {
         let options = self.options(&[]);
-        let store = open_store(&options).unwrap();
+        let store = open_store(&options, &|_| None).unwrap();
         let host = host(&options, env(), store, None, None).unwrap();
         host.folder_trust(&self.workspace()).unwrap().state
     }
@@ -98,7 +98,7 @@ impl Folder {
     /// The ids of the stored sessions.
     async fn stored(&self) -> Vec<String> {
         let options = self.options(&[]);
-        let store = open_store(&options).unwrap();
+        let store = open_store(&options, &|_| None).unwrap();
         let host = host(&options, env(), store, None, None).unwrap();
         let rows = host.list_sessions().unwrap().into_iter();
         rows.map(|row| row.session_id).collect()
@@ -118,14 +118,28 @@ impl Folder {
         input: impl BufRead + Send + 'static,
         interrupts: &Interrupts,
     ) -> Seen {
+        let notes = Written::default();
+        self.terminal_noting(more, model, input, interrupts, notes)
+            .await
+    }
+
+    /// [`Folder::terminal`], with the notes written where the caller can read them meanwhile.
+    async fn terminal_noting(
+        &self,
+        more: &[&str],
+        model: Arc<dyn ModelBackend>,
+        input: impl BufRead + Send + 'static,
+        interrupts: &Interrupts,
+        notes: Written,
+    ) -> Seen {
         let options = self.options(more);
         let shared = Shared {
             interrupts: interrupts.clone(),
             ..Shared::default()
         };
-        let store = open_store(&options).unwrap();
+        let store = open_store(&options, &|_| None).unwrap();
         let host = host(&options, env(), store, Some(model), Some(shared.clone())).unwrap();
-        let (answers, notes) = (Written::default(), Written::default());
+        let answers = Written::default();
         let screen = Screen {
             answers: Box::new(answers.clone()),
             notes: Box::new(notes.clone()),
@@ -513,7 +527,7 @@ async fn sandbox_in_force(folder: &Folder) -> Value {
     let [id] = &folder.stored().await[..] else {
         panic!("one session")
     };
-    let store = open_store(&folder.options(&[])).unwrap();
+    let store = open_store(&folder.options(&[]), &|_| None).unwrap();
     let events = store.events_after(id, 0, 1000).unwrap();
     let mut said = events.into_iter().filter(|e| e.kind == kind::SANDBOX_STATE);
     said.next_back().unwrap().payload["mode"].clone()
@@ -708,14 +722,17 @@ async fn ctrl_c_at_a_question_cancels_the_turn_and_the_next_line_is_a_prompt() {
     let model = Model::new(vec![write("made.txt")]);
     let (keys, input) = channel();
     keys.send("go\n").unwrap();
+    let notes = Written::default();
     let person = std::thread::spawn({
-        let (interrupts, model) = (interrupts.clone(), model.clone());
+        let (interrupts, notes) = (interrupts.clone(), notes.clone());
         move || {
-            while model.texts().is_empty() {
+            // until the question is open (the assertion below fails if it never is)
+            let since = std::time::Instant::now();
+            while !notes.text().contains("Proceed? [y/N]")
+                && since.elapsed() < std::time::Duration::from_secs(50)
+            {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
-            // (The question follows the model's answer; before it the cancel is the same.)
-            std::thread::sleep(std::time::Duration::from_millis(500));
             let pressed = interrupts.interrupt();
             keys.send("y\n").unwrap();
             pressed
@@ -724,7 +741,7 @@ async fn ctrl_c_at_a_question_cancels_the_turn_and_the_next_line_is_a_prompt() {
     let input = BufReader::new(Typing(input));
     let flags = ["--mode", "ask"];
     let seen = folder
-        .terminal(&flags, model.clone(), input, &interrupts)
+        .terminal_noting(&flags, model.clone(), input, &interrupts, notes)
         .await;
     assert_eq!(person.join().unwrap(), Pressed::Cancelled);
     assert_eq!(seen.left, Ok(false));
@@ -733,7 +750,7 @@ async fn ctrl_c_at_a_question_cancels_the_turn_and_the_next_line_is_a_prompt() {
     assert_eq!(model.texts().len(), 2);
     assert!(model.last().ends_with("\ny"), "{}", model.last());
     // The request was withdrawn, not answered with a no.
-    let store = open_store(&folder.options(&[])).unwrap();
+    let store = open_store(&folder.options(&[]), &|_| None).unwrap();
     let id = folder.stored().await.remove(0);
     let events = store.events_after(&id, 0, 1_000).unwrap();
     let mut events = events.iter();
@@ -836,6 +853,25 @@ async fn without_a_person_or_an_answer_nothing_is_trusted() {
 }
 
 // ----- the commands -----
+
+/// A skill of the workspace that is left out is named to the person once, with why.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_skill_that_is_left_out_is_said_once() {
+    let folder = Folder::new("skill-left-out");
+    folder.add_skill("review");
+    let outside = folder.0.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("SKILL.md"), "text").unwrap();
+    let link = folder.workspace().join(".agents/skills/far");
+    std::os::unix::fs::symlink(&outside, link).unwrap();
+    let model = Model::new(vec![]);
+    let seen = folder.typed(&[], model, "one\ntwo\n/exit\n").await;
+    let said = seen
+        .notes
+        .matches(".agents/skills/far/SKILL.md' is not loaded: it leads out of");
+    assert_eq!(said.count(), 1, "{}", seen.notes);
+}
 
 #[tokio::test]
 async fn only_text_and_skills_reach_the_model() {
@@ -954,7 +990,7 @@ async fn the_command_runs_the_session_over_its_own_store() {
     let input = Cursor::new(b"first\n".to_vec());
     let nothing: EnvFn = Arc::new(|_| None);
     let status = crate::cli::run_with_model(folder.options(&[]), None, input, nothing).await;
-    assert_eq!(status, 1);
+    assert_eq!(status, 2);
     assert_eq!(folder.stored().await.len(), 1);
 }
 
@@ -1137,7 +1173,8 @@ async fn the_effort_values_follow_the_model_and_a_kept_effort_still_runs() {
     let folder = Folder::new("effort");
     let flags = ["--model", "claude-opus-4-8", "--models", "claude-haiku-4-5"];
     let all = json!(["default", "none", "low", "medium", "high", "xhigh", "max"]);
-    let of_haiku = json!(["default", "none", "low", "medium", "high", "max"]);
+    // `max` is sent to it as `high` is, so it is not offered
+    let of_haiku = json!(["default", "none", "low", "medium", "high"]);
     for (api, of_the_other) in [(Some("anthropic"), of_haiku), (None, Value::Null)] {
         let api: Vec<&str> = api
             .into_iter()
@@ -1163,8 +1200,9 @@ async fn the_effort_values_follow_the_model_and_a_kept_effort_still_runs() {
             of_the_other => {
                 assert_eq!(before, all);
                 assert_eq!(efforts(), of_the_other);
-                let refused = session.set_config("effort", json!("xhigh"));
-                assert!(refused.is_err());
+                for effort in ["xhigh", "max"] {
+                    assert!(session.set_config("effort", json!(effort)).is_err());
+                }
             }
         }
         let parts = vec![ContentPart::Text { text: "go".into() }];

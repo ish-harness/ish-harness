@@ -23,7 +23,7 @@ HEADER = ROOT / "sdks/c/include/ish.h"
 # The entry points the runtime calls directly; every other entry point is reached by name through ish_ffi_spawn_completion.
 CORE = ("ish_ffi_abi_version", "ish_ffi_abi_check", "ish_ffi_call", "ish_ffi_free", "ish_ffi_spawn_completion", "ish_ffi_callback_complete",
         "ish_ffi_callback_fail", "ish_ffi_callback_reject_async", "ish_ffi_thread_loop", "ish_ffi_callback_on_loop", "ish_ffi_callback_chunk", "ish_ffi_cancellation_token_create",
-        "ish_ffi_cancellation_token_cancel_id", "ish_ffi_cancellation_token_is_cancelled_id", "ish_ffi_cancellation_token_live_count", "ish_ffi_cancellation_token_release", "ish_ffi_union_variant", "ish_ffi_envelope_normalize", "ish_ffi_error_details", "ish_ffi_host_error", "ish_ffi_host_quiesce")
+        "ish_ffi_cancellation_token_cancel_id", "ish_ffi_cancellation_token_is_cancelled_id", "ish_ffi_cancellation_token_live_count", "ish_ffi_cancellation_token_release", "ish_ffi_union_variant", "ish_ffi_wire_depth", "ish_ffi_envelope_normalize", "ish_ffi_error_details", "ish_ffi_host_error", "ish_ffi_host_quiesce")
 
 CTYPES = {"const char *": "C.c_char_p", "uint32_t": "C.c_uint32", "uint64_t": "C.c_uint64", "int32_t": "C.c_int32", "void *": "C.c_void_p",
           "char *": "C.c_void_p", "void": "None", "ish_completion_callback": "NOTIFY", "ish_stream_callback": "EVENT"}
@@ -216,18 +216,11 @@ def _open(path: str, check: Callable[[Any], None]) -> Any:
     return opened
 
 
-class NativeLibrary:
-    """The native library of this process, opened from `path` (the lookup's answer); `check` is Rust's ABI check of the opened library."""
-
-    def __init__(self, path: str, check: Callable[[Any], None]) -> None:
-        self.opened = _open(path, check)
-
-
 def load_native(check: Callable[[Any], None]) -> Any:
     """Loads the native library once per process: ISH_NATIVE_LIBRARY, else the bundled copy."""
     with _PROCESS.lock:
         if _PROCESS.library is None:
-            _PROCESS.library = NativeLibrary(locate(os.environ.get(ENV)), check).opened
+            _PROCESS.library = _open(locate(os.environ.get(ENV)), check)
         return _PROCESS.library
 '''
 
@@ -259,8 +252,7 @@ def _check_abi(opened: Any, major: int, minor: int) -> None:
     """Rust decides whether the library can serve this SDK's ABI: its answer is an envelope (the error is library_abi_mismatch)."""
     pointer = opened.ish_ffi_abi_check(major, minor)
     text = C.string_at(pointer).decode("utf-8", "replace") if pointer else None
-    if pointer:
-        opened.ish_ffi_free(pointer)
+    opened.ish_ffi_free(pointer)  # NULL frees nothing
     _open_envelope(text, opened)
 
 def _normalized(text: str | None, library: Any) -> Any:
@@ -270,21 +262,24 @@ def _normalized(text: str | None, library: Any) -> Any:
     the process's library."""
     pointer = library.ish_ffi_envelope_normalize(None if text is None else text.encode())
     if not pointer:
-        raise _loader_host_error("native_null", {{}})
+        raise _answer_host_error("native_null")
     try:
         answer = C.string_at(pointer).decode("utf-8", "replace")
     finally:
         library.ish_ffi_free(pointer)
     try:
-        return json.loads(answer, parse_constant=int)  # NaN, Infinity and -Infinity are not JSON: int() refuses each with a ValueError
+        return json.loads(answer)
     except ValueError as error:
-        raise _loader_host_error("envelope_malformed", {{}}, error) from error
+        raise _answer_host_error("envelope_malformed", error) from error
 
 
-def _open_envelope(text: str | None, library: Any, cause_of: Any = None) -> Any:
+def _open_envelope(text: str | None, library: Any, cause_of: Any = lambda _details: None) -> Any:
     """The data of a success envelope, or the typed error of a failure envelope (its cause: `cause_of(details)`); Rust's answer is raised as it is."""
     envelope = _normalized(text, library)
     if envelope["ok"]:
         return envelope.get("data")
-    raise IshError._from_envelope(envelope, cause_of(envelope["details"]) if cause_of else None)
+    cause = cause_of(envelope["details"])
+    if cause is None and "cause" in envelope:
+        cause = RuntimeError(envelope["cause"])
+    raise IshError._from_envelope(envelope, cause)
 '''

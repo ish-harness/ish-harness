@@ -46,7 +46,6 @@
       "feature_disabled",
       "file_not_found",
       "forbidden",
-      "guardrail_configuration",
       "guardrail_violation",
       "handle_closed",
       "handler_timeout",
@@ -80,6 +79,7 @@
       "source_register_ambiguous_local",
       "source_register_missing",
       "source_register_policy_error",
+      "state_unexpected",
       "status_lookup_not_provided",
       "stream_cancelled",
       "stream_closed",
@@ -100,8 +100,8 @@
       "unknown_permission_option"
     ]
   },
-  "object_count": 1332,
-  "feature_count": 3095,
+  "object_count": 1331,
+  "feature_count": 3086,
   "objects": [
     {
       "name": "a2_a_router",
@@ -3463,20 +3463,6 @@
         "error_filenotfound.detail_message",
         "error_filenotfound.details",
         "error_filenotfound.new"
-      ]
-    },
-    {
-      "name": "error_guardrailconfiguration",
-      "features": [
-        "error_guardrailconfiguration",
-        "error_guardrailconfiguration.callback_id",
-        "error_guardrailconfiguration.callback_kind",
-        "error_guardrailconfiguration.callback_name",
-        "error_guardrailconfiguration.code",
-        "error_guardrailconfiguration.detail_message",
-        "error_guardrailconfiguration.details",
-        "error_guardrailconfiguration.kind",
-        "error_guardrailconfiguration.new"
       ]
     },
     {
@@ -52844,209 +52830,6 @@
       "parity_id": "error:filenotfound.new",
       "name": "new",
       "object": "error_filenotfound",
-      "kind": "member",
-      "forms": {
-        "blocking": {
-          "options": [
-            "cause",
-            "details",
-            "message"
-          ],
-          "cancellation": "native primitive",
-          "rust_defaults": [
-            {
-              "option": "cause",
-              "owner": "rust",
-              "reference": "Rust implementation or canonical data contract; no SDK default",
-              "rule": "Omission is preserved across the binding; Rust resolves any default."
-            },
-            {
-              "option": "details",
-              "owner": "rust",
-              "reference": "Rust implementation or canonical data contract; no SDK default",
-              "rule": "Omission is preserved across the binding; Rust resolves any default."
-            },
-            {
-              "option": "message",
-              "owner": "rust",
-              "reference": "Rust implementation or canonical data contract; no SDK default",
-              "rule": "Omission is preserved across the binding; Rust resolves any default."
-            }
-          ]
-        }
-      },
-      "handler_kinds": [],
-      "rust_operations": [],
-      "errors": {
-        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
-        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
-      }
-    },
-    {
-      "id": "error_guardrailconfiguration",
-      "parity_id": "error:guardrailconfiguration",
-      "name": "error_guardrailconfiguration",
-      "object": "error_guardrailconfiguration",
-      "kind": "type",
-      "forms": {
-        "blocking": {
-          "options": [],
-          "cancellation": "none",
-          "rust_defaults": []
-        }
-      },
-      "handler_kinds": [],
-      "rust_operations": [],
-      "errors": {
-        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
-        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
-      }
-    },
-    {
-      "id": "error_guardrailconfiguration.callback_id",
-      "parity_id": "error:guardrailconfiguration.callbackid",
-      "name": "callback_id",
-      "object": "error_guardrailconfiguration",
-      "kind": "field",
-      "forms": {
-        "blocking": {
-          "options": [],
-          "cancellation": "none",
-          "rust_defaults": []
-        }
-      },
-      "handler_kinds": [],
-      "rust_operations": [],
-      "errors": {
-        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
-        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
-      }
-    },
-    {
-      "id": "error_guardrailconfiguration.callback_kind",
-      "parity_id": "error:guardrailconfiguration.callbackkind",
-      "name": "callback_kind",
-      "object": "error_guardrailconfiguration",
-      "kind": "field",
-      "forms": {
-        "blocking": {
-          "options": [],
-          "cancellation": "none",
-          "rust_defaults": []
-        }
-      },
-      "handler_kinds": [],
-      "rust_operations": [],
-      "errors": {
-        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
-        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
-      }
-    },
-    {
-      "id": "error_guardrailconfiguration.callback_name",
-      "parity_id": "error:guardrailconfiguration.callbackname",
-      "name": "callback_name",
-      "object": "error_guardrailconfiguration",
-      "kind": "field",
-      "forms": {
-        "blocking": {
-          "options": [],
-          "cancellation": "none",
-          "rust_defaults": []
-        }
-      },
-      "handler_kinds": [],
-      "rust_operations": [],
-      "errors": {
-        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
-        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
-      }
-    },
-    {
-      "id": "error_guardrailconfiguration.code",
-      "parity_id": "error:guardrailconfiguration.code",
-      "name": "code",
-      "object": "error_guardrailconfiguration",
-      "kind": "field",
-      "forms": {
-        "blocking": {
-          "options": [],
-          "cancellation": "none",
-          "rust_defaults": []
-        }
-      },
-      "handler_kinds": [],
-      "rust_operations": [],
-      "errors": {
-        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
-        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
-      }
-    },
-    {
-      "id": "error_guardrailconfiguration.detail_message",
-      "parity_id": "error:guardrailconfiguration.detailmessage",
-      "name": "detail_message",
-      "object": "error_guardrailconfiguration",
-      "kind": "field",
-      "forms": {
-        "blocking": {
-          "options": [],
-          "cancellation": "none",
-          "rust_defaults": []
-        }
-      },
-      "handler_kinds": [],
-      "rust_operations": [],
-      "errors": {
-        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
-        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
-      }
-    },
-    {
-      "id": "error_guardrailconfiguration.details",
-      "parity_id": "error:guardrailconfiguration.details",
-      "name": "details",
-      "object": "error_guardrailconfiguration",
-      "kind": "field",
-      "forms": {
-        "blocking": {
-          "options": [],
-          "cancellation": "none",
-          "rust_defaults": []
-        }
-      },
-      "handler_kinds": [],
-      "rust_operations": [],
-      "errors": {
-        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
-        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
-      }
-    },
-    {
-      "id": "error_guardrailconfiguration.kind",
-      "parity_id": "error:guardrailconfiguration.kind",
-      "name": "kind",
-      "object": "error_guardrailconfiguration",
-      "kind": "field",
-      "forms": {
-        "blocking": {
-          "options": [],
-          "cancellation": "none",
-          "rust_defaults": []
-        }
-      },
-      "handler_kinds": [],
-      "rust_operations": [],
-      "errors": {
-        "catalog": "crates/ish-core/schemas/error-codes.json#/codes",
-        "codes": "operation-defined stable Rust codes; hosts must not classify message text"
-      }
-    },
-    {
-      "id": "error_guardrailconfiguration.new",
-      "parity_id": "error:guardrailconfiguration.new",
-      "name": "new",
-      "object": "error_guardrailconfiguration",
       "kind": "member",
       "forms": {
         "blocking": {

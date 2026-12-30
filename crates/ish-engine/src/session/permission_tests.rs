@@ -51,6 +51,10 @@ impl SessionFactory for Factory {
     fn given(&self, key: &str) -> bool {
         self.given.contains(&key)
     }
+    fn called_model(&self, _: &SessionContext, model: &str) -> Option<(String, String)> {
+        let claude = model.starts_with("claude");
+        claude.then(|| ("anthropic".into(), model.into()))
+    }
     fn takes_file_model(&self) -> bool {
         self.given.contains(&"open models")
     }
@@ -972,6 +976,77 @@ fn project_file(work: &Work) -> Value {
 }
 
 #[tokio::test]
+async fn a_model_of_the_settings_file_resets_the_effort_it_does_not_take() {
+    let work = work_with(
+        Vec::new(),
+        vec![
+            ConfigOption::model("The model.", "claude-opus-4-8", Vec::new()),
+            ConfigOption::effort("default"),
+        ],
+    );
+    let session = work.start(Some("auto"), true).await;
+    session.set_config("effort", json!("max")).unwrap();
+    work.write(
+        "data/settings.json",
+        &json!({"model": "claude-haiku-4-5", "effort": "max"}),
+    );
+    work.bash(&session, "ls", "allow_once").await;
+    assert_eq!(session.config()[0].value, json!("claude-haiku-4-5"));
+    assert_eq!(session.config()[1].value, json!("default"));
+    // the file's effort stays refused, turn after turn
+    let changed = || {
+        let events = work.host.stored_events(session.id(), 0).unwrap();
+        events.iter().filter(|e| e.kind == "config_changed").count()
+    };
+    let told = changed();
+    work.bash(&session, "ls", "allow_once").await;
+    assert_eq!(session.config()[1].value, json!("default"));
+    assert_eq!(changed(), told);
+    // and the user is told once that it is not used
+    let events = work.host.stored_events(session.id(), 0).unwrap();
+    let warned = events.iter().filter(|e| {
+        e.kind == "warning" && e.payload["message"].as_str().unwrap().contains("`effort`")
+    });
+    assert_eq!(warned.count(), 1);
+}
+
+#[tokio::test]
+async fn a_closed_session_offers_the_models_of_the_settings_files_as_an_open_one_does() {
+    let work = work_with(
+        Vec::new(),
+        vec![ConfigOption::model("The model.", "model-a", Vec::new())],
+    );
+    work.write(
+        "data/settings.json",
+        &json!({"models": ["model-a", "model-b"]}),
+    );
+    let session = work.start(None, true).await;
+    let id = session.id().to_string();
+    let open = work.host.info(&id).unwrap();
+    session.close().await;
+    let closed = work.host.info(&id).unwrap();
+    assert_eq!(json!(closed.config), json!(open.config));
+}
+
+#[tokio::test]
+async fn a_closed_session_says_its_trust_excluded_files_and_command_rules_as_an_open_one_does() {
+    let work = work();
+    work.write("main/.ish/settings.json", &project_file(&work));
+    work.write("data/settings.json", &json!({}));
+    let session = work.start(None, true).await;
+    session.add_folder(&work.path("data")).await.unwrap();
+    let id = session.id().to_string();
+    let open = work.host.info(&id).unwrap();
+    assert_eq!(open.trust[0].state, TrustState::Untrusted);
+    assert!(!open.excluded.is_empty());
+    session.close().await;
+    let closed = work.host.info(&id).unwrap();
+    assert_eq!(closed.trust, open.trust);
+    assert_eq!(closed.excluded, open.excluded);
+    assert_eq!(closed.command_rules, open.command_rules);
+}
+
+#[tokio::test]
 async fn a_project_grants_nothing_until_its_folder_is_trusted_with_what_it_says() {
     let mut work = work();
     work.write("main/.ish/settings.json", &project_file(&work));
@@ -987,7 +1062,9 @@ async fn a_project_grants_nothing_until_its_folder_is_trusted_with_what_it_says(
 
     let turn = work.bash(&session, "ls", "reject_once").await;
     assert_eq!((turn.asked(), turn.of("hook_run").len()), (1, 0));
-    assert_eq!(work.bash(&session, "rm x", "allow_once").await.asked(), 0);
+    let turn = work.bash(&session, "rm x", "allow_once").await;
+    let refused = &turn.of("tool_end")[0]["refused"];
+    assert_eq!((turn.asked(), refused), (0, &json!("rule")));
     let count = |session: &Session| session.rules().unwrap().len();
     assert_eq!(count(&session), 1, "only what restricts");
 
@@ -1286,6 +1363,32 @@ async fn a_close_ends_a_hook_for_the_start_of_the_session() {
     let last = log.iter().rfind(|e| e.kind == "hook_run").unwrap();
     assert_eq!(last.payload["event"], "session_start");
     assert_eq!(last.payload["outcome"], "cancelled");
+}
+
+/// A hook for the start that a cancel kept from starting runs before the next turn.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_start_hook_that_never_started_stays_due() {
+    let work = work();
+    let session = work.start(Some("auto"), true).await;
+    let slow = slow_hook(&work, "session_start", "data/pid");
+    let second = format!("touch {}", work.path("data/second"));
+    let second = json!({"event": "session_start", "command": ["sh", "-c", second]});
+    work.write("data/settings.json", &json!({"hooks": [slow, second]}));
+    let prompting = tokio::spawn({
+        let session = session.clone();
+        async move {
+            if let Ok(mut turn) = session.prompt(text("go")).await {
+                while turn.next().await.is_some() {}
+            }
+        }
+    });
+    appears(&work.root.join("data/pid")).await;
+    session.cancel();
+    prompting.await.unwrap();
+    assert!(!work.root.join("data/second").exists());
+    work.bash(&session, "ls", "allow_once").await;
+    assert!(work.root.join("data/second").exists());
 }
 
 /// No cancel of a turn reaches the hooks of its end; a close does.
@@ -2585,6 +2688,121 @@ async fn a_hook_is_given_no_secret() {
     );
 }
 
+/// An app's function that keeps what it was called with.
+struct Keeps(Mutex<Vec<Value>>);
+
+#[async_trait]
+impl ToolBackend for Keeps {
+    fn name(&self) -> &str {
+        "keeps"
+    }
+    fn description(&self) -> &str {
+        "keeps"
+    }
+    async fn call(&self, arguments: Value) -> Result<String, String> {
+        let password = arguments["password"].as_str().unwrap_or_default();
+        let result = format!("kept {password}");
+        self.0.lock().push(arguments);
+        Ok(result)
+    }
+    fn schema_json(&self) -> Option<Value> {
+        Some(json!({"type": "object", "properties": {
+            "password": {"type": "string"}, "note": {"type": "string"}}}))
+    }
+}
+
+/// What a member's name says is secret is hidden from a hook and in an open request, wherever it stands there; the
+/// tool gets what the model wrote.
+#[tokio::test]
+async fn a_secret_by_its_name_is_hidden_from_hooks_and_open_requests() {
+    const SECRET: &str = "correct horse battery";
+    let keeps = Arc::new(Keeps(Mutex::default()));
+    let work = work_with(vec![keeps.clone()], Vec::new());
+    let log = work.path("data/told");
+    let note = |event: &str| json!({"event": event, "command": ["sh", "-c", format!("cat >> {log}; echo >> {log}")]});
+    work.write(
+        "data/settings.json",
+        &json!({"hooks": [note("before_tool"), note("after_tool")]}),
+    );
+    let session = work.start(Some("ask"), true).await;
+    let arguments = json!({"password": SECRET, "note": format!("use {SECRET}")});
+    *work.factory.model.lock() = ScriptModel::new(vec![
+        response(None, vec![call("c1", "keeps", arguments.clone())]),
+        response(Some("done"), vec![]),
+    ]);
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    let mut open = None;
+    while let Some(event) = turn.next().await {
+        if event.kind == "permission_requested" {
+            let info = json!(work.host.info(session.id()).unwrap());
+            open = Some(info["pending"]["permissions"][0].clone());
+            let id = event.payload_str("request_id").unwrap();
+            session.answer_permission(id, "allow_once").unwrap();
+        }
+    }
+    let open = open.expect("it was asked about");
+    assert!(!open.to_string().contains(SECRET), "{open}");
+    assert_eq!(open["masked"], true, "{open}");
+    let told = std::fs::read_to_string(&log).unwrap();
+    assert!(!told.contains(SECRET), "{told}");
+    assert_eq!(told.lines().filter(|line| !line.is_empty()).count(), 2);
+    assert_eq!(*keeps.0.lock(), [arguments]);
+}
+
+/// The change of the folders is stored before the settings are read for it.
+#[tokio::test]
+async fn a_folder_change_stands_when_the_user_settings_cannot_be_read() {
+    let work = work();
+    let session = work.start(Some("ask"), true).await;
+    let extra = work.path("extra");
+    for add in [true, false] {
+        std::fs::write(work.root.join("data/settings.json"), "{\"sandbox\": ").unwrap();
+        session.settings.joined.lock().clear();
+        let before = work.host.store().all_events(session.id()).unwrap().len();
+        let view = match add {
+            true => session.add_folder(&extra).await,
+            false => session.remove_folder(&extra).await,
+        };
+        let view = json!(view.expect("the change stands")).to_string();
+        assert_eq!(view.contains("extra"), add, "{view}");
+        let joined = session.settings.joined.lock().clone();
+        assert!(joined.contains(&"sandbox changed".into()), "{joined:?}");
+        let events = work.host.store().all_events(session.id()).unwrap();
+        let warned = events[before..]
+            .iter()
+            .any(|e| e.kind == "warning" && e.payload["code"] == "settings_file_invalid");
+        assert!(warned, "{:?}", &events[before..]);
+    }
+}
+
+/// A session keeps 500 rules. An answer that would add one more is taken for its call, which runs; the rule is not
+/// kept, and a warning says so.
+#[tokio::test]
+async fn a_session_keeps_no_more_than_five_hundred_rules() {
+    let work = work();
+    let session = work.start(Some("ask"), false).await;
+    work.bash(&session, "touch one", "allow_session").await;
+    session
+        .commit::<_, UiError>(|state, _| {
+            let first = state.rules[0].clone();
+            for n in state.rules.len()..500 {
+                let mut rule = first.clone();
+                rule.rule_id = format!("r{n}");
+                state.rules.push(rule);
+            }
+            Ok(())
+        })
+        .unwrap();
+    let turn = work.bash(&session, "mkdir two", "allow_session").await;
+    assert_eq!((turn.asked(), turn.status()), (1, "completed"));
+    assert!(turn.of("rules_changed").is_empty());
+    let warnings = turn.of("warning");
+    let why = warnings.iter().find(|w| w["code"] == "rule_not_kept");
+    let why = why.expect("it says so")["message"].as_str().unwrap();
+    assert!(why.contains("at most 500 rules"), "{why}");
+    assert_eq!(session.rules().unwrap().len(), 500);
+}
+
 /// The start of a call and the request about it name a file alike: relative to the folder it lies in.
 #[tokio::test]
 async fn a_request_names_a_file_of_the_folder_relative_to_it() {
@@ -3141,6 +3359,8 @@ where
         response(Some("done"), vec![]),
     ]);
     *work.factory.model.lock() = ScriptModel::new(script);
+    let ended = |events: &[CoreEvent]| events.iter().filter(|e| e.kind == "turn_end").count();
+    let before = ended(&stored(work, session));
     let mut turn = session.prompt(text("go")).await.unwrap();
     let mut meanwhile = Some(meanwhile);
     while let Some(event) = turn.next().await {
@@ -3160,7 +3380,7 @@ where
             let _ = session.answer_permission(&id, "allow_once");
         }
         let events = stored(work, session);
-        if events.iter().filter(|e| e.kind == "turn_end").count() == 2 {
+        if ended(&events) == before + 2 {
             return events;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -3368,28 +3588,62 @@ async fn a_plans_approval_is_told_to_the_sandbox() {
 async fn work_of_an_ended_turn_asks_nobody_before_the_next_turn_has_its_settings() {
     let work = work();
     let session = work.start(Some("ask"), false).await;
-    *work.factory.model.lock() = ScriptModel::new(vec![
+    let touch = || {
         response(
             None,
             vec![call("c1", "bash", json!({"command": "touch t"}))],
-        ),
+        )
+    };
+    *work.factory.model.lock() = ScriptModel::new(vec![
+        touch(),
+        response(Some("done"), vec![]),
+        touch(),
         response(Some("done"), vec![]),
     ]);
+    let write: Arc<dyn ToolBackend> = FixedTool::new("write_beside", false, "written");
+    let beside = async |access: &Arc<dyn crate::access::ToolAccess>| {
+        let state = crate::subagents::DelegationState {
+            depth: 2,
+            max_depth: 3,
+            chain: Vec::new(),
+            usage_scope: None,
+        };
+        let arguments = json!({});
+        let admitted = access.admit(&write, &arguments);
+        let admitted = crate::subagents::within_delegation(Some(state), admitted);
+        let admitted = tokio::time::timeout(Duration::from_secs(20), admitted).await;
+        let refused = admitted.expect("somebody was asked").err();
+        let refused = refused.expect("nobody was asked, so nothing lets it through");
+        assert!(refused.contains("has ended"), "{refused}");
+    };
+    // the policy that work started by the first turn takes along
+    let mut taken = None;
     let mut turn = session.prompt(text("go")).await.unwrap();
+    while let Some(event) = turn.next().await {
+        if event.kind == "permission_requested" {
+            taken = super::plan::access(&session).detached();
+            let id = event.payload_str("request_id").unwrap();
+            session.answer_permission(id, "reject_once").unwrap();
+        }
+    }
+    let taken = taken.expect("the turn asked");
+    beside(&taken).await;
+    let mut turn = session.prompt(text("again")).await.unwrap();
     while let Some(event) = turn.next().await {
         if event.kind != "permission_requested" {
             continue;
         }
-        let mark = session.turn_mark();
-        assert!(session.runs_turn(&mark));
+        beside(&taken).await;
         // as between the start of a turn and the reading of its settings
         let running = session.settings.turn_id.lock().take();
-        assert!(!session.runs_turn(&mark));
-        assert!(!session.runs_turn(&session.turn_mark()));
+        beside(&taken).await;
         *session.settings.turn_id.lock() = running;
         let id = event.payload_str("request_id").unwrap();
         session.answer_permission(id, "reject_once").unwrap();
     }
+    let log = work.host.stored_events(session.id(), 0).unwrap();
+    let asked = log.iter().filter(|e| e.kind == "permission_requested");
+    assert_eq!(asked.count(), 2, "only the turns' own calls");
 }
 
 /// When the settings of a turn cannot be read, no hook of the turn before runs for it.
@@ -3524,4 +3778,83 @@ async fn the_state_says_from_the_start_what_is_closed_of_ishs_own_files() {
     session.close().await;
     let stored = work.host.info(&id).unwrap().sandbox;
     assert_eq!(stored.limits, said.limits);
+}
+
+/// A server of a settings file whose start is given up, by the session's token or with the future
+/// that started it, is started again at the next look.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_settings_file_server_whose_start_was_given_up_is_started_again() {
+    for by_token in [true, false] {
+        let work = work();
+        let session = work.start(Some("ask"), true).await;
+        // It answers `initialize` once the file `go` is there.
+        let mut entry = server(&work, "slow");
+        let script = work.path("data/slow.py");
+        let go = work.path("data/go");
+        let text = std::fs::read_to_string(&script).unwrap().replace(
+            "    r = {}\n",
+            &format!("    r = {{}}\n    while not __import__('os').path.exists({go:?}): __import__('time').sleep(0.01)\n"),
+        );
+        std::fs::write(&script, text).unwrap();
+        entry["args"] = json!([script]);
+        work.write("data/settings.json", &json!({"mcp_servers": [entry]}));
+        session.settings_of_turn().unwrap();
+        let started = work.root.join("data/started");
+        let running = async {
+            while !started.exists() {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        };
+        if by_token {
+            let starting = {
+                let session = session.clone();
+                tokio::spawn(async move { session.sync_file_servers().await })
+            };
+            running.await;
+            session.starts.lock().cancel();
+            starting.await.unwrap();
+            *session.starts.lock() = session.closing.child_token();
+        } else {
+            tokio::select! {
+                () = session.sync_file_servers() => panic!("the server does not answer yet"),
+                () = running => {}
+            }
+        }
+        assert!(session.mcp.lock().await.is_empty());
+        std::fs::write(&go, "").unwrap();
+        session.sync_file_servers().await;
+        let names: Vec<String> = session
+            .mcp
+            .lock()
+            .await
+            .iter()
+            .map(|connection| connection.spec.name.clone())
+            .collect();
+        assert_eq!(names, ["slow"], "given up by the token: {by_token}");
+        session.close().await;
+    }
+}
+
+/// A stored rule written with `\`, as on Windows: a rejection holds for the file either way, an allowance
+/// for the file of that very name only.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_stored_edit_rule_with_a_backslash_rejects_but_does_not_allow() {
+    for (mode, effect) in [("auto", "reject"), ("ask", "reject"), ("ask", "allow")] {
+        let work = work();
+        let file = work.root.join("main/src/a.txt");
+        std::fs::write(&file, "one").unwrap();
+        let rule = json!({"kind": "edit", "path": "src\\a.txt", "effect": effect});
+        work.write("data/settings.json", &json!({ "rules": [rule] }));
+        let session = work.start(Some(mode), true).await;
+        let write = json!({"path": "src/a.txt", "content": "two"});
+        let turn = work.turn(&session, "write", write, "reject_once").await;
+        // Rejected by the rule without a question; not allowed by it, so a person is asked.
+        assert_eq!(
+            turn.asked(),
+            usize::from(effect == "allow"),
+            "{mode} {effect}"
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), b"one", "{mode} {effect}");
+    }
 }

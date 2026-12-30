@@ -57,7 +57,7 @@ fn classify_run_error(error: &ish_engine::CoreRunnerError) -> Failure {
             M::Configuration(_) => ("configuration_error", EXIT_CONFIG),
             _ => ("provider_error", EXIT_PROVIDER),
         },
-        E::GuardrailConfiguration(_)
+        E::RequestConfiguration(_)
         | E::CostConfiguration(_)
         | E::StructuredOutputConfiguration(_)
         | E::InvalidHistory(_)
@@ -84,6 +84,11 @@ fn classify_run_error(error: &ish_engine::CoreRunnerError) -> Failure {
         message: error.to_string(),
         exit,
     }
+}
+
+/// The status `run` exits with for this failure: the other commands exit with the same.
+pub(crate) fn exit_status_of(error: &ish_engine::CoreRunnerError) -> i32 {
+    classify_run_error(error).exit
 }
 
 /// The stop reason and the failure of a run that returned `outcome` (its stop reason, or why it
@@ -114,6 +119,18 @@ async fn flag_then_clean_up<T>(
 ) -> (bool, T) {
     let was_interrupted = interrupted.load(Ordering::SeqCst);
     (was_interrupted, clean_up.await)
+}
+
+/// What `work` answers; `None` when `stop` is cancelled first, and `work` is dropped.
+pub(crate) async fn until_stopped<T>(
+    stop: &CancellationToken,
+    work: impl std::future::Future<Output = T>,
+) -> Option<T> {
+    tokio::select! {
+        biased;
+        () = stop.cancelled() => None,
+        answer = work => Some(answer),
+    }
 }
 
 fn interrupted_failure() -> Failure {
@@ -407,8 +424,29 @@ pub async fn run_with_model_interruptible(
     if let Some(notice) = &agent.sandbox_notice {
         log.line(notice);
     }
+    // Listening before there is a container: a signal from here on ends the run, which removes it.
+    let token = CancellationToken::new();
+    let interrupted = Arc::new(AtomicBool::new(false));
+    // Ended however this function is left.
+    let watcher = AbortOnDrop(spawn_signal_watcher(
+        token.clone(),
+        Arc::clone(&interrupted),
+        interrupt,
+        fresh_config.0.clone(),
+    ));
     // Before the model is asked: without its container the run does not begin.
-    if let Err(error) = agent.start_container().await {
+    let Some(started) = until_stopped(&token, agent.start_container()).await else {
+        for warning in agent.close().await {
+            eprintln!("ish code: warning: {warning}");
+        }
+        return report_failure_after(
+            &interrupted_failure(),
+            &setup_warnings,
+            json_mode,
+            log_dir.as_deref(),
+        );
+    };
+    if let Err(error) = started {
         let unavailable = error.code() == Some(ish_caps::backend::SANDBOX_UNAVAILABLE);
         let failure = Failure {
             code: if unavailable {
@@ -440,7 +478,9 @@ pub async fn run_with_model_interruptible(
         )))
     });
     if let Some(writer) = &writer {
-        if let Err(error) = writer.lock().unwrap().begin(&task) {
+        let begun = writer.lock().unwrap().begin(&task);
+        if let Err(error) = begun {
+            agent.close().await;
             return report_failure_after(
                 &Failure {
                     code: "configuration_error",
@@ -454,14 +494,6 @@ pub async fn run_with_model_interruptible(
         }
     }
 
-    let token = CancellationToken::new();
-    let interrupted = Arc::new(AtomicBool::new(false));
-    let watcher = spawn_signal_watcher(
-        token.clone(),
-        Arc::clone(&interrupted),
-        interrupt,
-        fresh_config.0.clone(),
-    );
     // What the run used so far, counted from its events: the result of a run that fails reports it.
     let tally = Arc::new(Mutex::new(Tally::default()));
 
@@ -566,7 +598,7 @@ pub async fn run_with_model_interruptible(
         follow_umask(reference, folder);
     }
 
-    watcher.abort();
+    drop(watcher);
     // Usage, turns and tool calls: the run's own when it returned one (an interrupted run
     // returns what it did until then), else what its events counted before it failed.
     let (value, answer, tool_calls, duration_ms) = match &outcome {
@@ -979,17 +1011,28 @@ impl Tally {
     }
 }
 
-/// SIGINT and SIGTERM (Ctrl-C, Ctrl-Break and closing the console on Windows), or `trigger`
+/// A task that is aborted when this goes.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// SIGINT, SIGTERM and SIGHUP (Ctrl-C, Ctrl-Break and closing the console on Windows), or `trigger`
 /// (tests), cancel the run, which then ends with exit status 130. A second signal while the run
-/// winds down ends the process at once, with status 130.
+/// winds down ends the process, with status 130, once its container is removed.
 fn spawn_signal_watcher(
     token: CancellationToken,
     interrupted: Arc<AtomicBool>,
     trigger: CancellationToken,
     fresh_config: Option<PathBuf>,
 ) -> tokio::task::JoinHandle<()> {
+    // Listening before this returns: a signal that comes at once is not the system's to act on.
+    let signals = Signals::new();
     tokio::spawn(async move {
-        let Some(mut signals) = Signals::new() else {
+        let Some(mut signals) = signals else {
             trigger.cancelled().await;
             interrupted.store(true, Ordering::SeqCst);
             token.cancel();
@@ -1012,8 +1055,37 @@ fn spawn_signal_watcher(
         if let Some(dir) = fresh_config {
             let _ = std::fs::remove_dir_all(dir);
         }
-        std::process::exit(EXIT_INTERRUPTED);
+        exit_at_once();
     })
+}
+
+/// For a server: the first signal cancels `stop`, so that it ends and cleans up; a second one ends the process without
+/// waiting for that, with status 130, once its containers are removed. The flag returned says whether a signal came.
+pub(crate) fn stop_on_signal(stop: CancellationToken) -> Arc<AtomicBool> {
+    stop_on(Signals::new(), stop)
+}
+
+/// [`stop_on_signal`] without SIGINT, for the interactive session, where Ctrl-C ends a turn.
+pub(crate) fn stop_on_termination(stop: CancellationToken) -> Arc<AtomicBool> {
+    stop_on(Signals::termination(), stop)
+}
+
+fn stop_on(signals: Option<Signals>, stop: CancellationToken) -> Arc<AtomicBool> {
+    let interrupted = Arc::new(AtomicBool::new(false));
+    // Listening before this returns: a signal that comes at once is not the system's to act on.
+    if let Some(mut signals) = signals {
+        let came = Arc::clone(&interrupted);
+        tokio::spawn(async move {
+            signals.next().await;
+            watch_after_first(&mut signals, || {
+                came.store(true, Ordering::SeqCst);
+                stop.cancel();
+            })
+            .await;
+            exit_at_once();
+        });
+    }
+    interrupted
 }
 
 /// Runs `first` (the first signal arrived), then waits for the next signal of `signals`.
@@ -1027,39 +1099,121 @@ trait NextSignal {
     async fn next(&mut self);
 }
 
-/// The process's interrupt signals.
+/// One kind of signal ish listens to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Listener {
+    Interrupt,
+    Terminate,
+    Hangup,
+    CtrlC,
+    CtrlBreak,
+    CtrlClose,
+    CtrlLogoff,
+    CtrlShutdown,
+}
+
+/// What [`Signals`] listens to. `termination`: without what only interrupts what ish is doing (SIGINT, Ctrl-C), for the
+/// interactive session, where that ends a turn.
+fn listeners(windows: bool, termination: bool) -> &'static [Listener] {
+    use Listener::*;
+    let all: &[Listener] = if windows {
+        &[CtrlC, CtrlBreak, CtrlClose, CtrlLogoff, CtrlShutdown]
+    } else {
+        &[Interrupt, Terminate, Hangup]
+    };
+    &all[usize::from(termination)..]
+}
+
+/// The process's interrupt signals: `None` in a place that is not listened to.
 struct Signals {
     #[cfg(unix)]
-    int: tokio::signal::unix::Signal,
+    int: Option<tokio::signal::unix::Signal>,
     #[cfg(unix)]
-    term: tokio::signal::unix::Signal,
+    term: Option<tokio::signal::unix::Signal>,
+    /// Also `None` where it is ignored, as under `nohup`.
+    #[cfg(unix)]
+    hup: Option<tokio::signal::unix::Signal>,
     #[cfg(windows)]
-    ctrl_c: tokio::signal::windows::CtrlC,
+    ctrl_c: Option<tokio::signal::windows::CtrlC>,
     #[cfg(windows)]
-    ctrl_break: tokio::signal::windows::CtrlBreak,
+    ctrl_break: Option<tokio::signal::windows::CtrlBreak>,
     #[cfg(windows)]
-    ctrl_close: tokio::signal::windows::CtrlClose,
+    ctrl_close: Option<tokio::signal::windows::CtrlClose>,
+    #[cfg(windows)]
+    ctrl_logoff: Option<tokio::signal::windows::CtrlLogoff>,
+    #[cfg(windows)]
+    ctrl_shutdown: Option<tokio::signal::windows::CtrlShutdown>,
 }
 
 impl Signals {
     fn new() -> Option<Self> {
+        Self::listening(false)
+    }
+
+    /// The signals that end ish and not only what it is doing.
+    fn termination() -> Option<Self> {
+        Self::listening(true)
+    }
+
+    fn listening(termination: bool) -> Option<Self> {
+        let wanted = listeners(cfg!(windows), termination);
+        let on = |listener| wanted.contains(&listener);
         #[cfg(unix)]
         {
             use tokio::signal::unix::{signal, SignalKind};
+            let listen = |listener, kind| match on(listener) {
+                true => signal(kind).map(Some).ok(),
+                false => Some(None),
+            };
             Some(Self {
-                int: signal(SignalKind::interrupt()).ok()?,
-                term: signal(SignalKind::terminate()).ok()?,
+                int: listen(Listener::Interrupt, SignalKind::interrupt())?,
+                term: listen(Listener::Terminate, SignalKind::terminate())?,
+                hup: (on(Listener::Hangup) && !ignored(libc::SIGHUP))
+                    .then(|| signal(SignalKind::hangup()).ok())
+                    .flatten(),
             })
         }
         #[cfg(windows)]
         {
-            use tokio::signal::windows::{ctrl_break, ctrl_c, ctrl_close};
+            use tokio::signal::windows::*;
+            macro_rules! listen {
+                ($listener:ident, $of:ident) => {
+                    match on(Listener::$listener) {
+                        true => Some($of().ok()?),
+                        false => None,
+                    }
+                };
+            }
             Some(Self {
-                ctrl_c: ctrl_c().ok()?,
-                ctrl_break: ctrl_break().ok()?,
-                ctrl_close: ctrl_close().ok()?,
+                ctrl_c: listen!(CtrlC, ctrl_c),
+                ctrl_break: listen!(CtrlBreak, ctrl_break),
+                ctrl_close: listen!(CtrlClose, ctrl_close),
+                ctrl_logoff: listen!(CtrlLogoff, ctrl_logoff),
+                ctrl_shutdown: listen!(CtrlShutdown, ctrl_shutdown),
             })
         }
+    }
+}
+
+/// Whether the process was started with `signal` ignored.
+#[cfg(unix)]
+fn ignored(signal: libc::c_int) -> bool {
+    // SAFETY: only reads the disposition into a structure the call fills.
+    unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        libc::sigaction(signal, std::ptr::null(), &mut action) == 0
+            && action.sa_sigaction == libc::SIG_IGN
+    }
+}
+
+/// The next of `signal`; never, for none.
+#[cfg(unix)]
+async fn received(signal: &mut Option<tokio::signal::unix::Signal>) {
+    match signal {
+        Some(signal) => {
+            signal.recv().await;
+        }
+        None => std::future::pending().await,
     }
 }
 
@@ -1067,16 +1221,39 @@ impl NextSignal for Signals {
     async fn next(&mut self) {
         #[cfg(unix)]
         tokio::select! {
-            _ = self.int.recv() => {}
-            _ = self.term.recv() => {}
+            () = received(&mut self.int) => {}
+            () = received(&mut self.term) => {}
+            () = received(&mut self.hup) => {}
         }
         #[cfg(windows)]
-        tokio::select! {
-            _ = self.ctrl_c.recv() => {}
-            _ = self.ctrl_break.recv() => {}
-            _ = self.ctrl_close.recv() => {}
+        {
+            macro_rules! received {
+                ($signal:expr) => {
+                    async {
+                        match $signal {
+                            Some(signal) => {
+                                signal.recv().await;
+                            }
+                            None => std::future::pending().await,
+                        }
+                    }
+                };
+            }
+            tokio::select! {
+                () = received!(&mut self.ctrl_c) => {}
+                () = received!(&mut self.ctrl_break) => {}
+                () = received!(&mut self.ctrl_close) => {}
+                () = received!(&mut self.ctrl_logoff) => {}
+                () = received!(&mut self.ctrl_shutdown) => {}
+            }
         }
     }
+}
+
+/// Ends the process after a second signal. No destructor runs and nothing is closed, so the containers are removed first.
+fn exit_at_once() -> ! {
+    ish_caps::backend::container::remove_all_now();
+    std::process::exit(EXIT_INTERRUPTED);
 }
 
 /// `ish code settings --format json`: prints the record for this invocation.
@@ -1087,11 +1264,11 @@ pub fn print_settings(options: &Options) -> i32 {
             if let Err(error) = crate::login::find_key_source(&mut settings, &process_env) {
                 eprintln!("ish code: warning: {error}");
             }
-            let agent = create_coding_agent(
-                build_model(&settings),
-                &options.workspace,
-                agent_options(options, &settings),
-            )?;
+            // The agent as a run makes it; its container is described, not started.
+            let mut coding_options = agent_options(options, &settings);
+            coding_options.container = crate::container::Container::of(options, &settings)?;
+            let agent =
+                create_coding_agent(build_model(&settings), &options.workspace, coding_options)?;
             Ok(crate::settings::record(options, &settings, &agent))
         },
     );
@@ -1113,6 +1290,21 @@ pub fn print_settings(options: &Options) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_what_ends_ish_ends_an_interactive_session() {
+        use Listener::*;
+        assert_eq!(listeners(false, false), [Interrupt, Terminate, Hangup]);
+        assert_eq!(listeners(false, true), [Terminate, Hangup]);
+        assert_eq!(
+            listeners(true, false),
+            [CtrlC, CtrlBreak, CtrlClose, CtrlLogoff, CtrlShutdown]
+        );
+        assert_eq!(
+            listeners(true, true),
+            [CtrlBreak, CtrlClose, CtrlLogoff, CtrlShutdown]
+        );
+    }
 
     #[test]
     fn a_run_error_is_reported_by_its_kind() {
@@ -1297,7 +1489,15 @@ mod tests {
             true
         }
         async fn call(&self, _: Value) -> Result<String, String> {
-            Err("FATAL: the disk is gone".into())
+            Err("the disk is gone".into())
+        }
+        async fn call_classified(
+            &self,
+            _: Value,
+        ) -> Result<String, ish_data_plane::tool_backend::ToolCallError> {
+            Err(ish_data_plane::tool_backend::ToolCallError::Fatal(
+                "the disk is gone".into(),
+            ))
         }
     }
 

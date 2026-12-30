@@ -1,4 +1,4 @@
-//! Process control for the `bash` tool (plan B.0): per-call job supervisor, background jobs, timeouts that
+//! Process control for the `bash` tool: per-call job supervisor, background jobs, timeouts that
 //! stop the call's own process group, host controls and job events.
 //!
 //! API for the shell tool: build a [`JobController`] once per sandbox/session, then
@@ -19,6 +19,7 @@
 
 mod client;
 pub mod embedded;
+mod end_limits;
 #[cfg(unix)]
 pub(crate) mod fallback;
 #[cfg(windows)]
@@ -27,12 +28,16 @@ mod launch;
 #[cfg(all(unix, any(test, ish_test_hooks)))]
 pub(crate) use launch::memory_limit_where;
 mod launcher;
+#[cfg(target_os = "linux")]
+mod live_thread;
 mod lost;
+pub(crate) mod of_run;
 pub mod output;
 pub mod procid;
 #[cfg(windows)]
 pub(crate) mod runtime_hold;
 pub use launcher::SupervisorLauncher;
+pub use of_run::OpenRun;
 
 use crate::output_mask::{OutputMasker, Reach};
 use ish_data_plane::redact::Redactor;
@@ -206,6 +211,9 @@ pub struct TestHooks {
     /// Extra environment for the supervisor itself (`ISH_SUPERVISOR_NO_CGROUP`, `ISH_SUPERVISOR_TEST_NO_CGROUP_KILL`,
     /// `ISH_SUPERVISOR_TEST_STICKY_PID`, `ISH_SUPERVISOR_STDERR`).
     pub supervisor_env: Vec<(String, String)>,
+    /// Unix: the supervisor's ready byte counts as too late, this long after it came.
+    #[cfg(all(test, unix))]
+    pub late_ready: Option<Duration>,
     /// `end_job` sends nothing, as when ending the job's processes is not permitted: they all survive.
     pub end_refused: bool,
     /// Unix: as on an OS that cannot hold a process to a memory limit (macOS).
@@ -229,7 +237,7 @@ pub struct JobsConfig {
     pub cache_dir: Option<PathBuf>,
     /// `ISH_JOB_SUPERVISOR` (read from the environment by `JobsConfig::new`).
     pub supervisor_override: Option<PathBuf>,
-    /// Rotate the background log past this many bytes (10 MB).
+    /// Rotate the background log past this many bytes (10 MB). Not 0: a call with it is refused.
     pub rotate_bytes: u64,
     pub test_hooks: TestHooks,
 }
@@ -532,6 +540,13 @@ pub fn current_run_masker() -> Option<Arc<Redactor>> {
     let set = RUN_MASKER.try_with(|masker| masker.clone()).ok();
     let in_run = || current_job_run().is_some() || current_job_owner().is_some();
     set.or_else(|| (!in_run()).then(HostCallbackAtWork::masker).flatten())
+}
+
+/// What hides secrets right now: the masker of the running work and those of the open sessions.
+pub fn live_redactors() -> Vec<Arc<Redactor>> {
+    let sessions = OUTPUT_MASKERS.lock();
+    let open = sessions.values().filter_map(|(masker, _)| masker.upgrade());
+    open.chain(current_run_masker()).collect()
 }
 
 /// The maskers of the runs whose host callbacks are at work, once for each such call.
@@ -930,6 +945,7 @@ impl JobController {
                     && !launching.contains_key(&key)
                 {
                     launching.insert(key.clone(), req.run_id.clone());
+                    of_run::local(req.run_id.as_deref(), &self.inner);
                     break key;
                 }
             }
@@ -965,6 +981,12 @@ impl JobController {
         key: &str,
         log_path: PathBuf,
     ) -> Result<CallOutcome, JobError> {
+        // A log that may hold nothing would be rotated without end, with its lock held.
+        if self.inner.cfg.rotate_bytes == 0 {
+            return Err(JobError::Config(
+                "the background log's `rotate_bytes` must be at least 1".into(),
+            ));
+        }
         if let Some(d) = log_path.parent() {
             // A folder in ish's per-user temp folder is used only when that folder is this user's.
             crate::os_sandbox::ensure_user_temp_root(d).map_err(|e| {
@@ -1141,9 +1163,13 @@ impl JobController {
         }
         // The supervisor returns by the call's own timeout and the stop after it; past that and a margin it is
         // not answering (stopped, or stuck), and ish stops waiting.
-        let deadline = req
-            .timeout
-            .map(|t| std::time::Instant::now() + t + req.term_grace + LOST_SUPERVISOR_MARGIN);
+        // A time past what the clock can hold is none.
+        let deadline = req.timeout.and_then(|t| {
+            std::time::Instant::now()
+                .checked_add(t)?
+                .checked_add(req.term_grace)?
+                .checked_add(LOST_SUPERVISOR_MARGIN)
+        });
         let reply = loop {
             // Without a timeout the wait has no end of its own: it is asked again now and then, as long as the
             // supervisor answers.
@@ -1159,7 +1185,7 @@ impl JobController {
                     // A reply that is too long is as long the next time. The supervisor still answers, so it ends
                     // every process of the call, one that left the group included; then the call is lost.
                     if error.kind() == std::io::ErrorKind::InvalidData {
-                        let _ = client::request(&server, "ENDALL", Some(Duration::from_secs(15)));
+                        let _ = client::request(&server, "ENDALL", Some(end_limits::ENDALL_REPLY));
                         return Err(self.lost_supervisor(&key, &server, shell, &mut req, error));
                     }
                     let past = match deadline {
@@ -2180,7 +2206,7 @@ impl JobController {
             self.killing(&call.0, &call.3);
         }
         let replies = at_once(calls.iter().map(|call| call.1.clone()), |server| {
-            client::request(server, "ENDALL", Some(Duration::from_secs(15)))
+            client::request(server, "ENDALL", Some(end_limits::ENDALL_REPLY))
         })
         .await;
         for ((key, _, procs, ids, whole), reply) in calls.into_iter().zip(replies) {
@@ -2204,9 +2230,15 @@ impl JobController {
         self.refresh().await;
         for (key, ids) in &signalled {
             self.mark_signalled(key, ids, 9);
-            // A job that survived is not being killed any more: an end of its own later keeps no signal.
+            // A job that survived is not being killed any more: it keeps no signal, neither now nor at an end of its
+            // own later.
             if let Some(rec) = self.inner.calls.lock().get_mut(key) {
                 rec.killing.retain(|id| !ids.contains(id));
+                for job in &mut rec.jobs {
+                    if ids.contains(&job.id) && job.state != JobState::Exited {
+                        job.signal = None;
+                    }
+                }
             }
         }
         all_left
@@ -2397,7 +2429,7 @@ impl Stop {
     fn timeout(self) -> Duration {
         match self {
             Stop::Cancel => Duration::from_secs(5),
-            Stop::EndAll => Duration::from_secs(15),
+            Stop::EndAll => end_limits::ENDALL_REPLY,
         }
     }
 }
@@ -2763,7 +2795,7 @@ fn recorded_shell_line(rec: &CallRec, jobs: &[JobInfo]) -> Option<String> {
     rec.shell_line.clone().filter(|_| needed)
 }
 
-/// What a job's process shows as its command (B.0): its own command line. A process the shell forked that has
+/// What a job's process shows as its command: its own command line. A process the shell forked that has
 /// not exec'd yet (a command between fork and exec) or never will (a `( … ) &` subshell) still carries the
 /// shell's command line; it shows the call's command instead, and the flag (settled) is false. The supervisor
 /// applies the same rule. `None` when the command line cannot be read. What it returns is cut ([`cut_command`]).
@@ -3052,6 +3084,49 @@ mod controller_tests {
             CallRequest::bash("c1", command, shell, dir.path(), dir.path().join("c1.out"));
         req.term_grace = Duration::from_millis(600);
         Some((dir, JobController::new(cfg), req))
+    }
+
+    /// A timeout longer than the clock or the supervisor's milliseconds can hold is as long as they can: the first
+    /// overflowed the time ish waits until, after the command had started, the second came out as 1 ms.
+    #[tokio::test]
+    async fn a_timeout_past_the_clock_neither_panics_nor_wraps() {
+        for timeout in [
+            Duration::MAX,
+            Duration::new(18_446_744_073_709_551, 617_000_000),
+        ] {
+            let Some((_dir, c, mut req)) = real("sleep 0.3; echo done") else {
+                return;
+            };
+            req.timeout = Some(timeout);
+            let out = c.run_call(req.clone()).await.unwrap();
+            assert!(!out.timed_out, "{timeout:?}");
+            assert_eq!(out.exit_code, Some(0), "{timeout:?}");
+            let printed = std::fs::read_to_string(&req.output_path).unwrap();
+            assert_eq!(printed, "done\n", "{timeout:?}");
+        }
+    }
+
+    /// A supervisor that reports ready just after ish stopped waiting never ran the command: without one, ish runs
+    /// it, and that is its only run.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_supervisor_that_is_ready_too_late_has_not_run_the_command() {
+        let Some((dir, c, req)) = real("echo ran >> runs") else {
+            return;
+        };
+        let mut cfg = c.inner.cfg.clone();
+        cfg.test_hooks.late_ready = Some(Duration::from_secs(1));
+        let out = JobController::new(cfg).run_call(req).await.unwrap();
+        assert_eq!(out.exit_code, Some(0));
+        assert!(
+            out.warnings
+                .iter()
+                .any(|(code, _)| code == "supervisor_fallback"),
+            "{:?}",
+            out.warnings
+        );
+        let runs = std::fs::read_to_string(dir.path().join("runs")).unwrap();
+        assert_eq!(runs, "ran\n");
     }
 
     /// Drives `call` until its supervisor is recorded.
@@ -3420,6 +3495,7 @@ mod controller_tests {
         assert_eq!(controller.end_where(|_| true).await, vec![4]);
         let calls = controller.inner.calls.lock();
         assert_eq!(calls["k"].jobs[0].state, JobState::Running);
+        assert_eq!(calls["k"].jobs[0].signal, None);
         assert!(calls["k"].killing.is_empty(), "{:?}", calls["k"].killing);
     }
 

@@ -163,6 +163,26 @@ async fn a_reader_live_during_a_close_receives_every_event_of_the_close_then_end
     );
 }
 
+#[tokio::test]
+async fn a_reader_waiting_when_the_last_host_is_dropped_ends_and_the_session_takes_no_change() {
+    let (host, _jobs) = host_with(quiet_factory());
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let mut cursor = session.events(None);
+    let mut seen = Vec::new();
+    take_ready(&mut cursor, &mut seen);
+    let reader = tokio::spawn(async move { while cursor.next().await.is_some() {} });
+    tokio::task::yield_now().await;
+    drop(host);
+    let ended = tokio::time::timeout(Duration::from_secs(20), reader).await;
+    ended.expect("the reader still waits").unwrap();
+    let refused = session.prompt(text("go")).await.err();
+    let refused = refused.expect("a session without a host takes no prompt");
+    assert_eq!(
+        refused.message,
+        format!("session '{}' is closed", session.id())
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_close_during_a_turn_waiting_on_a_permission_ends_the_turn_cancelled_before_session_closed(
 ) {
@@ -438,7 +458,7 @@ async fn a_closed_session_refuses_changes_and_writes_nothing_into_the_log_of_its
     assert!(!Arc::ptr_eq(&loaded.session, &old));
     // What still runs for the earlier open (a turn that outlived the close's wait) reaches neither
     // the log nor the stored state: both are the new open's.
-    let late = old.emit(kind::WARNING, json!({"message": "late"}));
+    let late = old.emit_made_up(kind::WARNING, json!({"code": "test", "message": "late"}));
     assert_eq!(late.event_id, "", "{late:?}");
     loaded.session.set_mode("ask").unwrap();
     old.state.lock().mode = "readonly".into();
@@ -534,14 +554,17 @@ async fn the_history_of_a_stored_session_is_the_same_read_a_page_at_a_time() {
     // chunks of a first attempt end right at a page of the store; their retry starts the next
     let before = STORED_PAGE - 4; // after `sandbox_state`
     for n in 0..before {
-        session.emit(kind::WARNING, json!({"message": n}));
+        session.emit_made_up(
+            kind::WARNING,
+            json!({"code": "test", "message": n.to_string()}),
+        );
     }
     for _ in 0..3 {
-        session.emit(kind::TOKEN, json!({"text": "a", "attempt": 0}));
+        session.emit_made_up(kind::TOKEN, json!({"text": "a", "attempt": 0}));
     }
     assert_eq!(session.last_sequence() as usize, STORED_PAGE);
-    session.emit(kind::STREAM_RETRY, json!({"attempt": 1}));
-    session.emit(kind::TOKEN, json!({"text": "b", "attempt": 1}));
+    session.emit_made_up(kind::STREAM_RETRY, json!({"attempt": 1}));
+    session.emit_made_up(kind::TOKEN, json!({"text": "b", "attempt": 1}));
     session.close().await;
     let raw = host.stored_events(&id, 0).unwrap();
     assert_eq!(raw.len(), STORED_PAGE + 3);
@@ -1040,16 +1063,16 @@ async fn calls_that_ended_before_a_crash_keep_their_results() {
     .to_vec();
     session.save_state();
     let ended = |id: &str, result: &str| {
-        session.emit(
+        session.emit_made_up(
             kind::TOOL_END,
             json!({"id": id, "name": "write", "status": "completed", "result": result}),
         );
     };
     // an earlier turn's call had the same id
     ended("c3", "of another turn");
-    session.emit(kind::TURN_START, json!({"turn_id": "t1", "prompt": []}));
+    session.emit_made_up(kind::TURN_START, json!({"turn_id": "t1", "prompt": []}));
     for id in ["c1", "c2", "c3"] {
-        session.emit(
+        session.emit_made_up(
             kind::TOOL_START,
             json!({"id": id, "name": "write", "kind": "edit"}),
         );

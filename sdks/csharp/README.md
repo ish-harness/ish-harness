@@ -60,7 +60,7 @@ Rust decides everything. The SDK is generated from one language-neutral descript
 - Request and response types live in `Ish.Harness.Types` and errors in `Ish.Harness.Errors`. Enums are open string-backed value types.
 - An object owns its handle: `Dispose()` / `Close()` is idempotent, and using a closed object fails with Rust's catalogue error.
 - Streams (`AgentStream`) iterate synchronously (`foreach`) and asynchronously (`await foreach`), and offer `Result` and `Close`.
-- Failures are `IshException` subclasses named after the catalogue code (`ApprovalRequiredError`, ...) with `Code`, `Details` and `Message` exactly as Rust sent them; a host exception that caused a failure is its `InnerException`.
+- Failures are `IshException` subclasses named after the catalogue code (`ApprovalRequiredError`, ...) with `Code`, `RawDetails` and `Message` exactly as Rust sent them, and typed `Details` where the code documents them; a host exception that caused a failure is its `InnerException`.
 
 ## Streaming, errors and cancellation
 
@@ -92,6 +92,10 @@ finally
     cancellation.Cancel();
 }
 ```
+
+## Sessions
+
+`Agent.StartSession()` keeps a conversation with permissions, modes, background jobs, undo and an event log. `Agent.ServeAcp()` serves sessions to editors and `Agent.ServeHttp()` to HTTP clients. See [Sessions while a turn runs](https://github.com/ish-harness/ish-harness/blob/main/docs/session-turns.md).
 
 ## State, policy and servers
 

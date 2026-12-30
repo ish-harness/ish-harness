@@ -45,16 +45,20 @@ impl Server {
         if self.auth_env_names.is_empty() {
             return Ok(json!({}));
         }
-        let Some(name) = self
+        let listed = self
             .auth_env_names
             .iter()
-            .find(|name| format!("env_var:{name}") == method_id)
-        else {
+            .any(|name| format!("env_var:{name}") == method_id);
+        if !listed {
             return Err(RpcError::invalid_params(format!(
                 "unknown authentication method '{method_id}'"
             )));
-        };
-        let set = (self.env_lookup)(name).is_some_and(|value| !value.is_empty())
+        }
+        // The variables are those the model can use: whichever of them holds a key, a turn runs.
+        let set = self
+            .auth_env_names
+            .iter()
+            .any(|name| (self.env_lookup)(name).is_some_and(|value| !value.is_empty()))
             || self
                 .sign_in
                 .as_ref()
@@ -64,7 +68,10 @@ impl Server {
         } else {
             Err(rpc(UiError::new(
                 UiErrorCode::AuthRequired,
-                format!("authentication required: set the environment variable {name}"),
+                format!(
+                    "authentication required: set the environment variable {}",
+                    self.auth_env_names.join(" or ")
+                ),
             )
             .with_details(json!({"variables": self.auth_env_names}))))
         }

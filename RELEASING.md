@@ -16,10 +16,12 @@ Nothing is published unless all of this holds for the exact commit:
    request runs, manual CI runs and forks are refused. When `main` has moved past a commit that passed and its version is not
    released, the release run fails and says what to run; it ends quietly only when there was nothing to release (the version,
    or a higher one, is already tagged).
-2. Conformance passed inside that CI run. CI's `conformance` job calls `.github/workflows/parity.yml`: every case in all six SDKs
-   on Linux x86-64, Linux ARM64, macOS ARM64 and Windows x86-64, a sample of the fault-injection and mutation pairs, and the
-   comparison of the four platform reports. The release looks up each of these jobs by name; a skipped, cancelled, failed or
-   missing one stops the release.
+2. Conformance passed for that commit, in a workflow of its own: `.github/workflows/parity.yml` runs on the same push to `main`,
+   beside CI (CI does not call it). It runs every case in all six SDKs on Linux x86-64, Linux ARM64, macOS ARM64 and Windows
+   x86-64, a sample of the fault-injection and mutation pairs, and the comparison of the four platform reports. The release needs a
+   successful push run of both workflows and goes on from whichever finishes second. It looks up each conformance job by name; a
+   skipped, cancelled, failed or missing one stops the release. A later push to `main` cancels a conformance run still in
+   progress, so when CI is green and nothing is released, look at the conformance run.
 3. The CI run still holds every package artifact, and the prepared set passes its checks (names, versions, checksums, and the
    native libraries inside the NuGet package and the jar). The six `ish` archives come from CI's `ish-release-tarball` job (Linux)
    and from `.github/workflows/ish-binaries.yml`, which CI calls (macOS and Windows). Each binary was started on a runner of its
@@ -74,7 +76,8 @@ for the PyPI, npm, and NuGet publishing jobs.
 
 1. Set the new version (the workspace version in `Cargo.toml` is the source; `scripts/check_package_versions.py` names every place
    that must match), add the `CHANGELOG.md` entry, and run the full conformance sweep on the branch as shown above.
-2. Merge to `main` and let CI finish. The release workflow starts by itself. When `v<version>` is already tagged it ends there: a
+2. Merge to `main` and let both CI and the conformance workflow (**Cross-SDK Behavioral Parity**) finish. The release workflow
+   starts by itself once both have succeeded. When `v<version>` is already tagged it ends there: a
    later push that does not change the version is not a release.
 3. The workflow validates the CI run, downloads its packages and uploads one prepared release artifact with a manifest.
 4. Approve the single deployment to `release-approval`. The macOS and Windows `ish` binaries are then signed and started (see
@@ -114,9 +117,21 @@ run exercises the same signing code on a copy of the binary, with a throw-away c
 timestamps and a trusted certificate are first used in a release. The signature is made before the published sha256. The job
 supervisor embedded in `ish` is not signed with these certificates.
 
+Once the certificates exist, set the **repository** variable `REQUIRE_SIGNED_RELEASE` to `true` (Settings, Secrets and variables,
+Actions, Variables). A platform whose secrets are then missing (an environment renamed, a secret removed) stops the release before
+anything is published, instead of going out unsigned. It is a repository variable so that it stays when the environment does
+not. Leave it unset, or `false`, to release unsigned as described above; any other value stops the signing job. Linux binaries are
+never signed.
+
 ## When a release fails part-way
 
-Re-run the failed jobs of the same workflow run. The prepared files are kept for 90 days. Each publishing job first compares what
+A version is immutable and comes from one commit. When the fault is in the repository, so that finishing needs another commit
+and some registry already has the version, **release the next version**: raise the version and release as usual. The part-published
+one stays as it is. Before any publish job runs, `check-registries` asks every registry and stops the whole release when one holds
+the version from another build or commit, or does not answer.
+
+When the fault was outside the repository (an outage, a token, a rejected upload), re-run the failed jobs of the same workflow run. The prepared files are kept for 90 days, and so is the run's own copy of the
+test-only library the Go tag job tests with. Each publishing job first compares what
 its registry holds with those files: identical files are left alone, missing ones are published, and a difference fails the job.
 A crate version published from another commit fails too. An unreachable registry is an error, never read as "not published".
 
@@ -126,7 +141,11 @@ longer be released this way: re-run the failed jobs instead.
 
 - **Maven Central**: the job saves the Central deployment ID as the artifact `ish-maven-deployment`. A re-run asks Central about
   that deployment instead of uploading the coordinate again. A new workflow run does not see the artifact: enter the ID (from the
-  job log) as `maven_deployment_id`. A publication that Central does not report as published while some files are served stops the
+  job log) as `maven_deployment_id`. Before it sends the bundle, the job saves the artifact
+  `ish-maven-upload-started-<version>` (commit, version, time). When no ID is known and an earlier upload may exist (that
+  artifact of any release run, or a re-run of the job's run, or GitHub not answering), the job first waits up to 30 minutes for
+  Central to report the version published or to serve it, and uploads only if neither happens: an upload whose answer was lost is
+  then not sent twice. A first release has no such record and uploads at once. A publication that Central does not report as published while some files are served stops the
   job; look at it in the Central Portal.
 - **GitHub release**: a draft left by an interrupted run is completed by the re-run (its files are replaced by this run's and it
   is published). A published release is checked: a signed macOS or Windows binary must equal the approved unsigned binary once

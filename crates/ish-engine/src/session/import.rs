@@ -222,13 +222,15 @@ struct Log<'a> {
     turns: usize,
     reply: String,
     calls: usize,
+    /// The tool each call named, for a result that says no name.
+    names: std::collections::HashMap<String, String>,
     time_ms: i64,
 }
 
 impl Log<'_> {
     fn push(&mut self, kind: &str, payload: Value) {
         let sequence = self.events.len() as u64 + 1;
-        self.events.push(CoreEvent {
+        let event = CoreEvent {
             event_id: format!("{}:{sequence:016x}", self.id),
             session_id: self.id.to_string(),
             sequence,
@@ -237,7 +239,10 @@ impl Log<'_> {
             time_ms: self.time_ms,
             parent_tool_call_id: None,
             child_sequence: None,
-        });
+        };
+        #[cfg(test)]
+        crate::event_schemas::session(&event);
+        self.events.push(event);
     }
 
     fn start(&mut self, prompt: Vec<ContentPart>) {
@@ -279,8 +284,14 @@ impl Log<'_> {
             self.start(Vec::new());
         }
         if message.role == "tool" {
+            let called = message
+                .tool_call_id
+                .as_ref()
+                .and_then(|id| self.names.get(id));
             let result = json!({
-                "id": message.tool_call_id, "name": message.name, "status": "completed",
+                "id": message.tool_call_id,
+                "name": message.name.as_ref().or(called).map_or("tool", String::as_str),
+                "status": "completed",
                 "kind": "other", "locations": [], "result": said(message),
             });
             return self.push(kind::TOOL_END, result);
@@ -292,6 +303,7 @@ impl Log<'_> {
         }
         for call in message.tool_calls.iter().flatten() {
             self.calls += 1;
+            self.names.insert(call.id.clone(), call.name.clone());
             let start = json!({
                 "id": call.id, "name": call.name, "kind": "other", "title": call.name,
                 "arguments": call.arguments, "locations": [],
@@ -400,6 +412,7 @@ impl SessionStore {
             turns: 0,
             reply: String::new(),
             calls: 0,
+            names: Default::default(),
             time_ms: created,
         };
         let mut history: Vec<ChatMessage> = Vec::new();

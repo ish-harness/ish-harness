@@ -3,6 +3,9 @@
 //! inherited by every thread and process the test starts, the supervisor included.
 #![cfg(target_os = "linux")]
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_caps::jobs::{procid, CallRequest, JobController, JobsConfig};
 use std::time::Duration;
 

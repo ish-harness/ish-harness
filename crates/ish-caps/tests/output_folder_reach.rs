@@ -1,6 +1,9 @@
 //! A stored full output stays reachable by `read` (and `grep`) in both modes, read-only, and the
 //! output folder is never writable through `write` or `edit`.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_caps::{LocalSandbox, ToolSelection};
 use ish_data_plane::tool_backend::ToolBackend;
 use serde_json::json;

@@ -1,3 +1,11 @@
+python: ish.errors: @dataclass(kw_only=True) class GuardrailConfigurationDetails()
+python: ish.errors: @property def GuardrailConfigurationError.details(self) -> GuardrailConfigurationDetails
+python: ish.errors: __all__ GuardrailConfigurationDetails
+python: ish.errors: __all__ GuardrailConfigurationError
+python: ish.errors: class GuardrailConfigurationError(IshError)
+python: ish.errors: def GuardrailConfigurationError.__init__(self, message: str, details: GuardrailConfigurationDetails) -> None
+python: ish.errors: field GuardrailConfigurationDetails.kind: str | None = None
+python: ish.errors: field GuardrailConfigurationDetails.message: str | None = None
 python: ish.facades: async def AcpServer.__aenter__(self) -> Any
 python: ish.facades: async def AcpServer.__aexit__(self, *_exception: Any) -> None
 python: ish.facades: async def AcpServer.complete_turn_async(self, response: Any, /, **options: Unpack[types._AcpCompleteTurnRequestOptions]) -> types.AcpCompleteTurnResponse
@@ -37,6 +45,10 @@ python: ish.types: class AcpServeRpcRequest(TypedDict, total=False)
 python: ish.types: class AcpSessionStatusRequest(TypedDict, total=False)
 python: ish.types: class ModelSupportsTemperatureRequest(TypedDict, total=False)
 python: ish.types: class _AcpCompleteTurnRequestOptions(TypedDict, total=False)
+python: ish.types: field A2aEndpointRegisterRequest.extra: dict[str, Any]
+python: ish.types: field A2aEndpointUnregisterRequest.extra: dict[str, Any]
+python: ish.types: field A2aMessageRouteRequest.extra: dict[str, Any]
+python: ish.types: field AbiSchemaRequest.extra: dict[str, Any]
 python: ish.types: field AcpCompleteTurnRequest.error: Any
 python: ish.types: field AcpCompleteTurnRequest.id: Any
 python: ish.types: field AcpCompleteTurnRequest.request: str
@@ -65,11 +77,65 @@ python: ish.types: field AgentRunRequest.auto_virtualize: bool
 python: ish.types: field AgentRunRequest.compaction_turn_threshold: int
 python: ish.types: field AgentRunRequest.context_compaction: bool
 python: ish.types: field AgentRunRequest.context_offload: Any
+python: ish.types: field AgentRunRequest.extra: dict[str, Any]
 python: ish.types: field AgentRunRequest.tombstone_observations: bool
 python: ish.types: field AgentRunRequest.tombstone_threshold: int
 python: ish.types: field AgentRunRequest.virtualize_threshold: int
+python: ish.types: field ApprovalResumeHistoryRequest.extra: dict[str, Any]
+python: ish.types: field ApprovalResumeSettleRequest.extra: dict[str, Any]
+python: ish.types: field ApprovalSnapshotPrepareRequest.extra: dict[str, Any]
+python: ish.types: field AsyncFleetToolActionRequest.extra: dict[str, Any]
+python: ish.types: field AsyncJobFormatRequest.extra: dict[str, Any]
+python: ish.types: field AsyncJobToolDefinitionsRequest.extra: dict[str, Any]
+python: ish.types: field ContextBlackboardActionRequest.extra: dict[str, Any]
+python: ish.types: field ContextToolActionRequest.extra: dict[str, Any]
+python: ish.types: field CryptoInfoRequest.extra: dict[str, Any]
+python: ish.types: field CryptoSha256Request.extra: dict[str, Any]
+python: ish.types: field CycleDetectorBeforeToolRequest.extra: dict[str, Any]
+python: ish.types: field DataBlobCacheStatsRequest.extra: dict[str, Any]
+python: ish.types: field DataBlobClearRequest.extra: dict[str, Any]
+python: ish.types: field DataBlobContainsRequest.extra: dict[str, Any]
+python: ish.types: field DataBlobCreateRequest.extra: dict[str, Any]
+python: ish.types: field DataBlobPathRequest.extra: dict[str, Any]
+python: ish.types: field DataObjectClearRequest.extra: dict[str, Any]
+python: ish.types: field DataObjectContainsRequest.extra: dict[str, Any]
+python: ish.types: field DataObjectGetRequest.extra: dict[str, Any]
+python: ish.types: field DataObjectGetStrRequest.extra: dict[str, Any]
+python: ish.types: field DataObjectLenRequest.extra: dict[str, Any]
+python: ish.types: field EvalAggregateRequest.extra: dict[str, Any]
+python: ish.types: field EvalAssertRequest.extra: dict[str, Any]
+python: ish.types: field EvalCaseIdRequest.extra: dict[str, Any]
+python: ish.types: field EvalCaseRequest.extra: dict[str, Any]
+python: ish.types: field EvalRunFinishRequest.extra: dict[str, Any]
+python: ish.types: field EvalRunPrepareRequest.extra: dict[str, Any]
+python: ish.types: field EvalRunRecordCaseRequest.extra: dict[str, Any]
+python: ish.types: field IdGenerateRequest.extra: dict[str, Any]
 python: ish.types: field ModelSupportsTemperatureRequest.model: Required[str]
 python: ish.types: field ModelSupportsTemperatureResponse.supported: bool
+python: ish.types: field OtelLifecycleSpanRequest.extra: dict[str, Any]
+python: ish.types: field OtelProjectRequest.extra: dict[str, Any]
+python: ish.types: field OtelResolveExporterRequest.extra: dict[str, Any]
+python: ish.types: field PermissionsCheckToolCallRequest.extra: dict[str, Any]
+python: ish.types: field PersistencePlanRunSpansRequest.extra: dict[str, Any]
+python: ish.types: field SandboxProcessFormatRequest.extra: dict[str, Any]
+python: ish.types: field SandboxProcessOptionsRequest.extra: dict[str, Any]
+python: ish.types: field SchemaProviderNormalizeRequest.extra: dict[str, Any]
+python: ish.types: field ScratchpadCreateRequest.extra: dict[str, Any]
+python: ish.types: field ScratchpadExportRequest.extra: dict[str, Any]
+python: ish.types: field ScratchpadGetRequest.extra: dict[str, Any]
+python: ish.types: field ScratchpadMergeRequest.extra: dict[str, Any]
+python: ish.types: field ScratchpadNormalizeEntriesRequest.extra: dict[str, Any]
+python: ish.types: field ScratchpadSetRequest.extra: dict[str, Any]
+python: ish.types: field ServerRouteRequest.extra: dict[str, Any]
+python: ish.types: field ServerSseFrameRequest.extra: dict[str, Any]
+python: ish.types: field ServerValidateBindRequest.extra: dict[str, Any]
+python: ish.types: field ServerValidateRequestRequest.extra: dict[str, Any]
+python: ish.types: field SubagentTaskFormatReportRequest.extra: dict[str, Any]
+python: ish.types: field SubagentTaskVirtualizedReferenceRequest.extra: dict[str, Any]
+python: ish.types: field ToolAcceptsSecretPathRequest.extra: dict[str, Any]
+python: ish.types: field WorkflowPositionsCreateRequest.extra: dict[str, Any]
+python: ish.types: field WorkflowPositionsNextRequest.extra: dict[str, Any]
+python: ish.types: field _A2aEndpointRegisterRequestOptions.extra: dict[str, Any]
 python: ish.types: field _AcpCompleteTurnRequestOptions.error: Any
 python: ish.types: field _AcpCompleteTurnRequestOptions.id: Any
 python: ish.types: field _AcpCompleteTurnRequestOptions.request: str
@@ -78,9 +144,25 @@ python: ish.types: field _AgentRunRequestOptions.auto_virtualize: bool
 python: ish.types: field _AgentRunRequestOptions.compaction_turn_threshold: int
 python: ish.types: field _AgentRunRequestOptions.context_compaction: bool
 python: ish.types: field _AgentRunRequestOptions.context_offload: Any
+python: ish.types: field _AgentRunRequestOptions.extra: dict[str, Any]
 python: ish.types: field _AgentRunRequestOptions.tombstone_observations: bool
 python: ish.types: field _AgentRunRequestOptions.tombstone_threshold: int
 python: ish.types: field _AgentRunRequestOptions.virtualize_threshold: int
+python: ish.types: field _ApprovalResumeHistoryRequestOptions.extra: dict[str, Any]
+python: ish.types: field _CycleDetectorBeforeToolRequestOptions.extra: dict[str, Any]
+python: ish.types: field _DataBlobCreateRequestOptions.extra: dict[str, Any]
+python: ish.types: field _EvalAssertRequestOptions.extra: dict[str, Any]
+python: ish.types: field _EvalCaseIdRequestOptions.extra: dict[str, Any]
+python: ish.types: field _EvalCaseRequestOptions.extra: dict[str, Any]
+python: ish.types: field _EvalRunFinishRequestOptions.extra: dict[str, Any]
+python: ish.types: field _EvalRunFinishRequestWithoutCapturesCasesOptions.extra: dict[str, Any]
+python: ish.types: field _EvalRunPrepareRequestOptions.extra: dict[str, Any]
+python: ish.types: field _EvalRunRecordCaseRequestOptions.extra: dict[str, Any]
+python: ish.types: field _SandboxProcessFormatRequestOptions.extra: dict[str, Any]
+python: ish.types: field _SandboxProcessOptionsRequestOptions.extra: dict[str, Any]
+python: ish.types: field _ScratchpadCreateRequestOptions.extra: dict[str, Any]
+python: ish.types: field _ScratchpadMergeRequestOptions.extra: dict[str, Any]
+python: ish.types: field _ScratchpadSetRequestOptions.extra: dict[str, Any]
 python: ish.values: field Agent.auto_virtualize: bool | None = None
 python: ish.values: field Agent.compaction_turn_threshold: int | None = None
 python: ish.values: field Agent.context_compaction: bool | None = None
@@ -88,6 +170,17 @@ python: ish.values: field Agent.context_offload: Any | None = None
 python: ish.values: field Agent.tombstone_observations: bool | None = None
 python: ish.values: field Agent.tombstone_threshold: int | None = None
 python: ish.values: field Agent.virtualize_threshold: int | None = None
+typescript: index.errors: GuardrailConfigurationDetails.kind?: string
+typescript: index.errors: GuardrailConfigurationDetails.message?: string
+typescript: index.errors: GuardrailConfigurationError.constructor(message: string, details: GuardrailConfigurationDetails)
+typescript: index.errors: GuardrailConfigurationError.get type(): string
+typescript: index.errors: GuardrailConfigurationError.readonly details: GuardrailConfigurationDetails
+typescript: index.errors: export declare class GuardrailConfigurationError extends IshError
+typescript: index.errors: export type GuardrailConfigurationDetails = { /** The `kind` details member. */ kind?: string; /** The `message` details member. */ message?: string; }
+typescript: index.types: A2aEndpointRegisterRequest.extra?: Record<string, unknown>
+typescript: index.types: A2aEndpointUnregisterRequest.extra?: Record<string, unknown>
+typescript: index.types: A2aMessageRouteRequest.extra?: Record<string, unknown>
+typescript: index.types: AbiSchemaRequest.extra?: Record<string, unknown>
 typescript: index.types: AcpCompleteTurnRequest.error?: unknown
 typescript: index.types: AcpCompleteTurnRequest.id?: unknown
 typescript: index.types: AcpCompleteTurnRequest.request?: string
@@ -116,11 +209,64 @@ typescript: index.types: AgentRunRequest.auto_virtualize?: boolean
 typescript: index.types: AgentRunRequest.compaction_turn_threshold?: number | bigint
 typescript: index.types: AgentRunRequest.context_compaction?: boolean
 typescript: index.types: AgentRunRequest.context_offload?: unknown
+typescript: index.types: AgentRunRequest.extra?: Record<string, unknown>
 typescript: index.types: AgentRunRequest.tombstone_observations?: boolean
 typescript: index.types: AgentRunRequest.tombstone_threshold?: number | bigint
 typescript: index.types: AgentRunRequest.virtualize_threshold?: number | bigint
+typescript: index.types: ApprovalResumeHistoryRequest.extra?: Record<string, unknown>
+typescript: index.types: ApprovalResumeSettleRequest.extra?: Record<string, unknown>
+typescript: index.types: ApprovalSnapshotPrepareRequest.extra?: Record<string, unknown>
+typescript: index.types: AsyncFleetToolActionRequest.extra?: Record<string, unknown>
+typescript: index.types: AsyncJobFormatRequest.extra?: Record<string, unknown>
+typescript: index.types: AsyncJobToolDefinitionsRequest.extra?: Record<string, unknown>
+typescript: index.types: ContextBlackboardActionRequest.extra?: Record<string, unknown>
+typescript: index.types: ContextToolActionRequest.extra?: Record<string, unknown>
+typescript: index.types: CryptoInfoRequest.extra?: Record<string, unknown>
+typescript: index.types: CryptoSha256Request.extra?: Record<string, unknown>
+typescript: index.types: CycleDetectorBeforeToolRequest.extra?: Record<string, unknown>
+typescript: index.types: DataBlobCacheStatsRequest.extra?: Record<string, unknown>
+typescript: index.types: DataBlobClearRequest.extra?: Record<string, unknown>
+typescript: index.types: DataBlobContainsRequest.extra?: Record<string, unknown>
+typescript: index.types: DataBlobCreateRequest.extra?: Record<string, unknown>
+typescript: index.types: DataBlobPathRequest.extra?: Record<string, unknown>
+typescript: index.types: DataObjectClearRequest.extra?: Record<string, unknown>
+typescript: index.types: DataObjectContainsRequest.extra?: Record<string, unknown>
+typescript: index.types: DataObjectGetRequest.extra?: Record<string, unknown>
+typescript: index.types: DataObjectGetStrRequest.extra?: Record<string, unknown>
+typescript: index.types: DataObjectLenRequest.extra?: Record<string, unknown>
+typescript: index.types: EvalAggregateRequest.extra?: Record<string, unknown>
+typescript: index.types: EvalAssertRequest.extra?: Record<string, unknown>
+typescript: index.types: EvalCaseIdRequest.extra?: Record<string, unknown>
+typescript: index.types: EvalCaseRequest.extra?: Record<string, unknown>
+typescript: index.types: EvalRunFinishRequest.extra?: Record<string, unknown>
+typescript: index.types: EvalRunPrepareRequest.extra?: Record<string, unknown>
+typescript: index.types: EvalRunRecordCaseRequest.extra?: Record<string, unknown>
+typescript: index.types: IdGenerateRequest.extra?: Record<string, unknown>
 typescript: index.types: ModelSupportsTemperatureRequest.model: string
 typescript: index.types: ModelSupportsTemperatureResponse.supported: boolean
+typescript: index.types: OtelLifecycleSpanRequest.extra?: Record<string, unknown>
+typescript: index.types: OtelProjectRequest.extra?: Record<string, unknown>
+typescript: index.types: OtelResolveExporterRequest.extra?: Record<string, unknown>
+typescript: index.types: PermissionsCheckToolCallRequest.extra?: Record<string, unknown>
+typescript: index.types: PersistencePlanRunSpansRequest.extra?: Record<string, unknown>
+typescript: index.types: SandboxProcessFormatRequest.extra?: Record<string, unknown>
+typescript: index.types: SandboxProcessOptionsRequest.extra?: Record<string, unknown>
+typescript: index.types: SchemaProviderNormalizeRequest.extra?: Record<string, unknown>
+typescript: index.types: ScratchpadCreateRequest.extra?: Record<string, unknown>
+typescript: index.types: ScratchpadExportRequest.extra?: Record<string, unknown>
+typescript: index.types: ScratchpadGetRequest.extra?: Record<string, unknown>
+typescript: index.types: ScratchpadMergeRequest.extra?: Record<string, unknown>
+typescript: index.types: ScratchpadNormalizeEntriesRequest.extra?: Record<string, unknown>
+typescript: index.types: ScratchpadSetRequest.extra?: Record<string, unknown>
+typescript: index.types: ServerRouteRequest.extra?: Record<string, unknown>
+typescript: index.types: ServerSseFrameRequest.extra?: Record<string, unknown>
+typescript: index.types: ServerValidateBindRequest.extra?: Record<string, unknown>
+typescript: index.types: ServerValidateRequestRequest.extra?: Record<string, unknown>
+typescript: index.types: SubagentTaskFormatReportRequest.extra?: Record<string, unknown>
+typescript: index.types: SubagentTaskVirtualizedReferenceRequest.extra?: Record<string, unknown>
+typescript: index.types: ToolAcceptsSecretPathRequest.extra?: Record<string, unknown>
+typescript: index.types: WorkflowPositionsCreateRequest.extra?: Record<string, unknown>
+typescript: index.types: WorkflowPositionsNextRequest.extra?: Record<string, unknown>
 typescript: index.types: export interface AcpCompleteTurnRequest
 typescript: index.types: export interface AcpCompleteTurnResponse
 typescript: index.types: export interface AcpCreateRequest
@@ -153,6 +299,9 @@ typescript: index: Agent.tombstone_threshold?: number | bigint
 typescript: index: Agent.virtualize_threshold?: number | bigint
 typescript: index: McpClient.callTool(name: string, options?: McpClientCallToolOptions): string
 typescript: index: McpClient.callToolAsync(name: string, options?: McpClientCallToolOptions): Promise<string>
+go: field errors.GuardrailConfigurationDetails.Kind *string `json:"kind,omitzero"`
+go: field errors.GuardrailConfigurationDetails.Message string `json:"message"`
+go: field errors.GuardrailConfigurationError.Details *GuardrailConfigurationDetails
 go: field ish.Agent.AutoVirtualize bool `json:"auto_virtualize,omitzero"`
 go: field ish.Agent.CompactionTurnThreshold *int `json:"compaction_turn_threshold,omitzero"`
 go: field ish.Agent.ContextCompaction bool `json:"context_compaction,omitzero"`
@@ -161,6 +310,10 @@ go: field ish.Agent.EnableCircuitBreaker bool `json:"enable_circuit_breaker,omit
 go: field ish.Agent.TombstoneObservations bool `json:"tombstone_observations,omitzero"`
 go: field ish.Agent.TombstoneThreshold *int `json:"tombstone_threshold,omitzero"`
 go: field ish.Agent.VirtualizeThreshold *int `json:"virtualize_threshold,omitzero"`
+go: field types.A2aEndpointRegisterRequest.Extra map[string]any `json:"-"`
+go: field types.A2aEndpointUnregisterRequest.Extra map[string]any `json:"-"`
+go: field types.A2aMessageRouteRequest.Extra map[string]any `json:"-"`
+go: field types.AbiSchemaRequest.Extra map[string]any `json:"-"`
 go: field types.AcpCompleteTurnRequest.Error any `json:"error,omitzero"`
 go: field types.AcpCompleteTurnRequest.ID any `json:"id,omitzero"`
 go: field types.AcpCompleteTurnRequest.Request string `json:"request,omitzero"`
@@ -191,11 +344,73 @@ go: field types.AgentRunRequest.CompactionTurnThreshold *int `json:"compaction_t
 go: field types.AgentRunRequest.ContextCompaction bool `json:"context_compaction,omitzero"`
 go: field types.AgentRunRequest.ContextOffload any `json:"context_offload,omitzero"`
 go: field types.AgentRunRequest.EnableCircuitBreaker bool `json:"enable_circuit_breaker,omitzero"`
+go: field types.AgentRunRequest.Extra map[string]any `json:"-"`
 go: field types.AgentRunRequest.TombstoneObservations bool `json:"tombstone_observations,omitzero"`
 go: field types.AgentRunRequest.TombstoneThreshold *int `json:"tombstone_threshold,omitzero"`
 go: field types.AgentRunRequest.VirtualizeThreshold *int `json:"virtualize_threshold,omitzero"`
+go: field types.ApprovalResumeHistoryRequest.Extra map[string]any `json:"-"`
+go: field types.ApprovalResumeSettleRequest.Extra map[string]any `json:"-"`
+go: field types.ApprovalSnapshotPrepareRequest.Extra map[string]any `json:"-"`
+go: field types.AsyncFleetToolActionRequest.Extra map[string]any `json:"-"`
+go: field types.AsyncJobFormatRequest.Extra map[string]any `json:"-"`
+go: field types.AsyncJobToolDefinitionsRequest.Extra map[string]any `json:"-"`
+go: field types.ContextBlackboardActionRequest.Extra map[string]any `json:"-"`
+go: field types.ContextToolActionRequest.Extra map[string]any `json:"-"`
+go: field types.CryptoInfoRequest.Extra map[string]any `json:"-"`
+go: field types.CryptoSha256Request.Extra map[string]any `json:"-"`
+go: field types.CycleDetectorBeforeToolRequest.Extra map[string]any `json:"-"`
+go: field types.DataBlobCacheStatsRequest.Extra map[string]any `json:"-"`
+go: field types.DataBlobClearRequest.Extra map[string]any `json:"-"`
+go: field types.DataBlobContainsRequest.Extra map[string]any `json:"-"`
+go: field types.DataBlobCreateRequest.Extra map[string]any `json:"-"`
+go: field types.DataBlobPathRequest.Extra map[string]any `json:"-"`
+go: field types.DataObjectClearRequest.Extra map[string]any `json:"-"`
+go: field types.DataObjectContainsRequest.Extra map[string]any `json:"-"`
+go: field types.DataObjectGetRequest.Extra map[string]any `json:"-"`
+go: field types.DataObjectGetStrRequest.Extra map[string]any `json:"-"`
+go: field types.DataObjectLenRequest.Extra map[string]any `json:"-"`
+go: field types.EvalAggregateRequest.Extra map[string]any `json:"-"`
+go: field types.EvalAssertRequest.Extra map[string]any `json:"-"`
+go: field types.EvalCaseIdRequest.Extra map[string]any `json:"-"`
+go: field types.EvalCaseRequest.Extra map[string]any `json:"-"`
+go: field types.EvalRunFinishRequest.Extra map[string]any `json:"-"`
+go: field types.EvalRunPrepareRequest.Extra map[string]any `json:"-"`
+go: field types.EvalRunRecordCaseRequest.Extra map[string]any `json:"-"`
+go: field types.IdGenerateRequest.Extra map[string]any `json:"-"`
 go: field types.ModelSupportsTemperatureRequest.Model string `json:"model"`
 go: field types.ModelSupportsTemperatureResponse.Supported bool `json:"supported"`
+go: field types.OtelLifecycleSpanRequest.Extra map[string]any `json:"-"`
+go: field types.OtelProjectRequest.Extra map[string]any `json:"-"`
+go: field types.OtelResolveExporterRequest.Extra map[string]any `json:"-"`
+go: field types.PermissionsCheckToolCallRequest.Extra map[string]any `json:"-"`
+go: field types.PersistencePlanRunSpansRequest.Extra map[string]any `json:"-"`
+go: field types.SandboxProcessFormatRequest.Extra map[string]any `json:"-"`
+go: field types.SandboxProcessOptionsRequest.Extra map[string]any `json:"-"`
+go: field types.SchemaProviderNormalizeRequest.Extra map[string]any `json:"-"`
+go: field types.ScratchpadCreateRequest.Extra map[string]any `json:"-"`
+go: field types.ScratchpadExportRequest.Extra map[string]any `json:"-"`
+go: field types.ScratchpadGetRequest.Extra map[string]any `json:"-"`
+go: field types.ScratchpadMergeRequest.Extra map[string]any `json:"-"`
+go: field types.ScratchpadNormalizeEntriesRequest.Extra map[string]any `json:"-"`
+go: field types.ScratchpadSetRequest.Extra map[string]any `json:"-"`
+go: field types.ServerRouteRequest.Extra map[string]any `json:"-"`
+go: field types.ServerSseFrameRequest.Extra map[string]any `json:"-"`
+go: field types.ServerValidateBindRequest.Extra map[string]any `json:"-"`
+go: field types.ServerValidateRequestRequest.Extra map[string]any `json:"-"`
+go: field types.SubagentTaskFormatReportRequest.Extra map[string]any `json:"-"`
+go: field types.SubagentTaskVirtualizedReferenceRequest.Extra map[string]any `json:"-"`
+go: field types.ToolAcceptsSecretPathRequest.Extra map[string]any `json:"-"`
+go: field types.WorkflowPositionsCreateRequest.Extra map[string]any `json:"-"`
+go: field types.WorkflowPositionsNextRequest.Extra map[string]any `json:"-"`
+go: func errors.(*GuardrailConfigurationError) As(target any) bool
+go: func errors.(*GuardrailConfigurationError) Cause() error
+go: func errors.(*GuardrailConfigurationError) Code() *string
+go: func errors.(*GuardrailConfigurationError) Error() string
+go: func errors.(*GuardrailConfigurationError) MarshalJSON() ([]byte, error)
+go: func errors.(*GuardrailConfigurationError) Message() string
+go: func errors.(*GuardrailConfigurationError) Type() string
+go: func errors.(*GuardrailConfigurationError) Unwrap() error
+go: func errors.NewGuardrailConfigurationError(message string, details GuardrailConfigurationDetails) *GuardrailConfigurationError
 go: func ish.(*AcpServer) AcpServerHandle() (string, error)
 go: func ish.(*AcpServer) CompleteTurn(response any) (result types.AcpCompleteTurnResponse, err error)
 go: func ish.(*AcpServer) CompleteTurnAsync(response any) *Future[types.AcpCompleteTurnResponse]
@@ -214,14 +429,90 @@ go: func ops.AcpCreate(request any) (types.AcpCreateResponse, error)
 go: func ops.AcpHandleRpc(request any) (types.AcpHandleRpcResponse, error)
 go: func ops.AcpSessionStatus(request any) (types.AcpSessionStatusResponse, error)
 go: func ops.ModelSupportsTemperature(request any) (types.ModelSupportsTemperatureResponse, error)
+go: func types.(*A2aEndpointUnregisterRequest) UnmarshalJSON(raw []byte) error
+go: func types.(*A2aMessageRouteRequest) UnmarshalJSON(raw []byte) error
 go: func types.(*AcpCompleteTurnRequest) UnmarshalJSON(raw []byte) error
 go: func types.(*AcpCompleteTurnResponse) UnmarshalJSON(raw []byte) error
 go: func types.(*AcpError) UnmarshalJSON(raw []byte) error
 go: func types.(*AcpHandleRpcResponse) UnmarshalJSON(raw []byte) error
 go: func types.(*AcpSessionStatusResponse) UnmarshalJSON(raw []byte) error
 go: func types.(*AcpTurnResult) UnmarshalJSON(raw []byte) error
+go: func types.(*AsyncJobToolDefinitionsRequest) UnmarshalJSON(raw []byte) error
+go: func types.(*DataBlobCacheStatsRequest) UnmarshalJSON(raw []byte) error
+go: func types.(*DataBlobClearRequest) UnmarshalJSON(raw []byte) error
+go: func types.(*DataBlobContainsRequest) UnmarshalJSON(raw []byte) error
+go: func types.(*DataBlobPathRequest) UnmarshalJSON(raw []byte) error
+go: func types.(*DataObjectClearRequest) UnmarshalJSON(raw []byte) error
+go: func types.(*DataObjectContainsRequest) UnmarshalJSON(raw []byte) error
+go: func types.(*DataObjectGetRequest) UnmarshalJSON(raw []byte) error
+go: func types.(*DataObjectGetStrRequest) UnmarshalJSON(raw []byte) error
+go: func types.(*DataObjectLenRequest) UnmarshalJSON(raw []byte) error
+go: func types.(*EvalAggregateRequest) UnmarshalJSON(raw []byte) error
+go: func types.(*PermissionsCheckToolCallRequest) UnmarshalJSON(raw []byte) error
+go: func types.(*ScratchpadExportRequest) UnmarshalJSON(raw []byte) error
+go: func types.(*ScratchpadGetRequest) UnmarshalJSON(raw []byte) error
+go: func types.(*WorkflowPositionsCreateRequest) UnmarshalJSON(raw []byte) error
+go: func types.(A2aEndpointRegisterRequest) MarshalJSON() ([]byte, error)
+go: func types.(A2aEndpointUnregisterRequest) MarshalJSON() ([]byte, error)
+go: func types.(A2aMessageRouteRequest) MarshalJSON() ([]byte, error)
+go: func types.(AbiSchemaRequest) MarshalJSON() ([]byte, error)
 go: func types.(AcpError) MarshalJSON() ([]byte, error)
 go: func types.(AcpTurnResult) MarshalJSON() ([]byte, error)
+go: func types.(AgentRunRequest) MarshalJSON() ([]byte, error)
+go: func types.(ApprovalResumeHistoryRequest) MarshalJSON() ([]byte, error)
+go: func types.(ApprovalResumeSettleRequest) MarshalJSON() ([]byte, error)
+go: func types.(ApprovalSnapshotPrepareRequest) MarshalJSON() ([]byte, error)
+go: func types.(AsyncFleetToolActionRequest) MarshalJSON() ([]byte, error)
+go: func types.(AsyncJobFormatRequest) MarshalJSON() ([]byte, error)
+go: func types.(AsyncJobToolDefinitionsRequest) MarshalJSON() ([]byte, error)
+go: func types.(ContextBlackboardActionRequest) MarshalJSON() ([]byte, error)
+go: func types.(ContextToolActionRequest) MarshalJSON() ([]byte, error)
+go: func types.(CryptoInfoRequest) MarshalJSON() ([]byte, error)
+go: func types.(CryptoSha256Request) MarshalJSON() ([]byte, error)
+go: func types.(CycleDetectorBeforeToolRequest) MarshalJSON() ([]byte, error)
+go: func types.(DataBlobCacheStatsRequest) MarshalJSON() ([]byte, error)
+go: func types.(DataBlobClearRequest) MarshalJSON() ([]byte, error)
+go: func types.(DataBlobContainsRequest) MarshalJSON() ([]byte, error)
+go: func types.(DataBlobCreateRequest) MarshalJSON() ([]byte, error)
+go: func types.(DataBlobPathRequest) MarshalJSON() ([]byte, error)
+go: func types.(DataObjectClearRequest) MarshalJSON() ([]byte, error)
+go: func types.(DataObjectContainsRequest) MarshalJSON() ([]byte, error)
+go: func types.(DataObjectGetRequest) MarshalJSON() ([]byte, error)
+go: func types.(DataObjectGetStrRequest) MarshalJSON() ([]byte, error)
+go: func types.(DataObjectLenRequest) MarshalJSON() ([]byte, error)
+go: func types.(EvalAggregateRequest) MarshalJSON() ([]byte, error)
+go: func types.(EvalAssertRequest) MarshalJSON() ([]byte, error)
+go: func types.(EvalCaseIdRequest) MarshalJSON() ([]byte, error)
+go: func types.(EvalCaseRequest) MarshalJSON() ([]byte, error)
+go: func types.(EvalRunFinishRequest) MarshalJSON() ([]byte, error)
+go: func types.(EvalRunPrepareRequest) MarshalJSON() ([]byte, error)
+go: func types.(EvalRunRecordCaseRequest) MarshalJSON() ([]byte, error)
+go: func types.(IdGenerateRequest) MarshalJSON() ([]byte, error)
+go: func types.(OtelLifecycleSpanRequest) MarshalJSON() ([]byte, error)
+go: func types.(OtelProjectRequest) MarshalJSON() ([]byte, error)
+go: func types.(OtelResolveExporterRequest) MarshalJSON() ([]byte, error)
+go: func types.(PermissionsCheckToolCallRequest) MarshalJSON() ([]byte, error)
+go: func types.(PersistencePlanRunSpansRequest) MarshalJSON() ([]byte, error)
+go: func types.(SandboxProcessFormatRequest) MarshalJSON() ([]byte, error)
+go: func types.(SandboxProcessOptionsRequest) MarshalJSON() ([]byte, error)
+go: func types.(SchemaProviderNormalizeRequest) MarshalJSON() ([]byte, error)
+go: func types.(ScratchpadCreateRequest) MarshalJSON() ([]byte, error)
+go: func types.(ScratchpadExportRequest) MarshalJSON() ([]byte, error)
+go: func types.(ScratchpadGetRequest) MarshalJSON() ([]byte, error)
+go: func types.(ScratchpadMergeRequest) MarshalJSON() ([]byte, error)
+go: func types.(ScratchpadNormalizeEntriesRequest) MarshalJSON() ([]byte, error)
+go: func types.(ScratchpadSetRequest) MarshalJSON() ([]byte, error)
+go: func types.(ServerRouteRequest) MarshalJSON() ([]byte, error)
+go: func types.(ServerSseFrameRequest) MarshalJSON() ([]byte, error)
+go: func types.(ServerValidateBindRequest) MarshalJSON() ([]byte, error)
+go: func types.(ServerValidateRequestRequest) MarshalJSON() ([]byte, error)
+go: func types.(SubagentTaskFormatReportRequest) MarshalJSON() ([]byte, error)
+go: func types.(SubagentTaskVirtualizedReferenceRequest) MarshalJSON() ([]byte, error)
+go: func types.(ToolAcceptsSecretPathRequest) MarshalJSON() ([]byte, error)
+go: func types.(WorkflowPositionsCreateRequest) MarshalJSON() ([]byte, error)
+go: func types.(WorkflowPositionsNextRequest) MarshalJSON() ([]byte, error)
+go: type errors.GuardrailConfigurationDetails struct
+go: type errors.GuardrailConfigurationError struct
 go: type types.AcpCompleteTurnRequest struct
 go: type types.AcpCompleteTurnResponse struct
 go: type types.AcpCreateRequest struct
@@ -381,6 +672,17 @@ csharp: Classes.g/Workflow: public long? SqliteBusyTimeoutMs { get; set; }
 csharp: Classes.g/Workflow: public string WorkflowId { get; set; } = default!
 csharp: Classes.g/Workflow: public string? Path { get; set; }
 csharp: Classes.g/Workflow: public string? SqliteSynchronous { get; set; }
+csharp: Errors.g/GuardrailConfigurationDetails: public string? Kind { get; set; }
+csharp: Errors.g/GuardrailConfigurationDetails: public string? Message { get; set; }
+csharp: Errors.g/GuardrailConfigurationError: public GuardrailConfigurationError(string message, GuardrailConfigurationDetails details)
+csharp: Errors.g/GuardrailConfigurationError: public new GuardrailConfigurationDetails? Details
+csharp: Errors.g/GuardrailConfigurationError: public override string Type
+csharp: Errors.g: public sealed class GuardrailConfigurationError : IshException
+csharp: Errors.g: public sealed record GuardrailConfigurationDetails
+csharp: Types.g/A2aEndpointRegisterRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/A2aEndpointUnregisterRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/A2aMessageRouteRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/AbiSchemaRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
 csharp: Types.g/AcpCompleteTurnRequest: public object Response { get; set; } = default!
 csharp: Types.g/AcpCompleteTurnRequest: public object? Error { get; set; }
 csharp: Types.g/AcpCompleteTurnRequest: public object? Id { get; set; }
@@ -405,6 +707,7 @@ csharp: Types.g/AcpSessionStatusRequest: public string SessionId { get; set; } =
 csharp: Types.g/AcpSessionStatusResponse: public string? Status { get; set; }
 csharp: Types.g/AcpTurnResult: public object? Response { get; set; }
 csharp: Types.g/AcpTurnResult: public string? SessionId { get; set; }
+csharp: Types.g/AgentRunRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
 csharp: Types.g/AgentRunRequest: public bool? AutoVirtualize { get; set; }
 csharp: Types.g/AgentRunRequest: public bool? ContextCompaction { get; set; }
 csharp: Types.g/AgentRunRequest: public bool? TombstoneObservations { get; set; }
@@ -412,8 +715,60 @@ csharp: Types.g/AgentRunRequest: public long? CompactionTurnThreshold { get; set
 csharp: Types.g/AgentRunRequest: public long? TombstoneThreshold { get; set; }
 csharp: Types.g/AgentRunRequest: public long? VirtualizeThreshold { get; set; }
 csharp: Types.g/AgentRunRequest: public object? ContextOffload { get; set; }
+csharp: Types.g/ApprovalResumeHistoryRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/ApprovalResumeSettleRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/ApprovalSnapshotPrepareRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/AsyncFleetToolActionRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/AsyncJobFormatRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/AsyncJobToolDefinitionsRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/ContextBlackboardActionRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/ContextToolActionRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/CryptoInfoRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/CryptoSha256Request: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/CycleDetectorBeforeToolRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/DataBlobCacheStatsRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/DataBlobClearRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/DataBlobContainsRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/DataBlobCreateRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/DataBlobPathRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/DataObjectClearRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/DataObjectContainsRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/DataObjectGetRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/DataObjectGetStrRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/DataObjectLenRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/EvalAggregateRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/EvalAssertRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/EvalCaseIdRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/EvalCaseRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/EvalRunFinishRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/EvalRunPrepareRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/EvalRunRecordCaseRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/IdGenerateRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
 csharp: Types.g/ModelSupportsTemperatureRequest: public string Model { get; set; } = default!
 csharp: Types.g/ModelSupportsTemperatureResponse: public bool Supported { get; set; }
+csharp: Types.g/OtelLifecycleSpanRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/OtelProjectRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/OtelResolveExporterRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/PermissionsCheckToolCallRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/PersistencePlanRunSpansRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/SandboxProcessFormatRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/SandboxProcessOptionsRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/SchemaProviderNormalizeRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/ScratchpadCreateRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/ScratchpadExportRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/ScratchpadGetRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/ScratchpadMergeRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/ScratchpadNormalizeEntriesRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/ScratchpadSetRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/ServerRouteRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/ServerSseFrameRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/ServerValidateBindRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/ServerValidateRequestRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/SubagentTaskFormatReportRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/SubagentTaskVirtualizedReferenceRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/ToolAcceptsSecretPathRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/WorkflowPositionsCreateRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
+csharp: Types.g/WorkflowPositionsNextRequest: public Dictionary<string, JsonElement>? Extra { get; set; }
 csharp: Types.g: public sealed record AcpCompleteTurnRequest
 csharp: Types.g: public sealed record AcpCompleteTurnResponse
 csharp: Types.g: public sealed record AcpCreateRequest
@@ -428,11 +783,19 @@ csharp: Types.g: public sealed record AcpSessionStatusResponse
 csharp: Types.g: public sealed record AcpTurnResult
 csharp: Types.g: public sealed record ModelSupportsTemperatureRequest
 csharp: Types.g: public sealed record ModelSupportsTemperatureResponse
+java: A2aEndpointRegisterRequest: public A2aEndpointRegisterRequest withExtra(Map<String, JsonNode> value)
+java: A2aEndpointRegisterRequest: public Map<String, JsonNode> getExtra()
+java: A2aEndpointUnregisterRequest: public A2aEndpointUnregisterRequest withExtra(Map<String, JsonNode> value)
+java: A2aEndpointUnregisterRequest: public Map<String, JsonNode> getExtra()
+java: A2aMessageRouteRequest: public A2aMessageRouteRequest withExtra(Map<String, JsonNode> value)
+java: A2aMessageRouteRequest: public Map<String, JsonNode> getExtra()
 java: A2aRouter: public A2aRouter withMaxBytes(Long value)
 java: A2aRouter: public A2aRouter withMaxBytes(long value)
 java: A2aRouter: public A2aRouter withMaxMessages(Long value)
 java: A2aRouter: public A2aRouter withMaxMessages(long value)
 java: A2aRouter: public A2aRouter()
+java: AbiSchemaRequest: public AbiSchemaRequest withExtra(Map<String, JsonNode> value)
+java: AbiSchemaRequest: public Map<String, JsonNode> getExtra()
 java: AcpCompleteTurnRequest: public AcpCompleteTurnRequest withError(Object value)
 java: AcpCompleteTurnRequest: public AcpCompleteTurnRequest withId(Object value)
 java: AcpCompleteTurnRequest: public AcpCompleteTurnRequest withRequest(String value)
@@ -581,6 +944,7 @@ java: AgentRunRequest: public AgentRunRequest withCompactionTurnThreshold(long v
 java: AgentRunRequest: public AgentRunRequest withContextCompaction(Boolean value)
 java: AgentRunRequest: public AgentRunRequest withContextCompaction(boolean value)
 java: AgentRunRequest: public AgentRunRequest withContextOffload(Object value)
+java: AgentRunRequest: public AgentRunRequest withExtra(Map<String, JsonNode> value)
 java: AgentRunRequest: public AgentRunRequest withTombstoneObservations(Boolean value)
 java: AgentRunRequest: public AgentRunRequest withTombstoneObservations(boolean value)
 java: AgentRunRequest: public AgentRunRequest withTombstoneThreshold(Long value)
@@ -593,15 +957,28 @@ java: AgentRunRequest: public Boolean getTombstoneObservations()
 java: AgentRunRequest: public Long getCompactionTurnThreshold()
 java: AgentRunRequest: public Long getTombstoneThreshold()
 java: AgentRunRequest: public Long getVirtualizeThreshold()
+java: AgentRunRequest: public Map<String, JsonNode> getExtra()
 java: AgentRunRequest: public Object getContextOffload()
 java: AgentsMd: public AgentsMd withFilePath(String value)
 java: AgentsMd: public AgentsMd()
+java: ApprovalResumeHistoryRequest: public ApprovalResumeHistoryRequest withExtra(Map<String, JsonNode> value)
+java: ApprovalResumeHistoryRequest: public Map<String, JsonNode> getExtra()
+java: ApprovalResumeSettleRequest: public ApprovalResumeSettleRequest withExtra(Map<String, JsonNode> value)
+java: ApprovalResumeSettleRequest: public Map<String, JsonNode> getExtra()
 java: ApprovalSession: public ApprovalSession withApproved(Boolean value)
 java: ApprovalSession: public ApprovalSession withApproved(boolean value)
 java: ApprovalSession: public ApprovalSession withExpectedRevision(Long value)
 java: ApprovalSession: public ApprovalSession withExpectedRevision(long value)
 java: ApprovalSession: public ApprovalSession withFeedback(String value)
 java: ApprovalSession: public ApprovalSession(Persistence persistence, String snapshotId)
+java: ApprovalSnapshotPrepareRequest: public ApprovalSnapshotPrepareRequest withExtra(Map<String, JsonNode> value)
+java: ApprovalSnapshotPrepareRequest: public Map<String, JsonNode> getExtra()
+java: AsyncFleetToolActionRequest: public AsyncFleetToolActionRequest withExtra(Map<String, JsonNode> value)
+java: AsyncFleetToolActionRequest: public Map<String, JsonNode> getExtra()
+java: AsyncJobFormatRequest: public AsyncJobFormatRequest withExtra(Map<String, JsonNode> value)
+java: AsyncJobFormatRequest: public Map<String, JsonNode> getExtra()
+java: AsyncJobToolDefinitionsRequest: public AsyncJobToolDefinitionsRequest withExtra(Map<String, JsonNode> value)
+java: AsyncJobToolDefinitionsRequest: public Map<String, JsonNode> getExtra()
 java: BlobTable: public BlobTable withCacheCapacityBytes(Long value)
 java: BlobTable: public BlobTable withCacheCapacityBytes(long value)
 java: BlobTable: public BlobTable withDirectory(String value)
@@ -618,6 +995,10 @@ java: Context: public Context withNamespace(String value)
 java: Context: public Context withPersistence(Persistence value)
 java: Context: public Context withStorageDir(String value)
 java: Context: public Context()
+java: ContextBlackboardActionRequest: public ContextBlackboardActionRequest withExtra(Map<String, JsonNode> value)
+java: ContextBlackboardActionRequest: public Map<String, JsonNode> getExtra()
+java: ContextToolActionRequest: public ContextToolActionRequest withExtra(Map<String, JsonNode> value)
+java: ContextToolActionRequest: public Map<String, JsonNode> getExtra()
 java: ControlPlaneServer: public ControlPlaneServer withAdminApiKey(String value)
 java: ControlPlaneServer: public ControlPlaneServer withBlobDir(String value)
 java: ControlPlaneServer: public ControlPlaneServer withCorsOrigin(String value)
@@ -637,11 +1018,37 @@ java: ControlPlaneServer: public ControlPlaneServer withRateLimitEnabled(boolean
 java: ControlPlaneServer: public ControlPlaneServer withUiDir(String value)
 java: ControlPlaneServer: public ControlPlaneServer withWorkspace(String value)
 java: ControlPlaneServer: public ControlPlaneServer()
+java: CryptoInfoRequest: public CryptoInfoRequest withExtra(Map<String, JsonNode> value)
+java: CryptoInfoRequest: public Map<String, JsonNode> getExtra()
+java: CryptoSha256Request: public CryptoSha256Request withExtra(Map<String, JsonNode> value)
+java: CryptoSha256Request: public Map<String, JsonNode> getExtra()
 java: CycleDetector: public CycleDetector withMaxRepeatedCalls(Long value)
 java: CycleDetector: public CycleDetector withMaxRepeatedCalls(long value)
 java: CycleDetector: public CycleDetector withWindowSize(Long value)
 java: CycleDetector: public CycleDetector withWindowSize(long value)
 java: CycleDetector: public CycleDetector()
+java: CycleDetectorBeforeToolRequest: public CycleDetectorBeforeToolRequest withExtra(Map<String, JsonNode> value)
+java: CycleDetectorBeforeToolRequest: public Map<String, JsonNode> getExtra()
+java: DataBlobCacheStatsRequest: public DataBlobCacheStatsRequest withExtra(Map<String, JsonNode> value)
+java: DataBlobCacheStatsRequest: public Map<String, JsonNode> getExtra()
+java: DataBlobClearRequest: public DataBlobClearRequest withExtra(Map<String, JsonNode> value)
+java: DataBlobClearRequest: public Map<String, JsonNode> getExtra()
+java: DataBlobContainsRequest: public DataBlobContainsRequest withExtra(Map<String, JsonNode> value)
+java: DataBlobContainsRequest: public Map<String, JsonNode> getExtra()
+java: DataBlobCreateRequest: public DataBlobCreateRequest withExtra(Map<String, JsonNode> value)
+java: DataBlobCreateRequest: public Map<String, JsonNode> getExtra()
+java: DataBlobPathRequest: public DataBlobPathRequest withExtra(Map<String, JsonNode> value)
+java: DataBlobPathRequest: public Map<String, JsonNode> getExtra()
+java: DataObjectClearRequest: public DataObjectClearRequest withExtra(Map<String, JsonNode> value)
+java: DataObjectClearRequest: public Map<String, JsonNode> getExtra()
+java: DataObjectContainsRequest: public DataObjectContainsRequest withExtra(Map<String, JsonNode> value)
+java: DataObjectContainsRequest: public Map<String, JsonNode> getExtra()
+java: DataObjectGetRequest: public DataObjectGetRequest withExtra(Map<String, JsonNode> value)
+java: DataObjectGetRequest: public Map<String, JsonNode> getExtra()
+java: DataObjectGetStrRequest: public DataObjectGetStrRequest withExtra(Map<String, JsonNode> value)
+java: DataObjectGetStrRequest: public Map<String, JsonNode> getExtra()
+java: DataObjectLenRequest: public DataObjectLenRequest withExtra(Map<String, JsonNode> value)
+java: DataObjectLenRequest: public Map<String, JsonNode> getExtra()
 java: DataPolicy: public DataPolicy withCustomPatterns(List<List<String>> value)
 java: DataPolicy: public DataPolicy withDefaultMode(String value)
 java: DataPolicy: public DataPolicy withMaskPii(Boolean value)
@@ -658,6 +1065,20 @@ java: DocumentIndex: public DocumentIndex withMaxOutputChars(long value)
 java: DocumentIndex: public DocumentIndex withMaxReadLines(Long value)
 java: DocumentIndex: public DocumentIndex withMaxReadLines(long value)
 java: DocumentIndex: public DocumentIndex(String source)
+java: EvalAggregateRequest: public EvalAggregateRequest withExtra(Map<String, JsonNode> value)
+java: EvalAggregateRequest: public Map<String, JsonNode> getExtra()
+java: EvalAssertRequest: public EvalAssertRequest withExtra(Map<String, JsonNode> value)
+java: EvalAssertRequest: public Map<String, JsonNode> getExtra()
+java: EvalCaseIdRequest: public EvalCaseIdRequest withExtra(Map<String, JsonNode> value)
+java: EvalCaseIdRequest: public Map<String, JsonNode> getExtra()
+java: EvalCaseRequest: public EvalCaseRequest withExtra(Map<String, JsonNode> value)
+java: EvalCaseRequest: public Map<String, JsonNode> getExtra()
+java: EvalRunFinishRequest: public EvalRunFinishRequest withExtra(Map<String, JsonNode> value)
+java: EvalRunFinishRequest: public Map<String, JsonNode> getExtra()
+java: EvalRunPrepareRequest: public EvalRunPrepareRequest withExtra(Map<String, JsonNode> value)
+java: EvalRunPrepareRequest: public Map<String, JsonNode> getExtra()
+java: EvalRunRecordCaseRequest: public EvalRunRecordCaseRequest withExtra(Map<String, JsonNode> value)
+java: EvalRunRecordCaseRequest: public Map<String, JsonNode> getExtra()
 java: EventBus: public EventBus withDiagnosticCapacity(Long value)
 java: EventBus: public EventBus withDiagnosticCapacity(long value)
 java: EventBus: public EventBus withGrammar(String value)
@@ -678,6 +1099,18 @@ java: Graph: public Graph()
 java: Guardrail: public Guardrail withBlockedKeywords(List<String> value)
 java: Guardrail: public Guardrail withDeniedCommands(List<String> value)
 java: Guardrail: public Guardrail()
+java: GuardrailConfigurationDetails: public GuardrailConfigurationDetails withKind(String value)
+java: GuardrailConfigurationDetails: public GuardrailConfigurationDetails withMessage(String value)
+java: GuardrailConfigurationDetails: public GuardrailConfigurationDetails()
+java: GuardrailConfigurationDetails: public String getKind()
+java: GuardrailConfigurationDetails: public String getMessage()
+java: GuardrailConfigurationDetails: public String toString()
+java: GuardrailConfigurationDetails: public boolean equals(Object other)
+java: GuardrailConfigurationDetails: public final class GuardrailConfigurationDetails
+java: GuardrailConfigurationDetails: public int hashCode()
+java: GuardrailConfigurationError: public GuardrailConfigurationDetails getDetails()
+java: GuardrailConfigurationError: public GuardrailConfigurationError(String message, GuardrailConfigurationDetails details)
+java: GuardrailConfigurationError: public final class GuardrailConfigurationError extends IshError
 java: HttpServer: public HttpServer withAllowPrivateWebhooks(Boolean value)
 java: HttpServer: public HttpServer withAllowPrivateWebhooks(boolean value)
 java: HttpServer: public HttpServer withAuthToken(String value)
@@ -701,6 +1134,8 @@ java: HttpServer: public HttpServer withWebhookTimeoutSeconds(Double value)
 java: HttpServer: public HttpServer withWebhookTimeoutSeconds(double value)
 java: HttpServer: public HttpServer withWebhookUrl(String value)
 java: HttpServer: public HttpServer(List<Tool> tools)
+java: IdGenerateRequest: public IdGenerateRequest withExtra(Map<String, JsonNode> value)
+java: IdGenerateRequest: public Map<String, JsonNode> getExtra()
 java: Mailbox: public Mailbox withMaxMessageBytes(Long value)
 java: Mailbox: public Mailbox withMaxMessageBytes(long value)
 java: Mailbox: public Mailbox withMaxQueueBytes(Long value)
@@ -767,9 +1202,17 @@ java: OtelExporter: public OtelExporter withGenai(boolean value)
 java: OtelExporter: public OtelExporter withHeaders(Map<String, String> value)
 java: OtelExporter: public OtelExporter withSecretKey(String value)
 java: OtelExporter: public OtelExporter()
+java: OtelLifecycleSpanRequest: public Map<String, JsonNode> getExtra()
+java: OtelLifecycleSpanRequest: public OtelLifecycleSpanRequest withExtra(Map<String, JsonNode> value)
+java: OtelProjectRequest: public Map<String, JsonNode> getExtra()
+java: OtelProjectRequest: public OtelProjectRequest withExtra(Map<String, JsonNode> value)
+java: OtelResolveExporterRequest: public Map<String, JsonNode> getExtra()
+java: OtelResolveExporterRequest: public OtelResolveExporterRequest withExtra(Map<String, JsonNode> value)
 java: Permissions: public Permissions withDefaultMode(String value)
 java: Permissions: public Permissions withRules(List<PermissionRule> value)
 java: Permissions: public Permissions()
+java: PermissionsCheckToolCallRequest: public Map<String, JsonNode> getExtra()
+java: PermissionsCheckToolCallRequest: public PermissionsCheckToolCallRequest withExtra(Map<String, JsonNode> value)
 java: Persistence: public Persistence withCapacity(Long value)
 java: Persistence: public Persistence withCapacity(long value)
 java: Persistence: public Persistence withConnectorMethods(List<StorageMethod> value)
@@ -788,6 +1231,8 @@ java: Persistence: public Persistence withStorageClose(Runnable value)
 java: Persistence: public Persistence withWorkflowAdapter(Boolean value)
 java: Persistence: public Persistence withWorkflowAdapter(boolean value)
 java: Persistence: public Persistence()
+java: PersistencePlanRunSpansRequest: public Map<String, JsonNode> getExtra()
+java: PersistencePlanRunSpansRequest: public PersistencePlanRunSpansRequest withExtra(Map<String, JsonNode> value)
 java: Sandbox: public Sandbox withDefaultTimeout(Double value)
 java: Sandbox: public Sandbox withDefaultTimeout(double value)
 java: Sandbox: public Sandbox withKernelIsolation(Boolean value)
@@ -805,13 +1250,45 @@ java: Sandbox: public Sandbox withStrictCpu(boolean value)
 java: Sandbox: public Sandbox withStrictMemory(Boolean value)
 java: Sandbox: public Sandbox withStrictMemory(boolean value)
 java: Sandbox: public Sandbox()
+java: SandboxProcessFormatRequest: public Map<String, JsonNode> getExtra()
+java: SandboxProcessFormatRequest: public SandboxProcessFormatRequest withExtra(Map<String, JsonNode> value)
+java: SandboxProcessOptionsRequest: public Map<String, JsonNode> getExtra()
+java: SandboxProcessOptionsRequest: public SandboxProcessOptionsRequest withExtra(Map<String, JsonNode> value)
+java: SchemaProviderNormalizeRequest: public Map<String, JsonNode> getExtra()
+java: SchemaProviderNormalizeRequest: public SchemaProviderNormalizeRequest withExtra(Map<String, JsonNode> value)
 java: Scratchpad: public Scratchpad()
+java: ScratchpadCreateRequest: public Map<String, JsonNode> getExtra()
+java: ScratchpadCreateRequest: public ScratchpadCreateRequest withExtra(Map<String, JsonNode> value)
+java: ScratchpadExportRequest: public Map<String, JsonNode> getExtra()
+java: ScratchpadExportRequest: public ScratchpadExportRequest withExtra(Map<String, JsonNode> value)
+java: ScratchpadGetRequest: public Map<String, JsonNode> getExtra()
+java: ScratchpadGetRequest: public ScratchpadGetRequest withExtra(Map<String, JsonNode> value)
+java: ScratchpadMergeRequest: public Map<String, JsonNode> getExtra()
+java: ScratchpadMergeRequest: public ScratchpadMergeRequest withExtra(Map<String, JsonNode> value)
+java: ScratchpadNormalizeEntriesRequest: public Map<String, JsonNode> getExtra()
+java: ScratchpadNormalizeEntriesRequest: public ScratchpadNormalizeEntriesRequest withExtra(Map<String, JsonNode> value)
+java: ScratchpadSetRequest: public Map<String, JsonNode> getExtra()
+java: ScratchpadSetRequest: public ScratchpadSetRequest withExtra(Map<String, JsonNode> value)
 java: SecretMasker: public SecretMasker withDefaultTtlSecs(Double value)
 java: SecretMasker: public SecretMasker withDefaultTtlSecs(double value)
 java: SecretMasker: public SecretMasker withKnownSecrets(List<String> value)
 java: SecretMasker: public SecretMasker withSessionId(String value)
 java: SecretMasker: public SecretMasker withTenantId(String value)
 java: SecretMasker: public SecretMasker()
+java: ServerRouteRequest: public Map<String, JsonNode> getExtra()
+java: ServerRouteRequest: public ServerRouteRequest withExtra(Map<String, JsonNode> value)
+java: ServerSseFrameRequest: public Map<String, JsonNode> getExtra()
+java: ServerSseFrameRequest: public ServerSseFrameRequest withExtra(Map<String, JsonNode> value)
+java: ServerValidateBindRequest: public Map<String, JsonNode> getExtra()
+java: ServerValidateBindRequest: public ServerValidateBindRequest withExtra(Map<String, JsonNode> value)
+java: ServerValidateRequestRequest: public Map<String, JsonNode> getExtra()
+java: ServerValidateRequestRequest: public ServerValidateRequestRequest withExtra(Map<String, JsonNode> value)
+java: SubagentTaskFormatReportRequest: public Map<String, JsonNode> getExtra()
+java: SubagentTaskFormatReportRequest: public SubagentTaskFormatReportRequest withExtra(Map<String, JsonNode> value)
+java: SubagentTaskVirtualizedReferenceRequest: public Map<String, JsonNode> getExtra()
+java: SubagentTaskVirtualizedReferenceRequest: public SubagentTaskVirtualizedReferenceRequest withExtra(Map<String, JsonNode> value)
+java: ToolAcceptsSecretPathRequest: public Map<String, JsonNode> getExtra()
+java: ToolAcceptsSecretPathRequest: public ToolAcceptsSecretPathRequest withExtra(Map<String, JsonNode> value)
 java: Workflow: public Workflow withCapacity(Long value)
 java: Workflow: public Workflow withCapacity(long value)
 java: Workflow: public Workflow withMode(String value)
@@ -823,6 +1300,10 @@ java: Workflow: public Workflow withSqliteBusyTimeoutMs(Long value)
 java: Workflow: public Workflow withSqliteBusyTimeoutMs(long value)
 java: Workflow: public Workflow withSqliteSynchronous(String value)
 java: Workflow: public Workflow(String workflowId)
+java: WorkflowPositionsCreateRequest: public Map<String, JsonNode> getExtra()
+java: WorkflowPositionsCreateRequest: public WorkflowPositionsCreateRequest withExtra(Map<String, JsonNode> value)
+java: WorkflowPositionsNextRequest: public Map<String, JsonNode> getExtra()
+java: WorkflowPositionsNextRequest: public WorkflowPositionsNextRequest withExtra(Map<String, JsonNode> value)
 rust: async fn ish.AcpServer::complete_turn_async(&self, response_: impl Into<Json>) -> Result<AcpCompleteTurnResponse, Error>
 rust: async fn ish.AcpServer::complete_turn_with_async(&self, response_: impl Into<Json>, request: AcpCompleteTurnRequest) -> Result<AcpCompleteTurnResponse, Error>
 rust: async fn ish.AcpServer::serve_rpc_async(&self, request_: impl Into<String>, tools: impl IntoIterator<Item = impl Into<Tool>>) -> Result<Json, Error>
@@ -967,6 +1448,13 @@ rust: field ish.Workflow.path: String
 rust: field ish.Workflow.sqlite_busy_timeout_ms: Option<i64>
 rust: field ish.Workflow.sqlite_synchronous: String
 rust: field ish.Workflow.workflow_id: Option<String>
+rust: field ish.errors.GuardrailConfigurationDetails.kind: String
+rust: field ish.errors.GuardrailConfigurationDetails.message: String
+rust: field ish.errors.GuardrailConfigurationError.details: GuardrailConfigurationDetails
+rust: field ish.types.A2aEndpointRegisterRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.A2aEndpointUnregisterRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.A2aMessageRouteRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.AbiSchemaRequest.extra: BTreeMap<String, Json>
 rust: field ish.types.AcpCompleteTurnRequest.error: Json
 rust: field ish.types.AcpCompleteTurnRequest.id: Json
 rust: field ish.types.AcpCompleteTurnRequest.request: String
@@ -997,11 +1485,64 @@ rust: field ish.types.AgentRunRequest.compaction_turn_threshold: Option<i64>
 rust: field ish.types.AgentRunRequest.context_compaction: bool
 rust: field ish.types.AgentRunRequest.context_offload: Json
 rust: field ish.types.AgentRunRequest.enable_circuit_breaker: bool
+rust: field ish.types.AgentRunRequest.extra: BTreeMap<String, Json>
 rust: field ish.types.AgentRunRequest.tombstone_observations: bool
 rust: field ish.types.AgentRunRequest.tombstone_threshold: Option<i64>
 rust: field ish.types.AgentRunRequest.virtualize_threshold: Option<i64>
+rust: field ish.types.ApprovalResumeHistoryRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.ApprovalResumeSettleRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.ApprovalSnapshotPrepareRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.AsyncFleetToolActionRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.AsyncJobFormatRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.AsyncJobToolDefinitionsRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.ContextBlackboardActionRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.ContextToolActionRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.CryptoInfoRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.CryptoSha256Request.extra: BTreeMap<String, Json>
+rust: field ish.types.CycleDetectorBeforeToolRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.DataBlobCacheStatsRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.DataBlobClearRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.DataBlobContainsRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.DataBlobCreateRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.DataBlobPathRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.DataObjectClearRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.DataObjectContainsRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.DataObjectGetRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.DataObjectGetStrRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.DataObjectLenRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.EvalAggregateRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.EvalAssertRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.EvalCaseIdRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.EvalCaseRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.EvalRunFinishRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.EvalRunPrepareRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.EvalRunRecordCaseRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.IdGenerateRequest.extra: BTreeMap<String, Json>
 rust: field ish.types.ModelSupportsTemperatureRequest.model: String
 rust: field ish.types.ModelSupportsTemperatureResponse.supported: bool
+rust: field ish.types.OtelLifecycleSpanRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.OtelProjectRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.OtelResolveExporterRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.PermissionsCheckToolCallRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.PersistencePlanRunSpansRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.SandboxProcessFormatRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.SandboxProcessOptionsRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.SchemaProviderNormalizeRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.ScratchpadCreateRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.ScratchpadExportRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.ScratchpadGetRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.ScratchpadMergeRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.ScratchpadNormalizeEntriesRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.ScratchpadSetRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.ServerRouteRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.ServerSseFrameRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.ServerValidateBindRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.ServerValidateRequestRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.SubagentTaskFormatReportRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.SubagentTaskVirtualizedReferenceRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.ToolAcceptsSecretPathRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.WorkflowPositionsCreateRequest.extra: BTreeMap<String, Json>
+rust: field ish.types.WorkflowPositionsNextRequest.extra: BTreeMap<String, Json>
 rust: fn ish.A2aRouter::max_bytes(mut self, value: impl Into<i64>) -> A2aRouter
 rust: fn ish.A2aRouter::max_messages(mut self, value: impl Into<i64>) -> A2aRouter
 rust: fn ish.A2aRouter::new() -> A2aRouter
@@ -1175,6 +1716,11 @@ rust: fn ish.Workflow::path(mut self, value: impl Into<String>) -> Workflow
 rust: fn ish.Workflow::sqlite_busy_timeout_ms(mut self, value: impl Into<i64>) -> Workflow
 rust: fn ish.Workflow::sqlite_synchronous(mut self, value: impl Into<String>) -> Workflow
 rust: fn ish.Workflow::workflow_id(mut self, value: impl Into<String>) -> Workflow
+rust: fn ish.errors.GuardrailConfigurationError::cause(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)>
+rust: fn ish.errors.GuardrailConfigurationError::code(&self) -> Option<&str>
+rust: fn ish.errors.GuardrailConfigurationError::message(&self) -> &str
+rust: fn ish.errors.GuardrailConfigurationError::new(message: impl Into<String>, details: GuardrailConfigurationDetails) -> GuardrailConfigurationError
+rust: fn ish.errors.GuardrailConfigurationError::raw_details(&self) -> &serde_json::Map<String, Json>
 rust: fn ish.types.AcpCompleteTurnRequest::error(mut self, value: impl Into<Json>) -> types.AcpCompleteTurnRequest
 rust: fn ish.types.AcpCompleteTurnRequest::id(mut self, value: impl Into<Json>) -> types.AcpCompleteTurnRequest
 rust: fn ish.types.AcpCompleteTurnRequest::new() -> types.AcpCompleteTurnRequest
@@ -1223,6 +1769,7 @@ rust: fn ish.types.ModelSupportsTemperatureRequest::model(mut self, value: impl 
 rust: fn ish.types.ModelSupportsTemperatureRequest::new() -> types.ModelSupportsTemperatureRequest
 rust: fn ish.types.ModelSupportsTemperatureResponse::new() -> types.ModelSupportsTemperatureResponse
 rust: fn ish.types.ModelSupportsTemperatureResponse::supported(mut self, value: impl Into<bool>) -> types.ModelSupportsTemperatureResponse
+rust: impl ish.errors.GuardrailConfigurationDetails: Default
 rust: impl ish.types.AcpCompleteTurnRequest: Default
 rust: impl ish.types.AcpCompleteTurnResponse: Default
 rust: impl ish.types.AcpCreateRequest: Default
@@ -1237,6 +1784,8 @@ rust: impl ish.types.AcpSessionStatusResponse: Default
 rust: impl ish.types.AcpTurnResult: Default
 rust: impl ish.types.ModelSupportsTemperatureRequest: Default
 rust: impl ish.types.ModelSupportsTemperatureResponse: Default
+rust: struct ish.errors.GuardrailConfigurationDetails
+rust: struct ish.errors.GuardrailConfigurationError
 rust: struct ish.types.AcpCompleteTurnRequest
 rust: struct ish.types.AcpCompleteTurnResponse
 rust: struct ish.types.AcpCreateRequest
@@ -1251,3 +1800,4 @@ rust: struct ish.types.AcpSessionStatusResponse
 rust: struct ish.types.AcpTurnResult
 rust: struct ish.types.ModelSupportsTemperatureRequest
 rust: struct ish.types.ModelSupportsTemperatureResponse
+rust: variant ish.errors.Error::GuardrailConfiguration(Box<GuardrailConfigurationError>)

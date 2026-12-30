@@ -298,6 +298,20 @@ fn stays_inside(word: &str, scope: &CommandScope<'_>, cwd: &Path) -> bool {
                 .locate_from(cwd, path)
                 .is_ok_and(|located| !located.runs_later(scope.programs))
     };
+    if word.starts_with('-') && !word.starts_with("--") {
+        // `-oFILE`, also after other letters: what follows any of them may be the value.
+        let attached = |(at, _): (usize, char)| {
+            let value = &word[at..];
+            match scope.folders.locate_from(cwd, value) {
+                Ok(located) => !located.runs_later(scope.programs),
+                // With a `/` it is part of a path, and the word as a whole is judged below.
+                Err(_) => value.contains('/'),
+            }
+        };
+        if !word.char_indices().skip(2).all(attached) {
+            return false;
+        }
+    }
     if !word.starts_with('-') {
         // `name=path`, as in `if=/dev/sda`, besides the whole word.
         return inside(word) && word.split_once('=').is_none_or(|(_, value)| inside(value));

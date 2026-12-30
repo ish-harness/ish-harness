@@ -153,7 +153,12 @@ async fn every_refused_call_is_logged_the_same_way_live_after_a_load_and_over_ac
             RefusedBy::Rule => json!({"rules": [
                 {"kind": "app_tool", "tool": "bash", "effect": "reject"}]}),
             RefusedBy::Hook => {
-                json!({"hooks": [{"event": "before_tool", "command": ["sh", "-c", "echo not here >&2; exit 2"]}]})
+                // a hook starts no shell of its own: the system's one, on either system
+                let command = match cfg!(windows) {
+                    true => ["cmd", "/D", "/C", "echo not here 1>&2 & exit 2"].to_vec(),
+                    false => ["sh", "-c", "echo not here >&2; exit 2"].to_vec(),
+                };
+                json!({"hooks": [{"event": "before_tool", "command": command}]})
             }
             _ => json!({}),
         };

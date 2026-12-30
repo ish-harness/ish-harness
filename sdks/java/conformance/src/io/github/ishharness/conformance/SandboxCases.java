@@ -66,6 +66,9 @@ final class SandboxCases {
       if (command.contains("lost the box")) {
         throw new SandboxGoneError("the box is gone");
       }
+      if (command.contains("stop the work")) {
+        throw new CancelledError("the work was stopped", new CancelledDetails());
+      }
       String said = "ran in the app";
       if (command.contains("wait for the second")) {
         try {
@@ -175,11 +178,13 @@ final class SandboxCases {
     out.set("failed", failure(() -> sandbox.execute("refuse this")));
     out.set("unavailable", failure(() -> sandbox.execute("no box today")));
     out.set("gone", failure(() -> sandbox.execute("lost the box")));
+    out.set("cancelled", failure(() -> sandbox.execute("stop the work")));
     out.set("unknown_session", failure(() -> sandbox.execute("the second", new SandboxExecuteRequest().withSessionId("nobody"))).get("code"));
 
     int before = app.asked.size();
     out.put("agent", agent(sandbox, "build it").run("Build it.").getContent());
     out.set("agent_without_a_box", failure(() -> agent(sandbox, "no box today").run("Build it.")).get("code"));
+    out.set("agent_cancelled", failure(() -> agent(sandbox, "stop the work").run("Build it.")).get("code"));
     out.put("agent_ran_in_app", app.asked.stream().skip(before).anyMatch(c -> c.getCommand().contains("build it")));
     backend.close();
     out.put("after_backend_close", sandbox.execute("still there"));

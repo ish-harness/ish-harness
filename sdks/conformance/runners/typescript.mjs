@@ -13,7 +13,7 @@ import * as ish from "../../typescript/dist/index.js";
 import { IshError } from "../../typescript/dist/errors.js";
 import { fromEnvelope } from "../../typescript/dist/error-core.js";
 import { operations as typed_operations } from "../../typescript/dist/operations.js";
-import { decodeShape, encodeShape } from "../../typescript/dist/runtime.js";
+import { decodeShape, encode } from "../../typescript/dist/runtime.js";
 import { inspect } from "node:util";
 import { run_session_entries } from "./session_entries.mjs";
 import { public_surface } from "./public_surface.mjs";
@@ -230,9 +230,10 @@ HOST.openHttpServer = (request, handlers) => {
 
 /** Opens a persistence store whose records the host storage handler serves. */
 HOST.openPersistenceConnector = (request, storage, on_close) => {
-  const session = new Session(core(), new Map([["__ish_storage", routeOf(storage)]]), undefined, ["__ish_storage_closed"]);
-  const opened = retain("ish_ffi_persistence_open_connector_completion", request, session);
-  void on_close;
+  const routes = new Map([["__ish_storage", routeOf(storage)]]);
+  if (on_close) routes.set("__ish_storage_close", routeOf(StorageCloseHandler.blocking(() => on_close())));
+  const session = new Session(core(), routes, undefined, ["__ish_storage_closed"]);
+  const opened = retain("ish_ffi_persistence_open_connector_completion", { ...request, close_function: on_close !== undefined }, session);
   return held(opened, session);
 };
 
@@ -383,9 +384,19 @@ function policy_over(handle) {
   return {
     checkWithEngine: (payload, engine, cancellation) => wire(policy.check(text(payload.source_tool), text(payload.target_tool), { ...members(payload, ["agent_name", "payload"]), engine: engine_of(engine), cancellation })),
     sanitizeWithEngine: (payload, engine, cancellation) => ({ sanitized: policy.sanitize(text(payload.payload), { ...members(payload, ["agent_name", "source_tool", "target_tool"]), engine: engine_of(engine), cancellation }) }),
-    unmaskWithEngine: (payload, engine, cancellation) => ({ value: policy.unmask(over_handle(ish.SecretMasker, text(payload.masker_handle)), { ...members(payload, ["value", "principal", "target_tool", "argument_path", "fail_closed"]), engine: engine_of(engine), cancellation }) }),
+    unmaskWithEngine: (payload, engine, cancellation) => ({ value: policy.unmask(over_handle(ish.SecretMasker, text(payload.masker_handle)), { ...members(payload, ["value", "principal", "target_tool", "argument_path", "fail_closed", "opaque_paths"]), engine: engine_of(engine), cancellation }) }),
     close: () => { operations.handleClose({ handle }); },
   };
+}
+
+/** An error's raw details: a reading Rust refuses shows as `{refused: code}`, never as no details. */
+function raw_details(error) {
+  try {
+    return error.rawDetails;
+  } catch (refused) {
+    if (!(refused instanceof IshError)) throw refused;
+    return { refused: refused.code };
+  }
 }
 
 /** An MCP server or an A2A router over its handle. */
@@ -410,7 +421,8 @@ class InvokeError extends Error {
   static from(error) {
     if (error instanceof InvokeError) return error;
     if (error instanceof IshError) {
-      const details = as_object(error.details) && Object.keys(error.details).length === 0 ? null : error.details ?? null;
+      const raw = raw_details(error);
+      const details = Object.keys(raw).length === 0 ? null : raw;
       const cause = error.cause === undefined || error.cause === null ? null : String(error.cause?.message ?? error.cause);
       return new InvokeError(error.message, error.code ?? null, details, cause);
     }
@@ -456,8 +468,6 @@ function call(operation, payload = {}) {
   const name = method_name(operation);
   const target = client();
   if (operation === "agent.run") return run_agent(payload, {}, undefined);
-  // An explicit null member a case sends is written as it is (a host-built typed request omits unset members).
-  if (as_object(payload) && Object.values(payload).includes(null)) return wire(core().call(operation, payload, undefined, undefined));
   const registered = as_object(payload) ? payload.registered_handlers : undefined;
   payload = typed_payload(operation, payload);
   if (typeof target[name] === "function") return wire(target[name](payload ?? {}));
@@ -477,7 +487,6 @@ async function call_async(operation, payload = {}) {
   const name = `${method_name(operation)}Async`;
   const target = client();
   if (operation === "agent.run") return await run_agent_async(payload, {}, undefined);
-  if (as_object(payload) && Object.values(payload).includes(null)) return wire(await core().callAsync(operation, payload, undefined, undefined));
   const registered = as_object(payload) ? payload.registered_handlers : undefined;
   payload = typed_payload(operation, payload);
   if (typeof target[name] === "function") return wire(await target[name](payload ?? {}));
@@ -621,7 +630,8 @@ function fits_type(name, value, strict) {
     return value[field.key] === null ? optional(field) || field.nullable : fits(field.type, value[field.key]);
   });
 }
-/** The typed request of a case payload: the members the request type names (an open type keeps the others), as the other
+/** The typed request of a case payload: the members the request type names, and the others as written (every SDK sends
+ * what the caller gave), as the other
  * SDKs decode the JSON of a case into their request types; a payload that does not fit is not changed. */
 function project(hint, value) {
   switch (hint.k) {
@@ -643,7 +653,7 @@ function project_type(name, value) {
   const fields = new Map(type.fields.map((field) => [field.key, field]));
   return Object.fromEntries(Object.entries(value).flatMap(([key, item]) => {
     const field = fields.get(key);
-    return field === undefined ? (type.open ? [[key, item]] : []) : [[key, item === null ? null : project(field.type, item)]];
+    return field === undefined ? [[key, item]] : [[key, item === null ? null : project(field.type, item)]];
   }));
 }
 let REQUEST_TYPES = null;
@@ -1152,7 +1162,7 @@ function on_lifecycle(state, req) {
   const event = str(at(req, "event"));
   state.events.push(event);
   const ctx = clone(at(req, "context"));
-  if (state.kind === "model_lifecycle" && event === "before_model") {
+  if (state.kind === "model_lifecycle" && event === "before_model" && req.chunk === undefined) {
     if (Array.isArray(at(ctx, "input_payload"))) ctx.input_payload.push({ role: "system", content: [{ type: "text", text: "conformance-before-model" }] });
     return ctx;
   }
@@ -1628,6 +1638,29 @@ async function handler_step_token_release(spec) {
   return out;
 }
 
+/** `after_the_end`: what an object kept past its call, or past its close, answers. */
+async function handler_step_after_the_end(_spec) {
+  let kept;
+  const outer = new ish.Cancellation();
+  const persistence = new ish.Persistence({ mode: "memory" });
+  try {
+    new ish.SideEffect(persistence).execute("intent", "step", "keep", "stable_idempotency", (_arguments, cancellation) => { kept = cancellation; return true; }, { cancellation: outer });
+  } finally {
+    persistence.close();
+  }
+  const before = kept.isCancelled();
+  outer.cancel();
+  const sandbox = new ish.Sandbox({ root_dir: process.env.ISH_CONFORMANCE_STORAGE_DIR });
+  sandbox.close();
+  let code = null;
+  try {
+    sandbox.root_dir();
+  } catch (error) {
+    code = error.code;
+  }
+  return { cancelled_before: before, cancelled_after: kept.isCancelled(), accessor_code: code };
+}
+
 /** `lazy_close`: a class closed before its first use is closed (its handle is never made), whatever calls it next. */
 async function handler_step_lazy_close(_spec) {
   const code_of = (run) => { try { run(); return null; } catch (error) { return error.code ?? String(error); } };
@@ -1702,7 +1735,7 @@ const HANDLER_STEPS = {
   async_handler_refusal: handler_step_async_handler_refusal,
   host_task_cancel: handler_step_host_task_cancel,
   token_release: handler_step_token_release,
-  lazy_close: handler_step_lazy_close,
+  lazy_close: handler_step_lazy_close, after_the_end: handler_step_after_the_end,
   storage_directory: handler_step_storage_directory,
   close_warnings: handler_step_close_warnings,
   failing_model_stream: handler_step_failing_model_stream,
@@ -2509,6 +2542,20 @@ async function observability_mcp_facade_results(test_case) {
         preset_name: at(preset, "preset"), preset_endpoint: at(preset, "endpoint"), preset_headers,
       };
     }
+    case "otel_exporter_memory_limit": {
+      // More tool spans than an exporter keeps in memory: the oldest are dropped and counted.
+      const opened = invoke("otel.exporter.create", { service_name: "conformance-otel-limit", export_to_memory: true });
+      for (let number = 0; number < Number(test_case.span_count); number += 1) {
+        const context = { trace_id: "0123456789abcdef0123456789abcdef", span_id: "0123456789abcdef",
+          entity_type: "tool", entity_name: `tool-${number}`, duration_ms: 1 };
+        invoke("otel.exporter.on_lifecycle", { handle: handle_of(opened), request: { event: "after_tool", context } });
+      }
+      const answer = invoke("otel.exporter.spans", { handle: handle_of(opened) });
+      invoke("handle.close", { handle: handle_of(opened) });
+      const spans = at(answer, "spans");
+      return { kept: spans.length, dropped: at(answer, "dropped"),
+        first_name: at(spans[0], "name"), last_name: at(spans[spans.length - 1], "name") };
+    }
     case "otel_exporter_telemetry": {
       // Model and tool success/error spans, in the standard and the GenAI convention, kept in memory; and one span
       // exported over HTTP to the mock collector (its requests are read through the mock's barrier).
@@ -2755,6 +2802,8 @@ async function restored_surface_results(kind) {
       const replace = probe((_args) => ({ allowed: true, sanitized_payload: "[engine]" }));
       const unmasked_engine = with_engine_call("data_policy.engine.unmask",
         { handle: policy, masker_handle: masker, value: { a: clone(reference) } }, replace);
+      const unmasked_opaque = with_engine_call("data_policy.engine.unmask",
+        { handle: policy, masker_handle: masker, value: { token: "[SECRET:forged]" }, fail_closed: true, opaque_paths: [["token"]] }, null);
       for (const handle of [masker, policy]) invoke("handle.close", { handle });
       attempt(() => policy_facade.close()); // the facade leaves scope here (the other SDKs release it as it dies)
       const first = (engine_probe) => (engine_probe.seen.length > 0 ? clone(engine_probe.seen[0]) : null);
@@ -2768,6 +2817,7 @@ async function restored_surface_results(kind) {
         engine_denial_message: denial === null ? null : denial.message,
         unmasked_without_engine: at(unmasked, "value"), unmasked_with_engine: at(unmasked_engine, "value"),
         unmask_engine_payloads: unmask_payloads,
+        unmasked_opaque: at(unmasked_opaque, "value"),
       };
     }
     case "policy_rule_json": {
@@ -3469,9 +3519,20 @@ async function leftovers_host_argument_checks() {
     sandbox_or_path: refused("host.value.require", { rule: "sandbox_or_path", kind: "number", matches: false }),
     model_argument: refused("model.argument.check", { field: "model", host_provider: true, config: false }),
     options: refused("host.options.validate", { kind: "host_subagent", options: ["bogus"] }),
+    model_config_member: leftovers_model_config_member(),
     valid_text: refused("host.value.require", { rule: "callable", kind: "null", name: "na\u00efve \u{1F600} \"q\" \\ \t end" }),
     invalid_text: leftovers_invalid_text(),
   };
+}
+
+/** A `ModelConfig` made with a member it does not have is refused by Rust at construction. */
+function leftovers_model_config_member() {
+  try {
+    new ish.ModelConfig({ modle: 1 });
+  } catch (error) {
+    return { code: error.code, message: error.message };
+  }
+  return { code: null, message: null };
 }
 
 /** A string a JavaScript host holds that is not text (a lone surrogate) goes to Rust as it is, escaped, and Rust refuses it with its own
@@ -3483,7 +3544,7 @@ function leftovers_invalid_text() {
 
 /** `required_member_missing`: a request whose descriptor lacks its required `name` is refused by Rust with Rust's own error. */
 async function leftovers_required_member_missing() {
-  const out = leftovers_call("tool.from_descriptors", { descriptors: [{ description: "d", parameters: {} }] });
+  const out = leftovers_call("tool.from_descriptors", { descriptors: [{ description: "d", schema: {} }] });
   return { code: at(out, "code"), message: at(out, "error") };
 }
 
@@ -3616,12 +3677,36 @@ async function uerrors_host_tool_approval() {
   } catch (error) {
     paused = error;
   }
+  const unreadable = () => {
+    const spent = { turns: 1, tool_calls: 1, prompt_tokens: 0, completion_tokens: 0, reasoning_tokens: 0, cost_usd: -1, cost_estimate_complete: true, duration_ms: 0 };
+    throw new ish.errors.ApprovalRequiredError("Approval required: needs sign-off", { reason: "needs sign-off", spent });
+  };
+  // a resume claim settled as `failed` ends `uncertain`. The claim is of an earlier pause, held while this
+  // run is made: Rust does not tie the two, so this shows the outcome a host may give, not one Rust chose
+  const store = at(leftovers_call("persistence.create", { mode: "memory" }), "data", "handle");
+  leftovers_call("persistence.snapshot.save", { handle: store, snapshot_id: "snap_unreadable", payload: {
+    snapshot_id: "snap_unreadable", trace_id: "tr_unreadable", status: "pending_approval", step_index: 0,
+    history_json: "[]", pending_actions_json: '[{"id":"call_1","name":"ship","arguments":{}}]' } });
+  const session = at(leftovers_call("approval.resume.session.begin", { persistence_handle: store, snapshot_id: "snap_unreadable", approved: true }), "data", "handle");
+  let refused = {};
+  const refusing = uerrors_Probe_new(uerrors_tool_call_script("ship"), unreadable);
+  try {
+    uerrors_run_raw(refusing, uerrors_tool_request("ship"), undefined);
+  } catch (error) {
+    refused = error_envelope(error);
+  }
+  const settled = leftovers_call("approval.resume.session.settle", { handle: session, outcome: "failed" });
+  const claim = leftovers_call("persistence.snapshot.get_resume_claim", { handle: store, snapshot_id: "snap_unreadable" });
+  leftovers_call("handle.close", { handle: session });
+  leftovers_call("handle.close", { handle: store });
   return {
     error_type: uerrors_error_type(uerrors_envelope_code(env)),
     code: at(env, "code"),
     message: at(env, "error"),
     cause_is_original: caused,
     typed_details: { host_raised: uerrors_approval_details(failure), runner_paused: uerrors_approval_details(paused) },
+    unreadable_spent: { code: at(refused, "code"), names_member: String(at(refused, "error")).includes("`spent`"), model_calls: refusing.model_calls,
+      settled_status: at(settled, "data", "status"), claim_status: at(claim, "data", "claim", "status") },
   };
 }
 
@@ -3666,6 +3751,7 @@ async function uerrors_stream_pull() {
     if (!next.ok || next.value === null) break;
     event_types.push(at(next.value, "event_type"));
   }
+  const events_after_end = [...stream].length; // a loop over an ended stream has nothing left
   try { stream.result(); } catch { /* ignored */ }
   try { stream.close(); } catch { /* ignored */ }
 
@@ -3689,6 +3775,7 @@ async function uerrors_stream_pull() {
   };
   const next_after_close = code_of(() => iterator.next());
   const result_after_close = code_of(() => stream.result());
+  const loop_after_close = code_of(() => [...stream]);
   // Opening does not start the run: a close before any pull never does; a result() before any pull never does; the first pull does.
   let lazy_probe = uerrors_Probe_new(uerrors_tool_call_script("lookup"), () => "found");
   let lazy = stream_request(lazy_probe);
@@ -3709,7 +3796,8 @@ async function uerrors_stream_pull() {
     model_calls_before_first_pull,
     lazy_start: { model_calls_after_close_before_pull, model_calls_before_result, result_before_pull, model_calls_after_result_before_pull, run_started_by_pull },
     event_types,
-    early_stop: { events_seen, closed, next_after_close, result_after_close },
+    events_after_end,
+    early_stop: { events_seen, closed, next_after_close, result_after_close, loop_after_close },
   };
 }
 
@@ -4332,6 +4420,25 @@ async function simple_api_results(kind, test_case) {
         context_closed_by_run: !after.ok,
       };
     }
+    case "tool_skill_catalog": {
+      const catalogs = [new ish.Skills(), new ish.Skills()];
+      for (const catalog of catalogs) catalog.register("deploy", "---\nname: deploy\ndescription: d\n---\nbody");
+      catalogs[1].activate("deploy");
+      const tools = ["shut", "open"].map((name, index) => new ish.Tool(name, name, "city: string", () => "x", { requires_skill: "deploy", skills: catalogs[index] }));
+      const seen = [];
+      new ish.Agent({ tools, model_handler: plain_host_model(seen) }).run(prompt);
+      for (const catalog of catalogs) catalog.close();
+      const offered = arr(at(seen[0] ?? {}, "tools")).map((tool) => str(at(tool, "function", "name") ?? at(tool, "name")));
+      return { shut_offered: offered.includes("shut"), open_offered: offered.includes("open") };
+    }
+    case "eval_suite_store": {
+      const store = new ish.Persistence({ mode: "memory" });
+      const cases = [{ id: "only", observed: { content: "one" }, expected: { expected_output_contains: "one" } }];
+      const suite = ish.Evaluation.buildSuite(cases, { persistence: store, run_id: "suite-1" });
+      const stored = ish.Evaluation.loadRun("suite-1", { persistence: store });
+      store.close();
+      return { suite_case_ids: arr(at(suite, "cases")).map((item) => at(item, "id")), stored_case_ids: arr(at(stored, "cases")).map((item) => at(item, "id")) };
+    }
     case "agent_skill_paths": {
       const dir = join(storage, "skills");
       for (const [name, skill] of Object.entries(obj(at(test_case, "skills")))) {
@@ -4397,8 +4504,12 @@ async function simple_api_results(kind, test_case) {
         owner.close();
         return found;
       };
+      const store = new ish.Persistence({ path: join(storage, "persistence.db") });
+      (store.warnings() ?? []).length = 0; // what is read is the caller's own: the next read is whole
+      const read_again = codes(store);
       return {
         persistence_private: codes(new ish.Persistence({ path: join(storage, "private.db") })),
+        persistence_read_again: read_again,
         persistence: codes(new ish.Persistence({ path: join(storage, "persistence.db") })),
         mailbox: codes(new ish.Mailbox({ path: join(storage, "mailbox.db") })),
         control_plane: codes(new ish.ControlPlaneServer({
@@ -4630,7 +4741,7 @@ function usage_reply(content, prompt_tokens, tool_call = null) {
 }
 
 function usage_error(error) {
-  const details = error.details === null || error.details === undefined ? {} : wire(error.details);
+  const details = wire(raw_details(error));
   return { ok: false, code: error.code ?? null, total_tokens: as_object(details) ? as_num(at(details, "total_tokens")) : null };
 }
 
@@ -4799,7 +4910,7 @@ function late_chunk_refused() {
     kept[0].send("too late");
   } catch (error) {
     if (!is_ish_error(error)) throw error;
-    const details = error.details === null || error.details === undefined ? null : wire(error.details);
+    const details = wire(raw_details(error));
     return { content: at(result, "content"), code: error.code ?? null, details: as_object(details) ? { status: at(details, "status"), reason: at(details, "reason") } : null };
   }
   return { content: at(result, "content"), code: null, details: null };
@@ -4866,9 +4977,15 @@ async function public_session_trajectory(agent, prompts, path) {
   const session = agent.startSession();
   try {
     const contents = [];
+    const kinds = [];
+    const typed = [];
     for (const prompt of prompts) {
       const stream = session.prompt(prompt);
-      for (const _event of stream);
+      for (const event of stream) {
+        if (event.event_type === "subagent") typed.push(wire(event.data));
+        if (event.event_type === "compaction") typed.push({ archive_id: event.data.archive_id });
+        if (kinds.at(-1) !== event.event_type) kinds.push(event.event_type);
+      }
       contents.push((await stream.result()).content);
       stream.close();
     }
@@ -4876,7 +4993,10 @@ async function public_session_trajectory(agent, prompts, path) {
     const written = json_eq(parse_json(readFileSync(path, "utf8")), trajectory);
     const timed = trajectory.steps.every((step) => typeof step.timestamp === "string");
     const steps = trajectory.steps.map(({ timestamp: _time, ...step }) => step);
-    return { contents, trajectory: { ...trajectory, steps }, written, same_session: trajectory.session_id === session.id(), timed };
+    const same_session = trajectory.session_id === session.id();
+    // the session's id is its own in every run
+    const named = parse_json(json_text({ ...trajectory, steps }).replaceAll(trajectory.session_id, "$$session"));
+    return { contents, trajectory: named, written, same_session, timed, kinds, typed };
   } finally {
     session.close();
   }
@@ -4886,7 +5006,7 @@ async function public_session_trajectory(agent, prompts, path) {
 async function public_answer(entry, agent, root) {
   const options = entry.options ?? {};
   // The answer as the SDK writes it back: a member Rust sent as null is a null, not a missing one.
-  if (entry.call === "configuration") return encodeShape(agent.configuration(), ["s", "AgentConfigurationResponse"]);
+  if (entry.call === "configuration") return parse_json(encode(agent.configuration()));
   if (entry.call === "stream") {
     // `events`: the event types to keep, each as its type and the keys of its data in order of name.
     const events = [];
@@ -4932,7 +5052,7 @@ async function public_runs(test_case) {
     } catch (error) {
       if (!(error instanceof IshError)) throw error;
       // `error_fields`: the members of the error's details to compare.
-      const details = wire(error.details ?? {});
+      const details = wire(raw_details(error));
       found = { code: error.code, ...Object.fromEntries((entry.error_fields ?? []).map((name) => [name, public_member(details, name)])) };
     } finally {
       for (const client of clients) client.close();
@@ -4948,7 +5068,7 @@ async function public_runs(test_case) {
   return results;
 }
 
-const SIMPLE_API_KINDS = new Set(["wasi_module_bytes", "no_client", "agent_run_forms", "agent_run_options", "agent_run_host_overrides", "fleet_registered_order", "fleet_drains_to_completed", "agent_stream_definition", "async_tool_blocking_run", "function_answers_later", "agent_borrows_context", "agent_skill_paths", "facade_required_positional", "facade_bare_result", "mailbox_path", "store_warnings", "public_surface", "side_effect_idempotency", "workflow_run_graph", "stream_result_early", "optional_function_option", "first_use_error", "filled_members", "sandbox_call_of_a_host_tool", "function_less_host_values"]);
+const SIMPLE_API_KINDS = new Set(["wasi_module_bytes", "no_client", "agent_run_forms", "agent_run_options", "agent_run_host_overrides", "fleet_registered_order", "fleet_drains_to_completed", "agent_stream_definition", "async_tool_blocking_run", "function_answers_later", "agent_borrows_context", "agent_skill_paths", "tool_skill_catalog", "eval_suite_store", "facade_required_positional", "facade_bare_result", "mailbox_path", "store_warnings", "public_surface", "side_effect_idempotency", "workflow_run_graph", "stream_result_early", "optional_function_option", "first_use_error", "filled_members", "sandbox_call_of_a_host_tool", "function_less_host_values"]);
 
 async function run_case() {
   var case_json = process.env.ISH_CONFORMANCE_CASE_FILE
@@ -7221,7 +7341,7 @@ async function run_case() {
     ].includes(kind)) {
         workflow_results = await restored_surface_results(kind);
     }
-    if (["metrics_interceptor_facade", "otel_interceptor_facade", "otel_exporter_telemetry", "mcp_client_facade", "mcp_tool_set_facade",
+    if (["metrics_interceptor_facade", "otel_interceptor_facade", "otel_exporter_telemetry", "otel_exporter_memory_limit", "mcp_client_facade", "mcp_tool_set_facade",
         "model_providers_facade"].includes(kind)) {
         workflow_results = await observability_mcp_facade_results(test_case);
     }
@@ -7599,8 +7719,8 @@ async function run_case() {
         const saved_runs = arr(at(invoke("eval.run.list", { handle: ph }), "runs"));
         const suite_finalization = invoke("eval.suite", {
             cases: [
-                { id: "first", input: "one" },
-                { id: "second", input: "two" },
+                { id: "first", input: "one", expected: { expected_output_contains: "1" } },
+                { id: "second", input: "two", expected: { expected_output_contains: "2" } },
             ],
             captures: [
                 { id: "second", observed: { content: "2", history: [], duration_ms: 2 } },

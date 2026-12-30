@@ -179,7 +179,9 @@ async fn assert_error(api: &SessionApi, req: ApiRequest, status: u16, code: &str
 #[tokio::test]
 async fn every_route_answers_with_its_documented_shape() {
     let (api, _, _) = api_with(vec![], vec![], serve_policy());
-    let id = create(&api, json!({"mode": "auto", "cwd": "/tmp"})).await;
+    // a folder of its own: a session's folder is one its commands write in, for the whole process
+    let work = tempfile::tempdir().unwrap();
+    let id = create(&api, json!({"mode": "auto", "cwd": work.path()})).await;
     let base = format!("/api/sessions/{id}");
 
     // config: read, set
@@ -356,6 +358,15 @@ async fn every_route_under_a_session_answers_an_unknown_session_with_404() {
         let body = assert_error(&api, request(method, path, body), 404, "session_not_found").await;
         assert!(body["error"].as_str().unwrap().contains("nope"));
     }
+    for (operation, request) in super::routes::tests::every_request("nope") {
+        let (status, body) = json(&api, request).await;
+        let code = body["code"].as_str();
+        assert_eq!(
+            (status, code),
+            (404, Some("session_not_found")),
+            "{operation}: {body}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -450,11 +461,6 @@ async fn malformed_requests_are_invalid_request_and_routes_are_exact() {
         (
             "POST",
             "/api/sessions".into(),
-            r#"{"options": {"surprise": 1}}"#,
-        ),
-        (
-            "POST",
-            "/api/sessions".into(),
             r#"{"options": {"mode": 3}}"#,
         ),
         (
@@ -462,16 +468,10 @@ async fn malformed_requests_are_invalid_request_and_routes_are_exact() {
             "/api/sessions".into(),
             r#"{"options": {"mcp_servers": "x"}}"#,
         ),
-        ("POST", "/api/sessions".into(), r#"{"extra": {}}"#),
         ("POST", format!("{base}/prompt"), ""),
         ("POST", format!("{base}/prompt"), "{not json"),
         ("POST", format!("{base}/prompt"), r#""text""#),
         ("POST", format!("{base}/prompt"), r#"{"text": 5}"#),
-        (
-            "POST",
-            format!("{base}/prompt"),
-            r#"{"text": "x", "extra": 1}"#,
-        ),
         (
             "POST",
             format!("{base}/prompt"),
@@ -486,13 +486,7 @@ async fn malformed_requests_are_invalid_request_and_routes_are_exact() {
         ("POST", format!("{base}/prompt"), "{}"),
         ("POST", format!("{base}/load"), "{oops"),
         ("POST", format!("{base}/load"), r#"{"mcp_servers": {}}"#),
-        (
-            "POST",
-            format!("{base}/load"),
-            r#"{"mcp_servers": [], "x": 1}"#,
-        ),
         ("POST", format!("{base}/load"), r#"{"cwd": 5}"#),
-        ("POST", format!("{base}/load"), r#"{"cwd": "/", "y": 1}"#),
         ("PUT", format!("{base}/mode"), "{}"),
         ("PUT", format!("{base}/mode"), r#"{"mode": 1}"#),
         ("PUT", format!("{base}/mode"), "{oops"),
@@ -512,6 +506,23 @@ async fn malformed_requests_are_invalid_request_and_routes_are_exact() {
             (reply.0, reply.1["code"].clone()),
             (400, json!("invalid_request")),
             "{label}: {}",
+            reply.1
+        );
+    }
+    // a member nothing declares is a wrong argument, not a wrong request
+    let undeclared: [(String, &str); 5] = [
+        ("/api/sessions".into(), r#"{"options": {"surprise": 1}}"#),
+        ("/api/sessions".into(), r#"{"extra": {}}"#),
+        (format!("{base}/prompt"), r#"{"text": "x", "extra": 1}"#),
+        (format!("{base}/load"), r#"{"mcp_servers": [], "x": 1}"#),
+        (format!("{base}/load"), r#"{"cwd": "/", "y": 1}"#),
+    ];
+    for (path, body) in undeclared {
+        let reply = json(&api, raw("POST", &path, body)).await;
+        assert_eq!(
+            (reply.0, reply.1["code"].clone()),
+            (400, json!("invalid_argument")),
+            "{path} {body}: {}",
             reply.1
         );
     }
@@ -597,6 +608,139 @@ async fn malformed_requests_are_invalid_request_and_routes_are_exact() {
         "invalid_request",
     )
     .await;
+}
+
+#[tokio::test]
+async fn a_part_of_no_kind_or_with_another_kinds_member_is_refused_by_every_message_route() {
+    let (api, _, _) = api_with(vec![], vec![], serve_policy());
+    let id = create(&api, json!({})).await;
+    let base = format!("/api/sessions/{id}");
+    let routes = [
+        ("POST", format!("{base}/prompt")),
+        ("POST", format!("{base}/queue")),
+        ("PATCH", format!("{base}/queue/m1")),
+    ];
+    let cases = [
+        (
+            json!([{"type": "text", "text": "a", "uri": "file:///x"}]),
+            "invalid_argument",
+            "unknown option 'uri'; options are [text, type]",
+        ),
+        (
+            json!([{"type": "nope"}]),
+            "invalid_request",
+            "unknown variant `nope`",
+        ),
+    ];
+    for (method, path) in &routes {
+        for (parts, code, why) in &cases {
+            let body = Some(json!({ "parts": parts }));
+            let refused = assert_error(&api, request(method, path, body), 400, code).await;
+            let text = refused["error"].as_str().unwrap();
+            assert!(text.contains("invalid content part"), "{path}: {text}");
+            assert!(text.contains(why), "{path}: {text}");
+        }
+    }
+    let (_, queue) = json(&api, request("GET", &format!("{base}/queue"), None)).await;
+    assert_eq!(queue, json!({"held": false, "messages": []}));
+}
+
+/// The routes that read their body outside the route table, one for each place that reads one (the table's
+/// own routes are taken from the table).
+const ARM_BODIES: [(&str, &str); 7] = [
+    ("POST", "/api/sessions"),
+    ("POST", "/api/sessions/search"),
+    ("POST", "{id}/prompt"),
+    ("POST", "{id}/load"),
+    ("POST", "{id}/permissions/p"),
+    ("PUT", "{id}/mode"),
+    ("PATCH", "{id}/config"),
+];
+
+#[tokio::test]
+async fn every_route_that_reads_a_body_refuses_a_member_it_does_not_declare() {
+    // A new route fails here by itself: one of the table is tried below, and another one reads its body
+    // with `object_body`, whose calls are counted against the list.
+    let calls = |source: &str| source.matches("object_body(request,").count();
+    let in_dispatch = calls(include_str!("mod.rs"));
+    let in_table = calls(include_str!("routes.rs"));
+    // the two calls of the table's own reader serve the table and `search`
+    assert_eq!(in_dispatch + in_table - 1, ARM_BODIES.len());
+    assert_eq!(include_str!("mod.rs").matches("request.body").count(), 2);
+    assert_eq!(include_str!("routes.rs").matches("request.body").count(), 0);
+
+    let (api, _, _) = api_with(vec![], vec![], serve_policy());
+    let id = create(&api, json!({})).await;
+    let arms = ARM_BODIES.map(|(method, path)| {
+        let path = path.replace("{id}", &format!("/api/sessions/{id}"));
+        request(method, &path, Some(json!({})))
+    });
+    let table = super::routes::tests::every_request(&id)
+        .into_iter()
+        .filter(|(operation, _)| super::routes::reads_body(operation))
+        .map(|(_, request)| request);
+    for mut request in arms.into_iter().chain(table) {
+        let mut body: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
+        if body.is_null() {
+            body = json!({});
+        }
+        body["zz_undeclared"] = json!(1);
+        request.body = body.to_string().into_bytes();
+        let path = request.path.clone();
+        let refused = assert_error(&api, request, 400, "invalid_argument").await;
+        let text = refused["error"].as_str().unwrap();
+        assert!(
+            text.starts_with("unknown option 'zz_undeclared'; options are ["),
+            "{path}: {text}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_member_nothing_declares_is_named_with_the_ones_that_are() {
+    let (api, _, _) = api_with(vec![], vec![], serve_policy());
+    let id = create(&api, json!({})).await;
+    let server = json!({"name": "s", "transport": "http", "url": "https://example.com/mcp"});
+    let mut misspelt = server.clone();
+    misspelt["heders"] = json!([]);
+    let mut pair = server;
+    pair["headers"] = json!([{"name": "a", "value": "b", "valeu": "c"}]);
+    let load = format!("/api/sessions/{id}/load");
+    for (path, body, name) in [
+        (load.as_str(), json!({"mcp_servers": [&misspelt]}), "heders"),
+        (load.as_str(), json!({"mcp_servers": [&pair]}), "valeu"),
+        (
+            "/api/sessions",
+            json!({"options": {"mcp_servers": [&misspelt]}}),
+            "heders",
+        ),
+        ("/api/sessions", json!({"options": {"modle": "m"}}), "modle"),
+    ] {
+        let body = assert_error(
+            &api,
+            request("POST", path, Some(body)),
+            400,
+            "invalid_argument",
+        )
+        .await;
+        let text = body["error"].as_str().unwrap();
+        assert!(
+            text.starts_with(&format!("unknown option '{name}'; options are [")),
+            "{path}: {text}"
+        );
+    }
+    let history = format!("/api/sessions/{id}/history?befor=1");
+    let body = assert_error(
+        &api,
+        request("GET", &history, None),
+        400,
+        "invalid_argument",
+    )
+    .await;
+    assert_eq!(
+        body["error"],
+        "unknown option 'befor'; options are [before, limit]"
+    );
 }
 
 #[tokio::test]
@@ -702,7 +846,7 @@ async fn list_info_history_fork_and_delete_answer_on_every_server() {
         assert_error(&api, request("GET", &path, None), 400, "invalid_argument").await;
     }
     let path = format!("/api/sessions/{id}/history?size=3");
-    assert_error(&api, request("GET", &path, None), 400, "invalid_request").await;
+    assert_error(&api, request("GET", &path, None), 400, "invalid_argument").await;
 
     let (status, body) = json(
         &api,
@@ -1181,7 +1325,7 @@ impl ish_data_plane::tool_backend::ToolBackend for TwoSubagents {
                         sequence: Some(round * 2 - 1 + part),
                         ..Default::default()
                     };
-                    assert!(crate::session::forward_child_event(agent, event));
+                    assert!(crate::session::forward_child_event(agent, event).unwrap());
                     tokio::task::yield_now().await;
                 }
             }
@@ -1862,8 +2006,8 @@ async fn a_session_that_died_mid_turn_loads_with_an_interrupted_end() {
     let (api0, _) = restart(&store);
     let id = create(&api0, json!({})).await;
     let session = api0.host().session(&id).unwrap();
-    session.emit("turn_start", json!({"turn_id": "t1", "prompt": []}));
-    session.emit("token", json!({"text": "partial", "attempt": 1}));
+    session.emit_made_up("turn_start", json!({"turn_id": "t1", "prompt": []}));
+    session.emit_made_up("token", json!({"text": "partial", "attempt": 1}));
     // the process died: its host is gone
     drop((session, api0));
     let (api, _) = restart(&store);

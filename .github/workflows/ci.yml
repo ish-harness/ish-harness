@@ -51,7 +51,7 @@ jobs:
         run: cargo build --workspace --locked
       - name: Test the workspace with the minimum version
         timeout-minutes: 60
-        run: cargo test --workspace --locked --no-fail-fast
+        run: python scripts/own_home.py --refuse -- cargo test --workspace --locked --no-fail-fast
       - name: No test used the user's data folder of ish
         run: python scripts/own_home.py
       - name: Check the bundled library's feature set with the minimum version
@@ -119,6 +119,12 @@ jobs:
         env:
           ISH_NATIVE_LIBRARY: ${{ github.workspace }}/sdks/typescript/native/${{ matrix.platform }}/${{ matrix.library }}
           ISH_TEST_HOOK_LIBRARY: ${{ runner.temp }}/test-hooks/${{ matrix.library }}
+      - name: Run the TypeScript tour program against the stand-in model
+        if: matrix.platform == 'linux-x86_64'
+        timeout-minutes: 15
+        run: python sdks/conformance/tour/run_tour.py --langs typescript
+        env:
+          ISH_NATIVE_LIBRARY: ${{ github.workspace }}/sdks/typescript/native/${{ matrix.platform }}/${{ matrix.library }}
       - name: No test used the user's data folder of ish
         run: python scripts/own_home.py
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -356,10 +362,16 @@ jobs:
         run: |
           cargo fmt --all -- --check
           cargo fmt --manifest-path sdks/conformance/rust/Cargo.toml -- --check
+      # The runner is a workspace of its own, so no step above compiles it; a build failure showed up in conformance only.
+      - name: Compile and test the Rust conformance runner
+        if: matrix.platform == 'linux-x86_64'
+        run: cargo test --manifest-path sdks/conformance/rust/Cargo.toml --locked
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
       - name: Allow unprivileged user namespaces, which Ubuntu's AppArmor restricts
         if: matrix.platform == 'linux-x86_64'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: cargo test --workspace --locked --no-fail-fast
+      - run: python scripts/own_home.py --refuse -- cargo test --workspace --locked --no-fail-fast
         timeout-minutes: 60
       - name: No test used the user's data folder of ish
         run: python scripts/own_home.py
@@ -370,7 +382,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo test -p ish-code --locked --lib -- --ignored --exact credentials::tests::the_system_store_takes_gives_and_removes_a_key 2>&1 | tee "$RUNNER_TEMP/system-store-test.log"
+          # The macOS runner's own keychain may want its password, in a dialog nobody can answer:
+          # the test gets an unlocked keychain of its own as the default, for this step only.
+          if [ "$RUNNER_OS" = macOS ]; then
+            keychain="$RUNNER_TEMP/ish-ci.keychain-db"
+            password="$(uuidgen)"
+            before="$(security default-keychain -d user | sed -e 's/^ *"//' -e 's/"$//')"
+            listed=()
+            while IFS= read -r line; do listed+=("$line"); done < <(security list-keychains -d user | sed -e 's/^ *"//' -e 's/"$//')
+            security create-keychain -p "$password" "$keychain"
+            trap 'security default-keychain -d user -s "$before"; security list-keychains -d user -s "${listed[@]}"; security delete-keychain "$keychain"' EXIT
+            security set-keychain-settings "$keychain"
+            security unlock-keychain -p "$password" "$keychain"
+            security list-keychains -d user -s "$keychain" "${listed[@]}"
+            security default-keychain -d user -s "$keychain"
+          fi
+          cargo test -p ish-code --locked --lib -- --ignored --exact credentials::tests::the_system_store_takes_gives_and_removes_a_key --nocapture 2>&1 | tee "$RUNNER_TEMP/system-store-test.log"
           # A filter that matches no test must not pass.
           grep -Eq 'test result: ok\. 1 passed' "$RUNNER_TEMP/system-store-test.log"
       # They set up folders of a group the user is not in, which takes the runner's sudo; a plain
@@ -381,11 +408,15 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          cargo test -p ish-engine --locked --lib changes::tests::groups -- --ignored | tee "$RUNNER_TEMP/groups.log"
+          python scripts/own_home.py --refuse -- cargo test -p ish-engine --locked --lib changes::tests::groups -- --ignored | tee "$RUNNER_TEMP/groups.log"
           grep -q "test result: ok. 3 passed" "$RUNNER_TEMP/groups.log"
       - name: Test the ABI test hooks, which only a build with their feature has
         timeout-minutes: 30
-        run: cargo test -p ish-core --locked --features abi-mutation-hook --test abi_hooks_tests --test abi_trace_origin_tests
+        run: |
+          set -o pipefail
+          python scripts/own_home.py --refuse -- cargo test -p ish-core --locked --features abi-mutation-hook --test abi_hooks_tests --test abi_trace_origin_tests
+          python scripts/own_home.py --refuse -- cargo test -p ish-harness --locked --features ish-core/abi-mutation-hook --lib follow_fault -- --ignored | tee "$RUNNER_TEMP/follow.log"
+          grep -q "test result: ok. 1 passed" "$RUNNER_TEMP/follow.log"
       - run: cargo build --workspace --locked
       # The README check below builds the TypeScript, C# and Java SDKs too: the versions the SDK jobs use, not the runner image's defaults.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -414,6 +445,12 @@ jobs:
         run: |
           npm ci --prefix sdks/typescript
           python3 sdks/conformance/check_readme_quickstarts.py
+      - name: Run the Rust tour program against the stand-in model
+        if: matrix.platform == 'linux-x86_64'
+        timeout-minutes: 15
+        run: python sdks/conformance/tour/run_tour.py --langs rust
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
       - name: Build and test ish-core without the server feature (control_plane.* report feature_disabled)
         timeout-minutes: 30
         # bash: PowerShell, Windows' default, would pass over a failed build when the test command after it passes.
@@ -421,7 +458,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo build -p ish-core --no-default-features --features native-tls --locked
-          cargo test -p ish-core --no-default-features --features native-tls --locked --lib control_plane 2>&1 | tee "$RUNNER_TEMP/control-plane-tests.log"
+          python scripts/own_home.py --refuse -- cargo test -p ish-core --no-default-features --features native-tls --locked --lib control_plane 2>&1 | tee "$RUNNER_TEMP/control-plane-tests.log"
           # A filter that matches no test must not pass.
           grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/control-plane-tests.log"
       - name: Keep TLS and C crypto stacks out of ish-core's default build
@@ -587,6 +624,15 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}
           ISH_ABI_RESPONSE_TRACE_FILE: ${{ runner.temp }}/abi-responses.txt
           ISH_TEST_HOOK_LIBRARY: ${{ runner.temp }}/test-hooks/${{ runner.os == 'Windows' && 'ish_core.dll' || runner.os == 'macOS' && 'libish_core.dylib' || 'libish_core.so' }}
+      - name: Run the Python tour program against the stand-in model
+        if: matrix.platform == 'linux-x86_64' && matrix.python-version == '3.13'
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The library of the installed wheel.
+          library="$(find "$PWD/sdks/python/.venv" -path '*/ish/native/*' -name libish_core.so)"
+          ISH_NATIVE_LIBRARY="$library" uv run --no-sync --directory sdks/python --python ${{ matrix.python-version }} python ../conformance/tour/run_tour.py --langs python
       - name: No test used the user's data folder of ish
         run: python scripts/own_home.py
       - name: Check every response Rust returned against its closed response schema
@@ -931,6 +977,10 @@ jobs:
         run: dotnet run --project sdks/csharp/tests/Ish.Harness.Tests.csproj --configuration Release
         env:
           ISH_TEST_HOOK_LIBRARY: ${{ runner.temp }}/test-hooks/${{ runner.os == 'Windows' && 'ish_core.dll' || runner.os == 'macOS' && 'libish_core.dylib' || 'libish_core.so' }}
+      - name: Run the C# tour program against the stand-in model
+        if: matrix.platform == 'linux-x86_64'
+        timeout-minutes: 15
+        run: python sdks/conformance/tour/run_tour.py --langs csharp
       - name: No test used the user's data folder of ish
         run: python scripts/own_home.py
       - name: Build C# NuGet packages
@@ -1000,6 +1050,10 @@ jobs:
         run: mvn -f sdks/java/pom.xml install
         env:
           ISH_TEST_HOOK_LIBRARY: ${{ runner.temp }}/test-hooks/${{ runner.os == 'Windows' && 'ish_core.dll' || runner.os == 'macOS' && 'libish_core.dylib' || 'libish_core.so' }}
+      - name: Run the Java tour program against the stand-in model
+        if: matrix.platform == 'linux-x86_64'
+        timeout-minutes: 15
+        run: python sdks/conformance/tour/run_tour.py --langs java
       - name: No test used the user's data folder of ish
         run: python scripts/own_home.py
       - name: Print Windows JVM crash dump on failure
@@ -1073,6 +1127,10 @@ jobs:
         working-directory: sdks/go
         env:
           ISH_TEST_HOOK_LIBRARY: ${{ runner.temp }}/test-hooks/${{ runner.os == 'Windows' && 'ish_core.dll' || runner.os == 'macOS' && 'libish_core.dylib' || 'libish_core.so' }}
+      - name: Run the Go tour program against the stand-in model
+        if: matrix.platform == 'linux-x86_64'
+        timeout-minutes: 15
+        run: python sdks/conformance/tour/run_tour.py --langs go
       - name: No test used the user's data folder of ish
         run: python scripts/own_home.py
       # The Go module as a user gets it: the library embedded in this platform's module (sdks/go/native/<goos>-<goarch>, staged as the
@@ -1337,8 +1395,8 @@ jobs:
       - name: Build the ish-caps test binaries
         timeout-minutes: 30
         run: cargo test -p ish-caps --locked --no-run
-      - name: Run the cgroup cases inside a delegated scope
-        timeout-minutes: 20
+      - name: Run the cgroup cases and the job supervisor's tests inside a delegated scope
+        timeout-minutes: 30
         run: |
           set -euo pipefail
           cat > "$RUNNER_TEMP/cgroup-scope.sh" <<'SCOPE'
@@ -1350,11 +1408,14 @@ jobs:
             exit 1
           fi
           rmdir "$cg/ish-delegation-probe"
-          cargo test -p ish-caps --locked cgroup -- --test-threads=1 --nocapture 2>&1 | tee "$RUNNER_TEMP/cgroup-tests.log"
+          python scripts/own_home.py --refuse -- cargo test -p ish-caps --locked cgroup -- --test-threads=1 --nocapture 2>&1 | tee "$RUNNER_TEMP/cgroup-tests.log"
+          # Every other supervisor case too, so that a call's cgroup is under its timeout and escape cases.
+          python scripts/own_home.py --refuse -- cargo test -p ish-caps --locked --test jobs_supervisor -- --skip cgroup --nocapture 2>&1 | tee "$RUNNER_TEMP/supervisor-tests.log"
           SCOPE
           systemd-run --user --scope -p Delegate=yes bash "$RUNNER_TEMP/cgroup-scope.sh"
           # A filter that matches no test must not pass.
           grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/cgroup-tests.log"
+          grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/supervisor-tests.log"
       - name: No test used the user's data folder of ish
         run: python scripts/own_home.py
 
@@ -1417,7 +1478,7 @@ jobs:
       - name: Run tools, limits, mounts and sessions in real containers
         run: |
           set -euo pipefail
-          cargo test -p ish-caps --locked --test container_engine -- --test-threads=1 --nocapture 2>&1 | tee "$RUNNER_TEMP/container-tests.log"
+          python scripts/own_home.py --refuse -- cargo test -p ish-caps --locked --test container_engine -- --test-threads=1 --nocapture 2>&1 | tee "$RUNNER_TEMP/container-tests.log"
           # Each engine must have said that it ran with the last image.
           for engine in docker podman; do
             grep -Eq "^$engine ${ISH_TEST_IMAGES##*,}: sessions apart" "$RUNNER_TEMP/container-tests.log"
@@ -1479,8 +1540,12 @@ jobs:
         run: |
           set -euo pipefail
           export "CC_${TARGET//-/_}=musl-gcc"
-          cargo test --locked --target "$TARGET" -p ish-data-plane --lib private_fs
-          cargo test --locked --target "$TARGET" -p ish-caps --no-default-features --features test-hooks --lib confine
+          python3 scripts/own_home.py --refuse -- cargo test --locked --target "$TARGET" -p ish-data-plane --lib private_fs 2>&1 | tee "$RUNNER_TEMP/musl-private-fs.log"
+          python3 scripts/own_home.py --refuse -- cargo test --locked --target "$TARGET" -p ish-caps --no-default-features --features test-hooks --lib confine 2>&1 | tee "$RUNNER_TEMP/musl-confine.log"
+          # A filter that matches no test must not pass.
+          for log in musl-private-fs musl-confine; do
+            grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/$log.log"
+          done
       - name: Test the packager, the install script, the signing script and the release workflows
         run: python3 -m unittest -v scripts/test_package_ish_release.py scripts/test_sign_ish_release.py scripts/test_ish_release_workflows.py
       - name: Package the tarball and its sha256
@@ -1617,7 +1682,8 @@ jobs:
       - name: Start the scripted stub model
         run: |
           set -euo pipefail
-          # Reply 1 calls the bash tool (`echo hi`), reply 2 is the final answer.
+          # Reply 1 calls the bash tool, whose output (ish-headless-7f3a9c-ran) is in no file the run is given,
+          # reply 2 is the final answer.
           python3 scripts/stub_model_server.py --host 127.0.0.1 --port 8089 --script scripts/headless_stub_script.json \
             > "$RUNNER_TEMP/stub.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/stub.pid"
@@ -1647,7 +1713,7 @@ jobs:
             echo "== $name =="
             cat "$out/stdout.json"
             python3 scripts/check_headless_run.py --stdout "$out/stdout.json" --log-dir "$out/logs" \
-              --trajectory "$out/logs/trajectory.json" --answer "stub answer" --tool bash --tool-output hi \
+              --trajectory "$out/logs/trajectory.json" --answer "stub answer" --tool bash --tool-output ish-headless-7f3a9c-ran \
               --stderr "$out/stderr.txt" --scan-dir "$out" \
               --exit-code "$(cat "$out/exit-code")"
           done

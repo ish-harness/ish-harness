@@ -1116,6 +1116,65 @@ async fn config_options_are_validated_and_reach_the_next_turn() {
     assert_eq!(changed[0].payload["key"], "effort");
 }
 
+/// [`TestFactory`], noting the `effort` each turn is built with.
+struct Effortful {
+    inner: Arc<TestFactory>,
+    built_with: parking_lot::Mutex<Vec<Option<Value>>>,
+}
+
+impl SessionFactory for Effortful {
+    fn config_options(&self, context: &SessionContext) -> Vec<ConfigOption> {
+        self.inner.config_options(context)
+    }
+    fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
+        self.built_with
+            .lock()
+            .push(build.config.get("effort").cloned());
+        self.inner.build_turn(build)
+    }
+}
+
+#[tokio::test]
+async fn an_option_set_during_a_turn_is_told_in_its_stream_and_holds_from_the_next_one() {
+    let started = Arc::new(tokio::sync::Notify::new());
+    let release = Arc::new(tokio::sync::Notify::new());
+    let model = ScriptModel::new(vec![
+        response(None, vec![call("c1", "bash", json!({}))]),
+        response(Some("one"), vec![]),
+        response(Some("two"), vec![]),
+    ]);
+    let tool = Arc::new(WaitTool {
+        started: started.clone(),
+        release: release.clone(),
+    });
+    let factory = Arc::new(Effortful {
+        inner: TestFactory::new(model, vec![tool]),
+        built_with: Default::default(),
+    });
+    let (host, _) = host_with(factory.clone());
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let waiting = started.notified();
+    let turn = session.prompt(text("go")).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(30), waiting)
+        .await
+        .expect("the call started");
+
+    let set = session.set_config("effort", json!("high")).unwrap();
+    assert_eq!(set.value, json!("high"));
+    release.notify_one();
+    let events = collect(turn).await;
+    let kinds: Vec<&str> = events.iter().map(|e| e.kind.as_str()).collect();
+    let at = |kind: &str| kinds.iter().position(|k| *k == kind).expect(kind);
+    assert!(at("config_changed") < at("tool_end"), "{kinds:?}");
+    assert_eq!(events[at("config_changed")].payload["value"], "high");
+    assert_eq!(events.last().unwrap().payload["stop_reason"], "end_turn");
+
+    collect(session.prompt(text("again")).await.unwrap()).await;
+    // the running turn was not built again
+    let built = factory.built_with.lock();
+    assert_eq!(*built, [Some(json!("medium")), Some(json!("high"))]);
+}
+
 async fn collect_all(session: &Arc<Session>) -> Vec<CoreEvent> {
     host_events(session).await
 }
@@ -1212,10 +1271,13 @@ async fn loading_a_session_that_died_mid_turn_ends_it_interrupted() {
         id = session.id().to_string();
         session.save_state();
         // the process "dies" in the middle of a turn: a call in flight and a permission pending
-        session.emit("turn_start", json!({"turn_id": "t1", "prompt": []}));
-        session.emit("token", json!({"text": "partial", "attempt": 1}));
-        session.emit("tool_start", json!({"id": "c1", "name": "bash", "kind": "execute", "title": "ls", "arguments": {}, "locations": []}));
-        session.emit("permission_requested", json!({"request_id": "r1", "tool_call_id": "c1", "tool": "bash", "arguments": {}, "options": []}));
+        session.emit_made_up(
+            "turn_start",
+            json!({"turn_id": "t1", "prompt": [], "source": "prompt"}),
+        );
+        session.emit_made_up("token", json!({"text": "partial", "attempt": 1}));
+        session.emit_made_up("tool_start", json!({"id": "c1", "name": "bash", "kind": "execute", "title": "ls", "arguments": {}, "locations": []}));
+        session.emit_made_up("permission_requested", json!({"request_id": "r1", "tool_call_id": "c1", "tool": "bash", "arguments": {}, "options": []}));
     }
     // a new process
     let host = SessionHost::new(SessionHostConfig {
@@ -1280,14 +1342,31 @@ async fn load_unknown_session_is_session_not_found() {
     );
 }
 
+/// A program that waits about `seconds`, and its arguments: one that each system has.
+fn waiting(seconds: u32) -> (&'static str, Vec<String>) {
+    if cfg!(windows) {
+        let pings = (seconds + 1).to_string();
+        ("ping", vec!["-n".into(), pings, "127.0.0.1".into()])
+    } else {
+        ("sleep", vec![seconds.to_string()])
+    }
+}
+
+/// A process that outlives the test unless it is ended.
+fn sleeper() -> std::process::Child {
+    let (program, arguments) = waiting(60);
+    std::process::Command::new(program)
+        .args(arguments)
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
 #[tokio::test]
 async fn close_ends_jobs_then_closes_the_log() {
     let (host, jobs) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
     let session = host.start_session(SessionOptions::default()).await.unwrap();
-    let mut child = std::process::Command::new("sleep")
-        .arg("60")
-        .spawn()
-        .unwrap();
+    let mut child = sleeper();
     jobs.started(
         session.id(),
         JobInfo {
@@ -1402,10 +1481,7 @@ async fn end_job_unknown_is_job_not_found_and_known_emits_the_event() {
         session.end_job("nope").await.unwrap_err().code,
         UiErrorCode::JobNotFound
     );
-    let mut child = std::process::Command::new("sleep")
-        .arg("60")
-        .spawn()
-        .unwrap();
+    let mut child = sleeper();
     jobs.started(
         session.id(),
         JobInfo {
@@ -1465,7 +1541,7 @@ async fn subagent_events_are_forwarded_with_parent_sequence_and_child_sequence()
                         sequence: Some(round),
                         ..Default::default()
                     };
-                    assert!(forward_child_event(&format!("{parent}:{agent}"), event));
+                    assert!(forward_child_event(&format!("{parent}:{agent}"), event).unwrap());
                 }
             }
             Ok("spawned".into())
@@ -1585,10 +1661,7 @@ async fn process_death_leaves_the_turn_the_call_and_the_job_interrupted_or_orpha
     // orphaned, and ends it through the host control.
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("s.db");
-    let mut child = std::process::Command::new("sleep")
-        .arg("60")
-        .spawn()
-        .unwrap();
+    let mut child = sleeper();
     let pid = child.id() as i64;
     let id;
     {
@@ -1619,8 +1692,11 @@ async fn process_death_leaves_the_turn_the_call_and_the_job_interrupted_or_orpha
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        session.emit("turn_start", json!({"turn_id": "t", "prompt": []}));
-        session.emit("tool_start", json!({"id": "c1", "name": "bash", "kind": "execute", "title": "x", "arguments": {}, "locations": []}));
+        session.emit_made_up(
+            "turn_start",
+            json!({"turn_id": "t", "prompt": [], "source": "prompt"}),
+        );
+        session.emit_made_up("tool_start", json!({"id": "c1", "name": "bash", "kind": "execute", "title": "x", "arguments": {}, "locations": []}));
         // no close, no shutdown: the process is gone
     }
     let jobs = ProcessJobs::new();
@@ -2059,8 +2135,8 @@ async fn concurrent_load_session_after_restart_is_serialized() {
     let mut ids = Vec::new();
     for _ in 0..SESSIONS {
         let session = host.start_session(SessionOptions::default()).await.unwrap();
-        session.emit(kind::TURN_START, json!({"turn_id": "t1"}));
-        session.emit(
+        session.emit_made_up(kind::TURN_START, json!({"turn_id": "t1"}));
+        session.emit_made_up(
             kind::TOOL_START,
             json!({"id": "c1", "name": "bash", "kind": "execute"}),
         );
@@ -2280,8 +2356,8 @@ async fn a_slow_mcp_start_of_one_session_does_not_delay_loading_another() {
             timeout: None,
             name: "slow".into(),
             transport: "stdio".into(),
-            command: Some("sleep".into()),
-            args: vec!["6".into()],
+            command: Some(waiting(6).0.into()),
+            args: waiting(6).1,
             env: vec![],
             url: None,
             headers: vec![],
@@ -2568,23 +2644,35 @@ async fn a_load_during_a_close_waits_for_it_and_its_session_stays_the_live_one()
 
 /// A prompt that passed its first check and is overtaken by a close (while its image is decoded)
 /// is refused: no turn runs on a closed session.
-#[tokio::test]
-async fn a_prompt_overtaken_by_a_close_is_refused_and_no_turn_starts() {
+#[test]
+fn a_prompt_overtaken_by_a_close_is_refused_and_no_turn_starts() {
+    // one thread for blocking work, so the test says when the image gets decoded
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(prompt_overtaken_by_a_close());
+}
+
+async fn prompt_overtaken_by_a_close() {
     let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
     let session = host.start_session(SessionOptions::default()).await.unwrap();
-    let prompt = tokio::spawn({
-        let session = session.clone();
-        let image = ContentPart::Image {
-            data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==".into(),
-            mime_type: "image/png".into(),
-            uri: None,
-        };
-        async move { session.prompt(vec![image]).await.map(|_| ()) }
-    });
-    // the prompt runs up to the decoding of its image, which happens off this thread
-    tokio::task::yield_now().await;
-    session.close().await;
-    let error = prompt.await.unwrap().unwrap_err();
+    let image = ContentPart::Image {
+        data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==".into(),
+        mime_type: "image/png".into(),
+        uri: None,
+    };
+    let (free, busy) = std::sync::mpsc::channel::<()>();
+    tokio::task::spawn_blocking(move || busy.recv());
+    // the prompt passes its first check and waits for its image to be decoded
+    let mut prompt = Box::pin(session.prompt(vec![image]));
+    assert!(futures::poll!(&mut prompt).is_pending());
+    let mut close = Box::pin(session.close());
+    assert!(futures::poll!(&mut close).is_pending());
+    drop(free);
+    close.await;
+    let error = prompt.await.map(|_| ()).unwrap_err();
     assert!(error.message.contains("is closed"), "{error:?}");
     let stored = host.stored_events(session.id(), 0).unwrap();
     assert!(
@@ -2757,8 +2845,11 @@ async fn a_configured_secret_is_not_stored_as_a_short_value_or_as_a_name() {
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     let events = collect(session.prompt(text("hi")).await.unwrap()).await;
     let stored = host.store().events_after(session.id(), 0, 1000).unwrap();
-    let history = host.store().load_state(session.id()).unwrap().unwrap();
-    for held in [json!(events), json!(stored), json!(history)] {
+    // the history is not part of the state's own JSON
+    let state = host.store().load_state(session.id()).unwrap().unwrap();
+    let history = json!(state.history.iter().map(|m| &**m).collect::<Vec<_>>());
+    assert!(history.to_string().contains("a.txt"), "{history}");
+    for held in [json!(events), json!(stored), json!(state), history] {
         let held = held.to_string();
         assert!(!held.contains(SHORT) && !held.contains(NAME), "{held}");
     }
@@ -2846,6 +2937,11 @@ async fn no_way_into_a_session_stores_a_given_secret() {
     }
 }
 
+/// A factory's reading of a model option whose every turn calls Anthropic.
+fn anthropic() -> super::ModelReader {
+    Arc::new(|model| Ok(("anthropic".into(), model.to_string())))
+}
+
 #[tokio::test]
 async fn the_effort_values_follow_the_model_the_session_calls() {
     let models = vec![json!("claude-opus-4-8"), json!("claude-haiku-4-5")];
@@ -2854,7 +2950,7 @@ async fn the_effort_values_follow_the_model_the_session_calls() {
         ConfigOption::model("The model.", "claude-opus-4-8", models),
         ConfigOption::effort("default"),
     ];
-    factory.model_api = Some("anthropic".into());
+    factory.model_reader = Some(anthropic());
     let (host, _) = host_with(Arc::new(factory));
     let session = host.start_session(SessionOptions::default()).await.unwrap();
     let efforts = || {
@@ -2872,4 +2968,102 @@ async fn the_effort_values_follow_the_model_the_session_calls() {
     );
     let refused = session.set_config("effort", json!("max")).unwrap_err();
     assert_eq!(refused.code, UiErrorCode::InvalidOptionValue);
+}
+
+#[tokio::test]
+async fn an_effort_the_new_model_does_not_take_is_reset_with_the_model() {
+    let models = vec![json!("claude-opus-4-8"), json!("claude-haiku-4-5")];
+    let mut factory = super::FnSessionFactory::new(|_| panic!("no turn runs"));
+    factory.options = vec![
+        ConfigOption::model("The model.", "claude-opus-4-8", models),
+        ConfigOption::effort("default"),
+    ];
+    factory.model_reader = Some(anthropic());
+    let (host, _) = host_with(Arc::new(factory));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session.set_config("effort", json!("max")).unwrap();
+    session
+        .set_config("model", json!("claude-haiku-4-5"))
+        .unwrap();
+    let config = session.config();
+    assert_eq!(config[1].value, json!("default"));
+    assert!(!config[1].allowed_values.contains(&json!("max")));
+    assert!(!session.state.lock().config_set.contains("effort"));
+    let events = host.stored_events(session.id(), 0).unwrap();
+    let changed: Vec<_> = events
+        .iter()
+        .filter(|event| event.kind == kind::CONFIG_CHANGED)
+        .collect();
+    let [_, model] = changed[..] else {
+        panic!("the effort and the model: {changed:?}")
+    };
+    assert_eq!(model.payload["key"], "model");
+    assert_eq!(model.payload["options"][1]["value"], "default");
+}
+
+/// A load under a definition with another model resets the chosen effort that model does not take, and says so;
+/// an effort the definition has under another name of one the model takes stays.
+#[tokio::test]
+async fn a_load_with_another_model_resets_the_effort_it_does_not_take() {
+    let factory = |model: &str, effort: &str| {
+        let mut factory = super::FnSessionFactory::new(|_| panic!("no turn runs"));
+        factory.options = vec![
+            ConfigOption::model("The model.", model, Vec::new()),
+            ConfigOption::effort(effort),
+        ];
+        factory.model_reader = Some(anthropic());
+        Arc::new(factory)
+    };
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let host = |factory| {
+        SessionHost::new(SessionHostConfig {
+            store: store.clone(),
+            factory,
+            jobs: ProcessJobs::new(),
+        })
+    };
+    let opus = host(factory("claude-opus-4-8", "off"));
+    let session = opus.start_session(SessionOptions::default()).await.unwrap();
+    assert_eq!(session.config()[1].value, json!("off"));
+    session.set_config("effort", json!("max")).unwrap();
+    let id = session.id().to_string();
+    session.close().await;
+    let haiku = host(factory("claude-haiku-4-5", "default"));
+    let session = haiku.load_session(&id, None).await.unwrap().session;
+    assert_eq!(session.config()[0].value, json!("claude-haiku-4-5"));
+    assert_eq!(session.config()[1].value, json!("default"));
+    let events = haiku.stored_events(&id, 0).unwrap();
+    let last = events
+        .iter()
+        .rfind(|event| event.kind == kind::CONFIG_CHANGED)
+        .unwrap();
+    assert_eq!(last.payload["key"], "effort");
+    assert_eq!(last.payload["value"], "default");
+}
+
+#[tokio::test]
+async fn an_empty_model_is_not_kept_under_a_definition_that_names_one() {
+    let store = Arc::new(SessionStore::open_in_memory().unwrap());
+    let host = |model: &str| {
+        let mut factory = super::FnSessionFactory::new(|_| panic!("no turn runs"));
+        factory.options = vec![ConfigOption::model("The model.", model, Vec::new())];
+        SessionHost::new(SessionHostConfig {
+            store: store.clone(),
+            factory: Arc::new(factory),
+            jobs: ProcessJobs::new(),
+        })
+    };
+    // (held: a host closes its sessions when the last handle of it goes)
+    let unnamed = host("");
+    let session = unnamed
+        .start_session(SessionOptions::default())
+        .await
+        .unwrap();
+    // the value the option has is one it takes
+    session.set_config("model", json!("")).unwrap();
+    let id = session.id().to_string();
+    session.close().await;
+    let named = host("m");
+    let loaded = named.load_session(&id, None).await.unwrap().session;
+    assert_eq!(loaded.config()[0].value, json!("m"));
 }

@@ -1,7 +1,6 @@
 #nullable enable
 
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Ish.Harness.Native;
 
@@ -56,127 +55,114 @@ internal static partial class Core
         return members;
     }
 
-    /// <summary>Sets a request member that is given: an unset member (see `Codec.IsSet`) is absent on the wire, never null.</summary>
-    internal static void Put(Dictionary<string, object?> body, string key, object? value)
+    /// <summary>Bind the tool functions selected by Rust's catalog registration plan.</summary>
+    internal static IEnumerable<(string, Route)> RegisterTools(string handle, string kind, IEnumerable<Tool> tools, System.Collections.Concurrent.ConcurrentDictionary<string, Route> served)
     {
-        if (Codec.IsSet(value)) body[key] = value;
+        var items = tools.ToArray();
+        var plan = Runtime.OpenEnvelope(Library.UnionVariant("HostMcpRegister", Codec.Encode(new { handle, kind, entries = items.Select(tool => new { descriptor = tool.Descriptor(), has_handler = tool.Handler() is not null }).ToArray() })));
+        foreach (var binding in plan.GetProperty("installations").EnumerateArray()) served[binding.GetProperty("handler").GetString()!] = items[binding.GetProperty("index").GetInt32()].Handler()!.AsRoute();
+        foreach (var name in plan.GetProperty("handlers").EnumerateArray()) yield return (name.GetString()!, served[name.GetString()!]);
     }
+
+    /// <summary>Sets a request member: one that holds no value is marked, and Rust leaves it out.</summary>
+    internal static void Put(Dictionary<string, object?> body, string key, object? value) => body[key] = value ?? Mark.Omit;
+
+    /// <summary>Whether `given` is an `async` lambda on a callback that returns nothing (async void). Rust is told with the registration and refuses it.</summary>
+    internal static bool AsyncVoid(Delegate? given) => given?.Method.ReturnType == typeof(void) && given.Method.IsDefined(typeof(System.Runtime.CompilerServices.AsyncStateMachineAttribute), false);
 
     /// <summary>Serves a function of the application under `route` when it is given.</summary>
-    internal static void Serve(Dictionary<string, ToolHandler> table, string route, Delegate? given, ToolHandler handler)
+    internal static void Serve<T>(Dictionary<string, T> table, string route, Delegate? given, T handler, List<string>? names = null)
     {
-        if (given is not null) table[route] = handler;
+        var plan = Runtime.OpenEnvelope(Library.UnionVariant("HostBindings", Codec.Encode(new[] { new { name = route, given = given is not null, async_void = AsyncVoid(given) } })));
+        foreach (var binding in plan.GetProperty("bindings").EnumerateArray()) { var name = binding.GetProperty("name").GetString()!; table[name] = handler; names?.Add(name); }
     }
 
-    /// <summary>A plain text member (`empty_unset` in api.json): the empty string is not set, like null, so the member is not sent.</summary>
-    internal static string? Plain(string? value) => value is "" ? null : value;
+    /// <summary>Rust's wire representation of a plain text member.</summary>
+    internal static string? Plain(string? value) => Runtime.OpenEnvelope(Library.UnionVariant("WirePlainText", JsonSerializer.Serialize(value, Codec.Options))).GetString();
 
-    /// <summary>Sets a member of the object a request holds under `parent` when it is given; the object exists once one member is.</summary>
+    /// <summary>Sets a nested request member as Rust places it.</summary>
     internal static void PutIn(Dictionary<string, object?> body, string parent, string key, object? value)
     {
-        if (!Codec.IsSet(value)) return;
-        if (!body.TryGetValue(parent, out var nested)) body[parent] = nested = new Dictionary<string, object?>();
-        ((Dictionary<string, object?>)nested!)[key] = value;
+        var request = Runtime.OpenEnvelope(Library.UnionVariant("HostNestedMembers", Codec.Encode(new object?[] { body, new[] { new object?[] { parent, key, value } } }))).GetProperty("request");
+        body.Clear();
+        foreach (var member in request.EnumerateObject()) body[member.Name] = member.Value.Clone();
     }
 
     /// <summary>The handle ids of objects (each object creates its handle on first use).</summary>
     internal static List<string>? Handles<T>(IEnumerable<T>? items, Func<T, string> handle) => items?.Select(handle).ToList();
 
-    /// <summary>The payload of an operation run through `ish_ffi_call_with_completion_handlers`: the request with the names of the handlers served.</summary>
-    internal static string HandlersPayload(string operation, object request, IReadOnlyCollection<string> names)
-    {
-        // The request's own text with the names added as its last member (Rust keeps the last of a repeated key): the request is encoded once and
-        // never read back, so what the codec writes (a non-finite float Rust refuses with its own error) reaches Rust as it is.
-        var body = Codec.Encode(request);
-        var names_ = $"\"registered_handlers\":{Codec.Encode(names)}";
-        var payload = body == "{}" ? $"{{{names_}}}" : $"{body[..^1]},{names_}}}";
-        return $"{{\"operation\":{Codec.Encode(operation)},\"payload\":{payload}}}";
-    }
+    /// <summary>The request and registered names as Rust prepares them.</summary>
+    internal static string RegisteredBody(object request, string field, IReadOnlyCollection<string> names, string? by, bool fallback, bool omit) =>
+        HostBody("HostRegisteredBody", new object[] { Codec.Encode(request), new { field, names, by, fallback, omit_when_fallback = omit } });
+
+    /// <summary>The completion envelope of an operation with registered handlers.</summary>
+    internal static string HandlersPayload(string operation, object request, IReadOnlyCollection<string> names) =>
+        HostBody("CallEnvelope", new object[] { operation, Codec.Encode(request), new { field = "registered_handlers", names } });
+
+    internal static string HostBody(string kind, object[] input) =>
+        Runtime.OpenEnvelope(Library.UnionVariant(kind, Codec.Encode(input))).GetProperty("text").GetString()!;
 
 }
 
 /// <summary>A secret member as debug text shows it (runtime.json debug_text): names, never values.</summary>
 internal static class Redacted
 {
-    private const string Placeholder = %%placeholder%%;
-
-    /// <summary>Rust's answer (`ish_ffi_union_variant("DebugText", ..)`) in C#'s form. Debug text never throws: a value that cannot be sent
-    /// is hidden whole.</summary>
+    /// <summary>Rust's answer (`ish_ffi_union_variant("DebugText", ..)`) in C#'s form. It never fails on a value: Rust hides what it refuses
+    /// and what the serializer cannot write.</summary>
     internal static string Text(object? value, string union)
-    {
-        try
-        {
-            return value is null ? "" : Show(Runtime.DebugText(value, union));
-        }
-        catch (Exception)
-        {
-            return Placeholder;
-        }
-    }
-
-    private static string Show(JsonElement value) => value.ValueKind switch
-    {
-        JsonValueKind.Object => $"{{{string.Join(", ", value.EnumerateObject().Select(member => $"{member.Name} = {Show(member.Value)}"))}}}",
-        JsonValueKind.Array => $"[{string.Join(", ", value.EnumerateArray().Select(Show))}]",
-        _ => value.ToString(),
-    };
+    { try { return Runtime.DebugText(value, union); } catch (Exception error) { Runtime.Unheard(error); return %%placeholder%%; } } // never the secret, never empty
 }
 
 /// <summary>The turn of one pull: over when `Mine` completes, which is never before the pulls made before it are over.</summary>
-internal sealed record Turn(Task Before, TaskCompletionSource Mine)
+internal sealed record Turn(string Stream, ulong Ticket, bool Ready)
 {
-    /// <summary>Waits for the pulls made before this one, or for its cancellation (Rust then refuses the pull).</summary>
-    internal void Wait(Cancellation? cancellation)
-    {
-        var fired = new TaskCompletionSource();
-        var unlink = cancellation?.OnCancel(() => fired.TrySetResult());
-        Task.WaitAny(Before, fired.Task);
-        unlink?.Invoke();
-    }
-
-    internal void Leave() => Before.ContinueWith(_ => Mine.TrySetResult(), TaskContinuationOptions.ExecuteSynchronously);
+    internal void Leave() => Pulls.Cursor(new { action = "leave", stream = Stream, ticket = Ticket });
 }
 
-/// <summary>The pulls of one stream: one at a time, in the order they were made, each naming in `after` the last event handed out, which is what
-/// Rust needs to answer the event behind it (and the same event again after a pull whose answer reached nobody).</summary>
-internal sealed class Pulls(string operation, HandleCell stream)
+internal sealed class Pulls(string operation, HandleCell stream, Action<string>? follow = null)
 {
-    private readonly object _lock = new();
-    private Task _last = Task.CompletedTask;
-    /// <summary>The event handed out last (a boxed long). Any thread may pull, and one that was cancelled does not wait for the pulls before it.</summary>
-    private volatile object? _after;
+    /// <summary>The cell a loop's pull names.</summary>
+    internal ulong Cell => stream.Key;
 
-    internal Turn Enter()
-    {
-        var mine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        lock (_lock)
-        {
-            var turn = new Turn(_last, mine);
-            _last = mine.Task;
-            return turn;
-        }
+    internal Turn Enter() {
+        var id = stream.OpenStream();
+        var turn = Cursor(new { action = "enter", stream = id });
+        return new Turn(id, turn.GetProperty("ticket").GetUInt64(), turn.GetProperty("ready").GetBoolean());
     }
 
     /// <summary>The event behind the last one handed out; null at the end. It is handed out even when it cannot be decoded: its error is raised
     /// once, and the next pull goes on behind it.</summary>
-    internal T? Take<T>(Turn turn, Cancellation? cancellation) where T : class
+    internal T? Take<T>(Turn turn, Cancellation? cancellation, ulong? cell = null) where T : class
     {
         try
         {
-            turn.Wait(cancellation);
-            var answer = Core.Call<JsonElement>(operation, Core.Present(("stream", stream.OpenStream()), ("after", _after)), cancellation);
-            _after = Member(answer, "sequence")?.GetInt64();
-            var item = Member(answer, "event");
-            return item is null ? null : Codec.Decode<T>(item.Value);
+            // One call: Rust waits for the turn, asks for the event behind the last one and receives it.
+            // A loop's pull names the handle: its failure closes it.
+            var request = Codec.Encode(new { stream = turn.Stream, ticket = turn.Ticket, operation, cell });
+            var envelope = cancellation is null && turn.Ready ? Runtime.PullHere(request) : Runtime.RunEntry("ish_ffi_host_stream_wait", request, new Session(null, null), cancellation, 0);
+            var answer = Runtime.OpenEnvelope(envelope);
+            return Ended(Received<T>(answer, cell));
         }
+        // a loop's pull failed, and Rust closed the stream with it: what follows is done, and its failure is a warning beside the pull's
+        catch { Failed(cell); throw; }
         finally
         {
             turn.Leave();
         }
     }
 
-    private static JsonElement? Member(JsonElement answer, string name) =>
-        answer.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null ? value : null;
+    private T? Ended<T>(T? item) where T : class { if (item is null) follow?.Invoke("end"); return item; }
+
+    private void Failed(ulong? cell) { if (cell is not null) Runtime.Leave(() => follow?.Invoke("iteration_error")); }
+
+    /// <summary>A loop (it names its cell) whose event cannot be decoded raises that error; Rust closes its stream.</summary>
+    private static T? Received<T>(JsonElement answer, ulong? cell) where T : class
+    {
+        try { return answer.TryGetProperty("event", out var item) ? Codec.Decode<T>(item) : null; }
+        catch { Cursor(new { action = "undecoded", cell }); throw; }
+    }
+
+    internal static JsonElement Cursor(object command) => Runtime.OpenEnvelope(Library.UnionVariant("HostStream", Codec.Encode(command)));
 
     /// <summary>Runs a pull on a worker, under a cancellation that also follows the host task token.</summary>
     internal async Task<T?> TakeAsync<T>(Func<Turn, Cancellation?, T?> pull, Cancellation? cancellation, CancellationToken cancellationToken) where T : class

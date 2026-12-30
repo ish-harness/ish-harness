@@ -28,6 +28,16 @@ use tokio::task::JoinHandle;
 /// Longest any wait in the suites takes before the test fails instead of hanging.
 pub(crate) const WAIT: Duration = Duration::from_secs(20);
 
+/// The folder the sessions of these suites work in: it exists on every platform (a stdio MCP server
+/// is started in it) and holds nothing. Not the system's temporary folder itself: a session looks
+/// through its folder before and after a command, and that folder holds whatever the machine left
+/// there, so a turn would take as long as that is large.
+pub(crate) fn workspace() -> String {
+    let folder = std::env::temp_dir().join("ish-engine-test-workspace");
+    std::fs::create_dir_all(&folder).expect("the workspace of the tests");
+    folder.to_string_lossy().into_owned()
+}
+
 /// One message on the wire.
 #[derive(Debug, Clone)]
 pub(crate) struct Logged {
@@ -284,8 +294,7 @@ impl MockClient {
     }
 
     pub async fn new_session(&self, mcp_servers: Value) -> String {
-        // A folder that exists on every platform: a stdio MCP server is started in it.
-        let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+        let cwd = workspace();
         let result = self
             .request(
                 "session/new",

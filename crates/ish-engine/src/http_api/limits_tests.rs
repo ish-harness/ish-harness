@@ -124,6 +124,7 @@ async fn a_session_is_idle_only_with_no_turn_no_reader_no_holder_and_no_activity
         let _reader = session.events(None);
         assert!(!session.is_idle_for(Duration::ZERO), "a reader is attached");
     }
+    assert!(session.is_idle_for(Duration::ZERO), "the reader left");
     {
         let _hold = session.hold();
         assert!(
@@ -131,6 +132,7 @@ async fn a_session_is_idle_only_with_no_turn_no_reader_no_holder_and_no_activity
             "an SDK handle holds it"
         );
     }
+    assert!(session.is_idle_for(Duration::ZERO), "the handle was let go");
     let waiting = started.notified();
     let stream = sse(
         &api,
@@ -146,6 +148,13 @@ async fn a_session_is_idle_only_with_no_turn_no_reader_no_holder_and_no_activity
     assert!(!session.is_idle_for(Duration::ZERO), "a turn is running");
     session.cancel();
     release.notify_waiters();
+    let idle = async {
+        while !session.is_idle_for(Duration::ZERO) {
+            tokio::task::yield_now().await;
+        }
+    };
+    let idle = tokio::time::timeout(Duration::from_secs(20), idle).await;
+    idle.expect("idle again once the turn has ended");
     api.host().close_session(&id).await.unwrap();
 }
 
@@ -495,7 +504,10 @@ async fn the_event_stream_of_a_stored_session_reads_its_log_a_page_at_a_time() {
     let id = create(&api, json!({})).await;
     let session = api.host().session(&id).unwrap();
     for n in 0..600 {
-        session.emit(ish_data_plane::events::kind::WARNING, json!({"message": n}));
+        session.emit_made_up(
+            ish_data_plane::events::kind::WARNING,
+            json!({"code": "test", "message": n.to_string()}),
+        );
     }
     api.host().close_session(&id).await.unwrap();
     let stored = api.host().stored_events(&id, 0).unwrap();

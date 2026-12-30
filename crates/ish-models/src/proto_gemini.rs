@@ -239,7 +239,11 @@ impl GeminiStream {
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_string(),
-                arguments: call.get("args").cloned().unwrap_or_else(|| json!({})),
+                arguments: call
+                    .get("args")
+                    .filter(|args| args.as_str() != Some(""))
+                    .cloned()
+                    .unwrap_or_else(|| json!({})),
             });
             if let Some(signature) = signature {
                 self.push_signature(signature, format!("functionCall:{index}"));
@@ -388,5 +392,26 @@ impl StreamParser for GeminiStream {
             parsed.finish = Some(FinishReason::ToolCalls);
         }
         parsed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_function_call_with_empty_argument_text_has_no_arguments() {
+        let mut stream = GeminiStream::default();
+        let mut out = StreamOut::default();
+        stream.take_part(
+            &json!({"functionCall": {"name": "t", "args": ""}}),
+            &mut out,
+        );
+        stream.take_part(
+            &json!({"functionCall": {"name": "t", "args": [1]}}),
+            &mut out,
+        );
+        assert_eq!(stream.calls[0].arguments, json!({}));
+        assert_eq!(stream.calls[1].arguments, json!([1]));
     }
 }

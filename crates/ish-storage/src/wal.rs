@@ -2,7 +2,7 @@ use crate::connector::SharedStorageConnector;
 use crate::private_fs::{
     create_database_parent, database_file, expand_home, prepare_private_database,
 };
-use parking_lot::{Condvar, Mutex};
+use parking_lot::Mutex;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -13,6 +13,7 @@ mod app_records;
 mod checkpoints;
 mod connector_backend;
 mod evaluation_runs;
+mod side_effect_leases;
 mod snapshots;
 mod tracing;
 mod workflow_steps;
@@ -20,7 +21,10 @@ use checkpoints::{
     runner_checkpoint_record_from_row, strictly_later_timestamp, validate_runner_checkpoint_state,
 };
 pub use checkpoints::{RunnerCheckpointRecord, RunnerCheckpointStatus, RunnerSessionMessage};
-pub use evaluation_runs::EvaluationRunSummary;
+pub use evaluation_runs::{
+    validate_claimed_eval_artifact, validate_eval_artifact, validate_eval_list_limit,
+    validate_eval_time, EvaluationRunSummary, CLAIM_LEASE,
+};
 
 /// A stored session message: role, typed content parts, tool calls (JSON text, as given), tool call id, name.
 pub type SessionMessageRow = (
@@ -232,6 +236,14 @@ CREATE TABLE IF NOT EXISTS side_effect_intents (
     error_message TEXT
 );
 
+-- The claim of the worker running a status-lookup side effect (see `wal/side_effect_leases.rs`).
+CREATE TABLE IF NOT EXISTS side_effect_leases (
+    intent_id TEXT PRIMARY KEY,
+    lease_until REAL NOT NULL,
+    owner TEXT NOT NULL,
+    released INTEGER NOT NULL DEFAULT 0,
+    replaced INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS evaluation_runs (
     run_id TEXT PRIMARY KEY,
     artifact_json TEXT NOT NULL,
@@ -361,6 +373,10 @@ impl SideEffectIntent {
 pub enum SideEffectPreparation {
     Execute {
         intent_id: String,
+        /// The claim of the worker told to run a status-lookup side effect. It hands this back
+        /// when it records the result, which is refused once the claim is another worker's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        claim_token: Option<String>,
     },
     Lookup {
         intent_id: String,
@@ -496,7 +512,8 @@ pub struct WorkflowStepClaimRecord {
     pub updated_at: f64,
 }
 
-pub(super) fn validate_eval_run_id(run_id: &str) -> Result<(), String> {
+/// The rule of a `run_id`, of an evaluation run and of a runner checkpoint.
+pub fn validate_eval_run_id(run_id: &str) -> Result<(), String> {
     if run_id.trim() != run_id
         || run_id.is_empty()
         || run_id.len() > 128
@@ -512,10 +529,15 @@ pub(super) fn validate_eval_run_id(run_id: &str) -> Result<(), String> {
 
 #[derive(Clone)]
 pub struct SqliteWalLogger {
+    /// The status-lookup side effects this store's workers run. Declared before `backend`: the
+    /// heartbeat stops before the connection closes.
+    claims: Arc<SideEffectClaims>,
     backend: WalBackend,
+    /// What this logger (with its clones) needs to write rows other loggers on the same connector
+    /// cannot take.
+    connector_writer: Arc<connector_backend::ConnectorWriter>,
     wal_mode: WalMode,
     ring_buffer: Arc<Mutex<NonOverwritingRingBuffer>>,
-    condvar: Arc<Condvar>,
     diagnostics: Arc<Mutex<PersistenceDiagnostics>>,
     /// What opening the store could not do to its file (see [`Self::warnings`]).
     warnings: Arc<[ish_data_plane::types::Warning]>,
@@ -578,6 +600,34 @@ pub fn sqlite_synchronous_name(level: i64) -> &'static str {
 enum WalBackend {
     Sqlite(Arc<Mutex<Connection>>),
     Connector(SharedStorageConnector),
+}
+
+/// Stops the heartbeat when the last clone of a store is dropped.
+struct SideEffectClaims {
+    claims: side_effect_leases::Claims,
+    /// A connector's writes call the host, which may need the very thread that closes the store.
+    wait_on_close: bool,
+}
+
+impl std::ops::Deref for SideEffectClaims {
+    type Target = side_effect_leases::Claims;
+
+    fn deref(&self) -> &Self::Target {
+        &self.claims
+    }
+}
+
+impl Drop for SideEffectClaims {
+    fn drop(&mut self) {
+        self.claims.close(self.wait_on_close);
+    }
+}
+
+fn side_effect_claims(wait_on_close: bool) -> Arc<SideEffectClaims> {
+    Arc::new(SideEffectClaims {
+        claims: side_effect_leases::Claims::default(),
+        wait_on_close,
+    })
 }
 
 struct RunnerCheckpointWriteArgs<'a> {
@@ -742,10 +792,11 @@ impl SqliteWalLogger {
             tracing::ensure_session_message_parts(conn)
         })?;
         Ok(Self {
+            claims: side_effect_claims(true),
             backend: WalBackend::Sqlite(Arc::new(Mutex::new(conn))),
+            connector_writer: Arc::default(),
             wal_mode: mode,
             ring_buffer: Arc::new(Mutex::new(NonOverwritingRingBuffer::new(capacity, policy))),
-            condvar: Arc::new(Condvar::new()),
             diagnostics: Arc::new(Mutex::new(PersistenceDiagnostics::default())),
             warnings: warning.into_iter().collect(),
             commit_latencies: Arc::new(Mutex::new(VecDeque::with_capacity(4096))),
@@ -802,10 +853,11 @@ impl SqliteWalLogger {
         snapshots::ensure_approval_resume_claim_revision(&conn)?;
         tracing::ensure_session_message_parts(&conn)?;
         Ok(Self {
+            claims: side_effect_claims(true),
             backend: WalBackend::Sqlite(Arc::new(Mutex::new(conn))),
+            connector_writer: Arc::default(),
             wal_mode: WalMode::Memory,
             ring_buffer: Arc::new(Mutex::new(NonOverwritingRingBuffer::new(capacity, policy))),
-            condvar: Arc::new(Condvar::new()),
             diagnostics: Arc::new(Mutex::new(PersistenceDiagnostics::default())),
             warnings: Arc::from([]),
             commit_latencies: Arc::new(Mutex::new(VecDeque::with_capacity(4096))),
@@ -822,10 +874,11 @@ impl SqliteWalLogger {
         policy: OverflowPolicy,
     ) -> Self {
         Self {
+            claims: side_effect_claims(false),
             backend: WalBackend::Connector(connector),
+            connector_writer: Arc::default(),
             wal_mode: mode,
             ring_buffer: Arc::new(Mutex::new(NonOverwritingRingBuffer::new(capacity, policy))),
-            condvar: Arc::new(Condvar::new()),
             diagnostics: Arc::new(Mutex::new(PersistenceDiagnostics::default())),
             warnings: Arc::from([]),
             commit_latencies: Arc::new(Mutex::new(VecDeque::with_capacity(4096))),
@@ -1437,7 +1490,6 @@ impl SqliteWalLogger {
         if let Some((last_flushed, _)) = pending.last() {
             ring.durable_seq = *last_flushed;
             ring.entries.retain(|entry| entry.seq > *last_flushed);
-            self.condvar.notify_all();
         }
         Ok(RunnerCheckpointRecord {
             run_id: current.run_id,
@@ -1489,7 +1541,7 @@ impl SqliteWalLogger {
                     if current_revision != expected { return Err(format!("runner checkpoint revision conflict for '{run_id}': expected {expected}, found {current_revision}")); }
                     if sequence_i64 < current_sequence { return Err("runner checkpoint sequence cannot move backwards".into()); }
                     let allowed = if reconciliation {
-                        matches!(current.status, RunnerCheckpointStatus::ModelInFlight|RunnerCheckpointStatus::ToolInFlight|RunnerCheckpointStatus::Uncertain|RunnerCheckpointStatus::PendingAsyncJob|RunnerCheckpointStatus::PendingEvent) && status == RunnerCheckpointStatus::Ready
+                        matches!(current.status, RunnerCheckpointStatus::ModelInFlight|RunnerCheckpointStatus::ToolInFlight|RunnerCheckpointStatus::Uncertain) && status == RunnerCheckpointStatus::Ready
                     } else if current.status == RunnerCheckpointStatus::Uncertain {
                         status == RunnerCheckpointStatus::Uncertain
                     } else if current.status == RunnerCheckpointStatus::Completed {
@@ -1605,8 +1657,6 @@ impl SqliteWalLogger {
                         RunnerCheckpointStatus::ModelInFlight
                             | RunnerCheckpointStatus::ToolInFlight
                             | RunnerCheckpointStatus::Uncertain
-                            | RunnerCheckpointStatus::PendingAsyncJob
-                            | RunnerCheckpointStatus::PendingEvent
                     ) && status == RunnerCheckpointStatus::Ready
                 } else if current_status == RunnerCheckpointStatus::Uncertain {
                     status == RunnerCheckpointStatus::Uncertain
@@ -1684,6 +1734,8 @@ impl SqliteWalLogger {
 
     fn apply_op_to_conn(conn: &Connection, op: &LogOperation) -> Result<(), rusqlite::Error> {
         match op {
+            // Written over, not replaced: `ish-server` adds columns (a trace's `tenant`, a span's
+            // `cost_usd`) that a write of the store must keep.
             LogOperation::StartTrace {
                 trace_id,
                 agent_name,
@@ -1691,7 +1743,7 @@ impl SqliteWalLogger {
                 start_time,
             } => {
                 conn.execute(
-                    "INSERT OR REPLACE INTO traces (trace_id, agent_name, input_prompt, start_time, status) VALUES (?1, ?2, ?3, ?4, 'RUNNING')",
+                    "INSERT INTO traces (trace_id, agent_name, input_prompt, start_time, status) VALUES (?1, ?2, ?3, ?4, 'RUNNING') ON CONFLICT(trace_id) DO UPDATE SET agent_name = excluded.agent_name, input_prompt = excluded.input_prompt, start_time = excluded.start_time, end_time = NULL, status = excluded.status",
                     params![trace_id, agent_name, input_prompt, start_time],
                 )?;
             }
@@ -1754,7 +1806,7 @@ impl SqliteWalLogger {
                 duration_ms,
             } => {
                 conn.execute(
-                    "INSERT OR REPLACE INTO spans (span_id, trace_id, parent_id, name, entity_type, output, output_json, duration_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7)",
+                    "INSERT INTO spans (span_id, trace_id, parent_id, name, entity_type, output, output_json, duration_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7) ON CONFLICT DO UPDATE SET trace_id = excluded.trace_id, parent_id = excluded.parent_id, name = excluded.name, entity_type = excluded.entity_type, output = excluded.output, output_json = excluded.output_json, duration_ms = excluded.duration_ms",
                     params![span_id, trace_id, parent_id, name, entity_type, output_json, duration_ms],
                 )?;
             }
@@ -1817,13 +1869,15 @@ impl SqliteWalLogger {
                 ring.head += 1;
                 match &self.backend {
                     WalBackend::Sqlite(conn) => Self::apply_op_to_conn(&conn.lock(), &op)?,
-                    WalBackend::Connector(connector) => {
-                        connector_backend::apply_op(connector.as_ref(), seq, &op)
-                            .map_err(DurabilityError::Connector)?
-                    }
+                    WalBackend::Connector(connector) => connector_backend::apply_op(
+                        connector.as_ref(),
+                        &self.connector_writer,
+                        seq,
+                        &op,
+                    )
+                    .map_err(DurabilityError::Connector)?,
                 }
                 ring.durable_seq = seq;
-                self.condvar.notify_all();
                 Ok(seq)
             }
             WalMode::Tiered => {
@@ -1855,9 +1909,19 @@ impl SqliteWalLogger {
                             });
                             return Ok(seq);
                         }
+                        // Nothing else empties the buffer: the writer that finds it full writes it
+                        // out, and waits for that as long as it takes others to leave room.
                         OverflowPolicy::Block => {
                             while ring.entries.len() >= ring.capacity {
-                                self.condvar.wait(&mut ring);
+                                if ring.entries.is_empty() {
+                                    return Err(DurabilityError::BufferFull {
+                                        capacity: ring.capacity,
+                                        uncommitted_count: 0,
+                                    });
+                                }
+                                drop(ring);
+                                self.flush()?;
+                                ring = self.ring_buffer.lock();
                             }
                         }
                     }
@@ -1882,13 +1946,15 @@ impl SqliteWalLogger {
                 // operation buffer empty and surface SQLite failures.
                 match &self.backend {
                     WalBackend::Sqlite(conn) => Self::apply_op_to_conn(&conn.lock(), &op)?,
-                    WalBackend::Connector(connector) => {
-                        connector_backend::apply_op(connector.as_ref(), seq, &op)
-                            .map_err(DurabilityError::Connector)?
-                    }
+                    WalBackend::Connector(connector) => connector_backend::apply_op(
+                        connector.as_ref(),
+                        &self.connector_writer,
+                        seq,
+                        &op,
+                    )
+                    .map_err(DurabilityError::Connector)?,
                 }
                 ring.durable_seq = seq;
-                self.condvar.notify_all();
                 Ok(seq)
             }
         }
@@ -1905,6 +1971,12 @@ impl SqliteWalLogger {
         } else {
             result.map(|(sequence, _)| sequence)
         }
+    }
+
+    /// How many operations are buffered and not yet written to the store.
+    pub fn unwritten(&self) -> usize {
+        let ring = self.ring_buffer.lock();
+        ring.entries.iter().filter(|entry| !entry.durable).count()
     }
 
     fn flush_inner(&self) -> Result<(u64, bool), DurabilityError> {
@@ -1933,25 +2005,33 @@ impl SqliteWalLogger {
                 }
                 tx.commit()?;
             }
+            // A connector has no transaction: what it has taken is done, also when a later
+            // operation fails, and is not applied a second time.
             WalBackend::Connector(connector) => {
                 for (seq, op) in &uncommitted {
-                    connector_backend::apply_op(connector.as_ref(), *seq, op)
-                        .map_err(DurabilityError::Connector)?;
+                    if let Err(error) = connector_backend::apply_op(
+                        connector.as_ref(),
+                        &self.connector_writer,
+                        *seq,
+                        op,
+                    ) {
+                        Self::mark_durable(&mut ring, last_flushed);
+                        return Err(DurabilityError::Connector(error));
+                    }
                     last_flushed = *seq;
                 }
             }
         }
 
-        ring.durable_seq = last_flushed;
-        for e in ring.entries.iter_mut() {
-            if e.seq <= last_flushed {
-                e.durable = true;
-            }
-        }
-        ring.entries.retain(|e| !e.durable);
+        Self::mark_durable(&mut ring, last_flushed);
 
-        self.condvar.notify_all();
         Ok((last_flushed, true))
+    }
+
+    /// Drop from the buffer what is stored: everything up to `sequence`.
+    fn mark_durable(ring: &mut NonOverwritingRingBuffer, sequence: u64) {
+        ring.durable_seq = sequence;
+        ring.entries.retain(|entry| entry.seq > sequence);
     }
 
     pub fn await_durable_ack(
@@ -2017,7 +2097,14 @@ impl SqliteWalLogger {
                 .map(|d| d.as_secs_f64())
                 .unwrap_or(0.0),
         };
-        self.push_op(op)
+        let sequence = self.push_op(op)?;
+        if !matches!(
+            status,
+            SideEffectStatus::CommittedIntent | SideEffectStatus::Executed
+        ) {
+            self.claims.stop_renewing(intent_id);
+        }
+        Ok(sequence)
     }
 
     pub fn get_intent(&self, intent_id: &str) -> Result<Option<SideEffectIntent>, DurabilityError> {
@@ -2213,20 +2300,21 @@ impl SqliteWalLogger {
             .expect("connector path handled before SQLite access")
             .lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let existing: Option<(String, Option<String>)> = tx
+        let existing: Option<(String, String, Option<String>)> = tx
             .query_row(
-                "SELECT status, result_json FROM side_effect_intents WHERE idempotency_key = ?1 LIMIT 1",
+                "SELECT intent_id, status, result_json FROM side_effect_intents WHERE idempotency_key = ?1 LIMIT 1",
                 params![intent.idempotency_key],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
 
+        // What exists is named by the id it is stored under, not by the one this attempt brings.
         match existing {
-            Some((status, Some(result))) if status == "completed" => {
+            Some((stored_id, status, Some(result))) if status == "completed" => {
                 tx.commit()?;
-                Ok((Some(result), intent.intent_id.clone()))
+                Ok((Some(result), stored_id))
             }
-            Some((status, _)) => {
+            Some((stored_id, status, _)) => {
                 tx.execute(
                     "UPDATE side_effect_intents SET status = 'manual_reconciliation_required', error_message = ?1, updated_at = ?2 WHERE idempotency_key = ?3",
                     params![
@@ -2237,7 +2325,7 @@ impl SqliteWalLogger {
                 )?;
                 tx.commit()?;
                 Err(DurabilityError::ManualReconciliationRequired {
-                    intent_id: intent.intent_id.clone(),
+                    intent_id: stored_id,
                     idempotency_key: intent.idempotency_key.clone(),
                 })
             }
@@ -2275,14 +2363,27 @@ impl SqliteWalLogger {
         &self,
         intent: &SideEffectIntent,
     ) -> Result<SideEffectPreparation, DurabilityError> {
+        self.prepare_claimed_side_effect(intent).map(with_claim)
+    }
+
+    /// [`Self::prepare_transactional_side_effect`], with the token of the claim it gave.
+    fn prepare_claimed_side_effect(
+        &self,
+        intent: &SideEffectIntent,
+    ) -> Result<(SideEffectPreparation, Option<String>), DurabilityError> {
+        let mut claim = None;
         if intent.capability_tier == CapabilityTier::Neither {
-            return match self.claim_irreversible_row(intent)? {
-                (Some(result_json), row_id) => Ok(SideEffectPreparation::Completed {
+            let preparation = match self.claim_irreversible_row(intent)? {
+                (Some(result_json), row_id) => SideEffectPreparation::Completed {
                     intent_id: row_id,
                     result_json,
-                }),
-                (None, row_id) => Ok(SideEffectPreparation::Execute { intent_id: row_id }),
+                },
+                (None, row_id) => SideEffectPreparation::Execute {
+                    intent_id: row_id,
+                    claim_token: None,
+                },
             };
+            return Ok((preparation, None));
         }
 
         // Drain queued writes before inspecting or mutating the intent table;
@@ -2304,6 +2405,11 @@ impl SqliteWalLogger {
                         .is_some();
                     let row_id = step_record_id(intent, taken);
                     record["intent_id"] = serde_json::json!(row_id);
+                    if intent.capability_tier == CapabilityTier::StatusLookup {
+                        let owner = side_effect_leases::new_owner();
+                        side_effect_leases::claim_record(&mut record, &owner, self.claims.now());
+                        claim = Some(owner);
+                    }
                     connector_backend::persist_indexed_intent(
                         connector.as_ref(),
                         &intent.idempotency_key,
@@ -2311,7 +2417,10 @@ impl SqliteWalLogger {
                         record,
                     )
                     .map_err(DurabilityError::Connector)?;
-                    SideEffectPreparation::Execute { intent_id: row_id }
+                    SideEffectPreparation::Execute {
+                        intent_id: row_id,
+                        claim_token: None,
+                    }
                 }
                 Some(index) => {
                     let existing_id = index
@@ -2383,12 +2492,18 @@ impl SqliteWalLogger {
                             }
                             SideEffectPreparation::Execute {
                                 intent_id: existing_id.to_string(),
+                                claim_token: None,
                             }
                         }
                     }
                 }
             };
-            return Ok(preparation);
+            if let (Some(owner), SideEffectPreparation::Execute { intent_id, .. }) =
+                (&claim, &preparation)
+            {
+                self.hold_claim(intent_id, owner);
+            }
+            return Ok((preparation, claim));
         }
         let mut conn = self
             .sqlite_connection()
@@ -2427,7 +2542,15 @@ impl SqliteWalLogger {
                         intent.updated_at,
                     ],
                 )?;
-                SideEffectPreparation::Execute { intent_id: row_id }
+                if intent.capability_tier == CapabilityTier::StatusLookup {
+                    let owner = side_effect_leases::new_owner();
+                    side_effect_leases::claim_row(&tx, &row_id, &owner, self.claims.now())?;
+                    claim = Some(owner);
+                }
+                SideEffectPreparation::Execute {
+                    intent_id: row_id,
+                    claim_token: None,
+                }
             }
             Some((existing_id, status, tier, tool_name, arguments_json, result_json)) => {
                 let existing_tier = parse_capability_tier(&tier);
@@ -2472,13 +2595,20 @@ impl SqliteWalLogger {
                         )?;
                         SideEffectPreparation::Execute {
                             intent_id: existing_id,
+                            claim_token: None,
                         }
                     }
                 }
             }
         };
         tx.commit()?;
-        Ok(preparation)
+        drop(conn);
+        if let (Some(owner), SideEffectPreparation::Execute { intent_id, .. }) =
+            (&claim, &preparation)
+        {
+            self.hold_claim(intent_id, owner);
+        }
+        Ok((preparation, claim))
     }
 
     /// Resolve a status lookup requested by `prepare_transactional_side_effect`.
@@ -2489,6 +2619,16 @@ impl SqliteWalLogger {
         intent_id: &str,
         lookup: Result<Option<String>, String>,
     ) -> Result<SideEffectPreparation, DurabilityError> {
+        self.resolve_claimed_status_lookup(intent_id, lookup)
+            .map(with_claim)
+    }
+
+    /// [`Self::resolve_side_effect_status_lookup`], with the token of the claim it gave.
+    fn resolve_claimed_status_lookup(
+        &self,
+        intent_id: &str,
+        lookup: Result<Option<String>, String>,
+    ) -> Result<(SideEffectPreparation, Option<String>), DurabilityError> {
         let intent = self.get_intent(intent_id)?.ok_or_else(|| {
             DurabilityError::WorkflowClaimResolution(format!(
                 "Unknown side-effect intent '{intent_id}'"
@@ -2502,10 +2642,13 @@ impl SqliteWalLogger {
         match intent.status {
             SideEffectStatus::Completed => {
                 if let Some(result_json) = intent.result_json {
-                    return Ok(SideEffectPreparation::Completed {
-                        intent_id: intent_id.to_string(),
-                        result_json,
-                    });
+                    return Ok((
+                        SideEffectPreparation::Completed {
+                            intent_id: intent_id.to_string(),
+                            result_json,
+                        },
+                        None,
+                    ));
                 }
                 return Err(DurabilityError::WorkflowClaimResolution(
                     "completed side-effect intent has no result".into(),
@@ -2531,23 +2674,26 @@ impl SqliteWalLogger {
                     None,
                 )?;
                 self.await_durable_ack(seq, None)?;
-                Ok(SideEffectPreparation::Completed {
-                    intent_id: intent_id.to_string(),
-                    result_json,
-                })
-            }
-            Ok(None) => {
-                let seq = self.update_intent_status(
-                    intent_id,
-                    SideEffectStatus::CommittedIntent,
+                Ok((
+                    SideEffectPreparation::Completed {
+                        intent_id: intent_id.to_string(),
+                        result_json,
+                    },
                     None,
-                    None,
-                )?;
-                self.await_durable_ack(seq, None)?;
-                Ok(SideEffectPreparation::Execute {
-                    intent_id: intent_id.to_string(),
-                })
+                ))
             }
+            Ok(None) => match self.authorize_retry(intent_id)? {
+                Some(owner) => Ok((
+                    SideEffectPreparation::Execute {
+                        intent_id: intent_id.to_string(),
+                        claim_token: None,
+                    },
+                    Some(owner),
+                )),
+                None => Err(DurabilityError::WorkflowClaimResolution(format!(
+                    "Side-effect intent '{intent_id}' is held by a worker that may still be running it; it must finish, or be set to failed, before a retry (the claim of a worker whose process is gone runs out within a minute)"
+                ))),
+            },
             Err(error) => {
                 let seq = self.update_intent_status(
                     intent_id,
@@ -2565,10 +2711,13 @@ impl SqliteWalLogger {
     }
 
     /// Durably record a callback result using the retry policy attached to the
-    /// intent's capability tier.
+    /// intent's capability tier. With the `claim_token` the worker was given, the result is
+    /// refused once the claim is another worker's; without one, the claim this store holds is
+    /// checked.
     pub fn finish_transactional_side_effect(
         &self,
         intent_id: &str,
+        claim_token: Option<&str>,
         result: Result<&str, &str>,
     ) -> Result<(), DurabilityError> {
         let intent = self.get_intent(intent_id)?.ok_or_else(|| {
@@ -2576,18 +2725,6 @@ impl SqliteWalLogger {
                 "Unknown side-effect intent '{intent_id}'"
             ))
         })?;
-        let callback_succeeded = result.is_ok();
-        if !matches!(
-            intent.status,
-            SideEffectStatus::CommittedIntent | SideEffectStatus::Executed
-        ) && !(callback_succeeded
-            && intent.status == SideEffectStatus::ManualReconciliationRequired)
-        {
-            return Err(DurabilityError::WorkflowClaimResolution(format!(
-                "Side-effect intent '{intent_id}' cannot be completed from status {:?}",
-                intent.status
-            )));
-        }
         let (status, result_json, error) = match result {
             Ok(result_json) => (SideEffectStatus::Completed, Some(result_json), None),
             Err(error) => (
@@ -2600,6 +2737,31 @@ impl SqliteWalLogger {
                 Some(error),
             ),
         };
+        if intent.capability_tier == CapabilityTier::StatusLookup {
+            return self.finish_claimed_side_effect(
+                intent_id,
+                claim_token,
+                status,
+                result_json,
+                error,
+            );
+        }
+        // No claim is given for the other tiers, so no token can be theirs.
+        if claim_token.is_some() {
+            return Err(side_effect_leases::taken_over(intent_id));
+        }
+        let callback_succeeded = status == SideEffectStatus::Completed;
+        if !matches!(
+            intent.status,
+            SideEffectStatus::CommittedIntent | SideEffectStatus::Executed
+        ) && !(callback_succeeded
+            && intent.status == SideEffectStatus::ManualReconciliationRequired)
+        {
+            return Err(DurabilityError::WorkflowClaimResolution(format!(
+                "Side-effect intent '{intent_id}' cannot be completed from status {:?}",
+                intent.status
+            )));
+        }
         let seq = self.update_intent_status(intent_id, status, result_json, error)?;
         self.await_durable_ack(seq, None)
     }
@@ -2614,9 +2776,9 @@ impl SqliteWalLogger {
         F: FnOnce(&str) -> Result<String, String>,
         S: FnOnce(&str) -> Result<Option<String>, String>,
     {
-        let preparation = self.prepare_transactional_side_effect(intent)?;
+        let (preparation, mut claim) = self.prepare_claimed_side_effect(intent)?;
         let intent_id = match &preparation {
-            SideEffectPreparation::Execute { intent_id }
+            SideEffectPreparation::Execute { intent_id, .. }
             | SideEffectPreparation::Lookup { intent_id }
             | SideEffectPreparation::Completed { intent_id, .. } => intent_id.clone(),
         };
@@ -2628,22 +2790,45 @@ impl SqliteWalLogger {
                 Some(status_lookup) => status_lookup(&intent.idempotency_key),
                 None => Err("Status lookup required but not provided".into()),
             };
-            match self.resolve_side_effect_status_lookup(&intent_id, lookup)? {
+            let (resolved, retry) = self.resolve_claimed_status_lookup(&intent_id, lookup)?;
+            claim = retry;
+            match resolved {
                 SideEffectPreparation::Completed { result_json, .. } => return Ok(result_json),
                 SideEffectPreparation::Execute { .. } => {}
                 SideEffectPreparation::Lookup { .. } => unreachable!("status lookup resolved"),
             }
         }
+        // Nobody else finishes this claim: stop renewing it however the call ends, also when the
+        // tool panics or its result cannot be written.
+        let _running = claim.is_some().then(|| StopRenewing(self, &intent_id));
         match execute_tool(&intent.arguments_json) {
             Ok(output) => {
-                self.finish_transactional_side_effect(&intent_id, Ok(&output))?;
+                self.finish_transactional_side_effect(&intent_id, claim.as_deref(), Ok(&output))?;
                 Ok(output)
             }
             Err(error) => {
-                self.finish_transactional_side_effect(&intent_id, Err(&error))?;
+                self.finish_transactional_side_effect(&intent_id, claim.as_deref(), Err(&error))?;
                 Err(DurabilityError::ExecutionFailed(error))
             }
         }
+    }
+}
+
+/// The preparation, with the token of the claim it gave.
+fn with_claim(
+    (mut preparation, claim): (SideEffectPreparation, Option<String>),
+) -> SideEffectPreparation {
+    if let SideEffectPreparation::Execute { claim_token, .. } = &mut preparation {
+        *claim_token = claim;
+    }
+    preparation
+}
+
+struct StopRenewing<'a>(&'a SqliteWalLogger, &'a str);
+
+impl Drop for StopRenewing<'_> {
+    fn drop(&mut self) {
+        self.0.claims.stop_renewing(self.1);
     }
 }
 
@@ -2697,10 +2882,14 @@ fn parse_side_effect_status(s: &str) -> SideEffectStatus {
 }
 
 #[cfg(test)]
+mod side_effect_lease_tests;
+
+#[cfg(test)]
 mod runner_checkpoint_store_tests {
     use super::{
-        sqlite_path_is_memory, OverflowPolicy, RunnerCheckpointStatus, RunnerSessionMessage,
-        SqliteWalLogger, WalMode,
+        sqlite_path_is_memory, CapabilityTier, DurabilityError, OverflowPolicy,
+        RunnerCheckpointStatus, RunnerSessionMessage, SideEffectIntent, SideEffectPreparation,
+        SideEffectStatus, SqliteWalLogger, WalMode,
     };
     use crate::InMemoryStorageConnector;
     use ish_data_plane::types::MessagePart;
@@ -3085,6 +3274,30 @@ mod runner_checkpoint_store_tests {
                 .status,
             RunnerCheckpointStatus::Ready
         );
+    }
+
+    /// A run that waits for a job or an event is not uncertain: an ordinary save resumes it, and
+    /// there is nothing to reconcile.
+    #[test]
+    fn a_waiting_runner_checkpoint_is_resumed_by_a_save_and_not_by_reconciliation() {
+        let logger = SqliteWalLogger::in_memory().unwrap();
+        for (run, waiting) in [
+            ("job", RunnerCheckpointStatus::PendingAsyncJob),
+            ("event", RunnerCheckpointStatus::PendingEvent),
+        ] {
+            let at = state("waiting");
+            let save = |revision, status| {
+                logger.save_runner_checkpoint(run, revision, 0, status, &at, 1.0)
+            };
+            save(None, RunnerCheckpointStatus::Ready).unwrap();
+            save(Some(1), RunnerCheckpointStatus::ModelInFlight).unwrap();
+            save(Some(2), waiting).unwrap();
+            assert!(logger
+                .reconcile_runner_checkpoint(run, 3, 0, &at, 2.0)
+                .unwrap_err()
+                .contains("not in an uncertain state"));
+            save(Some(3), RunnerCheckpointStatus::Ready).unwrap();
+        }
     }
 
     #[test]
@@ -3621,6 +3834,177 @@ mod runner_checkpoint_store_tests {
     }
 
     #[test]
+    fn a_full_tiered_buffer_that_blocks_writes_itself_out() {
+        let directory = tempfile::tempdir().unwrap();
+        let logger = SqliteWalLogger::new_with_mode(
+            directory.path().join("tiered-block.sqlite"),
+            super::WalMode::Tiered,
+            2,
+            super::OverflowPolicy::Block,
+        )
+        .unwrap();
+        // On a thread of its own, so that a writer that waits for ever fails the test.
+        let (done, finished) = std::sync::mpsc::channel();
+        let writer = logger.clone();
+        std::thread::spawn(move || {
+            for id in ["a", "b", "c", "d", "e"] {
+                writer.start_trace(id, "agent", "prompt", 1.0).unwrap();
+            }
+            done.send(()).unwrap();
+        });
+        finished
+            .recv_timeout(std::time::Duration::from_secs(30))
+            .expect("the writer is still waiting for room");
+        logger.flush().unwrap();
+        let super::WalBackend::Sqlite(conn) = &logger.backend else {
+            unreachable!("a file store is SQLite")
+        };
+        let count: i64 = conn
+            .lock()
+            .query_row("SELECT COUNT(*) FROM traces", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 5);
+    }
+
+    #[test]
+    fn a_retried_irreversible_claim_names_the_stored_intent() {
+        let directory = tempfile::tempdir().unwrap();
+        let logger = SqliteWalLogger::new(directory.path().join("claim.sqlite")).unwrap();
+        let attempt = |id: &str| {
+            SideEffectIntent::pending(id, "step", "key", "tool", "{}", CapabilityTier::Neither)
+        };
+        let (_, stored) = logger.claim_irreversible_row(&attempt("first")).unwrap();
+        // The process died before the call ended; the retry brings an id of its own.
+        for _ in 0..2 {
+            match logger.claim_irreversible_row(&attempt("second")) {
+                Err(DurabilityError::ManualReconciliationRequired { intent_id, .. }) => {
+                    assert_eq!(intent_id, stored)
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        logger
+            .update_intent_status(&stored, SideEffectStatus::Completed, Some("\"done\""), None)
+            .unwrap();
+        let (result, id) = logger.claim_irreversible_row(&attempt("third")).unwrap();
+        assert_eq!((result.as_deref(), id), (Some("\"done\""), stored));
+    }
+
+    #[test]
+    fn a_missed_status_lookup_allows_one_retry_at_a_time() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = SqliteWalLogger::new(directory.path().join("lookup.sqlite")).unwrap();
+        let store = Arc::new(InMemoryStorageConnector::new());
+        let connector =
+            SqliteWalLogger::from_connector(store, WalMode::Memory, 16, OverflowPolicy::Reject);
+        for logger in [file, connector] {
+            let intent = SideEffectIntent::pending(
+                "i",
+                "step",
+                "key",
+                "tool",
+                "{}",
+                CapabilityTier::StatusLookup,
+            );
+            logger.prepare_transactional_side_effect(&intent).unwrap();
+            // The worker first told to run it gave up. Two others look the status up, and both
+            // are told that nothing happened.
+            logger
+                .finish_transactional_side_effect("i", None, Err("gave up"))
+                .unwrap();
+            let first = logger.resolve_side_effect_status_lookup("i", Ok(None));
+            assert!(
+                matches!(first, Ok(SideEffectPreparation::Execute { .. })),
+                "{first:?}"
+            );
+            let second = logger.resolve_side_effect_status_lookup("i", Ok(None));
+            assert!(
+                matches!(second, Err(DurabilityError::WorkflowClaimResolution(_))),
+                "{second:?}"
+            );
+            // The retry fails: the next lookup may allow another.
+            logger
+                .finish_transactional_side_effect("i", None, Err("timed out"))
+                .unwrap();
+            let again = logger.resolve_side_effect_status_lookup("i", Ok(None));
+            assert!(
+                matches!(again, Ok(SideEffectPreparation::Execute { .. })),
+                "{again:?}"
+            );
+            logger
+                .finish_transactional_side_effect("i", None, Ok("1"))
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn a_second_write_keeps_the_columns_a_server_added() {
+        let directory = tempfile::tempdir().unwrap();
+        let logger = SqliteWalLogger::new(directory.path().join("columns.sqlite")).unwrap();
+        let super::WalBackend::Sqlite(conn) = &logger.backend else {
+            unreachable!("a file store is SQLite")
+        };
+        logger.start_trace("t", "agent", "prompt", 1.0).unwrap();
+        logger
+            .log_span("s", "t", "name", "tool", None, 1.0)
+            .unwrap();
+        conn.lock()
+            .execute_batch(
+                "ALTER TABLE traces ADD COLUMN tenant TEXT; ALTER TABLE spans ADD COLUMN cost_usd REAL;
+                 UPDATE traces SET tenant = 'acme'; UPDATE spans SET cost_usd = 0.5;",
+            )
+            .unwrap();
+        logger.start_trace("t", "agent-2", "prompt", 2.0).unwrap();
+        logger
+            .log_span("s", "t", "renamed", "tool", None, 2.0)
+            .unwrap();
+        let kept: (String, String, f64, String) = conn
+            .lock()
+            .query_row(
+                "SELECT t.tenant, t.agent_name, s.cost_usd, s.name FROM traces t JOIN spans s USING (trace_id)",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            kept,
+            ("acme".into(), "agent-2".into(), 0.5, "renamed".into())
+        );
+    }
+
+    /// `ish-server` keys its spans by trace and span id.
+    #[test]
+    fn a_span_is_written_into_a_table_keyed_by_trace_and_span() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("keyed.sqlite");
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE spans (span_id TEXT, trace_id TEXT, parent_id TEXT, name TEXT, entity_type TEXT,
+                 input TEXT, output TEXT, output_json TEXT, duration_ms REAL, tokens INTEGER,
+                 PRIMARY KEY (trace_id, span_id));",
+            )
+            .unwrap();
+        let logger = SqliteWalLogger::new(&path).unwrap();
+        for (trace, name) in [("a", "first"), ("b", "other"), ("a", "again")] {
+            logger
+                .log_span("s", trace, name, "tool", None, 1.0)
+                .unwrap();
+        }
+        let names = |trace| {
+            let spans = logger.list_spans(trace).unwrap();
+            spans
+                .into_iter()
+                .filter_map(|span| span.2)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            (names("a"), names("b")),
+            (vec!["again".to_string()], vec!["other".to_string()])
+        );
+    }
+
+    #[test]
     fn a_failed_tiered_flush_rolls_back_and_leaves_no_transaction_open() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("tiered-failure.sqlite");
@@ -3642,15 +4026,29 @@ mod runner_checkpoint_store_tests {
         logger.start_trace("good", "agent", "prompt", 1.0).unwrap();
         logger.start_trace("bad", "agent", "prompt", 2.0).unwrap();
         assert!(logger.flush().is_err());
-        let conn = conn.lock();
-        assert!(conn.is_autocommit(), "no transaction is left open");
-        let count: i64 = conn
-            .query_row("SELECT COUNT(*) FROM traces", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(
-            count, 0,
+        let stored = || -> Vec<String> {
+            let conn = conn.lock();
+            assert!(conn.is_autocommit(), "no transaction is left open");
+            let mut rows = conn
+                .prepare("SELECT trace_id FROM traces ORDER BY trace_id")
+                .unwrap();
+            let ids = rows.query_map([], |row| row.get(0)).unwrap();
+            ids.collect::<Result<_, _>>().unwrap()
+        };
+        assert!(
+            stored().is_empty(),
             "the operations before the failed one are rolled back"
         );
+        // Rolled back, not lost: both wait, and are written once the store takes them.
+        assert_eq!(logger.ring_buffer_stats(), (3, 0, 2, 8));
+        assert!(logger.flush().is_err());
+        assert_eq!(logger.ring_buffer_stats().2, 2);
+        conn.lock()
+            .execute_batch("DROP TRIGGER refuse_bad;")
+            .unwrap();
+        assert_eq!(logger.flush().unwrap(), 2);
+        assert_eq!(stored(), ["bad", "good"]);
+        assert_eq!(logger.ring_buffer_stats().2, 0);
     }
 
     #[test]
@@ -3759,6 +4157,317 @@ mod connector_parity_tests {
         fn delete(&self, collection: &str, key: &str) -> Result<bool, String> {
             self.inner.delete(collection, key)
         }
+    }
+
+    /// Fails the calls it is told to, each once.
+    #[derive(Default)]
+    struct Faults {
+        inner: InMemoryStorageConnector,
+        next: parking_lot::Mutex<Vec<Fault>>,
+        /// The collections that were queried whole.
+        unfiltered: parking_lot::Mutex<Vec<String>>,
+    }
+
+    /// The method and collection that fail, and whether the write is made all the same.
+    type Fault = (&'static str, &'static str, bool);
+
+    impl Faults {
+        fn take(&self, method: &str, collection: &str) -> Option<bool> {
+            let mut next = self.next.lock();
+            let at = next
+                .iter()
+                .position(|fault| fault.0 == method && fault.1 == collection)?;
+            Some(next.remove(at).2)
+        }
+    }
+
+    impl StorageConnector for Faults {
+        fn get(&self, collection: &str, key: &str) -> Result<Option<Value>, String> {
+            match self.take("get", collection) {
+                // Only once the write before it has failed.
+                Some(_) => Err("injected read failure".into()),
+                None => self.inner.get(collection, key),
+            }
+        }
+
+        fn put(&self, collection: &str, key: &str, record: Value) -> Result<(), String> {
+            match self.take("put", collection) {
+                Some(_) => Err("injected write failure".into()),
+                None => self.inner.put(collection, key, record),
+            }
+        }
+
+        fn put_if(
+            &self,
+            collection: &str,
+            key: &str,
+            record: Value,
+            expected_revision: Option<u64>,
+        ) -> Result<bool, String> {
+            match self.take("put_if", collection) {
+                Some(made) => {
+                    if made {
+                        self.inner
+                            .put_if(collection, key, record, expected_revision)?;
+                    }
+                    Err("injected write failure".into())
+                }
+                None => self
+                    .inner
+                    .put_if(collection, key, record, expected_revision),
+            }
+        }
+
+        fn query(
+            &self,
+            collection: &str,
+            filters: &std::collections::BTreeMap<String, Value>,
+            order_by: Option<&str>,
+            descending: bool,
+            limit: Option<usize>,
+        ) -> Result<Vec<Value>, String> {
+            if filters.is_empty() {
+                self.unfiltered.lock().push(collection.to_string());
+            }
+            self.inner
+                .query(collection, filters, order_by, descending, limit)
+        }
+
+        fn delete(&self, collection: &str, key: &str) -> Result<bool, String> {
+            self.inner.delete(collection, key)
+        }
+    }
+
+    fn say(logger: &SqliteWalLogger, session: &str, text: &str) -> Result<(), rusqlite::Error> {
+        logger.save_session_message(
+            session,
+            "user",
+            &[MessagePart::text(text)],
+            None,
+            None,
+            None,
+            1.0,
+        )
+    }
+
+    fn said(logger: &SqliteWalLogger, session: &str) -> Vec<String> {
+        logger
+            .get_session_messages(session)
+            .unwrap()
+            .into_iter()
+            .map(|message| serde_json::to_value(&message.1[0]).unwrap()["text"].clone())
+            .map(|text| text.as_str().unwrap().to_string())
+            .collect()
+    }
+
+    /// Each logger counts its own operations from 1, as each process does.
+    #[test]
+    fn a_later_logger_on_a_connector_adds_to_the_session_messages_and_traces() {
+        let store = Arc::new(Faults::default());
+        let logger = |_| {
+            SqliteWalLogger::from_connector(
+                store.clone(),
+                WalMode::Memory,
+                16,
+                OverflowPolicy::Reject,
+            )
+        };
+        // A row under the key and number an earlier release gave it.
+        store
+            .put(
+                "session_messages",
+                "00000000000000000007",
+                json!({"session_id":"s","role":"user","parts":[{"type":"text","text":"old"}],
+                       "created_at":1.0,"_sequence":7}),
+            )
+            .unwrap();
+        let first = logger(1);
+        first.start_trace("b-earlier", "a", "p", 1.0).unwrap();
+        say(&first, "s", "one").unwrap();
+        say(&first, "other", "kept").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let second = logger(2);
+        second.start_trace("a-later", "a", "p", 2.0).unwrap();
+        say(&second, "s", "two").unwrap();
+        say(&second, "other", "also").unwrap();
+        // The first writes again after the second has taken the number it would have taken.
+        say(&first, "s", "three").unwrap();
+        first.start_trace("0-latest", "a", "p", 3.0).unwrap();
+        assert_eq!(said(&second, "s"), ["old", "one", "two", "three"]);
+        assert_eq!(said(&second, "other"), ["kept", "also"]);
+        let traces: Vec<String> = second
+            .list_traces(10)
+            .unwrap()
+            .into_iter()
+            .map(|trace| trace.0)
+            .collect();
+        assert_eq!(traces, ["b-earlier", "a-later", "0-latest"]);
+    }
+
+    /// As on SQLite, whichever logger writes, and a row written again keeps its place.
+    #[test]
+    fn traces_and_spans_on_a_connector_are_listed_in_the_order_they_were_first_written() {
+        fn write(first: &SqliteWalLogger, second: &SqliteWalLogger) {
+            let span = |logger: &SqliteWalLogger, id: &str| {
+                logger.log_span(id, "d", id, "tool", None, 1.0).unwrap();
+            };
+            first.start_trace("d", "a", "p", 1.0).unwrap();
+            second.start_trace("c", "a", "p", 2.0).unwrap();
+            span(second, "z");
+            // the logger made first writes after the one made later
+            first.start_trace("b", "a", "p", 3.0).unwrap();
+            span(first, "y");
+            second.start_trace("a", "a", "p", 4.0).unwrap();
+            span(second, "x");
+            second.start_trace("d", "a", "again", 5.0).unwrap();
+            span(first, "z");
+        }
+        fn listed(logger: &SqliteWalLogger) -> (Vec<String>, Vec<String>) {
+            let traces = logger.list_traces(10).unwrap();
+            let spans = logger.list_spans("d").unwrap();
+            (
+                traces.into_iter().map(|trace| trace.0).collect(),
+                spans.into_iter().map(|span| span.0).collect(),
+            )
+        }
+        let sqlite = SqliteWalLogger::in_memory().unwrap();
+        write(&sqlite, &sqlite);
+        let store = Arc::new(Faults::default());
+        let logger = || {
+            SqliteWalLogger::from_connector(
+                store.clone(),
+                WalMode::Memory,
+                16,
+                OverflowPolicy::Reject,
+            )
+        };
+        let (first, second) = (logger(), logger());
+        write(&first, &second);
+        let expected = listed(&sqlite);
+        assert_eq!(expected.0, ["d", "c", "b", "a"]);
+        assert_eq!(expected.1, ["z", "y", "x"]);
+        assert_eq!(listed(&second), expected);
+    }
+
+    #[test]
+    fn loggers_writing_one_session_at_once_lose_no_message() {
+        let store = Arc::new(Faults::default());
+        std::thread::scope(|scope| {
+            for writer in 0..4 {
+                let store = store.clone();
+                scope.spawn(move || {
+                    let logger = SqliteWalLogger::from_connector(
+                        store,
+                        WalMode::Memory,
+                        16,
+                        OverflowPolicy::Reject,
+                    );
+                    for message in 0..25 {
+                        say(&logger, "s", &format!("{writer}-{message}")).unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(said(&tiered(&store), "s").len(), 100);
+    }
+
+    #[test]
+    fn a_session_message_written_although_its_write_failed_is_not_written_again() {
+        let store = Arc::new(Faults::default());
+        let logger = tiered(&store);
+        say(&logger, "s", "one").unwrap();
+        *store.next.lock() = vec![
+            ("put_if", "session_messages", true),
+            ("get", "session_messages", false),
+        ];
+        assert!(logger.flush().is_err());
+        logger.flush().unwrap();
+        assert_eq!(said(&logger, "s"), ["one"]);
+    }
+
+    fn intent(id: &str) -> SideEffectIntent {
+        SideEffectIntent::pending(id, "step", id, "tool", "{}", CapabilityTier::Neither)
+    }
+
+    fn tiered(store: &Arc<Faults>) -> SqliteWalLogger {
+        SqliteWalLogger::from_connector(store.clone(), WalMode::Tiered, 16, OverflowPolicy::Reject)
+    }
+
+    #[test]
+    fn a_later_flush_goes_on_where_a_failed_one_stopped() {
+        let store = Arc::new(Faults::default());
+        let logger = tiered(&store);
+        logger.persist_intent(&intent("first")).unwrap();
+        logger.start_trace("t", "agent", "prompt", 1.0).unwrap();
+        store.next.lock().push(("put_if", "traces", false));
+        assert!(logger.flush().is_err());
+        assert_eq!(
+            logger.ring_buffer_stats().2,
+            1,
+            "the stored intent is not kept"
+        );
+        logger.flush().unwrap();
+        assert_eq!(logger.ring_buffer_stats().2, 0);
+        assert!(store.get("traces", "t").unwrap().is_some());
+    }
+
+    /// The write of an intent fails and so does the read that would tell what happened.
+    #[test]
+    fn a_flush_accepts_what_its_own_failed_attempt_left() {
+        for made in [true, false] {
+            let store = Arc::new(Faults::default());
+            let logger = tiered(&store);
+            logger.persist_intent(&intent("first")).unwrap();
+            store.next.lock().extend([
+                ("put_if", "side_effect_intents", made),
+                ("get", "side_effect_intents", false),
+            ]);
+            assert!(logger.flush().is_err(), "{made}");
+            logger
+                .flush()
+                .unwrap_or_else(|error| panic!("{made}: {error}"));
+            assert!(store.get("side_effect_intents", "first").unwrap().is_some());
+        }
+    }
+
+    #[test]
+    fn a_status_update_without_a_result_keeps_the_stored_one() {
+        let logger = SqliteWalLogger::from_connector(
+            Arc::new(InMemoryStorageConnector::new()),
+            WalMode::Memory,
+            16,
+            OverflowPolicy::Reject,
+        );
+        logger.persist_intent(&intent("first")).unwrap();
+        logger
+            .update_intent_status("first", SideEffectStatus::Failed, Some("1"), Some("late"))
+            .unwrap();
+        logger
+            .update_intent_status("first", SideEffectStatus::Completed, None, None)
+            .unwrap();
+        let stored = logger.get_intent("first").unwrap().unwrap();
+        assert_eq!(stored.status, SideEffectStatus::Completed);
+        assert_eq!(stored.result_json.as_deref(), Some("1"));
+        assert_eq!(stored.error_message.as_deref(), Some("late"));
+    }
+
+    /// Listing spans by trace reads the spans of the listed traces only.
+    #[test]
+    fn spans_are_not_read_all_at_once_from_a_connector() {
+        let store = Arc::new(Faults::default());
+        let logger = SqliteWalLogger::from_connector(
+            store.clone(),
+            WalMode::Memory,
+            16,
+            OverflowPolicy::Reject,
+        );
+        logger.start_trace("t", "agent", "prompt", 1.0).unwrap();
+        logger
+            .log_span("s", "t", "name", "tool", None, 1.0)
+            .unwrap();
+        let spans = logger.list_spans_by_trace().unwrap();
+        assert_eq!((spans.len(), spans[0].1.len()), (1, 1));
+        assert_eq!(store.unfiltered.lock().as_slice(), ["traces"]);
     }
 
     #[test]
@@ -4099,6 +4808,58 @@ mod connector_parity_tests {
     }
 
     #[test]
+    fn different_parts_never_give_one_claim_key() {
+        let key = connector_backend::workflow_claim_key;
+        // the form of a claim that is stored already
+        assert_eq!(key("wf-1", "fetch", ""), "wf-1\u{1f}fetch\u{1f}");
+        assert_eq!(
+            key("wf-1", "fetch", "a b:\\c"),
+            "wf-1\u{1f}fetch\u{1f}a b:\\c"
+        );
+        let parts = [
+            "",
+            "a",
+            "b",
+            "\u{1f}",
+            "\u{1b}",
+            "a\u{1f}b",
+            "a\u{1b}",
+            "\u{1b}b",
+            "a\u{1b}\u{1f}",
+            "\u{1f}c",
+        ];
+        let mut keys = std::collections::HashSet::new();
+        for workflow in parts {
+            for step in parts {
+                for step_key in parts {
+                    assert!(
+                        keys.insert(key(workflow, step, step_key)),
+                        "{workflow:?} {step:?} {step_key:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn steps_whose_names_hold_a_separator_have_claims_of_their_own() {
+        let logger = SqliteWalLogger::from_connector(
+            Arc::new(InMemoryStorageConnector::new()),
+            WalMode::Memory,
+            16,
+            OverflowPolicy::Reject,
+        );
+        for (workflow, step) in [("a", "b\u{1f}c"), ("a\u{1f}b", "c")] {
+            assert!(
+                logger
+                    .claim_workflow_step(workflow, step, "k", "{}", 1.0)
+                    .unwrap(),
+                "{workflow:?} {step:?}"
+            );
+        }
+    }
+
+    #[test]
     fn workflow_finish_rejects_a_conflicting_existing_snapshot() {
         let connector = Arc::new(InMemoryStorageConnector::new());
         let logger = SqliteWalLogger::from_connector(
@@ -4188,6 +4949,133 @@ mod connector_parity_tests {
                 assert!(!claim("second"), "{decision}, sqlite {sqlite}");
             }
         }
+    }
+
+    /// What another writer does between two calls of the one under test, once.
+    type Between = Box<dyn FnOnce() + Send>;
+
+    #[derive(Default)]
+    struct Interleaved {
+        inner: InMemoryStorageConnector,
+        /// Run after the claim is read, before the reader hears of it.
+        after_claim_read: parking_lot::Mutex<Option<Between>>,
+        /// Run before the claim is written.
+        before_claim_write: parking_lot::Mutex<Option<Between>>,
+    }
+
+    impl StorageConnector for Interleaved {
+        fn get(&self, collection: &str, key: &str) -> Result<Option<Value>, String> {
+            let found = self.inner.get(collection, key);
+            if collection == "approval_resume_claims" {
+                let between = self.after_claim_read.lock().take();
+                between.into_iter().for_each(|run| run());
+            }
+            found
+        }
+        fn put(&self, collection: &str, key: &str, record: Value) -> Result<(), String> {
+            self.inner.put(collection, key, record)
+        }
+        fn put_if(
+            &self,
+            collection: &str,
+            key: &str,
+            record: Value,
+            expected_revision: Option<u64>,
+        ) -> Result<bool, String> {
+            if collection == "approval_resume_claims" {
+                let between = self.before_claim_write.lock().take();
+                between.into_iter().for_each(|run| run());
+            }
+            self.inner
+                .put_if(collection, key, record, expected_revision)
+        }
+        fn query(
+            &self,
+            collection: &str,
+            filters: &std::collections::BTreeMap<String, Value>,
+            order_by: Option<&str>,
+            descending: bool,
+            limit: Option<usize>,
+        ) -> Result<Vec<Value>, String> {
+            self.inner
+                .query(collection, filters, order_by, descending, limit)
+        }
+        fn delete(&self, collection: &str, key: &str) -> Result<bool, String> {
+            self.inner.delete(collection, key)
+        }
+    }
+
+    #[test]
+    fn a_save_and_a_claim_that_cross_leave_no_claim_on_a_replaced_payload() {
+        let store = || {
+            let connector = Arc::new(Interleaved::default());
+            let logger = Arc::new(SqliteWalLogger::from_connector(
+                connector.clone(),
+                WalMode::Memory,
+                16,
+                OverflowPolicy::Reject,
+            ));
+            logger.save_snapshot("approval", "old", 1.0).unwrap();
+            (connector, logger)
+        };
+        let stored = |logger: &SqliteWalLogger| {
+            logger
+                .get_snapshot_with_revision("approval")
+                .unwrap()
+                .unwrap()
+        };
+
+        // The save goes through after the claim looked at the snapshot and before it is written.
+        let (connector, logger) = store();
+        let other = logger.clone();
+        *connector.before_claim_write.lock() = Some(Box::new(move || {
+            other.save_snapshot("approval", "new", 2.0).unwrap();
+        }));
+        assert!(!logger
+            .claim_approval_resume("approval", 1, "token", 3.0)
+            .unwrap());
+        assert_eq!(logger.get_approval_resume_claim("approval").unwrap(), None);
+        assert_eq!(stored(&logger), ("new".to_string(), 2));
+
+        // The claim is made after the save saw none: the save is taken back.
+        let (connector, logger) = store();
+        let other = logger.clone();
+        *connector.after_claim_read.lock() = Some(Box::new(move || {
+            assert!(other
+                .claim_approval_resume("approval", 1, "token", 2.0)
+                .unwrap());
+        }));
+        assert!(logger.save_snapshot("approval", "new", 3.0).is_err());
+        assert_eq!(stored(&logger), ("old".to_string(), 1));
+        assert_eq!(
+            logger
+                .save_snapshot_claimed("approval", 1, "token", "resumed", 4.0)
+                .unwrap(),
+            Some(2)
+        );
+
+        // A decision that was given stays when the claim that used it is given up.
+        let (connector, logger) = store();
+        connector
+            .put(
+                "approval_resume_claims",
+                "approval",
+                json!({"snapshot_id":"approval","status":"approve","updated_at":1.0,"revision":1}),
+            )
+            .unwrap();
+        let mut replaced = connector.get("snapshots", "approval").unwrap().unwrap();
+        replaced["revision"] = json!(2);
+        let other = connector.clone();
+        *connector.before_claim_write.lock() = Some(Box::new(move || {
+            other.put("snapshots", "approval", replaced).unwrap();
+        }));
+        assert!(!logger
+            .claim_approval_resume("approval", 1, "token", 2.0)
+            .unwrap());
+        assert_eq!(
+            logger.get_approval_resume_claim("approval").unwrap(),
+            Some(("approve".to_string(), 1.0))
+        );
     }
 
     #[test]
@@ -4449,7 +5337,7 @@ mod connector_parity_tests {
         };
         let prepared = logger.prepare_transactional_side_effect(&intent).unwrap();
         logger
-            .finish_transactional_side_effect("intent-1", Ok("{\"charged\":true}"))
+            .finish_transactional_side_effect("intent-1", None, Ok("{\"charged\":true}"))
             .unwrap();
         let final_intent = logger
             .get_intent_by_idempotency_key("idem-1")
@@ -4505,9 +5393,11 @@ mod connector_parity_tests {
 #[cfg(test)]
 mod database_file_tests {
     use super::*;
+    use std::time::Duration;
 
-    #[test]
-    fn opening_a_locked_database_waits_as_long_as_the_settings_say() {
+    /// Opens a store on a database another connection holds, which lets go after `held_for`: whether it opened,
+    /// and after how long.
+    fn open_held(busy_timeout_ms: u64, held_for: Option<Duration>) -> (bool, Duration) {
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("held.db");
         let holder = Connection::open(&file).unwrap();
@@ -4515,17 +5405,67 @@ mod database_file_tests {
             .execute_batch("CREATE TABLE held (value); BEGIN EXCLUSIVE;")
             .unwrap();
         let settings = WalSqliteSettings {
-            busy_timeout_ms: Some(0),
+            busy_timeout_ms: Some(busy_timeout_ms),
             ..WalSqliteSettings::default()
         };
         let started = std::time::Instant::now();
+        // The holder keeps its lock until it is dropped or the thread commits.
+        let (held, release) = match held_for {
+            Some(held_for) => (
+                None,
+                Some(std::thread::spawn(move || {
+                    std::thread::sleep(held_for);
+                    holder.execute_batch("COMMIT").unwrap();
+                })),
+            ),
+            None => (Some(holder), None),
+        };
         let mode = WalMode::DiskSync;
         let opened =
             SqliteWalLogger::new_with_settings(&file, mode, 16, OverflowPolicy::Reject, settings);
-        assert!(opened.is_err());
-        // (the wait of a connection that was told none is SQLite's binding's five seconds)
         let waited = started.elapsed();
-        assert!(waited < std::time::Duration::from_secs(4), "{waited:?}");
+        drop(held);
+        if let Some(release) = release {
+            release.join().unwrap();
+        }
+        (opened.is_ok(), waited)
+    }
+
+    /// No upper limit on the time taken: a loaded machine passes any. That a setting shorter than the
+    /// binding's default is the one in force is read back from the connection, and that it is in force
+    /// before the statements that wait is shown by the setting longer than the default.
+    #[test]
+    fn opening_a_locked_database_waits_as_long_as_the_settings_say() {
+        // (the wait of a connection that was told none is SQLite's binding's five seconds)
+        let binding_default = Duration::from_secs(5);
+        let directory = tempfile::tempdir().unwrap();
+        for said in [0, 1_500, 60_000] {
+            let settings = WalSqliteSettings {
+                busy_timeout_ms: Some(said),
+                ..WalSqliteSettings::default()
+            };
+            let logger = SqliteWalLogger::new_with_settings(
+                directory.path().join(format!("{said}.db")),
+                WalMode::DiskSync,
+                16,
+                OverflowPolicy::Reject,
+                settings,
+            )
+            .unwrap();
+            assert_eq!(logger.sqlite_settings().unwrap().1, said);
+        }
+        // The lock is never let go: the open gives up, and not before the time said.
+        let (opened, waited) = open_held(0, None);
+        assert!(!opened, "{waited:?}");
+        let (opened, waited) = open_held(1_500, None);
+        assert!(
+            !opened && waited >= Duration::from_millis(1_400),
+            "{opened} {waited:?}"
+        );
+        // Longer than the binding's own wait: it is still waiting when the lock is let go.
+        let held_for = binding_default + Duration::from_secs(1);
+        let (opened, waited) = open_held(60_000, Some(held_for));
+        assert!(opened && waited >= held_for, "{opened} {waited:?}");
     }
 
     /// The file SQLite itself reports for the store `dsn` opens (`None`: in memory).

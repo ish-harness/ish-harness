@@ -80,3 +80,53 @@ fn a_cancel_notice_delivered_right_after_its_request_reaches_the_handler() {
     unsafe { Arc::decrement_strong_count(user_data as *const Session) };
     assert!(cancelled.unwrap_or(false), "the handler's Cancellation was not cancelled by a notice delivered right after its request");
 }
+
+#[test]
+fn a_callback_that_panics_on_a_cancel_notice_is_one_warning_and_the_others_run() {
+    use super::pull_fault::{warnings_of, UNHEARD};
+    let name = "a_callback_that_panics_on_a_cancel_notice_is_one_warning_and_the_others_run";
+    let written = warnings_of(name, || {
+        let (registered, is_registered) = std::sync::mpsc::channel();
+        let (second, ran) = std::sync::mpsc::channel();
+        let ends = Mutex::new((registered, second));
+        let route: Route = Arc::new(move |_, _, cancel, _| {
+            let (registered, second) = ends.lock().unwrap().clone();
+            let _ = cancel.on_cancel(|| panic!("first callback"));
+            let _ = cancel.on_cancel(move || {
+                let _ = second.send(());
+            });
+            let _ = registered.send(());
+            let _ = cancel.wait(Some(10.0));
+            Work::Ready(Ok(Json::Null))
+        });
+        let session = Session::new(
+            HashMap::from([("work".to_string(), route)]),
+            None,
+            Vec::new(),
+        );
+        let user_data = session.user_data();
+        let (work, request, cancel_name, cancel_args) = (
+            CString::new("work").unwrap(),
+            CString::new("{}").unwrap(),
+            CString::new("__ish_cancel").unwrap(),
+            CString::new(format!("{{\"id\":{NEVER_ISSUED}}}")).unwrap(),
+        );
+        unsafe { notify(NEVER_ISSUED, work.as_ptr(), request.as_ptr(), user_data) };
+        is_registered
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the handler did not run");
+        unsafe { notify(0, cancel_name.as_ptr(), cancel_args.as_ptr(), user_data) };
+        ran.recv_timeout(Duration::from_secs(10))
+            .expect("the second callback did not run");
+        unsafe { Arc::decrement_strong_count(user_data as *const Session) };
+    });
+    if let Some(written) = written {
+        assert_eq!(written.matches(UNHEARD).count(), 1, "{written}");
+        assert!(
+            written
+                .lines()
+                .any(|line| line.contains(UNHEARD) && line.contains("first callback")),
+            "{written}"
+        );
+    }
+}

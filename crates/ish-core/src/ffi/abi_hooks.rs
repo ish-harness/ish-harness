@@ -4,7 +4,21 @@
 //! cargo feature `abi-mutation-hook`; any other build reads none of the variables and does not hold their names.
 
 #[cfg(feature = "abi-mutation-hook")]
-pub(super) use enabled::{callback_timeout_ms, fault, poison_answer, poison_value};
+pub(super) use enabled::{
+    abi_version, callback_timeout_ms, fault, poison_answer, poison_value, union_fault,
+};
+
+/// The ABI version the ABI check judges: the library's own, unless the fault hook names `abi.check`.
+#[cfg(not(feature = "abi-mutation-hook"))]
+pub(super) fn abi_version(found: u32) -> u32 {
+    found
+}
+
+/// The error of the union question `name` when the fault hook names it.
+#[cfg(not(feature = "abi-mutation-hook"))]
+pub(super) fn union_fault(_name: &str) -> Option<String> {
+    None
+}
 
 /// The deadline of the handler requests of a spawned call: the one the host gave, unless the hook gives one.
 #[cfg(not(feature = "abi-mutation-hook"))]
@@ -54,6 +68,17 @@ mod enabled {
         static FAULTS: OnceLock<Vec<String>> = OnceLock::new();
         names(&FAULTS, "ISH_ABI_FAULT_INJECT", op)
             .then(|| format!("fault injected into operation '{op}' by ISH_ABI_FAULT_INJECT"))
+    }
+
+    /// `ISH_ABI_FAULT_INJECT=abi.check` makes the library fail its ABI check, as one of an older major does: the SDKs' tests of
+    /// a library that does not load need one, and no compiler.
+    pub(in super::super) fn abi_version(found: u32) -> u32 {
+        fault("abi.check").map_or(found, |_| 0x0005_0000)
+    }
+
+    /// `ISH_ABI_FAULT_INJECT=union.ErrorType` fails that question of `ish_ffi_union_variant`.
+    pub(in super::super) fn union_fault(name: &str) -> Option<String> {
+        fault(&format!("union.{name}"))
     }
 
     /// `ISH_ABI_CALLBACK_TIMEOUT_MS=2000` is the deadline of the handler requests of every spawned call whose host gave none.

@@ -1,7 +1,10 @@
-//! The reply limit a request carries (plan A.4) and the summary call's limit (plan A.8).
+//! The reply limit a request carries and the summary call's limit.
 
 /// The reply limit Anthropic is sent when neither the caller nor the model-limits table has one.
 pub const ANTHROPIC_DEFAULT_REPLY_LIMIT: u32 = 8_192;
+/// The smallest context window a caller may give: a request asks for a quarter of the window at most, so
+/// a smaller one leaves no room for a reply.
+pub const MIN_CONTEXT_WINDOW: u64 = 4;
 /// Tokens always kept between the prompt and the window.
 pub const WINDOW_MARGIN: i64 = 4_096;
 /// The room below which the request is not sent (compaction runs first) is min(L, this).
@@ -72,7 +75,8 @@ pub fn plan_reply_limit(inputs: LimitInputs) -> ReplyLimit {
     let Some(prompt) = inputs.prompt else {
         return ReplyLimit::Send(Some(limit.min(quarter)));
     };
-    let room = window as i64 - prompt.tokens as i64 - WINDOW_MARGIN;
+    let window = window.min(i64::MAX as u64) as i64;
+    let room = window - prompt.tokens as i64 - WINDOW_MARGIN;
     let needed = limit.min(MIN_ROOM);
     if room < needed as i64 {
         return ReplyLimit::RoomTooSmall { room, needed };
@@ -92,7 +96,8 @@ pub fn summary_reply_limit(
     let Some(window) = window else {
         return ReplyLimit::Send(Some(wanted));
     };
-    let room = window as i64 - prompt.map_or(0, |prompt| prompt.tokens as i64);
+    let window = window.min(i64::MAX as u64) as i64;
+    let room = window - prompt.map_or(0, |prompt| prompt.tokens as i64);
     if room < text_tokens as i64 {
         ReplyLimit::RoomTooSmall {
             room,
@@ -129,6 +134,17 @@ mod tests {
             prompt: c.map(|(tokens, reported)| PromptCount { tokens, reported }),
             first_request: first,
             requires_limit: false,
+        }
+    }
+
+    #[test]
+    fn an_absurdly_large_window_leaves_the_limit_whole() {
+        for window in [1 << 63, u64::MAX] {
+            let planned =
+                plan_reply_limit(inputs(Some(8_000), Some(window), Some((1, true)), false));
+            assert_eq!(planned, ReplyLimit::Send(Some(8_000)), "{window}");
+            let summary = summary_reply_limit(2_000, 1_000, Some(window), None);
+            assert_eq!(summary, ReplyLimit::Send(Some(3_000)), "{window}");
         }
     }
 

@@ -19,11 +19,15 @@ have pages with examples.
 
 A name that begins with `_ish/` is an extension of ish; every other ACP method and update on this page is ACP's own.
 **ext** marks the extensions in the tables. `initialize` lists those a server has in `_meta.ish.methods` and
-`_meta.ish.notifications`: ask there and not by the version. The members of an extension request are `sessionId` and
-those of the HTTP path, query and body, and its answer is the body of the HTTP answer.
+`_meta.ish.notifications`: ask there and not by the version. The members of an extension request are `sessionId` (all
+but `_ish/session/search`, which is not about one session) and those of the HTTP path, query and body, and its answer is the body of the HTTP answer.
 
 ACP's own messages carry the whole event in `_meta.ish.event`: its `sequence`, its `kind` and the members ACP has no
 place for. A client that ignores `_meta` loses only that.
+
+A member of a request that nothing declares is refused over HTTP, and in an `_ish/...` request, with
+`invalid_argument` (`unknown option '<name>'; options are [...]`). ACP's own messages ignore a member they do not
+know, as the protocol is extended through `_meta`.
 
 ## Operations
 
@@ -38,7 +42,7 @@ place for. A client that ignores `_meta` loses only that.
 | The session's current state: what a client shows, and the open requests it can answer after a reconnect. | `AgentSession.info` | `GET /api/sessions/{id}` | `_ish/session/info` **ext** |
 | A page of the session's past events, for reading backwards: the newest `limit` events before `before`, in ascending order. | `AgentSession.history` | `GET /api/sessions/{id}/history` | `_ish/session/history` **ext** |
 | Set the session's title; it is not changed automatically after that. | `AgentSession.set_title` | `PUT /api/sessions/{id}/title` | `session/set_title` |
-| Start a new session with this one's conversation, mode, options, folders and rules, and open it. | `AgentSession.fork` | `POST /api/sessions/{id}/fork` | `_ish/session/fork` **ext** |
+| Start a new session with this one's conversation, mode, options, folders and rules. | `AgentSession.fork` | `POST /api/sessions/{id}/fork` | `_ish/session/fork` **ext** |
 | The session's stored events so far as a trajectory: one step per prompt and per model reply, with its tool calls, results and subagents. | `AgentSession.trajectory` | none | none |
 | Close the session: its turn is cancelled, its jobs end. What it stored stays, and it can be loaded again. | `AgentSession.close` | `DELETE /api/sessions/{id}` | `session/close` |
 | Delete a stored session with everything kept for it: its log, conversation, checkpoints, file copies and tool output. | `Agent.delete_session` | `DELETE /api/sessions/{id}?stored=true` | `session/delete` |
@@ -157,7 +161,7 @@ next turn. `config_changed` has the whole list again: read it there, since one o
 | Key | Values | What it does |
 | --- | --- | --- |
 | `model` | a name, or one of a list | The model of the next turn. A list the server or a settings file gives is the choice; else any name. |
-| `effort` | one of a list | How much the model reasons. The list has what the current model takes, and all efforts where ish does not know that; it changes with `model`. A value chosen before stays until another one is chosen. |
+| `effort` | one of a list | How much the model reasons. The list has what the current model takes, and all efforts where ish does not know that; it changes with `model`. An effort that a newly chosen model does not take is replaced, in the same `config_changed`, by that of the settings files, else the agent's, else `default`. |
 | `planner` | on or off | The planning tools. Listed where the agent has them; so are the next two. |
 | `subagents` | on or off | The tool that gives a task to a subagent. |
 | `skills` | on or off | The workspace's skills, as commands and for the model. |
@@ -168,6 +172,11 @@ next turn. `config_changed` has the whole list again: read it there, since one o
 An event has `event_id`, `session_id`, `sequence`, `kind`, `payload` and `time_ms`; one of a subagent also has
 `parent_tool_call_id`. HTTP sends it as a Server-Sent Event with `kind` as its name and `sequence` as its id, an SDK
 gives it as `CoreEvent`. A member with `?` can be missing.
+
+A prompt is a list of `PromptPart`, told apart by `type`: `text`, `image` (with an optional `uri`), `resource_link`
+and `resource`. A session takes the parts it tells (in `turn_start`, `queue_changed` and `checkpoint_restored`) and
+refuses another kind with `invalid_request`, and a member a kind does not have with `invalid_argument`. A later
+version may tell kinds of its own.
 
 The ACP columns name the update of `session/update`, or the request to the client. **ext** is an event without a
 standard message: during a turn it comes with the next update, in `_meta.ish.ext`, and else as a
@@ -182,7 +191,7 @@ standard message: during a turn it comes with the next update, in `_meta.ish.ext
 | `tool_update` | A running tool call says something. | `id`, `status`?, `locations`?, `terminal_id`?, `output`? | `tool_call_update` |  |
 | `tool_end` | A tool call ended. | `id`, `name`, `status`, `kind`, `locations`, `result`, `raw_output_path`?, `terminal_id`?, `signal`?, `refused`?, `diff`? | `tool_call_update` |  |
 | `plan` | The task list of the agent. | `entries` | `plan` |  |
-| `usage` | What one model call used, and where the session stands. | `prompt_tokens`?, `completion_tokens`?, `cached_tokens`?, `cost_usd`?, `context_used`, `context_estimated`, `context_window`, `session_cost_usd` | `usage_update` |  |
+| `usage` | What one model call used, and where the session stands. | `prompt_tokens`?, `completion_tokens`?, `cached_tokens`?, `cache_write_tokens`?, `reasoning_tokens`?, `cost_usd`?, `context_used`, `context_estimated`, `context_window`, `session_cost_usd` | `usage_update` |  |
 | `permission_requested` | A tool call waits for permission. | `request_id`, `tool_call_id`?, `from`?, `tool`, `kind`, `title`, `arguments`, `locations`, `options`, `diff`?, `diff_omitted`?, `masked`?, `unconfined`?, `expires_at`? | `session/request_permission` |  |
 | `permission_resolved` | A permission request ended, or a call was refused without one. | `request_id`?, `tool_call_id`?, `outcome`, `rule_id`?, `hook_id`? | **ext**; `$/cancel_request` when it was answered elsewhere |  |
 | `mode_changed` | The session has another mode. | `mode`, `reason` | `current_mode_update` |  |
@@ -190,9 +199,9 @@ standard message: during a turn it comes with the next update, in `_meta.ish.ext
 | `available_commands` | The commands a prompt can start with. | `commands` | `available_commands_update` |  |
 | `background_job_started` | A background job began. | `job_id`, `pid`, `command`, `started_at` | **ext** |  |
 | `background_job_ended` | A background job ended. | `job_id`, `exit_code`, `signal` | **ext** |  |
-| `compaction` | A compaction ended. | `compaction_id`, `status`, `context_used_before`?, `context_used`?, `error`?, `kind`?, `messages_before`?, `messages_after`?, `removed_messages`?, `kept_messages`?, `summary_calls`?, `archive`?, `summary`? | **ext** | `compaction_update` |
+| `compaction` | A compaction ended. | `compaction_id`, `status`, `context_used_before`?, `context_used`?, `error`?, `kind`?, `messages_before`?, `messages_after`?, `removed_messages`?, `kept_messages`?, `summary_calls`?, `archive_id`?, `summary`? | **ext** | `compaction_update` |
 | `stream_retry` | A model call is tried again: the text of the attempts before is taken back. | `attempt`, `reason`, `status`, `delay_ms` | `_ish/session_event` **ext**; with the next update when it does not wait (`delay_ms` 0) | `notice` |
-| `warning` | Something the user should know; the turn goes on. | `code`, `message`, `path`? | **ext** | `notice` |
+| `warning` | Something the user should know; the turn goes on. | `code`, `message`, `path`?, `pids`? | **ext** | `notice` |
 | `error` | What went wrong. | `code`, `message`, `details`?, `server`?, `tool`? | **ext** |  |
 | `turn_end` | A turn ended. | `turn_id`, `stop_reason`, `result`?, `message`?, `error`? | **ext**; the answer of `session/prompt`, for the client that sent it |  |
 | `session_closed` | The session was closed. | `reason` | **ext** |  |
@@ -213,6 +222,7 @@ standard message: during a turn it comes with the next update, in `_meta.ish.ext
 | `files_changed` | A turn changed files. | `turn_id`, `files`, `truncated` | **ext** |  |
 | `session_info_changed` | The session has another title. | `title`, `title_source` | `session_info_update` |  |
 | `session_forked` | The session is a copy of another one; the events before are copied. | `from_session_id`, `checkpoint_id`? | **ext** |  |
+| `subagent` | A subagent's run ended. | `tool_call_id`, `name`, `task`, `content`, `stop_reason`, `compactions`? | not sent | **ext** |
 
 ### What confines the commands
 
@@ -235,16 +245,22 @@ and `plan_presented`. Each has a `request_id`. `permission_resolved`, `question_
 is settled, by whoever it was: another client, the time limit (`answer_timeout_seconds`) or a cancel. Take the request off the
 screen then; an answer that comes later changes nothing (HTTP and SDK: `item_not_found`). Over ACP ish sends `$/cancel_request` for a request that was
 settled elsewhere. Only a session that is `interactive` asks (every session of an ACP client is); there a request
-waits for its answer, so show it also when the session is not in front.
+waits for its answer, so show it also when the session is not in front. The change a request shows for `edit` or `write`
+is made against the file on disk, or against the text an ACP client holds where the call is delegated to it: of a new
+file where the client's read fails and there is none on disk, and not at all where the read fails for a file on disk or
+is not answered within 5 seconds.
 
 **A reload.** A client that comes back needs three things: the events it missed, the state, and what is still open.
 
 - HTTP: `GET /api/sessions/{id}/events` with `Last-Event-ID` or `?after=` goes on after that `sequence`. Sequences have
-  no gaps and go on after a restart. A session that is not open is opened by `POST /api/sessions/{id}/load`.
+  no gaps and go on after a restart. A session that is not open is opened by `POST /api/sessions/{id}/load`,
+  also a new copy made by a fork.
 - SDK: `load_session`, then `events(after_sequence=)`.
 - ACP: `session/load` sends the history as updates before it answers; `session/resume` sends none of it, and
-  `_ish/session/history` reads it a page at a time.
-- `info()` has the state and the open requests. An ACP client is asked them again after the answer of the load or the
+  `_ish/session/history` reads it a page at a time. A `session/resume` without `mcpServers` keeps the session's MCP
+  servers; an empty list leaves it none.
+- `info()` has the state and the open requests; of a session that is not open it has the same folder trust, excluded
+  files and command rules, and no open request. An ACP client is asked them again after the answer of the load or the
   resume; after a resume it is also sent the commands, the title, the usage and the task list as they are.
 - A turn that ran when the process ended is closed with `turn_end` and the `stop_reason` `interrupted`, and messages
   that waited are held (`reloaded`) until `resume_queue`.

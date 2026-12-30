@@ -11,6 +11,12 @@ const MADE: &str = "made";
 const USED: &str = "used";
 /// The start of the name of a file that lists the containers of one session.
 const SESSION: &str = "session-";
+/// In a record: the empty folders of this machine that its container has mounted read-only and ish made.
+const FOLDERS: &str = "folders";
+/// The empty folders ish made so that a container could have them read-only, for all records.
+const MADE_FOLDERS: &str = "made-folders";
+/// Held while folders are made or removed: two processes never settle them at once.
+const FOLDERS_LOCK: &str = "folders.lock";
 /// A record whose container is gone is forgotten after this long.
 const FORGOTTEN_AFTER: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
@@ -84,7 +90,7 @@ impl Records {
         let named = match (linked, read()) {
             (_, Some(known)) => Ok(known),
             // No links on this file system, or a damaged file: this name replaces it.
-            (_, None) => std::fs::rename(&beside, &path)
+            (_, None) => ish_data_plane::paths::replace_file(&beside, &path)
                 .map(|()| made.clone())
                 .map_err(fail),
         };
@@ -180,8 +186,87 @@ impl Records {
         };
     }
 
+    /// Makes the folders of `wanted` that are not there, with `make`, and notes that the container `name` has
+    /// those of `mounted` ish made, now or for an earlier container: they are removed with the last one.
+    pub(super) fn keep_folders(
+        &self,
+        name: &str,
+        wanted: &[PathBuf],
+        mounted: impl FnOnce() -> Vec<PathBuf>,
+    ) -> std::io::Result<()> {
+        let _lock = self.lock_folders()?;
+        let mut made = self.list(&self.root.join(MADE_FOLDERS));
+        for folder in wanted {
+            match std::fs::create_dir(folder) {
+                Ok(()) if !made.contains(folder) => made.push(folder.clone()),
+                Ok(()) => {}
+                // There by now, or a folder nothing can be made in: what is not there is not mounted, and said.
+                Err(_) => {}
+            }
+        }
+        let mut held = mounted();
+        held.retain(|folder| made.contains(folder));
+        self.set_list(&self.folder(name).join(FOLDERS), &held)?;
+        self.set_list(&self.root.join(MADE_FOLDERS), &made)
+    }
+
+    /// The container `name` is gone: of the folders ish made for it, those no other record names and that are still
+    /// empty are removed.
+    pub(super) fn give_back(&self, name: &str) {
+        let Ok(_lock) = self.lock_folders() else {
+            return;
+        };
+        let own = self.folder(name).join(FOLDERS);
+        let held = self.list(&own);
+        let _ = std::fs::remove_file(&own);
+        if held.is_empty() {
+            return;
+        }
+        let others: Vec<PathBuf> = std::fs::read_dir(&self.root)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .flat_map(|record| self.list(&record.path().join(FOLDERS)))
+            .collect();
+        let mut made = self.list(&self.root.join(MADE_FOLDERS));
+        for folder in held.iter().filter(|folder| !others.contains(folder)) {
+            // Only an empty folder goes; one that has something in it is the user's now.
+            let _ = std::fs::remove_dir(folder);
+            made.retain(|known| known != folder);
+        }
+        let _ = self.set_list(&self.root.join(MADE_FOLDERS), &made);
+    }
+
+    fn lock_folders(&self) -> std::io::Result<std::fs::File> {
+        crate::private::create_dir_all(&self.root)?;
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.root.join(FOLDERS_LOCK))?;
+        file.lock()?;
+        Ok(file)
+    }
+
+    /// The paths a list file holds, one a line (a path that holds a line break is never listed).
+    fn list(&self, file: &Path) -> Vec<PathBuf> {
+        let text = std::fs::read_to_string(file).unwrap_or_default();
+        text.lines().map(PathBuf::from).collect()
+    }
+
+    fn set_list(&self, file: &Path, paths: &[PathBuf]) -> std::io::Result<()> {
+        if paths.is_empty() {
+            let _ = std::fs::remove_file(file);
+            return Ok(());
+        }
+        let lines = paths.iter().filter_map(|path| path.to_str());
+        let lines: Vec<&str> = lines.filter(|line| !line.contains('\n')).collect();
+        crate::private::write(file, lines.join("\n").as_bytes())
+    }
+
     /// Forgets the container `name` for good.
     pub(super) fn forget(&self, name: &str) {
+        self.give_back(name);
         remove(&self.folder(name));
     }
 
@@ -207,6 +292,7 @@ impl Records {
                 .and_then(|at| now.duration_since(at).ok())
                 .is_some_and(|since| since >= FORGOTTEN_AFTER);
             if old && crate::output_lock::unheld(&folder).is_some() {
+                self.give_back(&entry.file_name().to_string_lossy());
                 remove(&folder);
             }
         }
@@ -215,7 +301,7 @@ impl Records {
 
 /// Removes a record: the files ish puts there and then the folder, nothing else.
 fn remove(folder: &Path) {
-    for name in [MADE, USED, crate::output_lock::LOCK_FILE] {
+    for name in [MADE, USED, FOLDERS, crate::output_lock::LOCK_FILE] {
         let _ = std::fs::remove_file(folder.join(name));
     }
     let _ = std::fs::remove_dir(folder);

@@ -36,7 +36,7 @@ pub(super) struct Facts {
 }
 
 /// How a command of the engine ended.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Done {
     pub(super) status: i32,
     pub(super) stdout: Vec<u8>,
@@ -68,6 +68,7 @@ impl Done {
 fn usual_folders() -> Vec<PathBuf> {
     let mut folders: Vec<PathBuf> = if cfg!(windows) {
         std::env::var_os("ProgramFiles")
+            .filter(|files| !files.is_empty())
             .map(|files| {
                 let files = PathBuf::from(files);
                 vec![

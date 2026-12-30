@@ -11,6 +11,7 @@ mod programs;
 mod record;
 mod reviewed;
 mod rules;
+mod stop;
 mod undo;
 
 use super::diff::SessionChanges;

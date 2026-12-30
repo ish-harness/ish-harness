@@ -1,4 +1,4 @@
-//! The `bash` tool's launch side (B.1): the shell's environment, the launcher interface the job
+//! The `bash` tool's launch side: the shell's environment, the launcher interface the job
 //! supervisor implements, and a process-group-only launcher for tests.
 
 use crate::hook_command::is_plain_name;
@@ -10,8 +10,12 @@ use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// Default timeout, in seconds, of a `bash` call (B.1).
+/// Default timeout, in seconds, of a `bash` call.
 pub const DEFAULT_BASH_TIMEOUT_SECONDS: f64 = 300.0;
+
+/// The longest timeout of a `bash` call, in seconds (one year): a longer one is this one. Far past it, the time the
+/// call ends is beyond what the clock can hold.
+pub const MAX_BASH_TIMEOUT_SECONDS: f64 = 31_536_000.0;
 /// A background log is rotated past this many bytes; the previous file is kept.
 pub const BACKGROUND_LOG_ROTATE_BYTES: u64 = 10 * 1024 * 1024;
 
@@ -81,7 +85,7 @@ pub trait ShellLauncher: Send + Sync + Debug {
     }
 }
 
-/// Variables that carry credentials ish itself reads (B.1): the model providers' keys, the
+/// Variables that carry credentials ish itself reads: the model providers' keys, the
 /// control plane's admin key and the tracing exporters' secrets.
 pub const STANDARD_SECRET_VARIABLES: &[&str] = &[
     "OPENAI_API_KEY",
@@ -265,7 +269,7 @@ pub fn withhold_provider_key(key: &str) {
     }
 }
 
-/// The environment a child process of ish inherits (B.0): the `bash` tool's (see
+/// The environment a child process of ish inherits: the `bash` tool's (see
 /// [`shell_environment`]) and a stdio MCP server's. `host` is the process environment,
 /// `provider_key_vars` names more provider key variables besides [`STANDARD_SECRET_VARIABLES`],
 /// and `extra_secret_vars` the other variables ish reads secrets from.
@@ -349,13 +353,22 @@ fn unicode_environment(
         .collect()
 }
 
+/// `env` as a launcher of this process gives it to the shell.
+#[cfg(any(test, ish_test_hooks))]
+fn shell_variables(env: &[(String, String)]) -> Vec<(String, String)> {
+    let mut env = env.to_vec();
+    read_bytes_as_written(&mut env);
+    env
+}
+
 /// The environment of a `bash` call: [`child_environment`], plus `DEBIAN_FRONTEND`, `GIT_PAGER`
 /// and `PAGER`, which are always set.
 ///
 /// Never passed on: `CDPATH`, with which `cd sub` goes elsewhere, and `BASH_ENV`, a file `bash` runs first. git is told
 /// to take no folder for a bare repository unless it is named (`safe.bareRepository`): the settings of one, which any
 /// command can write, name programs git runs. An entry of `PATH` that is empty or not absolute is left out: it finds
-/// programs in whatever folder a command runs in.
+/// programs in whatever folder a command runs in. The locale is one in which `bash` reads a line as it was checked
+/// ([`read_bytes_as_written`]).
 pub fn shell_environment(
     host: &BTreeMap<String, String>,
     isolated: bool,
@@ -390,7 +403,72 @@ pub fn shell_environment(
         "GIT_CONFIG_COUNT".into(),
         (u32::from(count) + 1).to_string(),
     );
-    env
+    let mut pairs: Vec<(String, String)> = env.into_iter().collect();
+    read_bytes_as_written(&mut pairs);
+    pairs.into_iter().collect()
+}
+
+/// The locale categories besides `LC_CTYPE`, which `LC_ALL` overrides.
+const OTHER_CATEGORIES: [&str; 11] = [
+    "LC_COLLATE",
+    "LC_MESSAGES",
+    "LC_MONETARY",
+    "LC_NUMERIC",
+    "LC_TIME",
+    "LC_ADDRESS",
+    "LC_IDENTIFICATION",
+    "LC_MEASUREMENT",
+    "LC_NAME",
+    "LC_PAPER",
+    "LC_TELEPHONE",
+];
+
+/// Makes a shell that starts with `env` read every byte below 0x80 as itself. In GBK, GB18030, Big5 or Shift-JIS a
+/// `\` can be the second byte of a character, so `bash` would split a line otherwise than it was read before it ran
+/// ([`crate::command_rule`]). Unless the character set is UTF-8 or that of the `C` locale, it becomes `C`; the other
+/// categories stay as they were.
+pub(crate) fn read_bytes_as_written<N, V>(env: &mut Vec<(N, V)>)
+where
+    N: AsRef<std::ffi::OsStr> + for<'a> From<&'a str>,
+    V: AsRef<std::ffi::OsStr> + Clone + for<'a> From<&'a str>,
+{
+    let is = |name: &N, wanted: &str| {
+        let name = name.as_ref().to_str();
+        name.is_some_and(|name| same_variable(name, wanted))
+    };
+    // An empty variable counts as unset.
+    let value = |wanted: &str| {
+        let found = env.iter().rev().find(|(name, _)| is(name, wanted));
+        let found = found.map(|(_, value)| value.clone());
+        found.filter(|value| !value.as_ref().is_empty())
+    };
+    let all = value("LC_ALL");
+    let chosen = all.clone().or_else(|| value("LC_CTYPE"));
+    let Some(chosen) = chosen.or_else(|| value("LANG")) else {
+        return;
+    };
+    if chosen.as_ref().to_str().is_some_and(reads_bytes_as_written) {
+        return;
+    }
+    env.retain(|(name, _)| !is(name, "LC_CTYPE"));
+    if let Some(all) = all {
+        // `LC_ALL` would override `LC_CTYPE`: what it gave the other categories, `LANG` gives them.
+        env.retain(|(name, _)| {
+            let overridden = OTHER_CATEGORIES.iter().any(|category| is(name, category));
+            !(overridden || is(name, "LC_ALL") || is(name, "LANG"))
+        });
+        env.push(("LANG".into(), all));
+    }
+    env.push(("LC_CTYPE".into(), "C".into()));
+}
+
+/// Whether the locale `name` has the character set of `C`, or UTF-8.
+fn reads_bytes_as_written(name: &str) -> bool {
+    let name = name.split('@').next().unwrap_or(name);
+    let set = name.rsplit_once('.').map_or(name, |(_, set)| set);
+    matches!(name, "C" | "POSIX")
+        || set.eq_ignore_ascii_case("utf-8")
+        || set.eq_ignore_ascii_case("utf8")
 }
 
 /// The value of the variable `name` in `env`, however the system spells it.
@@ -423,7 +501,7 @@ const GIT_IDENTITY_KEPT: std::time::Duration = std::time::Duration::from_secs(30
 /// The environment and folder of a `git config` call, and which of the two names it asked for.
 type IdentityQuestion = (BTreeMap<String, String>, PathBuf, bool, bool);
 
-/// The git identity variables to add when `git` has no identity in `cwd` (B.1): an existing
+/// The git identity variables to add when `git` has no identity in `cwd`: an existing
 /// identity (configuration or environment) is kept. One `git config` call answers both names; it
 /// blocks for at most [`GIT_TIMEOUT`]. An answer that leaves nothing to set is kept for
 /// [`GIT_IDENTITY_KEPT`]; one that sets something is not, because a command may configure an
@@ -932,7 +1010,7 @@ mod unix_launcher {
         )?);
         process
             .env_clear()
-            .envs(request.env.iter().map(|(k, v)| (k, v)))
+            .envs(shell_variables(&request.env))
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::from(write_fd))
             .stderr(std::process::Stdio::from(write_fd2))
@@ -1034,7 +1112,7 @@ impl ShellLauncher for ProcessGroupLauncher {
             .arg(&request.command)
             .current_dir(&request.cwd)
             .env_clear()
-            .envs(request.env.iter().map(|(k, v)| (k, v)))
+            .envs(shell_variables(&request.env))
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
@@ -1082,6 +1160,62 @@ impl ShellLauncher for ProcessGroupLauncher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shell_gets_no_character_set_in_which_a_backslash_is_part_of_a_character() {
+        let after = |given: &[(&str, &str)]| {
+            let mut env: Vec<(String, String)> = given
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.to_string()))
+                .collect();
+            super::read_bytes_as_written(&mut env);
+            env.sort();
+            env
+        };
+        for kept in [
+            &[][..],
+            &[("LANG", "en_US.UTF-8"), ("LC_TIME", "zh_CN.GBK")],
+            &[("LANG", "zh_CN.GBK"), ("LC_CTYPE", "C.utf8")],
+            &[("LANG", "zh_CN.GBK"), ("LC_ALL", "C")],
+            &[("LC_CTYPE", "UTF-8"), ("LC_ALL", "")],
+            &[("LANG", "de_DE.UTF-8@euro")],
+        ] {
+            assert_eq!(after(kept), after_sorted(kept), "{kept:?}");
+        }
+        for (given, wanted) in [
+            (
+                &[("LANG", "zh_CN.GBK")][..],
+                &[("LANG", "zh_CN.GBK"), ("LC_CTYPE", "C")][..],
+            ),
+            (
+                &[("LANG", "en_US.UTF-8"), ("LC_CTYPE", "ja_JP.SJIS")],
+                &[("LANG", "en_US.UTF-8"), ("LC_CTYPE", "C")],
+            ),
+            (
+                &[
+                    ("LANG", "en_US.UTF-8"),
+                    ("LC_ALL", "zh_TW.Big5"),
+                    ("LC_TIME", "en_GB.UTF-8"),
+                ],
+                &[("LANG", "zh_TW.Big5"), ("LC_CTYPE", "C")],
+            ),
+            (
+                &[("LANG", "zh_CN")],
+                &[("LANG", "zh_CN"), ("LC_CTYPE", "C")],
+            ),
+        ] {
+            assert_eq!(after(given), after_sorted(wanted), "{given:?}");
+        }
+    }
+
+    fn after_sorted(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        let mut pairs: Vec<(String, String)> = pairs
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        pairs.sort();
+        pairs
+    }
 
     fn host(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
         pairs

@@ -34,6 +34,7 @@ import json
 import math
 import os
 import platform
+import re
 import shutil
 import statistics
 import subprocess
@@ -329,12 +330,19 @@ def prepare(label: str, spec: str, work: Path, python: str) -> Build:
         pip_install(venv_python, str(Path(rest).resolve()))
         return Build(label, spec, venv_python, env, f"wheel {Path(rest).name}")
     if kind == "path" and rest:
-        directory, _, library = rest.partition(":")
+        directory, library = split_path_spec(rest)
         env["PYTHONPATH"] = str(Path(directory).resolve())
         if library:
             env["ISH_NATIVE_LIBRARY"] = str(Path(library).resolve())
         return Build(label, spec, sys.executable, env, f"source tree {directory}")
     raise SystemExit(f"unknown build spec {spec!r} (pypi:REQ, local, wheel:PATH, path:DIR[:LIBRARY])")
+
+
+def split_path_spec(rest: str, windows: bool = os.name == "nt") -> tuple[str, str]:
+    """DIR and LIBRARY of `path:DIR[:LIBRARY]`; on Windows the colon of a drive letter is part of its path."""
+    drive = r"(?:[A-Za-z]:(?=[\\/]))?" if windows else ""
+    directory, library = re.fullmatch(rf"({drive}[^:]*):?(.*)", rest, re.DOTALL).groups()
+    return directory, library
 
 
 def measure(build: Build, stub: Stub, warmup: int, runs: int, connect_timeout: float | None) -> dict:

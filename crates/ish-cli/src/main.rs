@@ -119,7 +119,7 @@ async fn run(options: Options, task: String) -> Result<(), String> {
     let workspace = options.workspace.to_string_lossy().into_owned();
     let sandbox = LocalSandbox::new(&workspace);
     let tools: Vec<Arc<dyn ToolBackend>> = if options.mode == "readonly" {
-        // Read-only mode mounts exactly `read`, `grep` and `glob` (B.5).
+        // Read-only mode mounts exactly `read`, `grep` and `glob`.
         sandbox
             .coding_tools(&ToolSelection {
                 read_only_mode: true,

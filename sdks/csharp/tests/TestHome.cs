@@ -12,6 +12,16 @@ public sealed class TestHome : IDisposable
 
     public TestHome()
     {
+        // a key or endpoint of whoever runs the tests reaches no model provider
+        foreach (var name in new[] {
+            "OPENAI_API_KEY", "AZURE_AI_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY",
+            "GOOGLE_API_KEY", "TYPESAFE_API_KEY", "JEV_API_KEY", "OPENAI_BASE_URL",
+            "AZURE_AI_ENDPOINT", "ANTHROPIC_BASE_URL", "GEMINI_BASE_URL",
+        })
+        {
+            Environment.SetEnvironmentVariable(name, null);
+            if (!OperatingSystem.IsWindows() && UnsetVariable(name) != 0) throw new InvalidOperationException($"{name} was not unset");
+        }
         // the variables the core finds the data folder with (macOS, Windows, Linux), and the one a user may name another with
         foreach (var name in new[] { "HOME", "USERPROFILE", "APPDATA", "XDG_DATA_HOME", "ISH_CONFIG_DIR" })
         {
@@ -27,6 +37,9 @@ public sealed class TestHome : IDisposable
         catch (IOException) { } // a store the core still has open (Windows)
         catch (UnauthorizedAccessException) { }
     }
+
+    [DllImport("libc", EntryPoint = "unsetenv")]
+    private static extern int UnsetVariable(string name);
 
     [DllImport("libc", EntryPoint = "setenv")]
     private static extern int SetVariable(string name, string value, int overwrite);

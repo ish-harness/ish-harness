@@ -2,6 +2,9 @@
 //! order it made them: a request still pending when the run is cancelled gets `__ish_cancel` before
 //! the host hears that the call is over.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_core::ffi::{
     ish_ffi_cancellation_token_cancel_id, ish_ffi_cancellation_token_create, ish_ffi_free,
     ish_ffi_pump_create, ish_ffi_pump_next, ish_ffi_pump_release, ish_ffi_pump_route,

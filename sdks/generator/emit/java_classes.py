@@ -38,7 +38,7 @@ class ClassesMixin(CallsMixin):
             if sig not in FUNCTIONS:
                 raise SystemExit(f"host member {name}: unknown function signature {sig!r}")
             blocking, asynchronous = FUNCTIONS[sig]
-            ty = asynchronous if name.startswith("async_") and asynchronous else blocking
+            ty = asynchronous if host.get("async_function") and asynchronous else blocking
         else:
             raise SystemExit(f"host member {name}: unknown host kind {kind!r}")
         return f"Map<String, {ty}>" if host.get("map") else ty
@@ -106,19 +106,17 @@ class ClassesMixin(CallsMixin):
         implements = []
         if c.get("close") and (creator["kind"] in ("operation", "entry", "borrowed")):
             implements.append("AutoCloseable")
-        if has_handle:
-            implements.append("HandleOwner")
         body = []
         if kind == "static":
             body.append(f"  private {n}() {{}}\n\n")
         elif not c.get("constructible", True):
             body.append("")
         else:
-            answered = {ident(m["name"]): f"Wire.get(data, {lit(s['field'])}, {self.dec(m['type'])})"
+            answered = {ident(m["name"]): self.member_read_java(s["field"], m["type"])
                         for s in c.get("shadowed_properties", []) for m in c["members"] if m["name"] == s["name"]}
             eager = self.eager(c)
             body.append(constructors(n, comps, positional, value_semantics=kind == "value" and not has_handle, enums=frozenset(k for k, v in self.T.items() if v["kind"] == "enum"), answered=answered,
-                                     handle_tail="    this.cell = HandleCell.of(create(), " + lit(n) + ");\n" if eager else None, options_type=self.options_name(c),
+                                     handle_tail="    this.cell = create();\n" if eager else None, options_type=self.options_name(c),
                                      omissible=next((ident(m["name"]) for m in c["members"] if m.get("positional") and m.get("host") and not m["required"]), None), secret=frozenset(ident(m["name"]) for m in c["members"] if m.get("secret")),
                                      # The function `close` of a sandbox is told of an end; `close()` of the class releases the handle. One name, one meaning.
                                      unread=frozenset({"close"} if has_handle and c.get("close") else ())) + "\n")
@@ -137,7 +135,7 @@ class ClassesMixin(CallsMixin):
         for m in c.get("methods", []):
             body.append(self.method_java(c, m))
         return (head(self.package_of(n)) + ALL_IMPORTS + javadoc(c["doc"] or f"The {n} class.")
-                + f"{modifiers} {n}{' implements ' + ', '.join(implements) if implements else ''} {{\n" + "".join(body).rstrip() + "\n}\n")
+                + f"{modifiers} {n}{' extends Handled' if has_handle else ''}{' implements ' + ', '.join(implements) if implements else ''} {{\n" + "".join(body).rstrip() + "\n}\n")
 
     def extended(self, name: str) -> bool:
         """Whether another class extends this one (so it is not final)."""
@@ -149,7 +147,7 @@ class ClassesMixin(CallsMixin):
             if m.get("host"):
                 continue
             if m.get("wire_parent"):
-                puts.append(f"    Wire.putIn(object, {lit(m['wire_parent'])}, {lit(m['key'])}, {ident(m['name'])}, {self.member_enc(m)});\n")
+                puts.append(f"    object = Wire.putIn(object, {lit(m['wire_parent'])}, {lit(m['key'])}, {ident(m['name'])}, {self.member_enc(m)});\n")
             else:
                 puts.append(f"    Wire.{'putSent' if m.get('null_sent') else 'put'}(object, {lit(m['key'])}, {ident(m['name'])}, {self.member_enc(m)});\n")
         return ("  /** The members as the wire carries them (host functions are never sent). */\n  ObjectNode wire() {\n    ObjectNode object = Wire.object();\n" + "".join(puts)
@@ -160,21 +158,21 @@ class ClassesMixin(CallsMixin):
         n = c["name"]
         if creator["kind"] == "borrowed":
             member = ident(creator["member"])
-            return (f"  /** The handle this class works on: the handle of its `{creator['member']}` member. */\n  @Override\n  public String handleId() {{\n    return {member}.handleId();\n  }}\n\n")
+            return f"  /** It works on the handle of its `{creator['member']}` member. */\n  {{\n    handleSource = () -> Handled.id(this.{member});\n  }}\n\n"
         close = ""
         if c.get("close"):
             close = ("  /** Releases the handle if Rust made it. Idempotent; later calls fail with Rust's `handle_closed` error. */\n  @Override\n  public void close() {\n    cell.close();\n  }\n\n"
                      "  /** The async counterpart of `close`. */\n  public CompletableFuture<Void> closeAsync() {\n    return Ish.async(() -> {\n      close();\n      return null;\n    });\n  }\n\n")
-        handle_id = ("  /** The handle id: Rust made the handle from the members of this class when it was constructed. */\n  @Override\n  public String handleId() {\n    return cell.id();\n  }\n\n")
+        handle_id = f"  {{\n    {n} self = this;\n    handleSource = () -> self.cell.id();\n  }}\n\n"
         if not c.get("constructible", True):
-            return (f"  private final HandleCell cell;\n  private volatile JsonNode created;\n\n"
+            return (f"  private final HandleCell cell;\n\n"
                     f"  private {n}(String handle) {{\n    this.cell = HandleCell.of(handle, {lit(n)});\n  }}\n\n  private {n}(HandleCell attached) {{\n    this.cell = attached;\n  }}\n\n"
                     f"  /** The class over a handle Rust already made (the answer of the call that returns it). */\n  static {n} attach(String handle) {{\n    return new {n}(handle);\n  }}\n\n"
-                    + (f"  /** The class over a handle Rust already made, with the answer that made it (its properties read it). */\n  static {n} attach(String handle, JsonNode answer) {{\n    {n} made = new {n}(handle);\n    made.created = answer;\n    return made;\n  }}\n\n" if c.get("properties") else "") +
+                    + (f"  /** The class over a handle Rust already made, with the answer that made it (its properties read it). */\n  static {n} attach(String handle, JsonNode answer) {{\n    return new {n}(HandleCell.answered(handle, {lit(n)}, answer));\n  }}\n\n" if c.get("properties") else "") +
                     f"  /** The class over a handle another object owns: it never releases it (a request decoded from JSON). */\n  static {n} borrow(String handle) {{\n    return new {n}(HandleCell.borrowed(handle, {lit(n)}));\n  }}\n\n"
                     + handle_id + close)
         served = "  private final Map<String, Session.Route> served = new java.util.concurrent.ConcurrentHashMap<>();\n" if any(p.get("registers") for m in c["methods"] for p in m["params"]) else ""
-        return (f"  private final HandleCell cell;\n  private volatile JsonNode created;\n{served}\n"
+        return (f"  private final HandleCell cell;\n{served}\n"
                 f"  private {n}(HandleCell attached) {{\n    this.cell = attached;\n  }}\n\n"
                 f"  /** The class over a handle Rust already made (the answer of the call that returns it). */\n  static {n} attach(String handle) {{\n    return new {n}(HandleCell.of(handle, {lit(n)}));\n  }}\n\n"
                 f"  /** The class over a handle another object owns: it never releases it (a request decoded from JSON). */\n  static {n} borrow(String handle) {{\n    return new {n}(HandleCell.borrowed(handle, {lit(n)}));\n  }}\n\n"
@@ -187,25 +185,28 @@ class ClassesMixin(CallsMixin):
             return self.create_entry(c, creator)
         lines = ["    ObjectNode body = wire();\n"]
         lines += [f"    body.remove({lit(m['key'])});\n" for m in c.get("members", []) if m.get("carried_only")]
-        lines.append(f"    String operation = {lit(creator['op'])};\n")
         for alt in creator.get("alternatives", []):
             member = ident(alt["when_member"])
             close = next((m for m in c["members"] if m["name"] == "storage_close"), None)
-            lines.append(f"    if ({member} != null) {{\n      Map<String, Session.Route> routes = new HashMap<>();\n      routes.put(\"__ish_storage\", Routes.storage({member}));\n"
-                         f"      Session session = new Session(routes, null, true, List.of({lit(alt['close_notice'])}));\n"
-                         + (f"      if ({ident(close['name'])} != null) {{\n        session.onClosed({ident(close['name'])});\n      }}\n" if close else "")
-                         + f"      body.retain({', '.join(lit(f['name']) for f in self.d['types'][alt['request']]['fields'])});\n"
-                         f"      JsonNode opened = Calls.open({lit(alt['completion_entry'])}, body, session);\n      created = opened;\n"
-                         f"      return Wire.handleOf(Wire.get(opened, {lit(alt['handle_response_field'])}, Wire::asString));\n    }}\n")
-        lines.append("    JsonNode data = Ish.call(operation, body);\n    created = data;\n")
-        lines.append("    return Wire.handleOf(Wire.get(data, \"handle\", Wire::asString));\n")
-        return "  private String create() {\n" + "".join(lines) + "  }\n\n"
+            choice = 'Wire.readEnvelope(Kernel.load().unionVariant("CreatorChoice", %s + (%s != null) + "}]")).path("variant").asText()' % (lit('[{"name":' + json.dumps(alt["when_member"]) + ',"present":'), member)
+            lines.append(f"    if ({lit(alt['when_member'])}.equals({choice})) {{\n      Map<String, Session.Route> routes = new HashMap<>();\n      JsonNode plan = Routes.storagePlan();\n      routes.put(plan.path(\"storage\").textValue(), Routes.storage({member}));\n"
+                         + (f"      if ({ident(close['name'])} != null) routes.put(plan.path(\"close\").textValue(), Routes.storageClose({ident(close['name'])}));\n" if close else "")
+                         + f"      Session session = new Session(routes, null, true, List.of(plan.path(\"closed\").textValue()));\n"
+                         f"      ObjectNode connector = (ObjectNode) Wire.readEnvelope(Kernel.load().unionVariant(\"CreatorProject\", Wire.text(Wire.fromPlain(Map.of(\"request\", body, \"members\", new String[] {{{', '.join(lit(f['key']) for f in self.d['types'][alt['request']]['fields'])}}}))))).path(\"request\");\n"
+                         f"      connector.put(\"close_function\", {ident(close['name']) + ' != null' if close else 'false'});\n"
+                         f"      JsonNode opened = Calls.open({lit(alt['completion_entry'])}, connector, session);\n"
+                         f"      return HandleCell.answered(Wire.handleOf(Wire.get(opened, {lit(alt['handle_response_field'])}, Wire::asString)), {lit(c['name'])}, opened);\n    }}\n")
+        lines.append(f"    JsonNode data = Ish.call({lit(creator['op'])}, body);\n")
+        lines.append("    return HandleCell.answered(Wire.handleOf(Wire.get(data, \"handle\", Wire::asString)), " + lit(c["name"]) + ", data);\n")
+        return "  private HandleCell create() {\n" + "".join(lines) + "  }\n\n"
+
+    def member_read_java(self, field: str, ty: object) -> str:
+        return f"java.util.Optional.ofNullable(cell.member({lit(field)})).map({self.dec(ty)}).orElse(null)"
 
     def property_java(self, p: dict) -> str:
         ty = self.jty(p["type"])
         return (javadoc(f"The `{p['field']}` of the answer Rust gave when it made the handle (null when this class did not make it).", "  ")
-                + f"  public {ty} {ident(p['name'])}() {{\n    cell.id();\n    JsonNode data = created;\n"
-                f"    return data == null ? null : Wire.get(data, {lit(p['field'])}, {self.dec(p['type'])});\n  }}\n\n")
+                + f"  public {ty} {ident(p['name'])}() {{\n    return {self.member_read_java(p['field'], p['type'])};\n  }}\n\n")
 
     def close_property_java(self, p: dict) -> str:
         return (javadoc(f"The `{p['field']}` of Rust's answer to the close; null before it, and when it holds none.", "  ")
@@ -261,12 +262,12 @@ class ClassesMixin(CallsMixin):
             if p["kind"] == "member":
                 lines.append(f"    Wire.{'putSent' if p.get('null_sent') else 'put'}(body, {lit(p['key'])}, {ident(p['name'])}, {self.member_enc(p)});\n")
             elif p["kind"] == "graph":
-                lines.append(f"    body.put(\"graph_handle\", {ident(p['name'])}.handleId());\n")
+                lines.append(f"    body.put(\"graph_handle\", Handled.id({ident(p['name'])}));\n")
         pinned = []
         for key, value in call.get("fixed", {}).items():
             pinned.append(f"    pinned.set({lit(key)}, Wire.fromPlain({java_literal(value)}));\n")
         if call.get("handle_field") and not m["static"]:
-            pinned.append(f"    pinned.put({lit(call['handle_field'])}, handleId());\n")
+            pinned.append(f"    pinned.put({lit(call['handle_field'])}, Handled.id(this));\n")
         if not m["static"]:
             # the class holds these request members (api.json `carried`): its value is sent as it is, no per-call value layers over it
             for carried in m.get("carried", []):
@@ -300,23 +301,17 @@ class ClassesMixin(CallsMixin):
                 route = f"Routes.function({var})"
                 fixed = p.get("handler") or p.get("reserved")
                 if fixed:
-                    lines.append(f"    if ({var} != null) {{\n      routes.put({lit(fixed)}, {route});\n      names.add({lit(fixed)});\n    }}\n")
+                    lines.append(f"    Routes.named(routes, names, {lit(fixed)}, {var}, {route});\n")
                 else:
                     fallback = f"{var} == null ? null : {route}"
-                    dispatch = next((q for q in m["params"] if q.get("kind") == "member" and q["name"] in ("tool_name", "step_name")), None)
-                    if p.get("register_field") and dispatch:
-                        lines.append(f"    if ({var} != null) {{\n      names.add({ident(dispatch['name'])});\n    }}\n")
             elif k == "tools" and p.get("registers"):
                 # Rust keeps the server's catalog: each tool is registered first and served under the handler name Rust answers (the object keeps the route of the registration Rust says was added).
                 reg = p["registers"]
-                lines.append(f"    if ({var} != null) {{\n      for (Tool item : {var}) {{\n        ObjectNode entry = Wire.object();\n        entry.put(\"handle\", handleId());\n"
-                             f"        entry.put(\"kind\", {lit(reg['kind'])});\n        entry.set(\"descriptor\", (JsonNode) item.wire());\n        entry.put(\"has_handler\", Routes.tool(item) != null);\n"
-                             f"        JsonNode answer = Ish.call({lit(reg['op'])}, entry);\n        String handler = Wire.get(answer, \"handler\", Wire::asString);\n"
-                             "        names.add(handler);\n        if (Wire.get(answer, \"added\", Wire::asBool)) {\n          served.put(handler, Routes.tool(item));\n        }\n        routes.put(handler, served.get(handler));\n      }\n    }\n")
+                lines.append(f"    if ({var} != null) Session.registerTools(Handled.id(this), {lit(reg['kind'])}, {var}, served, routes, names);\n")
             else:
                 item = "Tool" if k == "tools" else "Subagent"
                 route = "Routes.tool(item)" if k == "tools" else "Routes.subagent(item)"
-                lines.append(f"    if ({var} != null) {{\n      for ({item} item : {var}) {{\n        if ({route} != null) {{\n          routes.put(item.getName(), {route});\n          names.add(item.getName());\n        }}\n      }}\n    }}\n")
+                lines.append(f"    if ({var} != null) Session.bind({var}, {item}::getName, item -> {route}, routes, names);\n")
                 if p.get("request_member"):
                     lines.append(f"    if ({var} != null) {{\n      body.set({lit(p['request_member'])}, Wire.listOf(({item} item) -> (JsonNode) item.wire()).apply({var}));\n    }}\n")
         return lines, fallback
@@ -365,7 +360,7 @@ class ClassesMixin(CallsMixin):
         else:
             cancel_arg = ", cancel" if cancellable else ""
             if m.get("stored_functions"):
-                lines.append("    body.set(\"registered_handlers\", Wire.listOf(Wire::str).apply(new ArrayList<>(nodes.keySet())));\n")
+                lines.append("    body = Session.registered(body, \"registered_handlers\", new ArrayList<>(nodes.keySet()), null, false, false);\n")
             lines.append(f"    JsonNode data = Ish.call(operation, body{cancel_arg});\n")
             for p in stored:
                 node = f"Wire.get(data, {lit(p['stored_under_response_member'])}, Wire::asString)"  # Rust names the handler it will call
@@ -379,7 +374,7 @@ class ClassesMixin(CallsMixin):
         if call.get("host_key"):
             # the agent's functions are opened for the call; Rust releases the handle, and the sessions and servers it made keep their own share
             start = next(i for i, line in enumerate(lines) if "Ish.call(operation, body" in line)
-            lines.insert(start, f"    body.put({lit(call['host_key'])}, openHost(composed));\n")
+            lines.insert(start, f"    body.put({lit(call['host_key'])}, openHost(composed, body));\n")
         self.performs = getattr(self, "performs", 0) + 1
         impl = f"perform{self.performs}"
         op_arg = lit(call["op"]) if call.get("op") else "null"
@@ -417,9 +412,7 @@ class ClassesMixin(CallsMixin):
         kind = call["kind"]
         if kind == "handlers":
             register = m.get("register_field") or next((p.get("register_field") for p, _ in self.function_params(m) if p.get("register_field")), None) or "registered_handlers"
-            return [f"    body.set({lit(register)}, Wire.listOf(Wire::str).apply(names));\n"
-                    "    ObjectNode envelope = Wire.object();\n"
-                    "    envelope.put(\"operation\", operation);\n    envelope.set(\"payload\", body);\n"
+            return [f"    String envelope = Calls.envelope(operation, body, Map.of(\"field\", {lit(register)}, \"names\", names));\n"
                     f"    JsonNode data = Calls.run(\"ish_ffi_call_with_completion_handlers\", envelope, new Session(routes, {fallback}, allowAsync, List.of()), cancel, 0);\n"]
         return self.entry_serve_lines(c, m, fallback)
 
@@ -429,8 +422,11 @@ class ClassesMixin(CallsMixin):
         spec = self.d["entries"].get(call["entry"].removeprefix("ish_ffi_"), {})
         entry = call.get("completion_entry") or spec.get("completion_entry") or call["entry"] + "_completion"
         lines = []
-        if True:
-            lines.append(f"    body.set({lit(call.get('registered_field') or 'registered_handlers')}, Wire.listOf(Wire::str).apply(names));\n")
+        dispatch = spec.get("dispatch") or {}
+        by = dispatch.get("by")
+        omit = any(h.get("register_omitted_when_given") for h in (m.get("options") or {}).get("host", []))
+        if dispatch.get("registered_field"):  # an entry whose dispatch names no such member takes no names (Workflow.run_step)
+            lines.append(f"    body = Session.registered(body, {lit(dispatch['registered_field'])}, names, {lit(by) if by else 'null'}, {('false' if fallback == 'null' else '(' + fallback + ') != null')}, {str(omit).lower()});\n")
         lines.append(f"    JsonNode data = Calls.run({lit(entry)}, body, new Session(routes, {fallback}, allowAsync, List.of()), cancel, 0);\n")
         return lines
 
@@ -445,5 +441,5 @@ class ClassesMixin(CallsMixin):
                 parts.append(f"  static {rs} {name}({rq + ' request' if rq else ''}) {{\n    return {self.dec_call({'k': 'type', 'name': rs}, call)};\n  }}\n\n")
             else:
                 parts.append(f"  static JsonNode {name}({rq + ' request' if rq else ''}) {{\n    return {call};\n  }}\n\n")
-        return (head() + ALL_IMPORTS + javadoc("The typed operation layer: one method per operation, request in, response out. Not API: the generated classes, the kernels and the conformance runners reach Rust through it.")
+        return (head() + ALL_IMPORTS + javadoc("The typed operation layer: one method per operation, request in, response out. Not API, and nothing calls it: check_sdk_ops_generated.py reads the operation names it spells.")
                 + "final class Operations {\n  private Operations() {}\n\n" + "".join(parts).rstrip() + "\n}\n")

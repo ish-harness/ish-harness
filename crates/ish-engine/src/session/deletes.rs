@@ -8,7 +8,7 @@
 //!
 //! [`SessionStore::keep_stub`]: super::store::SessionStore::keep_stub
 
-use super::store::{JobRecord, StoreError};
+use super::store::{JobRecord, SessionStore, StoreError};
 use super::{open_mark, report, ui_store_error, HostInner, SessionFactory};
 use ish_caps::jobs::procid::{may_be_alive, start_time};
 use ish_caps::jobs::PersistedCall;
@@ -75,8 +75,24 @@ pub(super) struct Removed {
 }
 
 /// A delete to finish, which this host has claimed. Its load lock is held until it is done: who deletes or loads
-/// the session meanwhile waits, and finds it gone.
-type Unfinished = (String, Option<open_mark::OpenMark>, super::LoadGuard);
+/// the session meanwhile waits, and finds it gone. The claim (mark and owner row) is given back when this is
+/// dropped, however the finishing ended.
+pub(super) struct Unfinished {
+    id: String,
+    mark: Option<open_mark::OpenMark>,
+    store: Arc<SessionStore>,
+    owner: super::SessionOwner,
+    _load_guard: super::LoadGuard,
+}
+
+impl Drop for Unfinished {
+    fn drop(&mut self) {
+        drop(self.mark.take());
+        if let Err(error) = self.store.release(&self.id, &self.owner) {
+            report(format_args!("cannot release session {}: {error}", self.id));
+        }
+    }
+}
 
 impl HostInner {
     /// The row of session `id`, which this host owns, says that its delete was begun: one that ends early is
@@ -195,15 +211,14 @@ impl HostInner {
         };
         let (host, factory) = (Arc::downgrade(self), factory.clone());
         let work = move || {
-            for (id, mark, _load_guard) in claimed.by_ref() {
+            for claim in claimed.by_ref() {
                 // (a host that is gone gives up its claims)
                 let Some(host) = host.upgrade() else { return };
-                if let Err(error) = host.finish_delete(&id, factory.as_ref()) {
-                    report(format_args!("cannot finish the delete of {id}: {error}"));
-                }
-                drop(mark);
-                if let Err(error) = host.store.release(&id, &host.owner) {
-                    report(format_args!("cannot release session {id}: {error}"));
+                if let Err(error) = host.finish_delete(&claim.id, factory.as_ref()) {
+                    report(format_args!(
+                        "cannot finish the delete of {}: {error}",
+                        claim.id
+                    ));
                 }
             }
         };
@@ -230,7 +245,13 @@ impl HostInner {
             };
             // open somewhere, or its delete still runs there
             if let Ok(mark) = self.claim_open(&id) {
-                claimed.push((id, mark, load_guard));
+                claimed.push(Unfinished {
+                    id,
+                    mark,
+                    store: self.store.clone(),
+                    owner: self.owner.clone(),
+                    _load_guard: load_guard,
+                });
             }
         }
         Ok(claimed)

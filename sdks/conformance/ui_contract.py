@@ -183,7 +183,8 @@ CONFIG = {
     "effort": (
         "one of a list",
         "How much the model reasons. The list has what the current model takes, and all efforts where ish does not know that; "
-        "it changes with `model`. A value chosen before stays until another one is chosen.",
+        "it changes with `model`. An effort that a newly chosen model does not take is replaced, in the same `config_changed`, by "
+        "that of the settings files, else the agent's, else `default`.",
     ),
     "planner": ("on or off", "The planning tools. Listed where the agent has them; so are the next two."),
     "subagents": ("on or off", "The tool that gives a task to a subagent."),
@@ -263,11 +264,15 @@ have pages with examples.
 
 A name that begins with `_ish/` is an extension of ish; every other ACP method and update on this page is ACP's own.
 **ext** marks the extensions in the tables. `initialize` lists those a server has in `_meta.ish.methods` and
-`_meta.ish.notifications`: ask there and not by the version. The members of an extension request are `sessionId` and
-those of the HTTP path, query and body, and its answer is the body of the HTTP answer.
+`_meta.ish.notifications`: ask there and not by the version. The members of an extension request are `sessionId` (all
+but `_ish/session/search`, which is not about one session) and those of the HTTP path, query and body, and its answer is the body of the HTTP answer.
 
 ACP's own messages carry the whole event in `_meta.ish.event`: its `sequence`, its `kind` and the members ACP has no
 place for. A client that ignores `_meta` loses only that.
+
+A member of a request that nothing declares is refused over HTTP, and in an `_ish/...` request, with
+`invalid_argument` (`unknown option '<name>'; options are [...]`). ACP's own messages ignore a member they do not
+know, as the protocol is extended through `_meta`.
 """
 
 CLIENT = """\
@@ -278,16 +283,22 @@ and `plan_presented`. Each has a `request_id`. `permission_resolved`, `question_
 is settled, by whoever it was: another client, the time limit (`answer_timeout_seconds`) or a cancel. Take the request off the
 screen then; an answer that comes later changes nothing (HTTP and SDK: `item_not_found`). Over ACP ish sends `$/cancel_request` for a request that was
 settled elsewhere. Only a session that is `interactive` asks (every session of an ACP client is); there a request
-waits for its answer, so show it also when the session is not in front.
+waits for its answer, so show it also when the session is not in front. The change a request shows for `edit` or `write`
+is made against the file on disk, or against the text an ACP client holds where the call is delegated to it: of a new
+file where the client's read fails and there is none on disk, and not at all where the read fails for a file on disk or
+is not answered within 5 seconds.
 
 **A reload.** A client that comes back needs three things: the events it missed, the state, and what is still open.
 
 - HTTP: `GET /api/sessions/{id}/events` with `Last-Event-ID` or `?after=` goes on after that `sequence`. Sequences have
-  no gaps and go on after a restart. A session that is not open is opened by `POST /api/sessions/{id}/load`.
+  no gaps and go on after a restart. A session that is not open is opened by `POST /api/sessions/{id}/load`,
+  also a new copy made by a fork.
 - SDK: `load_session`, then `events(after_sequence=)`.
 - ACP: `session/load` sends the history as updates before it answers; `session/resume` sends none of it, and
-  `_ish/session/history` reads it a page at a time.
-- `info()` has the state and the open requests. An ACP client is asked them again after the answer of the load or the
+  `_ish/session/history` reads it a page at a time. A `session/resume` without `mcpServers` keeps the session's MCP
+  servers; an empty list leaves it none.
+- `info()` has the state and the open requests; of a session that is not open it has the same folder trust, excluded
+  files and command rules, and no open request. An ACP client is asked them again after the answer of the load or the
   resume; after a resume it is also sent the commands, the title, the usage and the task list as they are.
 - A turn that ran when the process ended is closed with `turn_end` and the `stop_reason` `interrupted`, and messages
   that waited are held (`reloaded`) until `resume_queue`.
@@ -458,7 +469,7 @@ def event_form(row_of: dict[str, list[str]], kind: str) -> tuple[str, str]:
     """The ACP form of a kind for any client, and for one that has every capability where it differs."""
 
     def names(forms: list[str]) -> str:
-        shown = " and ".join(f"`{name}`" for name in forms) or "**ext**"
+        shown = " and ".join(name if name == "not sent" else f"`{name}`" for name in forms) or "**ext**"
         return shown.replace("`_ish/session_event`", "`_ish/session_event` **ext**")
 
     plain, every = names(row_of["live"]), names(row_of["live_with_every_capability"])
@@ -489,6 +500,10 @@ def events(contract: dict) -> str:
         "An event has `event_id`, `session_id`, `sequence`, `kind`, `payload` and `time_ms`; one of a subagent also has\n"
         "`parent_tool_call_id`. HTTP sends it as a Server-Sent Event with `kind` as its name and `sequence` as its id, an "
         "SDK\ngives it as `CoreEvent`. A member with `?` can be missing.\n\n"
+        "A prompt is a list of `PromptPart`, told apart by `type`: `text`, `image` (with an optional `uri`), `resource_link`\n"
+        "and `resource`. A session takes the parts it tells (in `turn_start`, `queue_changed` and `checkpoint_restored`) and\n"
+        "refuses another kind with `invalid_request`, and a member a kind does not have with `invalid_argument`. A later\n"
+        "version may tell kinds of its own.\n\n"
         "The ACP columns name the update of `session/update`, or the request to the client. **ext** is an event without a\n"
         "standard message: during a turn it comes with the next update, in `_meta.ish.ext`, and else as a\n"
         "`_ish/session_event` notification. In the history a request is shown as a `tool_call_update`.\n\n"

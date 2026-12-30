@@ -28,6 +28,7 @@ func runHandlerStep(client *IshClient, step map[string]any) (answer map[string]a
 		"handler_overlap": handlerOverlap, "handler_cancel_poll": handlerCancelPoll, "async_handler_refusal": asyncHandlerRefusal,
 		"host_task_cancel": hostTaskCancel, "token_release": tokenRelease, "lazy_close": lazyClose, "storage_directory": storageDirectory,
 		"close_warnings":       closeWarnings,
+		"after_the_end":        afterTheEnd,
 		"failing_model_stream": failingModelStream,
 		"typed_history":        typedHistory,
 	}
@@ -79,7 +80,7 @@ func graphRun(_ *IshClient, workflowID string, spec, state map[string]any, handl
 		}
 		if anyAsync {
 			// Rust serves every node of such a run by the run's fallback handler: the nodes are added without a function of their own.
-			graphHandle, err := graph.GraphHandle()
+			graphHandle, err := core.HandleOf(graph)
 			if err != nil {
 				return zero, err
 			}
@@ -108,11 +109,11 @@ func graphRun(_ *IshClient, workflowID string, spec, state map[string]any, handl
 		}
 		return workflow.RunGraphWith(graph, state, options)
 	}
-	handle, err := workflow.WorkflowHandle()
+	handle, err := core.HandleOf(workflow)
 	if err != nil {
 		return zero, err
 	}
-	graphHandle, err := graph.GraphHandle()
+	graphHandle, err := core.HandleOf(graph)
 	if err != nil {
 		return zero, err
 	}
@@ -211,7 +212,7 @@ func twoStepGraph(first, after string) map[string]any {
 
 // handlerCancelPoll: the handler cancels the call's Cancellation, then polls its own Cancellation (at most five seconds) until it reads cancelled.
 func handlerCancelPoll(client *IshClient, spec map[string]any) (map[string]any, error) {
-	outer := ish.NewCancellation()
+	outer := must(ish.NewCancellation())
 	var observed atomic.Bool
 	finished := make(chan struct{})
 	handler := blockingStep(func(_ map[string]any, cancellation *ish.Cancellation) (any, error) {
@@ -259,7 +260,7 @@ func asyncHandlerRefusal(client *IshClient, spec map[string]any) (map[string]any
 
 // hostTaskCancel: Go cancels an in-flight call through the Cancellation it passed (no host task of its own); the running handler sees Rust's cancel.
 func hostTaskCancel(client *IshClient, _ map[string]any) (map[string]any, error) {
-	call := ish.NewCancellation()
+	call := must(ish.NewCancellation())
 	started, finished := make(chan struct{}), make(chan struct{})
 	var saw atomic.Bool
 	handler := blockingStep(func(_ map[string]any, cancellation *ish.Cancellation) (any, error) {
@@ -297,6 +298,39 @@ func settledTokens(baseline uint64) uint64 {
 		time.Sleep(5 * time.Millisecond)
 	}
 	return liveTokens()
+}
+
+// afterTheEnd: what an object kept past its call, or past its close, answers.
+func afterTheEnd(_ *IshClient, _ map[string]any) (map[string]any, error) {
+	persistence, err := ish.NewPersistence(ish.PersistenceOptions{Mode: new(types.WalModeMemory)})
+	if err != nil {
+		return nil, err
+	}
+	defer persistence.Close()
+	outer, err := ish.NewCancellation()
+	if err != nil {
+		return nil, err
+	}
+	var kept *ish.Cancellation
+	keep := func(_ map[string]any, cancellation *ish.Cancellation) (any, error) {
+		kept = cancellation
+		return true, nil
+	}
+	_, err = (&ish.SideEffect{Persistence: persistence}).ExecuteWith("intent", "step", "keep", types.SideEffectCapabilityTierStableIdempotency, keep, types.TransactionalSideEffectRunRequest{Cancellation: outer})
+	if err != nil {
+		return nil, err
+	}
+	before := kept.IsCancelled()
+	outer.Cancel()
+	sandbox, err := ish.NewSandbox(ish.SandboxOptions{RootDir: new(os.Getenv("ISH_CONFORMANCE_STORAGE_DIR"))})
+	if err != nil {
+		return nil, err
+	}
+	if err := sandbox.Close(); err != nil {
+		return nil, err
+	}
+	_, accessor := sandbox.GetRootDir()
+	return map[string]any{"cancelled_before": before, "cancelled_after": kept.IsCancelled(), "accessor_code": errorCode(accessor)}, nil
 }
 
 // tokenRelease: a stream's end (last event, result or error) and a close that Rust refuses leave no native token behind.

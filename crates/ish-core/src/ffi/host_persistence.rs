@@ -36,12 +36,64 @@ pub(crate) struct HostPersistence {
     started: std::time::Instant,
 }
 
+/// What a run continues from: the run history, the persisted session history and the caller's history.
+type Begun = (Option<Vec<ChatMessage>>, Vec<ChatMessage>, Vec<ChatMessage>);
+
 /// Seconds since the Unix epoch.
 fn now_seconds() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs_f64())
         .unwrap_or(0.0)
+}
+
+/// The hooks `request` asks a host store to serve, when it asks for one; the refusal of a
+/// `host_persistence` no run takes.
+pub(super) fn hooks_of(request: &Value) -> Result<Option<Vec<String>>, String> {
+    let hooks: Vec<String> = match request.get("host_persistence") {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => return Ok(None),
+        Some(Value::Bool(true)) => HOST_PERSISTENCE_HOOKS.map(str::to_string).to_vec(),
+        Some(Value::Object(object)) => match object.get("hooks") {
+            None | Some(Value::Null) => HOST_PERSISTENCE_HOOKS.map(str::to_string).to_vec(),
+            Some(Value::Array(items)) => items
+                .iter()
+                .map(|item| {
+                    item.as_str()
+                        .filter(|hook| HOST_PERSISTENCE_HOOKS.contains(hook))
+                        .map(str::to_string)
+                        .ok_or_else(|| {
+                            super::invalid_argument(format!(
+                                "host_persistence.hooks entries must be among {}",
+                                HOST_PERSISTENCE_HOOKS.join(", ")
+                            ))
+                        })
+                })
+                .collect::<Result<_, _>>()?,
+            Some(_) => {
+                return Err(crate::ffi::invalid_type(
+                    "host_persistence.hooks must be an array",
+                ))
+            }
+        },
+        Some(_) => {
+            return Err(crate::ffi::invalid_type(
+                "host_persistence must be a boolean or an object",
+            ))
+        }
+    };
+    // No hooks ask for nothing, as no tools do: nothing is stored by the host.
+    if hooks.is_empty() {
+        return Ok(None);
+    }
+    if request
+        .get("persistence_handle")
+        .is_some_and(|handle| !handle.is_null())
+    {
+        return Err(super::invalid_argument(
+            "host_persistence cannot be combined with persistence_handle (use one store)",
+        ));
+    }
+    Ok(Some(hooks))
 }
 
 impl HostPersistence {
@@ -52,48 +104,14 @@ impl HostPersistence {
         request: &Value,
         callbacks: Option<(IshToolCallCallback, IshToolResultFreeCallback, usize)>,
     ) -> Result<Option<Self>, String> {
-        let hooks: Vec<String> = match request.get("host_persistence") {
-            None | Some(Value::Null) | Some(Value::Bool(false)) => return Ok(None),
-            Some(Value::Bool(true)) => HOST_PERSISTENCE_HOOKS.map(str::to_string).to_vec(),
-            Some(Value::Object(object)) => match object.get("hooks") {
-                None | Some(Value::Null) => HOST_PERSISTENCE_HOOKS.map(str::to_string).to_vec(),
-                Some(Value::Array(items)) => items
-                    .iter()
-                    .map(|item| {
-                        item.as_str()
-                            .filter(|hook| HOST_PERSISTENCE_HOOKS.contains(hook))
-                            .map(str::to_string)
-                            .ok_or_else(|| {
-                                format!(
-                                    "host_persistence.hooks entries must be among {}",
-                                    HOST_PERSISTENCE_HOOKS.join(", ")
-                                )
-                            })
-                    })
-                    .collect::<Result<_, _>>()?,
-                Some(_) => return Err("host_persistence.hooks must be an array".into()),
-            },
-            Some(_) => return Err("host_persistence must be a boolean or an object".into()),
+        let Some(hooks) = hooks_of(request)? else {
+            return Ok(None);
         };
-        // A host persistence object that implements none of the hooks is refused the same way in
-        // every SDK (each declares the hooks its object implements, possibly none).
-        if hooks.is_empty() {
-            return Err(super::invalid_argument(format!(
-                "host_persistence declares no hooks: the persistence object must implement at least one of {}",
-                HOST_PERSISTENCE_HOOKS.join(", ")
-            )));
-        }
-        if request
-            .get("persistence_handle")
-            .is_some_and(|handle| !handle.is_null())
-        {
-            return Err(
-                "host_persistence cannot be combined with persistence_handle (use one store)"
-                    .into(),
-            );
-        }
-        let (callback, release, user_data) = callbacks
-            .ok_or("host_persistence requires the host tool callback that serves its hooks")?;
+        let (callback, release, user_data) = callbacks.ok_or_else(|| {
+            crate::ffi::invalid_argument(
+                "host_persistence requires the host tool callback that serves its hooks",
+            )
+        })?;
         Ok(Some(Self {
             hooks,
             callback,
@@ -137,9 +155,10 @@ impl HostPersistence {
         if output.trim().is_empty() {
             return Ok(Some(Value::Null));
         }
-        super::parse_host_json(&output)
-            .map(Some)
-            .map_err(|error| format!("host persistence {hook} returned invalid JSON: {error}"))
+        super::parse_host_json(&output).map(Some).map_err(|error| {
+            let reason = super::json_reason(&error);
+            format!("host persistence {hook} returned invalid JSON: {reason}")
+        })
     }
 
     /// The outcome of a hook whose failure is ignored: `Ok` for a failure, except a hook that
@@ -164,15 +183,20 @@ impl HostPersistence {
 
     /// `start_trace` (a failure is ignored, a pending answer is not), then the session history the host holds for
     /// `session_id`: the history the run continues is that history followed by the caller's.
-    /// Returns `(run history, persisted session history)`.
+    /// Returns `(run history, persisted session history, caller's history)`, each with the arguments of its tool calls as
+    /// objects, as the run holds them.
     pub(crate) fn begin(
         &self,
         trace_id: &str,
         agent_name: &str,
         user_prompt: &str,
         session_id: Option<&str>,
-        caller_history: Option<Vec<ChatMessage>>,
-    ) -> Result<(Option<Vec<ChatMessage>>, Vec<ChatMessage>), String> {
+        mut caller_history: Option<Vec<ChatMessage>>,
+    ) -> Result<Begun, String> {
+        if let Some(history) = caller_history.as_mut() {
+            ish_data_plane::types::object_arguments(history);
+        }
+        let caller = caller_history.clone().unwrap_or_default();
         Self::ignore_failure(self.call(
             "start_trace",
             json!({"trace_id": trace_id, "agent_name": agent_name, "input_prompt": crate::caps::jobs::current_run_masker().map_or_else(
@@ -182,7 +206,7 @@ impl HostPersistence {
                    "start_time": now_seconds()}),
         ))?;
         let Some(session_id) = session_id.filter(|id| !id.is_empty()) else {
-            return Ok((caller_history, Vec::new()));
+            return Ok((caller_history, Vec::new(), caller));
         };
         let persisted: Vec<ChatMessage> = match self
             .call("get_session_history", json!({"session_id": session_id}))?
@@ -193,13 +217,13 @@ impl HostPersistence {
             })?,
         };
         if persisted.is_empty() {
-            return Ok((caller_history, persisted));
+            return Ok((caller_history, persisted, caller));
         }
         // After a compaction the run goes on from the summary, not from the rows it replaced.
         let persisted = crate::runner::transcript::stored_model_history(persisted);
         let mut history = persisted.clone();
         history.extend(caller_history.unwrap_or_default());
-        Ok((Some(history), persisted))
+        Ok((Some(history), persisted, caller))
     }
 
     /// After a successful run: one `log_span` per planned span of the run's new messages, then
@@ -288,5 +312,46 @@ impl HostPersistence {
                    "status": "cancelled", "end_time": now_seconds(),
                    "duration_ms": self.duration_ms()}),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    unsafe extern "C" fn unused(
+        _: *const std::ffi::c_char,
+        _: *const std::ffi::c_char,
+        _: *mut *const std::ffi::c_char,
+        _: *mut std::ffi::c_void,
+    ) -> i32 {
+        1
+    }
+
+    unsafe extern "C" fn released(_: *const std::ffi::c_char, _: *mut std::ffi::c_void) {}
+
+    #[test]
+    fn a_history_begins_with_object_arguments_with_and_without_a_session() {
+        // no hook declared: the host is not called
+        let persistence = HostPersistence {
+            hooks: Vec::new(),
+            callback: unused,
+            release: released,
+            user_data: 0,
+            started: std::time::Instant::now(),
+        };
+        let given: Vec<ChatMessage> =
+            serde_json::from_value(json!([{"role": "assistant", "content": [],
+            "tool_calls": [{"id": "call_1", "name": "ship", "arguments": "{\"to\": 1}"}]}]))
+            .unwrap();
+        for session in [None, Some(""), Some("s")] {
+            let (run, _, caller) = persistence
+                .begin("trace", "agent", "x", session, Some(given.clone()))
+                .unwrap();
+            for history in [run.unwrap(), caller] {
+                let call = &history[0].tool_calls.as_ref().unwrap()[0];
+                assert_eq!(call.arguments, json!({"to": 1}), "{session:?}");
+            }
+        }
     }
 }

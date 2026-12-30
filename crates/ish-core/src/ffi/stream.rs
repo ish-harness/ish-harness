@@ -10,7 +10,7 @@
 //!   Its own result or error is the entry point's response, as without a stream.
 //! * `agent.stream.close` `{stream, failure?: {message}}` stops early: it discards the
 //!   buffered events and cancels the run (Rust-side); the run ends with a result of stop reason `cancelled`
-//!   (D.6: a cancelled run returns, it does not raise), or with `stream_handler_failed` when `failure`
+//!   (a cancelled run returns, it does not raise), or with `stream_handler_failed` when `failure`
 //!   (a consumer error) is given. After close, a pull blocks
 //!   until the run has ended and then reports the end. Close is idempotent.
 //!
@@ -158,6 +158,10 @@ fn remember_released(handle: &str) {
     }
 }
 
+pub(super) fn cursor_live(handle: &str) -> bool {
+    handle.starts_with(STREAM_HANDLE_PREFIX) && lookup(handle).is_ok()
+}
+
 fn lookup(handle: &str) -> Result<Arc<AgentStream>, String> {
     let found = streams().lock().get(handle).cloned();
     found.ok_or_else(|| {
@@ -197,6 +201,25 @@ fn open() -> Value {
         .lock()
         .insert(handle.clone(), Arc::new(AgentStream::default()));
     json!({"stream": handle})
+}
+
+/// Open a stream and attach it to the composed request in one operation.
+/// A new run stream and the member of its run request that names it, for a host that puts it there itself: the request
+/// then crosses once, with the run.
+pub(super) fn open_member() -> Value {
+    let mut opened = open();
+    opened["member"] = "stream_handle".into();
+    opened
+}
+
+pub(super) fn start_request(request: &Value) -> Result<Value, String> {
+    let mut request = request
+        .as_object()
+        .cloned()
+        .ok_or_else(|| super::invalid_type("stream request must be an object"))?;
+    let opened = open();
+    request.insert("stream_handle".into(), opened["stream"].clone());
+    Ok(json!({"stream": opened["stream"], "request": request}))
 }
 
 /// A stream whose producer is a Rust task of its own (a session's prompt: a pump over the turn's events), not an
@@ -539,11 +562,8 @@ pub(crate) fn streams_in(payload: &str) -> Vec<Arc<AgentStream>> {
     if !payload.contains("stream_handle") && !payload.contains("\\u00") {
         return Vec::new();
     }
-    let named = match serde_json::from_str::<Value>(payload) {
-        Ok(request) => request
-            .get("stream_handle")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
+    let named = match serde_json::from_str::<StreamMember>(payload) {
+        Ok(StreamMember(named)) => named,
         Err(_) => stream_member_in_text(payload),
     };
     named
@@ -551,6 +571,72 @@ pub(crate) fn streams_in(payload: &str) -> Vec<Arc<AgentStream>> {
         .and_then(|handle| lookup(&handle).ok())
         .into_iter()
         .collect()
+}
+
+/// The top-level `stream_handle` string of a request, read without building the request: every value
+/// is checked as parsing it into a [`Value`] would check it, and none other than that member is kept.
+struct StreamMember(Option<String>);
+
+impl<'de> serde::Deserialize<'de> for StreamMember {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Reader;
+        impl<'de> serde::de::Visitor<'de> for Reader {
+            type Value = StreamMember;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("a JSON value")
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<StreamMember, E> {
+                Ok(StreamMember(None))
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<StreamMember, E> {
+                Ok(StreamMember(None))
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<StreamMember, E> {
+                Ok(StreamMember(None))
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<StreamMember, E> {
+                Ok(StreamMember(None))
+            }
+
+            fn visit_str<E>(self, _: &str) -> Result<StreamMember, E> {
+                Ok(StreamMember(None))
+            }
+
+            fn visit_unit<E>(self) -> Result<StreamMember, E> {
+                Ok(StreamMember(None))
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut items: A,
+            ) -> Result<StreamMember, A::Error> {
+                while items.next_element::<StreamMember>()?.is_some() {}
+                Ok(StreamMember(None))
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut members: A,
+            ) -> Result<StreamMember, A::Error> {
+                let mut named = None;
+                while let Some(key) = members.next_key::<String>()? {
+                    // A repeated member: the last one counts, as in a `Value`.
+                    if key == "stream_handle" {
+                        named = members.next_value::<Value>()?.as_str().map(str::to_owned);
+                    } else {
+                        members.next_value::<StreamMember>()?;
+                    }
+                }
+                Ok(StreamMember(named))
+            }
+        }
+        deserializer.deserialize_any(Reader)
+    }
 }
 
 /// The value of the first `"stream_handle": "<id>"` member written in `text` (a payload that is not
@@ -620,6 +706,22 @@ fn close_op(args: &Value) -> Result<Value, String> {
     Ok(json!({"closed": true}))
 }
 
+/// `agent.stream.close` for a pump that stops forwarding the stream: the handle stays, so its host can
+/// still ask for the run's result.
+pub(crate) fn stop(handle: &str) {
+    if let Ok(stream) = lookup(handle) {
+        stream.close(None);
+    }
+}
+
+/// The envelope `agent.stream.close` refuses the released stream `handle` with; nothing for any other handle.
+pub(crate) fn close_refusal(handle: &str) -> Option<String> {
+    let was_released = released().lock().0.contains(handle);
+    was_released.then(|| {
+        super::ish_invoke_json("agent.stream.close", &json!({"stream": handle}).to_string())
+    })
+}
+
 /// `handle.close` of a stream handle: close the stream and release the handle.
 pub(crate) fn close_handle(handle: &str) -> bool {
     // Removed and remembered under one lock: a racing call finds the stream or finds it released.
@@ -633,6 +735,7 @@ pub(crate) fn close_handle(handle: &str) -> bool {
     };
     match removed {
         Some(stream) => {
+            super::foreign_stream::forget(handle);
             stream.close(None);
             let mut state = stream.state.lock();
             state.released = true;
@@ -811,6 +914,16 @@ impl Drop for RunEnd {
     }
 }
 
+/// For a test: returns once a run has attached to the stream, and fails after a minute without one.
+#[cfg(test)]
+pub(crate) fn wait_until_attached(handle: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !lookup(handle).is_ok_and(|stream| stream.state.lock().attached) {
+        assert!(std::time::Instant::now() < deadline, "no run attached");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 /// The run that `stream_handle` names takes the stream: its cancellation is `cancellation` (the
 /// entry point's token) extended so that closing the stream cancels the run (a child token and its
 /// own failure slot; the entry point's failure slot is still read by the caller).
@@ -883,6 +996,21 @@ mod tests {
 
     fn call(op: &str, args: Value) -> Result<Value, String> {
         dispatch(op, &args).unwrap()
+    }
+
+    #[test]
+    fn starting_a_stream_attaches_its_handle_to_the_composed_request() {
+        assert!(start_request(&Value::Null).is_err());
+        let opened = super::open_member();
+        assert_eq!(opened["member"], "stream_handle");
+        assert!(opened.get("request").is_none());
+        assert!(opened["stream"].is_string());
+        let opened =
+            start_request(&json!({"user_prompt": "hello", "stream_handle": "old"})).unwrap();
+        let handle = opened["stream"].as_str().unwrap();
+        assert_eq!(opened["request"]["stream_handle"], handle);
+        assert_eq!(opened["request"]["user_prompt"], "hello");
+        assert!(close_handle(handle));
     }
 
     #[test]
@@ -1231,6 +1359,13 @@ mod tests {
         // A request that names no stream names none, whatever its text quotes.
         let quoting = json!({"user_prompt": other.to_string()}).to_string();
         assert!(streams_in(&quoting).is_empty());
+        // Only the top-level member names a stream, and the last of a repeated one.
+        let nested = format!(r#"[{{"stream_handle": "{mine}"}}]"#);
+        assert!(streams_in(&nested).is_empty());
+        let nested = format!(r#"{{"a": {{"stream_handle": "{mine}"}}, "b": [1, -1, 1.5]}}"#);
+        assert!(streams_in(&nested).is_empty());
+        let repeated = format!(r#"{{"stream_handle": "{mine}", "stream_handle": null}}"#);
+        assert!(streams_in(&repeated).is_empty());
         // An unparsable request is read for its `stream_handle` member only.
         let broken = format!(
             r#"{{"user_prompt": "see \"stream_handle\": \"{other}\"", "stream_handle": "{mine}", "x": NaN}}"#
@@ -1361,6 +1496,24 @@ mod tests {
         assert_eq!(
             call("agent.stream.advance", demanded(&handle, true)).unwrap(),
             json!({"event": {"n": 1}, "sequence": 1, "pending": 0})
+        );
+    }
+
+    /// A pull whose call was cancelled before it began answers cancelled and takes nothing.
+    #[test]
+    fn a_pull_under_a_cancelled_token_takes_no_event() {
+        let handle = open()["stream"].as_str().unwrap().to_string();
+        let (stream, _run) = attach(&handle, None).unwrap();
+        stream.push(json!({"n": 1}));
+        let token = CancellationToken::new();
+        token.cancel();
+        let refused = super::super::with_call_cancellation(Some(token), || {
+            call("agent.stream.advance", behind(handle.as_str()))
+        });
+        assert_eq!(refused.unwrap_err(), "operation cancelled");
+        assert_eq!(
+            call("agent.stream.advance", behind(handle.as_str())).unwrap(),
+            json!({"event": {"n": 1}, "sequence": 1})
         );
     }
 

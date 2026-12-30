@@ -49,7 +49,7 @@ type Sink = Arc<dyn Fn(JobEvent) -> bool + Send + Sync>;
 type Wanted = (String, Vec<Arc<dyn SandboxBackend>>, u32);
 
 #[derive(Default)]
-struct Shared {
+pub(crate) struct Shared {
     calls: Mutex<Vec<Call>>,
     sinks: Mutex<Vec<Sink>>,
     /// Someone looks from time to time whether the running ones ended.
@@ -127,6 +127,10 @@ fn command(text: String) -> BackendCommand {
 }
 
 impl SeparateJobs {
+    pub(crate) fn upgrade(shared: &std::sync::Weak<Shared>) -> Option<Self> {
+        shared.upgrade().map(|shared| Self { shared })
+    }
+
     /// Notes that call `id` returned and left `pid` running.
     pub(super) fn note(
         &self,
@@ -152,6 +156,7 @@ impl SeparateJobs {
             log_path: None,
             procs: Vec::new(),
         };
+        crate::jobs::of_run::separate(job.run_id.as_deref(), &self.shared);
         let mut calls = self.shared.calls.lock();
         let ended = calls.iter().filter(|c| !c.may_run()).count();
         if ended >= ENDED_KEPT {

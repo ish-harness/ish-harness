@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
 	"io"
 	"net/http"
 	"os"
@@ -202,11 +203,11 @@ func simpleFleetJobUsage(client *IshClient, tc map[string]any) (map[string]any, 
 		}
 		defer fleet.Close()
 		defer release()
-		handle, err := fleet.FleetHandle()
+		handle, err := core.HandleOf(fleet)
 		if err != nil {
 			return nil, err
 		}
-		defs, err := rawCall("async_fleet.tool_definitions", map[string]any{"handle": handle})
+		defs, err := (&IshClient{}).Invoke("async_fleet.tool_definitions", map[string]any{"handle": handle})
 		if err != nil {
 			return nil, err
 		}
@@ -374,7 +375,7 @@ func simplePinnedClose(_ *IshClient, _ map[string]any) (_ map[string]any, closeE
 		return nil, err
 	}
 	defer closeInto(&closeErr, session)
-	handle, err := context.ContextHandle()
+	handle, err := core.HandleOf(context)
 	if err != nil {
 		return nil, err
 	}
@@ -382,7 +383,7 @@ func simplePinnedClose(_ *IshClient, _ map[string]any) (_ map[string]any, closeE
 		return nil, err
 	}
 	after := map[string]any{"code": nil, "error": nil}
-	if _, err := rawCall("context.list", map[string]any{"handle": handle}); err != nil {
+	if _, err := (&IshClient{}).Invoke("context.list", map[string]any{"handle": handle}); err != nil {
 		message := err.Error()
 		if ishErr, ok := errors.AsType[*isherrors.Error](err); ok {
 			message = ishErr.Message()

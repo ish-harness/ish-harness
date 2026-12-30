@@ -132,6 +132,52 @@ mod tests {
         }
     }
 
+    /// A search in an added folder names the folder on every line it found, whatever the first name looks like,
+    /// and not on what it says about the search.
+    #[tokio::test]
+    async fn a_found_name_that_looks_like_a_note_keeps_its_folder() {
+        let mut work = work();
+        let all = ToolSelection {
+            ls: true,
+            glob: true,
+            grep: true,
+            ..ToolSelection::default()
+        };
+        let sandbox = LocalSandbox::new(&work.path("main"));
+        work.tools = sandbox.coding_tools(&all).tools;
+        let added = work.path("added");
+        for (first, pattern) in [("(draft).txt", "*.txt"), ("Errors.md", "[Ea]*")] {
+            std::fs::write(work.root.join("added").join(first), "needle\n").unwrap();
+            let line = format!("{added}/{first}");
+            let listed = work.call("ls", json!({"path": added})).await.unwrap();
+            assert!(
+                listed.starts_with(&format!("{added}:\n{first}\n")),
+                "{listed}"
+            );
+            let found = work
+                .call("glob", json!({"pattern": pattern, "path": added}))
+                .await
+                .unwrap();
+            assert_eq!(found, format!("{line}\n{added}/a.txt"));
+            std::fs::write(work.root.join("added/z.bin"), "needle\0").unwrap();
+            let grepped = work
+                .call("grep", json!({"pattern": "needle", "path": added}))
+                .await
+                .unwrap();
+            assert_eq!(
+                grepped,
+                format!("{line}:1: needle\n[not searched: 1 binary file]")
+            );
+            std::fs::remove_file(work.root.join("added").join(first)).unwrap();
+            std::fs::remove_file(work.root.join("added/z.bin")).unwrap();
+        }
+        let none = work
+            .call("glob", json!({"pattern": "*.rs", "path": added}))
+            .await
+            .unwrap();
+        assert_eq!(none, "(no matches found)");
+    }
+
     #[tokio::test]
     async fn every_tool_works_in_an_added_folder_and_in_no_other() {
         let work = work();

@@ -5,7 +5,8 @@
     MIGRATING-0.2.1.md  from docs/design/0.2.1-before-after.md        (0.2.0 -> 0.2.1)
 
 Each guide is the before/after list of the release (Python shown; the other five SDKs change identically, spelled per the
-host-ergonomics table of ``sdks/README.md``), re-titled for readers of the release instead of reviewers of the design. The
+host-ergonomics table of ``sdks/README.md``), re-titled for readers of the release instead of reviewers of the design: its
+introduction, from "Companion to" to the first section, is replaced, and every section is kept. The
 output depends only on the input file, so running it twice gives the same bytes. A guide of an earlier release is never
 rewritten by a later one: each target has its own source, title and introduction.
 
@@ -25,7 +26,6 @@ BLOB = "https://github.com/ish-harness/ish-harness/blob/main"
 HOST_ERGONOMICS = f"{BLOB}/sdks/README.md#host-ergonomics-layer-the-only-allowed-differences"
 
 INTRO_START = "Companion to [simple-agent-api.md]"
-INTRO_END = "## Summary"
 
 INTRO_020 = f"""0.2.0 replaces the client and request API of 0.1.8 with a surface of plain values: there is no `IshClient` and no
 `ClientOptions`, an `Agent`, a `Tool` or a `Sandbox` is built from its members, tools are plain functions, and the request,
@@ -54,7 +54,7 @@ This guide maps the 0.2.0 Python API to the 0.2.1 surface. Python is shown; the 
 (TypeScript, Go, C#, Java and the Rust crate) change identically, spelled per the
 [host-ergonomics table]({HOST_ERGONOMICS}). The [0.2.0 guide](MIGRATING-0.2.md) maps 0.1.8 to 0.2.0.
 
-The summary lists every change. Section 2 shows the construction call of each language. Section 5 lists every method of each class that changes, and section 6 the operations that are removed. Section 7 names every other declaration of the six SDKs that is gone or changed. Async forms follow the blocking forms. Signatures below use Python spelling.
+Read "Upgrading from 0.2.0" first: what behaves differently, what happens to your data and how to go back. The summary then lists every change of the API. Section 2 shows the construction call of each language. Section 5 lists every method of each class that changes, and section 6 the operations that are removed. Section 7 names every other declaration of the six SDKs that is gone or changed. Async forms follow the blocking forms. Signatures below use Python spelling.
 
 """
 
@@ -80,7 +80,7 @@ TARGETS = {
 
 def render(source: str, target: Target = TARGETS["0.2.0"]) -> str:
     start = source.index(INTRO_START)
-    end = source.index(INTRO_END)
+    end = source.index("\n## ", start) + 1
     text = source[:start].replace(target.title, target.new_title, 1) + target.intro + source[end:]
     text = text.replace("| Proposed |", f"| {target.version} |").replace(target.proposed_column, f"After ({target.version})")
     for name in ("simple-agent-api.md", "simple-api-required-audit.md", "simple-api-tour.md", "simple-api-before-after.md"):

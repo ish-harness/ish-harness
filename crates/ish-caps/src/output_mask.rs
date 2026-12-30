@@ -93,7 +93,8 @@ pub enum Masked {
 /// when this process masked the file with the same values; another process reads the file again.
 type Knowledge = [u8; 32];
 
-/// Of each file this process masked: its length then, and what was known each time.
+/// Of each file this process masked: its length then, and what was known each time. A file leaves it when it
+/// is removed ([`CallOutput::forget`], [`forget_removed`]); one that is not in it is read again.
 static MASKED: parking_lot::Mutex<BTreeMap<PathBuf, (u64, Vec<Knowledge>)>> =
     parking_lot::const_mutex(BTreeMap::new());
 
@@ -111,6 +112,10 @@ fn knowledge(masker: &Redactor) -> Option<Knowledge> {
 /// `marked` says that the file had its mark: what it was masked with before holds still.
 fn record_masked(path: &Path, length: u64, knows: Knowledge, marked: bool) {
     let mut masked = MASKED.lock();
+    // Removed meanwhile: whoever removed it may have looked here already.
+    if is_gone(path) {
+        return;
+    }
     let entry = masked.entry(path.to_path_buf()).or_default();
     if !marked || entry.0 != length {
         *entry = (length, Vec::new());
@@ -118,6 +123,15 @@ fn record_masked(path: &Path, length: u64, knows: Knowledge, marked: bool) {
     if !entry.1.contains(&knows) {
         entry.1.push(knows);
     }
+}
+
+fn is_gone(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+}
+
+/// A folder of output files was removed: forget what was masked in the files that are no longer there.
+pub(crate) fn forget_removed() {
+    MASKED.lock().retain(|path, _| !is_gone(path));
 }
 
 /// The files of one call, by what they are.
@@ -186,6 +200,15 @@ impl CallOutput {
 
     /// The call's files were removed: forget what is noted about them.
     pub(crate) fn forget(&self) -> io::Result<()> {
+        {
+            let mut masked = MASKED.lock();
+            for path in [OUT, OLD, LOG]
+                .into_iter()
+                .filter_map(|part| self.path(part))
+            {
+                masked.remove(&path);
+            }
+        }
         for left in [self.note(), self.draft()] {
             match fs::remove_file(left) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
@@ -356,7 +379,7 @@ impl CallOutput {
         // On the disk before the first secret is touched.
         draft.sync_all()?;
         drop(draft);
-        fs::rename(self.draft(), self.note())?;
+        ish_data_plane::paths::replace_file(&self.draft(), &self.note())?;
         #[cfg(unix)]
         File::open(&self.folder)?.sync_all()?;
         Ok(())

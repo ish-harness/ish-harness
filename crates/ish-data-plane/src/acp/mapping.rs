@@ -404,6 +404,8 @@ impl Mapper {
                 "sessionUpdate": "current_mode_update",
                 "currentModeId": event.payload_str("mode").unwrap_or("auto"),
             })),
+            // a client without subagents has the answer in the tool call that ran the run
+            kind::SUBAGENT if !self.client.subagents => return Vec::new(),
             kind::TURN_START if self.replay => return self.announce(event),
             kind::PERMISSION_REQUESTED => {
                 if self.replay {
@@ -2115,7 +2117,12 @@ mod tests {
     #[cfg(feature = "acp-validate")]
     fn the_forms_are_those_of_the_ui_contract(samples: &[(&str, Value)]) {
         let forms = |mapper: &mut Mapper, event: &CoreEvent| -> Value {
-            let sent = mapper.map(event).into_iter().map(|out| match out {
+            let out = mapper.map(event);
+            // no form is an event that waits to go as an extension; one that does not wait is dropped
+            if out.is_empty() && mapper.take_pending().is_empty() {
+                return json!(["not sent"]);
+            }
+            let sent = out.into_iter().map(|out| match out {
                 Outbound::Update(params) => params["update"]["sessionUpdate"].clone(),
                 Outbound::Permission { .. } | Outbound::Plan { .. } => {
                     json!(crate::acp::method::SESSION_REQUEST_PERMISSION)
@@ -2206,6 +2213,11 @@ mod tests {
             (
                 kind::BACKGROUND_JOB_ENDED,
                 json!({"job_id": "j", "exit_code": null, "signal": "SIGTERM"}),
+            ),
+            (
+                kind::SUBAGENT,
+                json!({"tool_call_id": "c", "name": "n", "task": "t", "content": "a",
+                       "stop_reason": "end_turn"}),
             ),
             (
                 kind::COMPACTION,
@@ -2413,11 +2425,19 @@ mod tests {
         // replay mode: every kind goes out as an update or `_ish/session_event`
         let mut replay = Mapper::replay(&[]);
         for name in kind::ALL {
-            let out = replay.map(&event(
+            let event = event(
                 name,
                 1,
                 json!({"request_id": "r", "tool_call_id": "c", "id": "c", "text": "t"}),
-            ));
+            );
+            let mut out = replay.map(&event);
+            // a finished subagent is told only to a client that shows subagents
+            if *name == kind::SUBAGENT {
+                assert!(out.is_empty(), "{out:?}");
+                out = Mapper::replay(&[])
+                    .for_client(every_capability())
+                    .map(&event);
+            }
             assert!(!out.is_empty(), "{name} has a replay form");
             assert!(
                 out.iter()

@@ -1415,7 +1415,7 @@
         "data_policy_engine_methods",
         "policy_rules_json_round_trip",
         "facade_guardrail_checker_and_cycle_detector",
-        "rust_owned_guardrail_configuration_error_code"
+        "rust_owned_refused_setting_codes"
       ]
     },
     {
@@ -1522,7 +1522,7 @@
         "crates/ish-workflows/src/lib.rs"
       ],
       "cases": [
-        "nano_preset_applies_rust_tombstone_defaults",
+        "nano_preset_stops_at_ten_model_calls",
         "otel_exporter_preset_resolution"
       ]
     },
@@ -1925,12 +1925,14 @@
       "id": "abi.operation-validation-sweep",
       "source": "Rust-published request schemas and the generic abi.validate operation",
       "cases": [
-        "portable_rust_helper_apis"
+        "portable_rust_helper_apis",
+        "a_context_window_with_no_room_for_a_reply_is_refused"
       ],
       "observable": [
         "validation behavior for every operation in the C ABI manifest",
         "missing/null/array/string/unknown-field payloads and wrong-type values for every typed top-level request field",
-        "schema availability and exact normalized validation errors across all SDKs"
+        "schema availability and exact normalized validation errors across all SDKs",
+        "a context window with no room for a reply is refused"
       ],
       "operations": []
     },
@@ -2211,7 +2213,7 @@
       "id": "agent.preset.nano",
       "source": "Rust shared nano preset expansion",
       "cases": [
-        "nano_preset_applies_rust_tombstone_defaults"
+        "nano_preset_stops_at_ten_model_calls"
       ],
       "observable": [
         "preset caps the turns at ten with compaction on",
@@ -2565,12 +2567,14 @@
       "id": "memory.agents-md",
       "source": "Rust AGENTS.md memory load/append/pitfall operations",
       "cases": [
-        "agents_md_load_append_and_pitfall"
+        "agents_md_load_append_and_pitfall",
+        "agents_md_pitfall_stays_out_of_a_code_block"
       ],
       "observable": [
         "initial file read",
         "Rust note append",
-        "pitfall section update"
+        "pitfall section update",
+        "a note is not written into a fenced code block"
       ],
       "operations": []
     },
@@ -2832,7 +2836,8 @@
       "id": "sandbox.web-tool-catalog",
       "source": "Rust sandbox.tools and web.tools catalogs plus web.fetch_page scheme policy",
       "cases": [
-        "sandbox_web_tool_catalog_and_local_url_rejection"
+        "sandbox_web_tool_catalog_and_local_url_rejection",
+        "read_keeps_every_byte_after_a_byte_offset"
       ],
       "observable": [
         "canonical filesystem tool names",
@@ -2841,7 +2846,8 @@
         "write and edit report success and the edited content is visible through every SDK adapter",
         "list, glob, and grep find the same sandbox file and line through every SDK adapter",
         "process execution returns the expected stdout with exit code zero and no timeout through every SDK adapter",
-        "process-sandbox mode returns the expected stdout with exit code zero and no timeout through every SDK adapter"
+        "process-sandbox mode returns the expected stdout with exit code zero and no timeout through every SDK adapter",
+        "read from a byte offset shows every byte that follows"
       ],
       "operations": []
     },
@@ -3167,9 +3173,9 @@
     ],
     "required_for_surface_complete": true,
     "note": "Every SDK (python, typescript, go, csharp, java and the Rust crate ish-harness) is generated from sdks/generator/describe/api.json and inventoried from its API lock (sdks/generator/api/<sdk>.txt). Parity of the six is proved by check_sdk_signature_parity.py and check_sdk_feature_parity.py and conformance by run.py; the Rust workspace crates are inventoried separately under rust_public_api_inventory.",
-    "api_item_count": 73710,
-    "public_type_count": 10183,
-    "public_member_count": 36820
+    "api_item_count": 74640,
+    "public_type_count": 10225,
+    "public_member_count": 37416
   },
   "rust_public_api_inventory": {
     "status": "complete",
@@ -3177,86 +3183,86 @@
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
     "package_count": 13,
-    "public_item_count": 21521,
-    "mapped_item_count": 21521,
+    "public_item_count": 21843,
+    "mapped_item_count": 21843,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "6446e0882e95a73e6406747eb143994e2304f2ccf038f7b94f726f865633a3bb",
+    "surface_fingerprint": "3f361e0d81a64571dc09784977e3909f76ffc7b292e8aefdbed00862098a2e9a",
     "unexercised_portable_count": 0,
     "rules_file": "rust-public-api-rules.json",
-    "portable_item_count": 20133,
-    "rust_specific_item_count": 1388,
+    "portable_item_count": 20399,
+    "rust_specific_item_count": 1444,
     "classification_by_crate": {
       "ish_caps": {
-        "portable": 936,
-        "rust-specific": 114
+        "portable": 951,
+        "rust-specific": 117
       },
       "ish_code": {
-        "rust-specific": 194
+        "rust-specific": 195
       },
       "ish_context": {
-        "rust-specific": 15,
-        "portable": 192
+        "rust-specific": 23,
+        "portable": 196
       },
       "ish_core": {
-        "rust-specific": 167,
-        "portable": 203
+        "rust-specific": 182,
+        "portable": 286
       },
       "ish_data_plane": {
-        "rust-specific": 263,
-        "portable": 1887
+        "rust-specific": 278,
+        "portable": 1929
       },
       "ish_engine": {
-        "portable": 1553,
-        "rust-specific": 216
+        "portable": 1586,
+        "rust-specific": 223
       },
       "ish_eval": {
         "portable": 5,
         "rust-specific": 8
       },
       "ish_harness": {
-        "portable": 14336,
-        "rust-specific": 160
+        "portable": 14411,
+        "rust-specific": 159
       },
       "ish_models": {
-        "portable": 390,
-        "rust-specific": 124
+        "portable": 393,
+        "rust-specific": 125
       },
       "ish_server": {
         "portable": 111,
         "rust-specific": 6
       },
       "ish_storage": {
-        "rust-specific": 33,
-        "portable": 341
+        "rust-specific": 39,
+        "portable": 351
       },
       "ish_testkit": {
-        "rust-specific": 46
+        "rust-specific": 47
       },
       "ish_workflows": {
         "rust-specific": 42,
-        "portable": 179
+        "portable": 180
       }
     },
     "portable_link_kind_counts": {
       "class": 144,
-      "error": 814,
-      "member": 8348,
-      "namespace": 554,
+      "error": 787,
+      "member": 8389,
+      "namespace": 637,
       "operation": 1010,
-      "operation_group": 6174,
+      "operation_group": 6338,
       "runtime": 8,
-      "type": 3081
+      "type": 3086
     },
     "rust_specific_reason_counts": {
-      "coding-agent-application": 172,
-      "host-binding-error": 45,
+      "coding-agent-application": 173,
+      "host-binding-error": 44,
       "internal-operation-type": 115,
       "model-http-transport": 45,
-      "native-constant": 347,
-      "platform-path-normalization": 5,
-      "rust-module-path": 613,
-      "test-support-crate": 46
+      "native-constant": 369,
+      "platform-path-normalization": 11,
+      "rust-module-path": 640,
+      "test-support-crate": 47
     }
   },
   "abi_version": "1.122",

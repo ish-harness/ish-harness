@@ -40,6 +40,10 @@ By default, the app selects `ISH_MODEL`, then `OPENAI_MODEL`, then
 | `ish code serve-acp` | ACP JSON-RPC over stdio |
 | `ish code serve-mcp` | MCP stdio server exposing a `run` tool |
 
+`serve-mcp` hears its client while a `run` call works. `notifications/cancelled` cancels that call, which is then not
+answered. A client that closes its input still gets its answers. SIGINT or SIGTERM cancels the running call and ends
+the server with status 130.
+
 Shared options include `--workspace`, `--model`, `--mode auto|ask|readonly` (and `plan` for a session),
 `--output-format text|json`, `--max-turns`, `--db`, `--resume`, and the opt-in `--subagents`, `--planner`, `--skills` and `--context-tools`. The interactive commands are
 `/help`, `/status`, `/clear`, `/compact`, `/undo`, `/model`, `/context`,

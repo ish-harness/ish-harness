@@ -30,9 +30,11 @@ impl AguiEvent {
         let event_type = args
             .get("event_type")
             .and_then(Value::as_str)
-            .ok_or("AG-UI event type must be a string")?;
+            .ok_or_else(|| crate::ffi::invalid_type("AG-UI event type must be a string"))?;
         if !EVENT_TYPES.contains(&event_type) {
-            return Err(format!("Unsupported AG-UI event type: '{event_type}'"));
+            return Err(crate::ffi::invalid_argument(format!(
+                "Unsupported AG-UI event type: '{event_type}'"
+            )));
         }
         let timestamp = match args.get("timestamp") {
             None | Some(Value::Null) => SystemTime::now()
@@ -42,7 +44,9 @@ impl AguiEvent {
             Some(value) => value
                 .as_f64()
                 .filter(|value| value.is_finite())
-                .ok_or("AG-UI event timestamp must be a finite number")?,
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument("AG-UI event timestamp must be a finite number")
+                })?,
         };
         Ok(Self {
             event_type: event_type.into(),
@@ -129,7 +133,7 @@ pub(super) fn dispatch(
         reg.agui_streams
             .get(handle)
             .map(|entry| Arc::clone(entry.value()))
-            .ok_or("Invalid AG-UI stream handle")
+            .ok_or_else(|| crate::ffi::invalid_argument("Invalid AG-UI stream handle"))
     };
 
     if !matches!(
@@ -162,10 +166,16 @@ pub(super) fn dispatch(
         "agui.stream.receive" => {
             let timeout_ms = match args.get("timeout_ms") {
                 None | Some(Value::Null) => 0,
-                Some(value) => value
-                    .as_u64()
-                    .filter(|value| *value <= 60_000)
-                    .ok_or("AG-UI stream timeout_ms must be an integer from 0 to 60000")?,
+                Some(value) => {
+                    value
+                        .as_u64()
+                        .filter(|value| *value <= 60_000)
+                        .ok_or_else(|| {
+                            crate::ffi::invalid_argument(
+                                "AG-UI stream timeout_ms must be an integer from 0 to 60000",
+                            )
+                        })?
+                }
             };
             Ok(stream()?.receive(Duration::from_millis(timeout_ms)))
         }

@@ -172,8 +172,8 @@ Rust and that the secret is masked in the tool observation before the next
 model request; generated secret token IDs are normalized for comparison.
 Separate attachment cases use each SDK's Rust-owned `SecretMasker` and
 `DataPlanePolicy` API to prove handles reach the agent run and affect tool
-dispatch consistently. Java now exposes `DataPlanePolicy.handle()` so the
-object can be passed to `AgentRequest.dataPolicyHandle(...)`.
+dispatch consistently. The agent takes the object itself, in Java with
+`Agent.withDataPlanePolicy(policy)`.
 The sovereign-mode case verifies that explicit sovereign configuration enables
 Rust secret detection and masks a credential-shaped tool observation in every
 binding. A Rust engine test separately verifies that the same mode selects the
@@ -402,6 +402,28 @@ Rust wrote (`ISH_ABI_TRACE_FILE`): it asserts what Rust itself saw (eager constr
 `operation_sequence` step, `payload_on.<system>` holds the payload members that differ on that system (a command for `cmd.exe`). In an
 `operation_sequence` answer, a `latency_ms` member that is a non-negative number is compared as `"<non-negative number>"`; a missing, null or
 negative one still fails. `tool_error_code` asserts the catalogue type of a tool error through its error code.
+
+### The typed send
+
+Java, Rust, Go and C# build the SDK's typed request from a step's payload, send that, and read the answer as the SDK's response
+type. Python and TypeScript hand the payload to the SDK's own method, which writes all of it.
+
+The rule of the four, one and the same in each:
+
+- A member the SDK fills itself (a handle, a registered handler's name, an object given as such) comes from the payload.
+- A member the request type declares and loses fails the run, unless it is null or a plain member at its empty value.
+- An answer the response type cannot read fails the run.
+- A request cannot hold a payload that the request type cannot read, that names a member the type does not declare, or, on a
+  step that expects an error, that leaves out what the typed request would not: a required member (the type writes a value of
+  its own), a null or an empty value. This is decided before anything is sent. A step that expects an error, or has
+  `as_written_if_unholdable` (a success the request cannot express, such as a whole number written as a float), then sends
+  the payload as written: the refusal, or the answer, is Rust's. No other failure does that.
+
+The C# and Java runners check these at their start; Go's are tests of `./cmd/conformance`, and Rust's are tests of the runner
+crate (`cargo test --manifest-path sdks/conformance/rust/Cargo.toml`), whose release build aborts on a panic. `sdks/go/cmd/conformance/request_members_test.go` and
+`sdks/csharp/tests/RequestMembersTests.cs` fill every member of every operation's request type and compare what the SDK's codec
+writes with what was set. A step with `raw: true` goes to Rust as written, below the typed request, in every runner: use it only
+where no SDK's typed call can carry what the step asks about.
 
 A `socket_exchange` step sends a raw HTTP request. `request` is a text, or a list of parts that are joined, so that a part can be a `$ref`
 or `$env`. `body` is a list of parts too: the runner adds its `Content-Length`. With `contains`, the answer holds those of the listed texts

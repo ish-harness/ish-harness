@@ -1,0 +1,78 @@
+{
+  "about": [
+    "Typed and raw error details, one table for every SDK: origin by content by library. Each SDK's test reads this file.",
+    "Every row is budget_exceeded except the loader's. Members named callback_* and message are not compared. Numbers compare by value,",
+    "except that a typed integer member of an error from Rust is an integer (a caller's record is returned as given). {\"$\":\"nan\"} is a float NaN, {\"$\":\"surrogate\"} a text of one lone surrogate.",
+    "rust: an error answer with `sent` as its details. caller: the error a caller makes with `record`, then what arrives when a tool",
+    "handler raises it. refused: reading raw details is that error of Rust's. loader: a failure the SDK words itself, read while no library",
+    "is loaded (not the Rust crate, which links the core). no_library: with no library the caller's typed record is the record, and its raw details are that load failure.",
+    "report: what a tool handler raises with `sent` as its details, and the `spent` record that arrives: a whole float is the integer, an unknown",
+    "member is dropped alone. Compared as JSON, integers apart from floats.",
+    "only: the languages that can write the row. differs: the accepted language differences, by language, replacing the row's values."
+  ],
+  "rust": [
+    {"name": "complete", "sent": "{\"reason\":\"r\",\"total_tokens\":7,\"total_cost_usd\":0.5}", "raw": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5}, "typed": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5}},
+    {"name": "optional set", "sent": "{\"reason\":\"r\",\"total_tokens\":7,\"total_cost_usd\":0.5,\"kind\":\"k\"}", "raw": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5, "kind": "k"}, "typed": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5, "kind": "k"}},
+    {"name": "required missing", "sent": "{\"kind\":\"x\"}", "raw": {"kind": "x"}, "typed": null},
+    {"name": "nothing set", "sent": "{}", "raw": {}, "typed": null},
+    {"name": "zero and empty", "sent": "{\"reason\":\"\",\"total_tokens\":0,\"total_cost_usd\":0}", "raw": {"reason": "", "total_tokens": 0, "total_cost_usd": 0}, "typed": {"reason": "", "total_tokens": 0, "total_cost_usd": 0}},
+    {"name": "explicit null", "sent": "{\"reason\":\"r\",\"total_tokens\":7,\"total_cost_usd\":0.5,\"kind\":null}", "raw": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5, "kind": null}, "typed": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5}},
+    {"name": "unknown key", "sent": "{\"reason\":\"r\",\"total_tokens\":7,\"total_cost_usd\":0.5,\"extra\":1}", "raw": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5, "extra": 1}, "typed": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5}},
+    {"name": "whole float for an integer", "sent": "{\"reason\":\"r\",\"total_tokens\":7.0,\"total_cost_usd\":0.5}", "raw": {"reason": "r", "total_tokens": 7.0, "total_cost_usd": 0.5}, "typed": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5}},
+    {"name": "wrong type", "sent": "{\"reason\":\"r\",\"total_tokens\":\"7\",\"total_cost_usd\":0.5}", "raw": {"reason": "r", "total_tokens": "7", "total_cost_usd": 0.5}, "typed": null},
+    {"name": "NaN", "sent": "{\"reason\":\"r\",\"total_tokens\":7,\"total_cost_usd\":NaN}", "error": "envelope_malformed"},
+    {"name": "lone surrogate", "sent": "{\"reason\":\"\\ud800\",\"total_tokens\":7,\"total_cost_usd\":0.5}", "error": "envelope_malformed"}
+  ],
+  "caller": [
+    {"name": "complete", "record": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5},
+      "raw": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5}, "typed": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5},
+      "raised_raw": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5}, "raised_typed": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5}},
+    {"name": "optional set", "record": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5, "kind": "k"},
+      "raw": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5, "kind": "k"}, "typed": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5, "kind": "k"},
+      "raised_raw": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5, "kind": "k"}, "raised_typed": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5, "kind": "k"}},
+    {"name": "required missing", "record": {"kind": "x"}, "raw": {"kind": "x"}, "typed": {"kind": "x"}, "raised_raw": {"kind": "x"}, "raised_typed": null,
+      "differs": {
+        "go": {"raw": {"kind": "x", "reason": "", "total_tokens": 0, "total_cost_usd": 0}, "typed": {"kind": "x", "reason": "", "total_tokens": 0, "total_cost_usd": 0}, "raised_raw": {"kind": "x", "reason": "", "total_tokens": 0, "total_cost_usd": 0}, "raised_typed": {"kind": "x", "reason": "", "total_tokens": 0, "total_cost_usd": 0}},
+        "rust": {"raw": {"kind": "x", "reason": "", "total_tokens": 0, "total_cost_usd": 0}, "typed": {"kind": "x", "reason": "", "total_tokens": 0, "total_cost_usd": 0}, "raised_raw": {"kind": "x", "reason": "", "total_tokens": 0, "total_cost_usd": 0}, "raised_typed": {"kind": "x", "reason": "", "total_tokens": 0, "total_cost_usd": 0}}
+      }},
+    {"name": "nothing set", "record": {}, "raw": {}, "typed": {}, "raised_raw": {}, "raised_typed": null,
+      "differs": {
+        "go": {"raw": {"reason": "", "total_tokens": 0, "total_cost_usd": 0}, "typed": {"reason": "", "total_tokens": 0, "total_cost_usd": 0}, "raised_raw": {"reason": "", "total_tokens": 0, "total_cost_usd": 0}, "raised_typed": {"reason": "", "total_tokens": 0, "total_cost_usd": 0}},
+        "rust": {"raw": {"reason": "", "total_tokens": 0, "total_cost_usd": 0}, "typed": {"reason": "", "total_tokens": 0, "total_cost_usd": 0}, "raised_raw": {"reason": "", "total_tokens": 0, "total_cost_usd": 0}, "raised_typed": {"reason": "", "total_tokens": 0, "total_cost_usd": 0}}
+      }},
+    {"name": "zero and empty", "record": {"reason": "", "total_tokens": 0, "total_cost_usd": 0},
+      "raw": {"reason": "", "total_tokens": 0, "total_cost_usd": 0}, "typed": {"reason": "", "total_tokens": 0, "total_cost_usd": 0},
+      "raised_raw": {"reason": "", "total_tokens": 0, "total_cost_usd": 0}, "raised_typed": {"reason": "", "total_tokens": 0, "total_cost_usd": 0}},
+    {"name": "explicit null", "record": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5, "kind": null},
+      "raw": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5}, "typed": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5},
+      "raised_raw": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5}, "raised_typed": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5}},
+    {"name": "NaN", "record": {"reason": "r", "total_tokens": 7, "total_cost_usd": {"$": "nan"}},
+      "refused": "invalid_argument", "typed": {"reason": "r", "total_tokens": 7, "total_cost_usd": {"$": "nan"}}, "raised_raw": {}, "raised_typed": null},
+    {"name": "lone surrogate", "record": {"reason": {"$": "surrogate"}, "total_tokens": 7, "total_cost_usd": 0.5}, "only": ["python", "typescript", "csharp", "java"],
+      "refused": "invalid_argument", "typed": {"reason": {"$": "surrogate"}, "total_tokens": 7, "total_cost_usd": 0.5}, "raised_raw": {}, "raised_typed": null},
+    {"name": "wrong type", "record": {"reason": "r", "total_tokens": "7", "total_cost_usd": 0.5}, "only": ["python", "typescript"],
+      "raw": {"reason": "r", "total_tokens": "7", "total_cost_usd": 0.5}, "typed": {"reason": "r", "total_tokens": "7", "total_cost_usd": 0.5},
+      "raised_raw": {"reason": "r", "total_cost_usd": 0.5}, "raised_typed": null},
+    {"name": "whole float for an integer", "record": {"reason": "r", "total_tokens": 7.0, "total_cost_usd": 0.5}, "only": ["python"],
+      "raw": {"reason": "r", "total_tokens": 7.0, "total_cost_usd": 0.5}, "typed": {"reason": "r", "total_tokens": 7.0, "total_cost_usd": 0.5},
+      "raised_raw": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5}, "raised_typed": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5}},
+    {"name": "unknown key", "record": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5, "extra": 1}, "only": ["typescript"],
+      "raw": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5, "extra": 1}, "typed": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5, "extra": 1},
+      "raised_raw": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5}, "raised_typed": {"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5}}
+  ],
+  "loader": [
+    {"name": "library not found", "code": "library_not_found", "members": {"path": "p"}, "raw": {"path": "p"}, "typed": {"path": "p"}},
+    {"name": "empty path", "code": "library_load_failed", "members": {"path": ""}, "raw": {"path": ""}, "typed": {"path": ""}},
+    {"name": "symbol missing", "code": "library_symbol_missing", "members": {"symbol": "s"}, "raw": {"symbol": "s"}, "typed": {"symbol": "s"}},
+    {"name": "nul byte", "code": "nul_byte", "members": {}, "raw": {}, "typed": {}},
+    {"name": "native null", "code": "native_null", "members": {}, "raw": {}, "typed": {}},
+    {"name": "envelope malformed", "code": "envelope_malformed", "members": {}, "raw": {}, "typed": {}},
+    {"name": "unknown key", "code": "library_not_found", "members": {"path": "p", "extra": 1}, "raw": {"path": "p", "extra": 1}, "typed": {"path": "p"}},
+    {"name": "wrong type", "code": "library_not_found", "members": {"path": 123}, "raw": {"path": 123}, "typed": {}}
+  ],
+  "report": [
+    {"name": "whole float in a nested record", "code": "approval_required", "sent": "{\"reason\":\"r\",\"spent\":{\"turns\":1.0,\"tool_calls\":1,\"prompt_tokens\":2,\"completion_tokens\":3,\"reasoning_tokens\":0,\"cost_usd\":0.5,\"cost_estimate_complete\":true,\"duration_ms\":1.5}}", "spent": {"turns": 1, "tool_calls": 1, "prompt_tokens": 2, "completion_tokens": 3, "reasoning_tokens": 0, "cost_usd": 0.5, "cost_estimate_complete": true, "duration_ms": 1.5}},
+    {"name": "unknown member of a nested record", "code": "approval_required", "sent": "{\"reason\":\"r\",\"spent\":{\"turns\":1,\"tool_calls\":1,\"prompt_tokens\":2,\"completion_tokens\":3,\"reasoning_tokens\":0,\"cost_usd\":0.5,\"cost_estimate_complete\":true,\"duration_ms\":1.5,\"extra\":1}}", "spent": {"turns": 1, "tool_calls": 1, "prompt_tokens": 2, "completion_tokens": 3, "reasoning_tokens": 0, "cost_usd": 0.5, "cost_estimate_complete": true, "duration_ms": 1.5}}
+  ],
+  "no_library": {"raw_error": "library_not_found"}
+}

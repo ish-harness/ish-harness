@@ -8,6 +8,9 @@ use std::path::{Component, Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
+pub(crate) use ish_data_plane::paths::{link_to_network_path, network_or_device_path, walk_links};
+use ish_data_plane::permissions::split_glob;
+
 /// Requested execution restrictions for a sandbox host adapter.
 ///
 /// This is a portable policy description. It does not itself create an OS
@@ -345,20 +348,20 @@ pub struct LocalSandbox {
     /// Settings for commands this sandbox runs without per-call values (`sandbox.create` fields).
     pub command_defaults: SandboxCommandDefaults,
     /// The host's statement that ish runs inside a container or VM that exists for this task
-    /// (B.0). Defaults to false. When true the shell inherits the process environment (minus
+    ///. Defaults to false. When true the shell inherits the process environment (minus
     /// ish's credentials) and ish's file tools may use absolute paths outside the workspace.
     pub isolated: bool,
-    /// Folder holding the full output of every tool result too large to inline (B.2).
+    /// Folder holding the full output of every tool result too large to inline.
     pub output_dir: PathBuf,
     /// The per-user folder `output_dir` lies under when ish chose it (Unix); checked to be owned by
     /// this user and owner-only before the first use. `None` for a folder the caller chose.
     pub(crate) private_root: Option<PathBuf>,
     /// Names of variables ish reads secrets from, besides the standard provider key variables;
-    /// they and every variable sharing a value with them are kept out of the shell (B.1).
+    /// they and every variable sharing a value with them are kept out of the shell.
     pub secret_env_vars: Vec<String>,
     /// ish's own files and folders (canonical), which `grep` leaves out: they hold the text of other sessions.
     pub own_files: Vec<PathBuf>,
-    /// Names of more model provider key variables (B.1): kept out of the shell like
+    /// Names of more model provider key variables: kept out of the shell like
     /// `secret_env_vars`, but a value too short to be a real key (a placeholder) is not looked for
     /// in other variables ([`crate::shell::child_environment`]).
     pub provider_key_vars: Vec<String>,
@@ -834,7 +837,7 @@ impl LocalSandbox {
         scoped
     }
 
-    /// Declare whether ish runs inside a container or VM that exists for this task (B.0).
+    /// Declare whether ish runs inside a container or VM that exists for this task.
     pub fn with_isolated(mut self, isolated: bool) -> Self {
         self.isolated = isolated;
         if let Some(owner) = &self.output_owner {
@@ -949,6 +952,7 @@ fn remove_output_folder(name: &str) -> std::io::Result<bool> {
     }
     // Does not follow links inside the folder either.
     crate::output_gone::remove(&canonical)?;
+    crate::own_program::removed(&canonical);
     Ok(true)
 }
 
@@ -1002,13 +1006,13 @@ impl LocalSandbox {
         self
     }
 
-    /// Name more variables ish reads secrets from; the shell never sees them (B.1).
+    /// Name more variables ish reads secrets from; the shell never sees them.
     pub fn with_secret_env_vars(mut self, names: Vec<String>) -> Self {
         self.secret_env_vars = names;
         self
     }
 
-    /// Name more model provider key variables; the shell never sees them (B.1).
+    /// Name more model provider key variables; the shell never sees them.
     pub fn with_provider_key_vars(mut self, names: Vec<String>) -> Self {
         self.provider_key_vars = names;
         self
@@ -1217,6 +1221,7 @@ impl LocalSandbox {
     /// workspace itself is on, and a path with a link to such a place: resolving such a path would make Windows contact the named server
     /// (with the user's credentials) or open the device before the workspace check could refuse it.
     pub(crate) fn refuse_network_path(&self, rel: &str) -> Result<(), String> {
+        crate::file_tools::refuse_drive_relative(rel)?;
         if !cfg!(windows) {
             return Ok(());
         }
@@ -1240,9 +1245,7 @@ impl LocalSandbox {
     /// link names the place a write through it would create), so the result is where an open or
     /// create of `rel` would land.
     pub(crate) fn resolve_unchecked(&self, rel: &str) -> PathBuf {
-        let joined = self.absolute(rel);
-        ish_data_plane::paths::canonicalize(&joined)
-            .unwrap_or_else(|_| resolve_through_links(&joined))
+        ish_data_plane::paths::opened_path(self.working_dir(), rel)
     }
 
     /// `rel` in the working folder, or itself when it is absolute; nothing is resolved.
@@ -1657,6 +1660,10 @@ impl LocalSandbox {
     }
 
     pub fn ls(&self, path: &str) -> Result<String, String> {
+        self.ls_found(path).map(Searched::into_text)
+    }
+
+    pub(crate) fn ls_found(&self, path: &str) -> Result<Searched, String> {
         let relative = self.rooted_path(path)?;
         let root = self.root_handle()?;
         match root.read_dir(&relative) {
@@ -1670,59 +1677,25 @@ impl LocalSandbox {
                 }
                 entries.sort();
                 if entries.is_empty() {
-                    Ok("(empty directory)".to_string())
+                    Ok(Searched::note("(empty directory)".to_string()))
                 } else {
-                    Ok(entries.join("\n"))
+                    Ok(Searched::lines(entries))
                 }
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                Ok(format!("Error: Path '{}' not found.", path))
+                Ok(Searched::note(format!("Error: Path '{}' not found.", path)))
             }
-            Err(e) => Ok(format!("Error listing path '{}': {}", path, e)),
+            Err(e) => Ok(Searched::note(format!(
+                "Error listing path '{}': {}",
+                path, e
+            ))),
         }
     }
 
-    /// Every entry under `dir`, links not followed; stops early when the call is interrupted
-    /// (the caller checks the flag afterwards). ish's own folders and the sandbox's output folder, when they lie
-    /// inside the root, are left out with everything in them (stored outputs and job logs are not
-    /// workspace content); a walk that starts inside it still lists it.
-    fn walk_all(&self, root: &cap_std::fs::Dir, dir: &Path, out: &mut Vec<PathBuf>) {
-        self.walk_skipping(root, dir, &self.left_out_of_walks(), out);
-    }
-
-    fn walk_skipping(
-        &self,
-        root: &cap_std::fs::Dir,
-        dir: &Path,
-        skip: &[PathBuf],
-        out: &mut Vec<PathBuf>,
-    ) {
-        let Ok(rd) = root.read_dir(dir) else {
-            return;
-        };
-        for entry in rd.flatten() {
-            if self.interrupt.is_interrupted() {
-                return;
-            }
-            let name = entry.file_name();
-            let relative = if dir == Path::new(".") {
-                PathBuf::from(name)
-            } else {
-                dir.join(name)
-            };
-            if skip.contains(&relative) {
-                continue;
-            }
-            out.push(relative.clone());
-            if entry.file_type().map(|ty| ty.is_dir()).unwrap_or(false) {
-                self.walk_skipping(root, &relative, skip, out);
-            }
-        }
-    }
-
-    /// The files under `dir` a folder search reads: links not followed, the output folder, ish's own folders,
-    /// version-control folders and (from `/`) `/proc`, `/sys` and `/dev` left out, and no more
-    /// than the file limit (one more is collected so that reaching it is noticed) or the time.
+    /// The files under `dir` a folder search reads (`glob` takes the folders too): links not followed, the output folder,
+    /// ish's own folders, version-control folders and (from `/`) `/proc`, `/sys` and `/dev` left out, and no more
+    /// than the file limit (one more is collected so that reaching it is noticed) or the time. A walk that starts
+    /// inside a folder that is left out still lists it.
     fn walk_search(&self, walk: &mut SearchWalk<'_>, dir: &Path, top: bool) {
         let Ok(rd) = walk.root.read_dir(dir) else {
             return;
@@ -1748,7 +1721,12 @@ impl LocalSandbox {
             if walk.left_out.contains(&relative) {
                 continue;
             }
-            let is_dir = entry.file_type().map(|ty| ty.is_dir()).unwrap_or(false);
+            let kind = entry.file_type().ok();
+            // A search that reads files follows no link: what one leads to was not what was asked about.
+            if !walk.folders && kind.as_ref().is_some_and(|kind| kind.is_symlink()) {
+                continue;
+            }
+            let is_dir = kind.is_some_and(|kind| kind.is_dir());
             if is_dir {
                 let skipped = matches!(name.to_str(), Some(".git" | ".hg" | ".svn"))
                     || (top
@@ -1758,6 +1736,9 @@ impl LocalSandbox {
                     walk.skipped.folders.push(virtual_path(&relative));
                     continue;
                 }
+                if walk.folders {
+                    walk.files.push(relative.clone());
+                }
                 self.walk_search(walk, &relative, false);
             } else {
                 walk.files.push(relative);
@@ -1766,20 +1747,67 @@ impl LocalSandbox {
     }
 
     pub fn glob(&self, pattern: &str, path: &str) -> Result<String, String> {
-        let glob = GlobPattern::new(pattern)?;
-        let t = self.rooted_path(path)?;
+        self.glob_found(pattern, path).map(Searched::into_text)
+    }
+
+    pub(crate) fn glob_found(&self, pattern: &str, path: &str) -> Result<Searched, String> {
+        self.glob_within(pattern, path, GrepLimits::DEFAULT)
+    }
+
+    /// [`glob`](Self::glob) with the cost limits of [`grep_within`](Self::grep_within) (each file and folder a
+    /// recursive pattern is compared with counts as a file), which leaves out the same folders and says where it
+    /// stopped. A pattern of one folder lists all of it.
+    pub(crate) fn glob_within(
+        &self,
+        pattern: &str,
+        path: &str,
+        limits: GrepLimits,
+    ) -> Result<Searched, String> {
+        let started = std::time::Instant::now();
+        // Refused as a whole for its size; then searched as the permission check splits it.
+        GlobPattern::new(pattern)?;
+        let split = split_glob(pattern);
+        let glob = GlobPattern::new(&split.pattern)?;
+        let mut t = self.rooted_path(path)?;
         let root = self.root_handle()?;
         if !root.metadata(&t).map(|m| m.is_dir()).unwrap_or(false) {
-            return Ok(format!(
+            return Ok(Searched::note(format!(
                 "Error: Path '{}' not found or is not a directory.",
                 path
-            ));
+            )));
+        }
+        if !split.folder.is_empty() {
+            t = self.rooted_path(&split.walked(path))?;
+            if !root.metadata(&t).map(|m| m.is_dir()).unwrap_or(false) {
+                return Ok(Searched::note("(no matches found)".to_string()));
+            }
         }
         let mut candidates = Vec::new();
-        let recursive = pattern.contains("**") || pattern.contains('/');
+        let mut skipped = GrepSkipped::default();
+        let mut stopped: Option<String> = None;
+        let recursive = split.pattern.contains("**") || split.pattern.contains('/');
         if recursive {
-            self.walk_all(&root, &t, &mut candidates);
+            let folder = virtual_path(&t);
+            let skip_system =
+                self.root_dir.parent().is_none() && (folder == "." || folder.is_empty());
+            let left_out = self.left_out_of_walks();
+            let mut walk = SearchWalk {
+                root: &root,
+                left_out: &left_out,
+                skip_system,
+                folders: true,
+                limits,
+                started,
+                files: &mut candidates,
+                skipped: &mut skipped,
+                stopped: &mut stopped,
+            };
+            self.walk_search(&mut walk, &t, true);
             self.interrupt.check()?;
+            if candidates.len() > limits.max_files {
+                candidates.truncate(limits.max_files);
+                stopped = Some(format!("after {} files", limits.max_files));
+            }
         } else if let Ok(rd) = root.read_dir(&t) {
             for e in rd.flatten() {
                 self.interrupt.check()?;
@@ -1800,11 +1828,15 @@ impl LocalSandbox {
             }
         }
         matched.sort();
-        if matched.is_empty() {
-            Ok("(no matches found)".to_string())
-        } else {
-            Ok(matched.join("\n"))
+        let mut found = Searched::lines(matched);
+        if found.lines.is_empty() {
+            found.notes.push("(no matches found)".to_string());
         }
+        found.notes.extend(skipped.note(false));
+        found
+            .notes
+            .extend(stopped.as_deref().map(search_stopped_note));
+        Ok(found)
     }
 
     /// Whether `path` is one of [`Self::own_files`] or in one, also by a link.
@@ -1822,6 +1854,15 @@ impl LocalSandbox {
         self.grep_within(query, path, case_sensitive, GrepLimits::DEFAULT)
     }
 
+    pub(crate) fn grep_found(
+        &self,
+        query: &str,
+        path: &str,
+        case_sensitive: bool,
+    ) -> Result<Searched, String> {
+        self.grep_searched(query, path, case_sensitive, GrepLimits::DEFAULT)
+    }
+
     /// [`grep`](Self::grep) with its cost limits. A file the caller names is always searched
     /// (dotfiles too); a folder search leaves out version-control folders (`.git`, `.hg`, `.svn`),
     /// binary files (a NUL byte in the first 64 KiB) and, from `/`, `/proc`, `/sys` and `/dev`, and
@@ -1834,6 +1875,17 @@ impl LocalSandbox {
         case_sensitive: bool,
         limits: GrepLimits,
     ) -> Result<String, String> {
+        self.grep_searched(query, path, case_sensitive, limits)
+            .map(Searched::into_text)
+    }
+
+    fn grep_searched(
+        &self,
+        query: &str,
+        path: &str,
+        case_sensitive: bool,
+        limits: GrepLimits,
+    ) -> Result<Searched, String> {
         let started = std::time::Instant::now();
         let relative = self.rooted_path(path)?;
         let root = self.root_handle()?;
@@ -1844,7 +1896,12 @@ impl LocalSandbox {
         };
         let re = match Regex::new(&pat) {
             Ok(r) => r,
-            Err(e) => return Ok(format!("Error running grep for '{}': {}", query, e)),
+            Err(e) => {
+                return Ok(Searched::note(format!(
+                    "Error running grep for '{}': {}",
+                    query, e
+                )))
+            }
         };
         let mut files = Vec::new();
         let named_file = root
@@ -1864,6 +1921,7 @@ impl LocalSandbox {
                 root: &root,
                 left_out: &left_out,
                 skip_system,
+                folders: false,
                 limits,
                 started,
                 files: &mut files,
@@ -1965,11 +2023,12 @@ impl LocalSandbox {
                     }
                     matches.push(shown);
                     if matches.len() >= 100 {
-                        matches.push("... (truncated at 100 matches)".to_string());
-                        if let Some(note) = skipped.note(named_file) {
-                            matches.push(note);
-                        }
-                        return Ok(matches.join("\n"));
+                        let mut found = Searched::lines(matches);
+                        found
+                            .notes
+                            .push("... (truncated at 100 matches)".to_string());
+                        found.notes.extend(skipped.note(named_file));
+                        return Ok(found);
                     }
                 }
             }
@@ -1983,22 +2042,54 @@ impl LocalSandbox {
                 break;
             }
         }
-        if matches.is_empty() {
-            matches.push("(no matches found)".to_string());
+        let mut found = Searched::lines(matches);
+        if found.lines.is_empty() {
+            found.notes.push("(no matches found)".to_string());
         }
-        if let Some(note) = skipped.note(named_file) {
-            matches.push(note);
-        }
+        found.notes.extend(skipped.note(named_file));
         if let Some((stopped, line)) = stopped.as_ref().zip(cut_at) {
-            matches.push(format!(
+            found.notes.push(format!(
                 "[search stopped {stopped}, in line {line}: the rest of the file was not searched; use `bash` to search it in parts]"
             ));
         } else if let Some(stopped) = stopped {
-            matches.push(format!(
-                "[search stopped {stopped}: files after that were not searched; narrow `path` or `pattern`]"
-            ));
+            found.notes.push(search_stopped_note(&stopped));
         }
-        Ok(matches.join("\n"))
+        Ok(found)
+    }
+}
+
+/// What a `glob` or `grep` that reached a limit (`after 30 s`) ends with.
+pub(crate) fn search_stopped_note(stopped: &str) -> String {
+    format!("[search stopped {stopped}: files after that were not searched; narrow `path` or `pattern`]")
+}
+
+/// What `ls`, `glob` or `grep` answers: the lines it found, which a caller may prefix with the folder they are
+/// in, and what it says about the search itself. The two are told apart here, as a found name may look like
+/// anything.
+pub(crate) struct Searched {
+    pub(crate) lines: Vec<String>,
+    pub(crate) notes: Vec<String>,
+}
+
+impl Searched {
+    pub(crate) fn lines(lines: Vec<String>) -> Self {
+        Self {
+            lines,
+            notes: Vec::new(),
+        }
+    }
+
+    pub(crate) fn note(note: String) -> Self {
+        Self {
+            lines: Vec::new(),
+            notes: vec![note],
+        }
+    }
+
+    pub(crate) fn into_text(self) -> String {
+        let mut all = self.lines;
+        all.extend(self.notes);
+        all.join("\n")
     }
 }
 
@@ -2076,11 +2167,13 @@ impl GrepLimits {
     };
 }
 
-/// The state of a `grep` folder walk.
+/// The state of a `grep` or `glob` folder walk.
 struct SearchWalk<'a> {
     root: &'a cap_std::fs::Dir,
     left_out: &'a [PathBuf],
     skip_system: bool,
+    /// Whether the folders are collected with the files.
+    folders: bool,
     limits: GrepLimits,
     started: std::time::Instant,
     files: &'a mut Vec<PathBuf>,
@@ -2450,179 +2543,6 @@ pub(crate) fn read_capped_line(
     }
 }
 
-/// Symlinks followed while resolving one path before giving up (the usual kernel limit).
-const MAX_LINK_HOPS: usize = 40;
-
-/// The `\\server\share` (or `\\?`, `\\.`) prefix of a Windows path that starts with two
-/// separators, when the workspace `root` is not on that same share; `None` for any other path.
-/// Lexical only: nothing is opened. A verbatim `\\?\UNC\server\share` names the share as
-/// `\\server\share`.
-pub(crate) fn network_or_device_path(path: &str, root: &Path) -> Option<String> {
-    let normalized = path.replace('/', "\\");
-    // `\??\…` is passed to the system as a native path, a share or device included.
-    if normalized.starts_with("\\??\\") {
-        return Some("\\??".to_string());
-    }
-    let rest = normalized.strip_prefix("\\\\")?;
-    let share = |rest: &str| -> String {
-        let rest = rest
-            .strip_prefix("?\\UNC\\")
-            .or_else(|| rest.strip_prefix("?\\unc\\"))
-            .unwrap_or(rest);
-        let mut parts = rest.split('\\').filter(|part| !part.is_empty());
-        let server = parts.next().unwrap_or("");
-        let name = parts.next().unwrap_or("");
-        format!("\\\\{server}\\{name}").to_lowercase()
-    };
-    let prefix = share(rest);
-    let root = root.to_string_lossy().replace('/', "\\");
-    let root_share = root.strip_prefix("\\\\").map(share);
-    // `\\?\C:\…` and `\\.\…` are a verbatim or device path, never the workspace's share.
-    let device = rest.starts_with("?\\") && !rest.to_lowercase().starts_with("?\\unc\\")
-        || rest.starts_with(".\\")
-        || rest == "?"
-        || rest == ".";
-    if !device && root_share.as_deref() == Some(prefix.as_str()) {
-        return None;
-    }
-    Some(prefix)
-}
-
-/// Where `path` (absolute) leads when it does not fully exist: walks it component by component,
-/// following every symlink, dangling ones and the last component included, and applies `..` to
-/// the real folder reached so far. From the first component that does not exist, the rest is
-/// appended as named (with `..` removing the previous name). A link loop stops the walk; the
-/// rest is appended as named, and opening the result then fails.
-pub(crate) fn resolve_through_links(path: &Path) -> PathBuf {
-    let resolved = walk_links(path, &mut |_, _| true);
-    // The folders that exist are spelled as the file system spells them (on a file system that
-    // ignores case, `resolved` may hold a name written in another case), so the result compares
-    // with a canonical workspace path; the names that do not exist yet follow as written.
-    let mut head = resolved.clone();
-    let mut tail = Vec::new();
-    loop {
-        if let Ok(canonical) = ish_data_plane::paths::canonicalize(&head) {
-            let mut out = canonical;
-            for name in tail.iter().rev() {
-                out.push(name);
-            }
-            return out;
-        }
-        match (
-            head.file_name().map(|name| name.to_os_string()),
-            head.parent(),
-        ) {
-            (Some(name), Some(parent)) => {
-                tail.push(name);
-                head = parent.to_path_buf();
-            }
-            _ => return resolved,
-        }
-    }
-}
-
-/// The network or device path ([`network_or_device_path`]) a link on the way of `path` leads to.
-/// Only the text of the links is read: a link to such a place is not followed.
-pub(crate) fn link_to_network_path(path: &Path, root: &Path) -> Option<String> {
-    let mut found = None;
-    walk_links(path, &mut |_, target| {
-        let text = target.to_string_lossy().replace('/', "\\");
-        // `\\?\C:\…`, how Windows stores some links, is an ordinary folder of a drive.
-        let drive = text
-            .strip_prefix(r"\\?\")
-            .is_some_and(|rest| rest.as_bytes().get(1) == Some(&b':'));
-        if !drive {
-            found = network_or_device_path(&text, root);
-        }
-        found.is_none()
-    });
-    found
-}
-
-/// The walk of [`resolve_through_links`]. `follow` gets each link with its target and says whether
-/// to go on; when it says no, the walk ends there.
-pub(crate) fn walk_links(path: &Path, follow: &mut dyn FnMut(&Path, &Path) -> bool) -> PathBuf {
-    enum Part {
-        Root(PathBuf),
-        Parent,
-        Name(std::ffi::OsString),
-    }
-    fn parts(path: &Path) -> Vec<Part> {
-        let mut parts = Vec::new();
-        let mut root = PathBuf::new();
-        for component in path.components() {
-            match component {
-                Component::Prefix(_) | Component::RootDir => {
-                    root.push(component.as_os_str());
-                    continue;
-                }
-                _ => {}
-            }
-            if !root.as_os_str().is_empty() {
-                parts.push(Part::Root(std::mem::take(&mut root)));
-            }
-            match component {
-                Component::ParentDir => parts.push(Part::Parent),
-                Component::Normal(name) => parts.push(Part::Name(name.to_os_string())),
-                _ => {}
-            }
-        }
-        if !root.as_os_str().is_empty() {
-            parts.push(Part::Root(root));
-        }
-        parts
-    }
-
-    let mut pending = parts(path);
-    pending.reverse();
-    let mut resolved = PathBuf::new();
-    let mut hops = 0usize;
-    let mut walking = true;
-    while let Some(part) = pending.pop() {
-        match part {
-            Part::Root(root) => resolved = root,
-            Part::Parent => {
-                resolved.pop();
-            }
-            Part::Name(name) => {
-                let candidate = resolved.join(&name);
-                if !walking {
-                    resolved = candidate;
-                    continue;
-                }
-                match fs::symlink_metadata(&candidate) {
-                    Ok(meta) if meta.file_type().is_symlink() && hops < MAX_LINK_HOPS => {
-                        hops += 1;
-                        match fs::read_link(&candidate) {
-                            Ok(target) => {
-                                let target =
-                                    ish_data_plane::paths::simplify_windows_verbatim_path(target);
-                                if !follow(&candidate, &target) {
-                                    return candidate;
-                                }
-                                // A relative target continues from the link's folder (`resolved`).
-                                let mut next = parts(&target);
-                                next.reverse();
-                                pending.extend(next);
-                            }
-                            Err(_) => {
-                                resolved = candidate;
-                                walking = false;
-                            }
-                        }
-                    }
-                    Ok(meta) if !meta.file_type().is_symlink() => resolved = candidate,
-                    _ => {
-                        resolved = candidate;
-                        walking = false;
-                    }
-                }
-            }
-        }
-    }
-    resolved
-}
-
 /// Renders a path relative to the sandbox root in the sandbox's virtual form: components joined
 /// with `/` on every platform, so tool results and glob patterns do not depend on the host OS.
 fn virtual_path(path: &Path) -> String {
@@ -2648,7 +2568,8 @@ impl Drop for CallOutput {
 /// does: quoted, its inner quotes would be written `\"`, which it does not understand.
 fn system_shell() -> (PathBuf, &'static str) {
     if cfg!(windows) {
-        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        let root = std::env::var_os("SystemRoot").filter(|root| !root.is_empty());
+        let root = root.unwrap_or_else(|| "C:\\Windows".into());
         (Path::new(&root).join("System32").join("cmd.exe"), "/C")
     } else {
         ("/bin/sh".into(), "-c")
@@ -2851,7 +2772,9 @@ mod profile_tests {
             let jobs = crate::jobs::JobController::new(cfg);
             let sandbox =
                 LocalSandbox::new(&root.to_string_lossy()).with_job_controller(jobs.clone());
-            let command = "(sleep 1; echo late; echo late >&2; sleep 300) &
+            // The process left running writes once the call has returned, which the test says with `go`: before
+            // that, what it wrote would be in the call's output, as anything written before the command ended is.
+            let command = "(while [ ! -e go ]; do sleep 0.05; done; echo late; echo late >&2; : >said; sleep 300) &
                 i=0; while [ $i -lt 9000 ]; do echo out-$i; echo err-$i >&2; i=$((i+1)); done; exit 3";
             let result = sandbox
                 .execute_process_async(command.into(), Duration::from_secs(60), Default::default())
@@ -2865,6 +2788,14 @@ mod profile_tests {
             assert!(result.stderr == lines("err"), "stderr is not whole");
             assert_eq!(result.exit_code, Some(3));
             assert_eq!(jobs.jobs().await.len(), 1);
+            fs::write(root.join("go"), "").unwrap();
+            tokio::time::timeout(Duration::from_secs(60), async {
+                while !root.join("said").exists() {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("the process left running writes");
             // The files the output went through are gone.
             let kept = fs::read_dir(&sandbox.output_dir).unwrap().flatten();
             let kept: Vec<_> = kept.map(|e| e.file_name()).collect();
@@ -3019,6 +2950,60 @@ mod profile_tests {
             .unwrap()
             .starts_with("notes.txt:1:"));
 
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_recursive_glob_has_greps_limits_and_leaves_out_what_grep_does() {
+        let root = temporary_root();
+        for folder in [".git", "sub"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+            fs::write(root.join(folder).join("a.log"), "x").unwrap();
+        }
+        let sandbox = LocalSandbox::new(root.to_str().unwrap());
+        assert_eq!(
+            sandbox.glob("**/*.log", ".").unwrap(),
+            "sub/a.log\n[not searched: the folder .git]"
+        );
+        // The mounted `glob` tool is the same search.
+        let tools = sandbox
+            .coding_tools(&crate::coding_tools::ToolSelection {
+                glob: true,
+                ..Default::default()
+            })
+            .tools;
+        let tool = tools.iter().find(|tool| tool.name() == "glob").unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        assert_eq!(
+            runtime
+                .block_on(tool.call(serde_json::json!({"pattern": "**/*.log"})))
+                .unwrap(),
+            "sub/a.log\n[not searched: the folder .git]"
+        );
+        assert_eq!(sandbox.glob("**/*.log", ".git").unwrap(), ".git/a.log");
+        let within = |limits| {
+            sandbox
+                .glob_within("**/*", ".", limits)
+                .unwrap()
+                .into_text()
+        };
+        let one = within(GrepLimits {
+            max_files: 1,
+            ..GrepLimits::DEFAULT
+        });
+        assert!(
+            one.ends_with("[search stopped after 1 files: files after that were not searched; narrow `path` or `pattern`]"),
+            "{one}"
+        );
+        assert!(!one.contains("sub/a.log"), "{one}");
+        let late = within(GrepLimits {
+            max_time: std::time::Duration::ZERO,
+            ..GrepLimits::DEFAULT
+        });
+        assert!(
+            late.starts_with("(no matches found)") && late.contains("[search stopped after 0 s:"),
+            "{late}"
+        );
         fs::remove_dir_all(root).unwrap();
     }
 

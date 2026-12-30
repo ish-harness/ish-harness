@@ -24,7 +24,7 @@ fn no_caps() -> Value {
 
 /// An absolute path on every platform (`cwd` of `session/new` and `session/load`).
 fn tmp() -> String {
-    std::env::temp_dir().to_string_lossy().into_owned()
+    super::test_support::workspace()
 }
 
 fn all_caps() -> Value {
@@ -180,42 +180,24 @@ async fn auth_names_of_the_factory_and_the_api_key_flag_are_deduplicated() {
 // ----- authenticate -----
 
 #[tokio::test]
-async fn authenticate_succeeds_with_the_variable_set_and_fails_with_auth_required() {
+async fn authenticate_succeeds_when_any_key_the_model_can_use_is_set() {
     let mut env = HashMap::new();
-    env.insert("ISH_TEST_KEY".to_string(), "value".to_string());
-    env.insert("EMPTY_KEY".to_string(), String::new());
+    env.insert("AZURE_AI_KEY".to_string(), "value".to_string());
     let s = setup(
         vec![],
         vec![],
         Options {
-            auth: vec![
-                "ISH_TEST_KEY".into(),
-                "OTHER_KEY".into(),
-                "EMPTY_KEY".into(),
-            ],
+            auth: vec!["OPENAI_API_KEY".into(), "AZURE_AI_KEY".into()],
             env,
             ..defaults()
         },
     );
     s.client.initialize(no_caps()).await;
-    s.client
-        .request("authenticate", json!({"methodId": "env_var:ISH_TEST_KEY"}))
-        .await
-        .expect("a set variable authenticates");
-    for unset in ["OTHER_KEY", "EMPTY_KEY"] {
-        let error = s
-            .client
-            .request(
-                "authenticate",
-                json!({"methodId": format!("env_var:{unset}")}),
-            )
+    for method in ["env_var:OPENAI_API_KEY", "env_var:AZURE_AI_KEY"] {
+        s.client
+            .request("authenticate", json!({ "methodId": method }))
             .await
-            .unwrap_err();
-        assert_eq!(error_code(&error), (-32000, "auth_required".to_string()));
-        assert!(
-            error["message"].as_str().unwrap().contains(unset),
-            "{error}"
-        );
+            .expect("the agent has a key it can use");
     }
     let unknown = s
         .client
@@ -223,6 +205,38 @@ async fn authenticate_succeeds_with_the_variable_set_and_fails_with_auth_require
         .await
         .unwrap_err();
     assert_eq!(unknown["code"], -32602);
+    s.client.finish().await;
+}
+
+/// An empty variable is no key, and neither is the key of a provider the model is not served by.
+#[tokio::test]
+async fn authenticate_without_a_key_the_model_can_use_fails_with_auth_required() {
+    let mut env = HashMap::new();
+    env.insert("OPENAI_API_KEY".to_string(), String::new());
+    env.insert("ANTHROPIC_API_KEY".to_string(), "value".to_string());
+    let s = setup(
+        vec![],
+        vec![],
+        Options {
+            auth: vec!["OPENAI_API_KEY".into(), "AZURE_AI_KEY".into()],
+            env,
+            ..defaults()
+        },
+    );
+    s.client.initialize(no_caps()).await;
+    for method in ["env_var:OPENAI_API_KEY", "env_var:AZURE_AI_KEY"] {
+        let error = s
+            .client
+            .request("authenticate", json!({ "methodId": method }))
+            .await
+            .unwrap_err();
+        assert_eq!(error_code(&error), (-32000, "auth_required".to_string()));
+        let message = error["message"].as_str().unwrap();
+        assert!(
+            message.contains("OPENAI_API_KEY") && message.contains("AZURE_AI_KEY"),
+            "{error}"
+        );
+    }
     s.client.finish().await;
 }
 
@@ -750,6 +764,13 @@ async fn ask_mode_turn(
     option: &'static str,
     calls: usize,
 ) -> (Setup, Arc<FixedTool>, String, Value) {
+    ask_mode_turn_with(select_option(option), calls).await
+}
+
+async fn ask_mode_turn_with(
+    handler: impl FnMut(&str, &Value) -> Reply + Send + 'static,
+    calls: usize,
+) -> (Setup, Arc<FixedTool>, String, Value) {
     let bash = FixedTool::new("bash", false, "ran");
     let mut script: Vec<ModelResponse> = (0..calls)
         .map(|n| {
@@ -769,7 +790,7 @@ async fn ask_mode_turn(
         vec![bash.clone() as Arc<dyn ToolBackend>],
         defaults(),
     );
-    s.client.set_handler(select_option(option));
+    s.client.set_handler(handler);
     s.client.initialize(no_caps()).await;
     let id = s.client.new_session(json!([])).await;
     s.client
@@ -819,12 +840,23 @@ async fn permission_reject_once_blocks_the_call_and_asks_again() {
     s.client.finish().await;
 }
 
+/// A rejection answers for its own call alone: the next one is asked about, and runs when it is allowed.
 #[tokio::test]
-async fn permission_allow_once_runs_the_call_and_asks_again() {
-    let (s, bash, _, reply) = ask_mode_turn("allow_once", 2).await;
+async fn permission_reject_once_and_then_allow_once_run_the_second_call_alone() {
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = asked.clone();
+    let mut reject = select_option("reject_once");
+    let mut allow = select_option("allow_once");
+    let handler = move |method: &str, params: &Value| match count
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+    {
+        0 => reject(method, params),
+        _ => allow(method, params),
+    };
+    let (s, bash, _, reply) = ask_mode_turn_with(handler, 2).await;
     assert_eq!(reply["stopReason"], "end_turn");
-    assert_eq!(bash_calls(&bash), 2);
-    assert_eq!(permission_requests(&s.client).len(), 2);
+    assert_eq!(bash_calls(&bash), 1);
+    assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 2);
     s.client.finish().await;
 }
 
@@ -1168,16 +1200,16 @@ async fn session_load_of_a_session_stored_mid_turn_shows_it_interrupted() {
         let session = host.start_session(Default::default()).await.unwrap();
         id = session.id().to_string();
         // the process "dies" mid-turn: a call in flight and a permission request pending
-        session.emit(
+        session.emit_made_up(
             "turn_start",
             json!({"turn_id": "t1", "prompt": [{"type": "text", "text": "do it"}]}),
         );
-        session.emit("token", json!({"text": "partial", "attempt": 1}));
-        session.emit(
+        session.emit_made_up("token", json!({"text": "partial", "attempt": 1}));
+        session.emit_made_up(
             "tool_start",
             json!({"id": "c1", "name": "bash", "kind": "execute", "title": "ls", "arguments": {}, "locations": []}),
         );
-        session.emit(
+        session.emit_made_up(
             "permission_requested",
             json!({"request_id": "r1", "tool_call_id": "c1", "tool": "bash", "arguments": {}, "options": []}),
         );
@@ -1231,6 +1263,47 @@ async fn session_load_of_a_session_stored_mid_turn_shows_it_interrupted() {
 }
 
 // ----- stop reasons -----
+
+/// Plan: with `max_turns` 3 the third request carries the summarise instruction, no tool is run
+/// from its reply, and that reply's text is the answer, with the stop reason `max_turns`.
+#[tokio::test]
+async fn a_session_capped_at_three_turns_summarises_and_says_max_turn_requests() {
+    let tool = FixedTool::new("read", true, "file contents");
+    let read = |id: &str| call(id, "read", json!({"path": "a.txt"}));
+    let s = setup(
+        vec![
+            response(None, vec![read("c1")]),
+            response(None, vec![read("c2")]),
+            response(Some("summary of the work"), vec![read("c3")]),
+        ],
+        vec![tool.clone()],
+        Options {
+            max_turns: 3,
+            ..defaults()
+        },
+    );
+    s.client.initialize(no_caps()).await;
+    let id = s.client.new_session(json!([])).await;
+    let reply = s.client.prompt(&id, "read it").await.unwrap();
+    assert_eq!(reply["stopReason"], "max_turn_requests");
+    assert_eq!(reply["_meta"]["ish"]["stop_reason"], "max_turns");
+    assert_eq!(tool.calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+    let seen = s.model.seen.lock();
+    assert_eq!(seen.len(), 3);
+    let told: Vec<bool> = seen
+        .iter()
+        .map(|request| request.history.contains(crate::replies::TURN_CAP_PROMPT))
+        .collect();
+    assert_eq!(told, [false, false, true]);
+    let said: String = s
+        .client
+        .updates(&id)
+        .iter()
+        .filter(|update| update["sessionUpdate"] == "agent_message_chunk")
+        .filter_map(|update| update["content"]["text"].as_str())
+        .collect();
+    assert_eq!(said, "summary of the work");
+}
 
 #[test]
 fn every_core_stop_reason_maps_to_an_acp_stop_reason_or_an_error_with_a_code() {
@@ -1315,7 +1388,7 @@ async fn prompt_ended_with(reason: &str) -> Result<Value, Value> {
         .expect("the tool started");
     let log = s.host.stored_events(&id, 0).unwrap();
     let start = log.iter().find(|event| event.kind == "turn_start").unwrap();
-    session.emit(
+    session.emit_made_up(
         "turn_end",
         json!({"turn_id": start.payload["turn_id"], "stop_reason": reason, "message": format!("ended: {reason}")}),
     );
@@ -1913,12 +1986,84 @@ async fn a_disconnect_cancels_the_running_turn_and_keeps_the_session_and_its_log
     s.client.finish().await;
     let session = s.host.session(&id).expect("the session is still live");
     assert!(!session.is_closed());
+    // The disconnect cancels the turn and waits only a moment for it: its end is what is waited for.
+    tokio::time::timeout(WAIT, async {
+        while session.turn_running() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the cancelled turn ends");
     let events = s.host.stored_events(&id, 0).unwrap();
     let end = events
         .iter()
         .rfind(|e| e.kind == "turn_end")
         .expect("the turn ended");
     assert_eq!(end.payload["stop_reason"], "cancelled");
+}
+
+/// In a folder that takes long to list, a disconnect stops the listing after the cancelled command,
+/// so the turn's end is recorded by the time the server is done.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_disconnect_ends_the_listing_of_a_large_folder_and_records_the_turns_end() {
+    const FOLDERS: usize = 200;
+    let dir = tempfile::tempdir().unwrap();
+    let work = ish_data_plane::paths::canonicalize(dir.path()).unwrap();
+    for at in 0..FOLDERS {
+        std::fs::create_dir(work.join(format!("d{at:03}"))).unwrap();
+        std::fs::write(work.join(format!("d{at:03}/f")), "f").unwrap();
+    }
+    let started = Arc::new(tokio::sync::Notify::new());
+    let wait: Arc<dyn ToolBackend> = Arc::new(WaitTool {
+        started: started.clone(),
+        release: Arc::default(),
+    });
+    let s = setup(
+        vec![response(None, vec![call("c1", "bash", json!({}))])],
+        vec![wait],
+        defaults(),
+    );
+    s.client.initialize(no_caps()).await;
+    let opened = s
+        .client
+        .request("session/new", json!({"cwd": work, "mcpServers": []}))
+        .await
+        .expect("session/new");
+    let id = opened["sessionId"].as_str().unwrap().to_string();
+    let entered = started.notified();
+    tokio::pin!(entered);
+    entered.as_mut().enable();
+    let _turn = s.client.start_prompt(&id, "run");
+    tokio::time::timeout(WAIT, entered)
+        .await
+        .expect("the tool started");
+    let session = s.host.session(&id).expect("the session is live");
+    // Once the turn is cancelled each folder takes a while to list, as in a very large tree.
+    let cancel = session.turn_cancel().expect("a turn runs");
+    let listed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = listed.clone();
+    let slow = move |step: &str, _: &std::path::Path| {
+        if step == "listing" && cancel.is_cancelled() {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    };
+    crate::changes::hooks::WITHIN
+        .lock()
+        .insert(work.clone(), Arc::new(slow));
+    s.client.finish().await;
+    let events = s.host.stored_events(&id, 0).unwrap();
+    crate::changes::hooks::WITHIN.lock().remove(&work);
+    let end = events
+        .iter()
+        .rfind(|e| e.kind == "turn_end")
+        .expect("the turn's end is recorded when the server is done");
+    assert_eq!(end.payload["stop_reason"], "cancelled");
+    let listed = listed.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(listed > 0 && listed < FOLDERS / 4, "{listed} folders");
+    assert!(events
+        .iter()
+        .any(|e| e.kind == "warning" && e.payload["code"] == "checkpoint_files_partial"));
 }
 
 /// A server that closes its sessions closes those of this connection only: also one that is still being made, not one
@@ -1936,7 +2081,7 @@ async fn a_disconnect_closes_the_sessions_the_connection_opened() {
     let load = |id: String| {
         client.request(
             "session/load",
-            json!({"sessionId": id, "cwd": std::env::temp_dir(), "mcpServers": []}),
+            json!({"sessionId": id, "cwd": tmp(), "mcpServers": []}),
         )
     };
     load(before.id().to_string()).await.unwrap();
@@ -1946,9 +2091,15 @@ async fn a_disconnect_closes_the_sessions_the_connection_opened() {
     load(loaded.clone()).await.unwrap();
     let held = client.new_session(json!([])).await;
     let _hold = s.host.session(&held).unwrap().hold();
+    // An extension request that loads a stored session is still in flight at the disconnect.
+    let stored = s.host.start_session(Default::default()).await.unwrap();
+    let stored = stored.id().to_string();
+    s.host.close_session(&stored).await.unwrap();
+    let loading = s.host.hold_load(&stored).await;
+    let asking = client.start_request("_ish/session/rules/list", json!({"sessionId": stored}));
     let making = client.start_request(
         "session/new",
-        json!({"cwd": std::env::temp_dir(), "mcpServers": [
+        json!({"cwd": tmp(), "mcpServers": [
             {"type": "http", "name": "slow", "url": stub.spec("slow", "127.0.0.1").url, "headers": []}]}),
     );
     while stub.seen("POST initialize") == 0 {
@@ -1960,9 +2111,20 @@ async fn a_disconnect_closes_the_sessions_the_connection_opened() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     });
+    // The load goes on once the server has returned, or after a wait that a server which waits
+    // for it sits out.
+    let (returned, server_returned) = tokio::sync::oneshot::channel::<()>();
+    let unblocking = tokio::spawn(async move {
+        let _ = tokio::time::timeout(Duration::from_secs(5), server_returned).await;
+        drop(loading);
+    });
     client.finish().await;
     releasing.abort();
-    drop(making);
+    let _ = returned.send(());
+    unblocking.await.unwrap();
+    // (A load that nothing waited for ends now.)
+    drop(s.host.hold_load(&stored).await);
+    drop((making, asking));
     let live: Vec<String> = s
         .host
         .list_sessions()
@@ -1971,10 +2133,11 @@ async fn a_disconnect_closes_the_sessions_the_connection_opened() {
         .map(|session| session.session_id)
         .filter(|id| s.host.session(id).is_ok())
         .collect();
-    assert_eq!(s.host.list_sessions().unwrap().len(), 5);
+    assert_eq!(s.host.list_sessions().unwrap().len(), 6);
     assert_eq!(live.len(), 2, "{live:?}");
     assert!(live.contains(&held) && live.contains(&before.id().to_string()));
     assert!(s.host.session(&own).is_err() && s.host.session(&loaded).is_err());
+    assert!(s.host.session(&stored).is_err());
 }
 
 /// `initialize` lists an extension request when it works, and only then.
@@ -2185,6 +2348,25 @@ async fn the_server_ends_when_its_output_breaks_while_its_input_stays_open() {
     .expect("serve_acp returned once its output broke");
     assert!(served.is_err(), "the broken output is the error");
     drop(client);
+    s.client.finish().await;
+}
+
+/// What is still to be said to a client that left has nobody to read it: no error. Also when the
+/// output is found broken before the end of the input is.
+#[tokio::test]
+async fn a_client_that_closed_both_ends_is_no_error() {
+    let request = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1,\"clientCapabilities\":{}}}\n";
+    let s = setup(vec![], vec![], defaults());
+    for _ in 0..20 {
+        let config = super::AcpServerConfig::new(s.host.clone());
+        let served = tokio::time::timeout(
+            Duration::from_secs(10),
+            super::serve_acp(&request[..], BrokenWriter, config),
+        )
+        .await
+        .expect("serve_acp returned");
+        assert!(served.is_ok(), "{served:?}");
+    }
     s.client.finish().await;
 }
 
@@ -2735,7 +2917,7 @@ impl ToolBackend for ChildTool {
             ("token", format!("child {call_id} says ")),
             ("token", "hi".to_string()),
         ] {
-            crate::session::forward_child_event(
+            let _ = crate::session::forward_child_event(
                 &call_id,
                 crate::types::StreamEvent {
                     event_type: kind.into(),
@@ -2838,7 +3020,7 @@ async fn a_subagents_text_is_content_of_its_tool_call_and_never_the_agents_own_m
     replay
         .request(
             "session/load",
-            json!({"sessionId": id, "cwd": std::env::temp_dir().to_string_lossy(), "mcpServers": []}),
+            json!({"sessionId": id, "cwd": tmp(), "mcpServers": []}),
         )
         .await
         .unwrap();
@@ -2878,10 +3060,10 @@ impl ToolBackend for SteppedChild {
         while let Some(step) = steps.recv().await {
             let (kind, data) = match step {
                 Step::Token => ("token", json!(format!("t{count} "))),
-                Step::Warning => ("warning", json!({"message": "a note"})),
+                Step::Warning => ("warning", json!({"code": "test", "message": "a note"})),
                 Step::End => break,
             };
-            crate::session::forward_child_event(
+            let _ = crate::session::forward_child_event(
                 &call_id,
                 crate::types::StreamEvent {
                     event_type: kind.into(),
@@ -2971,7 +3153,7 @@ async fn a_load_is_answered_while_the_log_grows_with_every_page_read() {
     })));
     let load = s.client.start_request(
         "session/load",
-        json!({"sessionId": id, "cwd": std::env::temp_dir().to_string_lossy(), "mcpServers": []}),
+        json!({"sessionId": id, "cwd": tmp(), "mcpServers": []}),
     );
     load.wait().await.unwrap();
     s.host.on_stored_page(None);
@@ -3019,7 +3201,7 @@ async fn a_load_during_a_running_turn_replays_then_follows_with_every_event_once
     // the load, while the subagent keeps talking
     let load = s.client.start_request(
         "session/load",
-        json!({"sessionId": id, "cwd": std::env::temp_dir().to_string_lossy(), "mcpServers": []}),
+        json!({"sessionId": id, "cwd": tmp(), "mcpServers": []}),
     );
     for _ in 0..40 {
         steps.send(Step::Token).ok();
@@ -3153,6 +3335,7 @@ async fn a_permission_request_names_the_call_that_asks_whatever_the_order() {
                     can_ask: true,
                     records_change: true,
                     file: None,
+                    client: None,
                 };
                 session.before_call(&call).await.map(drop)
             },
@@ -3252,7 +3435,7 @@ async fn session_close_and_delete_are_advertised_and_answered() {
     s.client
         .request(
             "session/load",
-            json!({"sessionId": closed, "cwd": std::env::temp_dir().to_string_lossy(), "mcpServers": []}),
+            json!({"sessionId": closed, "cwd": tmp(), "mcpServers": []}),
         )
         .await
         .unwrap();
@@ -3333,7 +3516,7 @@ async fn an_image_block_is_checked_and_comes_back_in_a_replay() {
     replay
         .request(
             "session/load",
-            json!({"sessionId": id, "cwd": std::env::temp_dir().to_string_lossy(), "mcpServers": []}),
+            json!({"sessionId": id, "cwd": tmp(), "mcpServers": []}),
         )
         .await
         .unwrap();
@@ -4111,10 +4294,12 @@ async fn a_prompt_sent_while_the_ended_turns_task_is_still_finishing_is_accepted
 /// an answer that comes after the cancel (here twice) changes nothing.
 #[tokio::test]
 async fn a_cancel_ends_a_turn_waiting_for_a_request_the_client_never_answers() {
+    // (before it asks about a change, the gate reads the text the change is to)
     for (tool, ask, wanted) in [
         ("read", false, "fs/read_text_file"),
         ("write", false, "fs/write_text_file"),
         ("write", true, "session/request_permission"),
+        ("write", true, "fs/read_text_file"),
     ] {
         let dir = Scratch::new("unanswered");
         let ws = dir.ws();
@@ -4125,8 +4310,16 @@ async fn a_cancel_ends_a_turn_waiting_for_a_request_the_client_never_answers() {
         )];
         let s = setup(script, coding_tools(&dir, None), defaults());
         let recorded: Recorded = Default::default();
-        s.client
-            .set_handler(recording_handler(recorded.clone(), |_, _| Reply::Never));
+        let answers_the_read = wanted == "session/request_permission";
+        s.client.set_handler(recording_handler(
+            recorded.clone(),
+            move |method, _| match method {
+                "fs/read_text_file" if answers_the_read => {
+                    Reply::Result(json!({"content": "local"}))
+                }
+                _ => Reply::Never,
+            },
+        ));
         s.client
             .initialize(json!({"fs": {"readTextFile": true, "writeTextFile": true}}))
             .await;
@@ -4148,9 +4341,9 @@ async fn a_cancel_ends_a_turn_waiting_for_a_request_the_client_never_answers() {
             "cancelled",
             "{wanted}"
         );
-        let result = if ask {
+        let result = if wanted == "session/request_permission" {
             json!({"outcome": {"outcome": "selected", "optionId": "allow_once"}})
-        } else if tool == "read" {
+        } else if wanted == "fs/read_text_file" {
             json!({"content": "late"})
         } else {
             json!({})
@@ -4161,7 +4354,11 @@ async fn a_cancel_ends_a_turn_waiting_for_a_request_the_client_never_answers() {
         s.client.send_raw(&answer.to_string());
         let next = s.client.prompt(&id, "again").await.unwrap();
         assert_eq!(next["stopReason"], "end_turn", "{wanted}");
-        assert_eq!(recorded_methods(&recorded), [wanted]);
+        let mut asked = recorded_methods(&recorded);
+        if answers_the_read {
+            assert_eq!(asked.remove(0), "fs/read_text_file");
+        }
+        assert_eq!(asked, [wanted]);
         assert_eq!(std::fs::read_to_string(ws.join("a.txt")).unwrap(), "local");
         s.client.finish().await;
     }
@@ -4934,6 +5131,19 @@ async fn questions_and_plans_are_answered_over_the_wire() {
 
 /// A resume sends the state as it is now, the decided plan with it, and nothing of the history; it does not read a long
 /// log for that. In a turn it goes on with the turn's calls, and the plan that waits is not asked twice.
+/// Emits a text in session `id` and waits until the client has it: all that was on its way before it is there.
+/// Answers how many updates of the session came before it.
+async fn marked(s: &Setup, id: &str) -> usize {
+    let marker = format!("marker-{}", uuid::Uuid::new_v4().simple());
+    let session = s.host.session(id).unwrap();
+    session.emit_made_up(kind::TOKEN, json!({"text": marker, "attempt": 1}));
+    let holds = |update: &Value| update.to_string().contains(&marker);
+    s.client
+        .wait_until("the marker", |sent| sent.iter().any(&holds))
+        .await;
+    s.client.updates(id).iter().position(holds).unwrap()
+}
+
 #[tokio::test]
 async fn a_resume_sends_the_state_and_neither_reads_nor_sends_the_history() {
     let presents = |id: &str, plan: &str| {
@@ -4974,7 +5184,7 @@ async fn a_resume_sends_the_state_and_neither_reads_nor_sends_the_history() {
     s.client.prompt(&id, "go").await.unwrap();
     let session = s.host.session(&id).unwrap();
     for _ in 0..600 {
-        session.emit("x_note", json!({}));
+        session.emit_made_up("x_note", json!({}));
     }
     drop(session);
     let close = json!({"sessionId": id});
@@ -4984,11 +5194,10 @@ async fn a_resume_sends_the_state_and_neither_reads_nor_sends_the_history() {
         let before = s.client.updates(&id).len();
         let open = json!({"sessionId": id, "cwd": tmp()});
         let answer = s.client.request("session/resume", open).await.unwrap();
-        // what follows the answer is there once the next request is answered
-        let list = s.client.request("session/list", json!({})).await;
-        list.unwrap();
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        (answer, s.client.updates(&id).split_off(before))
+        let last = marked(&s, &id).await;
+        let mut updates = s.client.updates(&id).split_off(before);
+        updates.truncate(last - before);
+        (answer, updates)
     };
     let kinds = |updates: &[Value]| -> Vec<String> {
         let kinds = updates.iter().map(|update| &update["sessionUpdate"]);
@@ -5001,7 +5210,8 @@ async fn a_resume_sends_the_state_and_neither_reads_nor_sends_the_history() {
     let (answer, updates) = resume().await;
     assert!(largest() < 100, "the log was read");
     assert_eq!(answer["_meta"]["ish"]["turn_running"], false);
-    let last = s.host.session(&id).unwrap().last_sequence();
+    // (the marker is the one event since)
+    let last = s.host.session(&id).unwrap().last_sequence() - 1;
     assert_eq!(answer["_meta"]["ish"]["last_sequence"], last);
     assert!(answer["configOptions"].is_array() && answer["modes"].is_object());
     let sent = kinds(&updates);
@@ -5125,16 +5335,15 @@ async fn a_resume_of_each_of_two_sessions_tells_only_its_own_state() {
         let others = s.client.updates(other).len();
         let open = json!({"sessionId": id, "cwd": tmp()});
         let answer = s.client.request("session/resume", open).await.unwrap();
-        // what follows the answer is there once the next request is answered
-        s.client.request("session/list", json!({})).await.unwrap();
-        tokio::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(answer["_meta"]["ish"]["turn_running"], running);
         let last = s.host.session(id).unwrap().last_sequence();
         assert_eq!(answer["_meta"]["ish"]["last_sequence"], last);
         assert_eq!(answer["modes"]["currentModeId"], mode);
-        let sent = json!(s.client.updates(id).split_off(before)).to_string();
+        let end = marked(&s, id).await;
+        let sent = json!(s.client.updates(id)[before..end]).to_string();
         assert_eq!(sent.contains("1. only mine"), running, "{sent}");
-        assert_eq!(s.client.updates(other).len(), others);
+        // what was on its way to the other one is there before its own marker
+        assert_eq!(marked(&s, other).await, others);
     }
     let cancel = json!({"sessionId": waiting});
     s.client.notify("session/cancel", cancel);
@@ -5549,4 +5758,252 @@ async fn a_session_both_clients_leave_at_the_same_moment_is_closed() {
         tokio::time::timeout(WAIT, leave).await.expect("both leave");
         assert!(s.host.session(&id).is_err(), "round {round}");
     }
+}
+
+/// `session/resume` without `mcpServers` changes nothing of them; an empty list is none.
+#[tokio::test]
+async fn a_resume_that_leaves_the_mcp_servers_out_keeps_them() {
+    let s = setup(vec![], vec![], defaults());
+    s.client.initialize(no_caps()).await;
+    let server =
+        json!({"name": "gone", "command": "/nonexistent/ish-mcp-stub", "args": [], "env": []});
+    let id = s.client.new_session(json!([server])).await;
+    let kept = || {
+        let stored = s.host.store().load_state(&id).unwrap().unwrap();
+        stored.mcp_servers.len()
+    };
+    assert_eq!(kept(), 1);
+    for (servers, left) in [(None, 1), (Some(json!([])), 0)] {
+        let close = json!({"sessionId": id});
+        s.client.request("session/close", close).await.unwrap();
+        let mut open = json!({"sessionId": id, "cwd": tmp()});
+        if let Some(servers) = servers {
+            open["mcpServers"] = servers;
+        }
+        s.client.request("session/resume", open).await.unwrap();
+        assert_eq!(kept(), left);
+    }
+    s.client.finish().await;
+}
+
+/// The change a permission request shows is made against the text the client holds, where the tool works on it.
+#[tokio::test]
+async fn a_permission_request_shows_the_change_of_the_text_the_client_holds() {
+    let dir = Scratch::new("held-diff");
+    let ws = dir.ws();
+    std::fs::write(ws.join("a.txt"), "on disk\n").unwrap();
+    let edit = json!({"path": "a.txt", "old_string": "unsaved", "new_string": "edited"});
+    let script = vec![
+        response(None, vec![call("e1", "edit", edit)]),
+        response(Some("done"), vec![]),
+    ];
+    let s = setup(script, coding_tools(&dir, None), defaults());
+    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let recorded: Recorded = Default::default();
+    let read = reads.clone();
+    s.client.set_handler(recording_handler(
+        recorded.clone(),
+        move |method, _| match method {
+            // the user types between the first request and its answer
+            "fs/read_text_file" => {
+                let line = match read.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                    0 => "one unsaved\n",
+                    _ => "two unsaved\n",
+                };
+                Reply::Result(json!({"content": line}))
+            }
+            "fs/write_text_file" => Reply::Result(json!({})),
+            "session/request_permission" => {
+                Reply::Result(json!({"outcome": {"outcome": "selected", "optionId": "allow_once"}}))
+            }
+            other => Reply::Error(-32601, other.to_string()),
+        },
+    ));
+    s.client
+        .initialize(json!({"fs": {"readTextFile": true, "writeTextFile": true}}))
+        .await;
+    let id = new_session_in(&s.client, &ws).await;
+    let ask = json!({"sessionId": id, "modeId": "ask"});
+    s.client.request("session/set_mode", ask).await.unwrap();
+    s.client.prompt(&id, "go").await.unwrap();
+    let shown: Vec<String> = permission_requests(&s.client)
+        .iter()
+        .map(|asked| {
+            let content = asked["toolCall"]["content"].as_array().unwrap();
+            let diff = content.iter().find(|c| c["type"] == "diff");
+            diff.unwrap_or_else(|| panic!("no diff in {asked}"))["oldText"].to_string()
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            json!("one unsaved\n").to_string(),
+            json!("two unsaved\n").to_string()
+        ]
+    );
+    let written = recorded
+        .lock()
+        .iter()
+        .find(|(method, _)| method == "fs/write_text_file")
+        .map(|(_, params)| params["content"].clone());
+    assert_eq!(written, Some(json!("two edited\n")));
+    s.client.finish().await;
+}
+
+/// A client that does not answer the read is asked about the change without one.
+#[tokio::test]
+async fn a_client_that_does_not_answer_the_read_is_asked_without_a_change() {
+    let dir = Scratch::new("held-silent");
+    let ws = dir.ws();
+    std::fs::write(ws.join("a.txt"), "local").unwrap();
+    let write = json!({"path": "a.txt", "content": "new"});
+    let script = vec![
+        response(None, vec![call("w1", "write", write)]),
+        response(Some("done"), vec![]),
+    ];
+    let s = setup(script, coding_tools(&dir, None), defaults());
+    let mut config = AcpServerConfig::new(s.host.clone());
+    config.answer_wait = Duration::from_millis(50);
+    let client = MockClient::start(config);
+    let recorded: Recorded = Default::default();
+    client.set_handler(recording_handler(
+        recorded.clone(),
+        |method, _| match method {
+            "fs/read_text_file" => Reply::Never,
+            "session/request_permission" => Reply::Result(
+                json!({"outcome": {"outcome": "selected", "optionId": "reject_once"}}),
+            ),
+            other => Reply::Error(-32601, other.to_string()),
+        },
+    ));
+    client
+        .initialize(json!({"fs": {"readTextFile": true, "writeTextFile": true}}))
+        .await;
+    let id = new_session_in(&client, &ws).await;
+    let ask = json!({"sessionId": id, "modeId": "ask"});
+    client.request("session/set_mode", ask).await.unwrap();
+    client.prompt(&id, "go").await.unwrap();
+    let [asked] = &permission_requests(&client)[..] else {
+        panic!("one request");
+    };
+    assert!(!asked.to_string().contains("\"diff\""), "{asked}");
+    client.finish().await;
+}
+
+/// The old and new text of each permission request of one `write` of `a.txt` by a client whose read `answer` gives;
+/// `None`: the request has no diff. `on_asked` runs as each request arrives.
+async fn delegated_write_requests(
+    name: &str,
+    on_disk: Option<&str>,
+    mut answer: impl FnMut(usize) -> Reply + Send + 'static,
+    mut on_asked: impl FnMut(&std::path::Path) + Send + 'static,
+) -> Vec<Option<(Value, Value)>> {
+    let dir = Scratch::new(name);
+    let ws = dir.ws();
+    let file = ws.join("a.txt");
+    if let Some(text) = on_disk {
+        std::fs::write(&file, text).unwrap();
+    }
+    let write = json!({"path": "a.txt", "content": "new"});
+    let script = vec![
+        response(None, vec![call("w1", "write", write)]),
+        response(Some("done"), vec![]),
+    ];
+    let s = setup(script, coding_tools(&dir, None), defaults());
+    let mut reads = 0;
+    s.client.set_handler(recording_handler(
+        Default::default(),
+        move |method, _| match method {
+            "fs/read_text_file" => {
+                reads += 1;
+                answer(reads - 1)
+            }
+            "fs/write_text_file" => Reply::Result(json!({})),
+            "session/request_permission" => {
+                on_asked(&file);
+                Reply::Result(json!({"outcome": {"outcome": "selected", "optionId": "allow_once"}}))
+            }
+            other => Reply::Error(-32601, other.to_string()),
+        },
+    ));
+    s.client
+        .initialize(json!({"fs": {"readTextFile": true, "writeTextFile": true}}))
+        .await;
+    let id = new_session_in(&s.client, &ws).await;
+    let ask = json!({"sessionId": id, "modeId": "ask"});
+    s.client.request("session/set_mode", ask).await.unwrap();
+    s.client.prompt(&id, "go").await.unwrap();
+    let shown = permission_requests(&s.client)
+        .iter()
+        .map(|asked| {
+            let content = asked["toolCall"]["content"].as_array();
+            let diff = content.and_then(|all| all.iter().find(|c| c["type"] == "diff"));
+            diff.map(|diff| (diff["oldText"].clone(), diff["newText"].clone()))
+        })
+        .collect();
+    s.client.finish().await;
+    shown
+}
+
+fn no_such_file() -> Reply {
+    Reply::Error(-32603, "no such file".to_string())
+}
+
+#[tokio::test]
+async fn a_delegated_write_of_a_new_file_shows_its_change() {
+    let shown = delegated_write_requests("held-new", None, |_| no_such_file(), |_| {}).await;
+    assert_eq!(shown, [Some((Value::Null, json!("new")))]);
+}
+
+#[tokio::test]
+async fn a_file_on_disk_the_client_cannot_read_is_asked_about_without_a_change() {
+    let shown =
+        delegated_write_requests("held-unread", Some("old"), |_| no_such_file(), |_| {}).await;
+    assert_eq!(shown, [None]);
+}
+
+/// A new file that appears while the user looks at the change is asked about again.
+#[tokio::test]
+async fn a_new_file_that_appears_before_the_answer_is_asked_about_again() {
+    let on_disk = delegated_write_requests(
+        "held-appears-disk",
+        None,
+        |_| no_such_file(),
+        |file| std::fs::write(file, "theirs").unwrap(),
+    )
+    .await;
+    assert_eq!(on_disk, [Some((Value::Null, json!("new"))), None]);
+    let in_client = delegated_write_requests(
+        "held-appears-client",
+        None,
+        |read| match read {
+            0 => no_such_file(),
+            _ => Reply::Result(json!({"content": "theirs"})),
+        },
+        |_| {},
+    )
+    .await;
+    assert_eq!(
+        in_client,
+        [
+            Some((Value::Null, json!("new"))),
+            Some((json!("theirs"), json!("new")))
+        ]
+    );
+}
+
+/// A client that answers no second read did not say the file changed: the answer given stands.
+#[tokio::test]
+async fn a_client_silent_after_the_answer_is_not_asked_again() {
+    let shown = delegated_write_requests(
+        "held-silent-after",
+        Some("old"),
+        |read| match read {
+            0 => Reply::Result(json!({"content": "old"})),
+            _ => Reply::Never,
+        },
+        |_| {},
+    )
+    .await;
+    assert_eq!(shown, [Some((json!("old"), json!("new")))]);
 }

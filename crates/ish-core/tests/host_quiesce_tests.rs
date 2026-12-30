@@ -3,6 +3,9 @@
 //! it returned, Rust never calls a host's `notify` again.
 //! It holds for the whole process and for good, so this test has a test binary of its own.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_core::ffi::{
     ish_ffi_callback_complete, ish_ffi_cancellation_token_cancel_id,
     ish_ffi_cancellation_token_create, ish_ffi_free, ish_ffi_host_quiesce,

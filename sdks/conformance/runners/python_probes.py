@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import ish
-from ish import (Agent, AsyncSubagent, AsyncTool, BlobTable, Cancellation, Context, DataPolicy, DocumentIndex, EventBus, Fleet, Graph, HttpServer, Mailbox, McpClient, McpServer, ObjectTable, Persistence,
+from ish import (Agent, AsyncSubagent, AsyncTool, BlobTable, Cancellation, Context, DataPolicy, DocumentIndex, Evaluation, EventBus, Fleet, Graph, HttpServer, Mailbox, McpClient, McpServer, ObjectTable, Persistence,
                  Sandbox, SandboxBackend, SecretMasker, Security, SideEffect, Skills, Subagent, Tool, Trace, Workflow)
 from ish import _kernel, errors, types, values
 from ish.errors import ApprovalRequiredDetails, ApprovalRequiredError, IshError
@@ -175,12 +175,35 @@ def host_tool_approval() -> dict:
         _run_raw(_Probe(_tool_call_script("ship"), ship), paused_request, None)
     except IshError as error:
         paused = error
+    def unreadable(_arguments: Any, _cancel: Cancellation) -> str:
+        spent = types.RunSpent(turns=1, tool_calls=1, prompt_tokens=0, completion_tokens=0, reasoning_tokens=0, cost_usd=-1.0, cost_estimate_complete=True, duration_ms=0.0)
+        raise ApprovalRequiredError("Approval required: needs sign-off", ApprovalRequiredDetails(reason="needs sign-off", spent=spent))
+
+    # a resume claim settled as `failed` ends `uncertain`. The claim is of an earlier pause, held while this
+    # run is made: Rust does not tie the two, so this shows the outcome a host may give, not one Rust chose
+    store = _call("persistence.create", {"mode": "memory"})["data"]["handle"]
+    _call("persistence.snapshot.save", {"handle": store, "snapshot_id": "snap_unreadable", "payload": {
+        "snapshot_id": "snap_unreadable", "trace_id": "tr_unreadable", "status": "pending_approval", "step_index": 0,
+        "history_json": "[]", "pending_actions_json": '[{"id":"call_1","name":"ship","arguments":{}}]'}})
+    session = _call("approval.resume.session.begin", {"persistence_handle": store, "snapshot_id": "snap_unreadable", "approved": True})["data"]["handle"]
+    refused: dict = {}
+    refusing = _Probe(_tool_call_script("ship"), unreadable)
+    try:
+        _run_raw(refusing, _tool_request("ship"), None)
+    except IshError as error:
+        refused = _error_envelope(error)
+    settled = _call("approval.resume.session.settle", {"handle": session, "outcome": "failed"})
+    claim = _call("persistence.snapshot.get_resume_claim", {"handle": store, "snapshot_id": "snap_unreadable"})
+    _call("handle.close", {"handle": session})
+    _call("handle.close", {"handle": store})
     return {
         "error_type": error_type(_envelope_code(envelope)),
         "code": envelope.get("code"),
         "message": envelope.get("error"),
         "cause_is_original": caused,
         "typed_details": {"host_raised": _approval_details(raised), "runner_paused": _approval_details(paused)},
+        "unreadable_spent": {"code": refused.get("code"), "names_member": "`spent`" in str(refused.get("error")), "model_calls": refusing.model_calls,
+                             "settled_status": settled["data"]["status"], "claim_status": claim["data"]["claim"]["status"]},
     }
 
 
@@ -219,6 +242,7 @@ def stream_pull() -> dict:
         if event is None:
             break
         event_types.append(event.event_type)
+    events_after_end = sum(1 for _ in stream)  # a loop over an ended stream has nothing left
     try:
         stream.result()
     except IshError:
@@ -282,8 +306,9 @@ def stream_pull() -> dict:
                        "model_calls_before_result": calls_before_result, "result_before_pull": result_before_pull,
                        "model_calls_after_result_before_pull": calls_after_result, "run_started_by_pull": started_by_pull},
         "event_types": event_types,
+        "events_after_end": events_after_end,
         "early_stop": {"events_seen": events_seen, "closed": closed, "next_after_close": code_of(stream.next),
-                       "result_after_close": code_of(stream.result)},
+                       "result_after_close": code_of(stream.result), "loop_after_close": code_of(lambda: list(stream))},
     }
 
 
@@ -1125,9 +1150,19 @@ def host_argument_checks() -> dict:
         "sandbox_or_path": refused("host.value.require", {"rule": "sandbox_or_path", "kind": "number", "matches": False}),
         "model_argument": refused("model.argument.check", {"field": "model", "host_provider": True, "config": False}),
         "options": refused("host.options.validate", {"kind": "host_subagent", "options": ["bogus"]}),
+        "model_config_member": model_config_member(),
         "valid_text": refused("host.value.require", {"rule": "callable", "kind": "null", "name": "na\u00efve \U0001F600 \"q\" \\ \t end"}),
         "invalid_text": invalid_text(),
     }
+
+
+def model_config_member() -> dict:
+    """A `ModelConfig` made with a member it does not have is refused by Rust at construction."""
+    try:
+        types.ModelConfig(modle=1)
+    except IshError as error:
+        return {"code": error.code, "message": error.message}
+    return {"code": None, "message": None}
 
 
 def invalid_text() -> dict:
@@ -1143,7 +1178,7 @@ def invalid_text() -> dict:
 def required_member_missing() -> dict:
     """`required_member_missing`: a request whose descriptor lacks its required `name`, built by the SDK's own typed path, is
     refused by Rust with Rust's own error: no SDK checks a required member itself."""
-    out = _call("tool.from_descriptors", {"descriptors": [{"description": "d", "parameters": {}}]})
+    out = _call("tool.from_descriptors", {"descriptors": [{"description": "d", "schema": {}}]})
     return {"code": out.get("code"), "message": out.get("error")}
 
 
@@ -1720,6 +1755,34 @@ def _simple_agent_skill_paths(test_case: dict) -> dict:
     }
 
 
+def _simple_tool_skill_catalog(test_case: dict) -> dict:
+    catalogs = [Skills(), Skills()]
+    for catalog in catalogs:
+        catalog.register("deploy", "---\nname: deploy\ndescription: d\n---\nbody")
+    catalogs[1].activate("deploy")
+    tools = [
+        Tool(name, name, "city: string", lambda _arguments, _cancel: "x", requires_skill="deploy", skills=catalog)
+        for name, catalog in zip(("shut", "open"), catalogs)
+    ]
+    model = _simple_Scripted()
+    Agent(tools=tools, model_handler=model).run(_simple_prompt_of(test_case))
+    for catalog in catalogs:
+        catalog.close()
+    return {f"{name}_offered": name in model.tools[0] for name in ("shut", "open")}
+
+
+def _simple_eval_suite_store(test_case: dict) -> dict:
+    store = Persistence(mode="memory")
+    cases = [{"id": "only", "observed": {"content": "one"}, "expected": {"expected_output_contains": "one"}}]
+    suite = Evaluation.build_suite(cases, persistence=store, run_id="suite-1")
+    stored = Evaluation.load_run("suite-1", persistence=store)
+    store.close()
+    return {
+        "suite_case_ids": [case["id"] for case in host.wire(suite)["cases"]],
+        "stored_case_ids": [case["id"] for case in host.wire(stored)["cases"]],
+    }
+
+
 def _simple_facade_required_positional(test_case: dict) -> dict:
     sandbox = Sandbox(root_dir=_simple_storage(test_case) or None)
     written = sandbox.write_file("notes.txt", "hello")
@@ -1881,11 +1944,17 @@ def _session_trajectory(agent, prompts, path, wire):
     their times; `timed` tells that every step had one."""
     session = agent.start_session()
     try:
-        contents = []
+        contents, kinds, typed = [], [], []
         for prompt in prompts:
             stream = session.prompt(prompt)
-            for _event in stream:
-                pass
+            for event in stream:
+                kind = event.event_type
+                if kind == "subagent":
+                    typed.append(wire(types.SubagentEnded(**event.data)))
+                elif kind == "compaction":
+                    typed.append({"archive_id": types.CompactionEnded(**event.data).archive_id})
+                if kinds[-1:] != [kind]:
+                    kinds.append(kind)
             contents.append(stream.result().content)
             stream.close()
         answer = wire(session.trajectory(path=str(path)))
@@ -1894,7 +1963,10 @@ def _session_trajectory(agent, prompts, path, wire):
     finally:
         session.close()
     timed = all([isinstance(step.pop("timestamp", None), str) for step in answer["steps"]])
-    return {"contents": contents, "trajectory": answer, "written": written, "same_session": same_session, "timed": timed}
+    # the session's id is its own in every run
+    answer = json.loads(json.dumps(answer).replace(answer["session_id"], "$session"))
+    return {"contents": contents, "trajectory": answer, "written": written, "same_session": same_session, "timed": timed,
+            "kinds": kinds, "typed": typed}
 
 
 def public_runs(test_case, storage, mock, wire):
@@ -1946,7 +2018,7 @@ def public_runs(test_case, storage, mock, wire):
             found = {path: _member(answer, path, wire) for path in entry["fields"]}
         except IshError as error:
             # `error_fields`: the members of the error's details to compare.
-            found = {"code": error.code, **{name: _member(error.details, name, wire) for name in entry.get("error_fields") or []}}
+            found = {"code": error.code, **{name: _member(error.raw_details, name, wire) for name in entry.get("error_fields") or []}}
         finally:
             for client in clients:
                 client.close()
@@ -1973,8 +2045,12 @@ def _simple_store_warnings(test_case: dict) -> dict:
         owner.close()
         return found
 
+    store = Persistence(path=str(folder / "persistence.db"))
+    (store.warnings() or []).clear()  # what is read is the caller's own: the next read is whole
+    read_again = codes(store)
     return {
         "persistence_private": codes(Persistence(path=str(folder / "private.db"))),
+        "persistence_read_again": read_again,
         "persistence": codes(Persistence(path=str(folder / "persistence.db"))),
         "mailbox": codes(Mailbox(path=str(folder / "mailbox.db"))),
         "control_plane": codes(ish.ControlPlaneServer(port=0, workspace=str(folder), database_path="control.sqlite3",
@@ -2392,7 +2468,7 @@ def _usage_reply(content: Any, prompt_tokens: int, tool_call: Any = None) -> dic
 
 
 def _usage_error(error: IshError) -> dict:
-    details = host.wire(error.details) if error.details is not None else {}
+    details = host.wire(error.raw_details)
     return {"ok": False, "code": error.code, "total_tokens": details.get("total_tokens") if isinstance(details, dict) else None}
 
 
@@ -2540,7 +2616,7 @@ def _simple_chunk_refused(_test_case: dict) -> dict:
     try:
         kept[0].send("too late")
     except IshError as error:
-        details = host.wire(error.details)
+        details = host.wire(error.raw_details)
         return {"content": result.content, "code": error.code,
                 "details": {key: details.get(key) for key in ("status", "reason")} if isinstance(details, dict) else None}
     return {"content": result.content, "code": None, "details": None}
@@ -2588,6 +2664,8 @@ class _AppSandbox:
             raise errors.SandboxUnavailableError("there is no box", errors.SandboxUnavailableDetails())
         if "lost the box" in command.command:
             raise errors.SandboxGoneError("the box is gone")
+        if "stop the work" in command.command:
+            raise errors.CancelledError("the work was stopped", errors.CancelledDetails())
         said = "ran in the app"
         if "wait for the second" in command.command:
             said = "both ran" if self.second.wait(20) else "alone"
@@ -2654,6 +2732,7 @@ def _simple_sandbox_backend(_test_case: dict) -> dict:
     out["failed"] = _sandbox_failure(lambda: sandbox.execute("refuse this"))
     out["unavailable"] = _sandbox_failure(lambda: sandbox.execute("no box today"))
     out["gone"] = _sandbox_failure(lambda: sandbox.execute("lost the box"))
+    out["cancelled"] = _sandbox_failure(lambda: sandbox.execute("stop the work"))
     out["unknown_session"] = _sandbox_failure(lambda: sandbox.execute("the second", session_id="nobody"))["code"]
 
     def agent(command: str) -> Agent:
@@ -2663,6 +2742,7 @@ def _simple_sandbox_backend(_test_case: dict) -> dict:
     before = len(app.asked)
     out["agent"] = agent("build it").run("Build it.").content
     out["agent_without_a_box"] = _sandbox_failure(lambda: agent("no box today").run("Build it."))["code"]
+    out["agent_cancelled"] = _sandbox_failure(lambda: agent("stop the work").run("Build it."))["code"]
     out["agent_ran_in_app"] = any("build it" in command.command for command in app.asked[before:])
     backend.close()
     out["after_backend_close"] = sandbox.execute("still there")
@@ -2841,6 +2921,8 @@ _simple_KINDS: dict[str, Callable[[dict], dict]] = {
     "function_answers_later": _simple_function_answers_later,
     "agent_borrows_context": _simple_agent_borrows_context,
     "agent_skill_paths": _simple_agent_skill_paths,
+    "tool_skill_catalog": _simple_tool_skill_catalog,
+    "eval_suite_store": _simple_eval_suite_store,
     "facade_required_positional": _simple_facade_required_positional,
     "facade_bare_result": _simple_facade_bare_result,
     "mailbox_path": _simple_mailbox_path,

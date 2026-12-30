@@ -190,7 +190,7 @@
       "Notices carry id 0: __ish_cancel {id, reason} cancels that request's handler (its cancellation primitive fires) and drops the pending entry; a *_closed notice ends a retained session and releases its table; __ish_done carries the response envelope of a spawned call and ends it. A notice never runs a handler.",
       "A call needs no sweep of its pending requests when it ends: every request Rust abandoned has had its __ish_cancel notice.",
       "A streamed model answer sends its chunks with ish_ffi_callback_chunk(id, text) before completing the id.",
-      "A retained session (storage connector, fleet, HTTP server, host callback owner) keeps its table alive until its *_closed notice; a failed open releases it at once; an open whose response cannot be decoded closes the returned handle first and then releases the session."
+      "A retained session (storage connector, fleet, HTTP server, host callback owner) keeps its table alive until its *_closed notice; a failed open releases it at once. No SDK decodes the answer of an open call: it stays raw in the handle cell, the handle is read from it (OpenedHandle) and a member is decoded when it is read, where a bad one is decode_failed of that read and the object stays open for the caller to close."
     ],
     "threads": "Handlers of one call run concurrently, each on its own worker with its own cancellation primitive; the number of workers is not limited by the SDK. callback_timeout_ms is passed to Rust unchanged; Rust alone arms the deadline.",
     "worker_threads": "Node.js worker threads (TypeScript): no thread of the library runs a JavaScript callback. Every session of a thread is routed to that thread's pump, and Rust wakes its event loop through Node-API, which ends with the environment. A worker can therefore finish, call process.exit() or be terminated while its calls run: its pump is released with it and what Rust still asks of its sessions fails.",
@@ -202,7 +202,7 @@
     "panics": "A handler failure of any kind (a panic or an exception included) is reported with its own message and no wrapper text. A notifier that cannot hand a request to a worker fails that request through ish_ffi_callback_fail."
   },
   "cancellation": {
-    "description": "One cancellation primitive per language (Rust: tokio_util CancellationToken; Go: context.Context; C#: CancellationToken; Java: a cancellation token; Python: asyncio cancellation / a threading.Event for blocking calls; TypeScript: AbortSignal). Every call that can run host callbacks, every blocking call and every async form accepts it as its last, optional argument.",
+    "description": "One cancellation primitive, the SDK's own `Cancellation`, in every language: it can be cancelled from anywhere, asked whether it is cancelled, waited for and subscribed to. A call that can be cancelled takes it as an optional argument or option.",
     "rules": [
       "A call with a cancellation primitive creates a native token (ish_ffi_cancellation_token_create) and passes its id to the entry point; the primitive firing calls ish_ffi_cancellation_token_cancel_id. The token is released (ish_ffi_cancellation_token_release) when the call ends, whether it succeeded or failed; cancelling after release is silent.",
       "An already cancelled primitive cancels the token before the call starts; Rust then ends the run with the code stream_cancelled.",
@@ -259,6 +259,7 @@
         "AgentRunRequest.structured_output_schema",
         "EvalAssertRequest.expected_output_schema",
         "EvalCase.expected_output_schema",
+        "DataPolicyEngineUnmaskRequest.tool_schema",
         "EvalCaseRequest.expected_output_schema",
         "McpResultAction.output_schema",
         "McpServerCompleteToolRequest.output_schema",
@@ -340,6 +341,7 @@
         "SandboxAssessRequest.capabilities",
         "SandboxAssessRequest.profile",
         "SandboxWasmExecuteRequest.profile",
+        "DataPolicyEngineUnmaskRequest.opaque_paths",
         "SecurityFindForgedSecretRequest.opaque_paths",
         "SecurityMaskerUnmaskNestedHostRequest.opaque_paths",
         "SecurityMaskerUnmaskNestedRequest.opaque_paths",
@@ -473,6 +475,11 @@
   },
   "json_codec": {
     "description": "One JSON codec per SDK, used for every request, response, handler argument and handler result.",
+    "java_date_types": [
+      "java.util.Date",
+      "java.util.Calendar",
+      "java.time.temporal.TemporalAccessor"
+    ],
     "rules": [
       "Output is compact UTF-8 JSON; key order is the order of the typed members (Rust does not depend on order).",
       "An unset member is not sent: a member given as the language's null (None, null, nil, undefined) is left out at any depth of a typed value, including a literal (a dict or object literal) given for a typed member (Rust treats null as omitted for every typed member). The one exception is a required member of any-JSON type (`null_sent` in api.json): it is always sent, and the language's null given for it is sent as JSON null, so scratchpad.set(key, null) stores a JSON null in every SDK. The content of an any-JSON value is sent exactly as given (a null inside it is a JSON null, an empty string an empty string).",
@@ -830,7 +837,7 @@
         "mask": 4,
         "callback": "__ish_model",
         "async_pair": "async_model_handler",
-        "doc": "A host-defined model served by a blocking function. Rust refuses model_handler together with async_model_handler."
+        "doc": "A host-defined model served by a blocking function. Rust refuses model_handler together with async_model_handler. It is given a tool's images only when the model configuration says `images: true` or names a model that ish knows to take them; otherwise it gets a note with the file and its size."
       },
       {
         "name": "async_model_handler",
@@ -841,7 +848,7 @@
         "callback": "__ish_model",
         "async_pair": "model_handler",
         "async_function": true,
-        "doc": "A host-defined model served by an async function (the async form of the call)."
+        "doc": "A host-defined model served by an async function (the async form of the call). It is given a tool's images only when the model configuration says `images: true` or names a model that ish knows to take them; otherwise it gets a note with the file and its size."
       },
       {
         "name": "draft_model_handler",
@@ -902,17 +909,6 @@
           "doc": "One {field, host_provider: true} per given model function. The model options are the request's own `model_config`: Rust reads them from the layered request."
         }
       }
-    },
-    "opaque_members": {
-      "doc": "A request member whose wire value the SDK carries unchanged, as any JSON: the description types it `json`, so a caller (or a case probing Rust's validation) can pass the exact payload Rust must accept or refuse. The typed form stays on responses.",
-      "members": {
-        "AgentRunRequest": {
-          "delegation": "DelegationState: an opaque value a host subagent invocation received; passed back unchanged to a nested run."
-        }
-      }
-    },
-    "renamed_members": {
-      "subagents": "subagent_definitions"
     }
   },
   "retained_sessions": {

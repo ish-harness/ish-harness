@@ -23,16 +23,32 @@ pub struct AsyncDelegationFleet {
     agents: RwLock<HashMap<String, Arc<Agent>>>,
     pub(crate) jobs: AsyncJobStore,
     tasks: Arc<Mutex<HashMap<String, JoinHandle<()>>>>,
-    usages: Mutex<HashMap<String, Arc<JobUsageScope>>>,
+    usages: Arc<Mutex<Usages>>,
+}
+
+/// The usage of each job: its live scope while it runs, its numbers alone once it has ended.
+type Usages = HashMap<String, Kept>;
+
+enum Kept {
+    Running(JobUsageScope),
+    Ended(JobUsage),
 }
 
 /// Dropped with the job's task (it finished, failed, panicked or was cancelled): the job's usage
-/// scope is replaced by its numbers, so an ended job holds no run alive.
-struct EndsJobSpend(Arc<JobUsageScope>);
+/// scope is replaced by its numbers, so an ended job holds no run alive. (The scope's id is given
+/// to nobody, so no run joins it later.)
+struct EndsJobSpend(Arc<Mutex<Usages>>, String);
 
 impl Drop for EndsJobSpend {
     fn drop(&mut self) {
-        self.0.end();
+        let mut usages = self.0.lock();
+        let Some(kept) = usages.get_mut(&self.1) else {
+            return;
+        };
+        if let Kept::Running(scope) = kept {
+            scope.end();
+            *kept = Kept::Ended(scope.usage());
+        }
     }
 }
 
@@ -83,7 +99,7 @@ impl AsyncDelegationFleet {
             agents: RwLock::new(HashMap::new()),
             jobs,
             tasks: Arc::new(Mutex::new(HashMap::new())),
-            usages: Mutex::new(HashMap::new()),
+            usages: Arc::default(),
         })
     }
 
@@ -143,7 +159,10 @@ impl AsyncDelegationFleet {
     /// The usage of job `job_id` so far; `None` for a job this fleet did not launch since it was
     /// opened (usage is not stored with the durable job record).
     pub fn job_usage(&self, job_id: &str) -> Option<JobUsage> {
-        self.usages.lock().get(job_id).map(|scope| scope.usage())
+        self.usages.lock().get(job_id).map(|kept| match kept {
+            Kept::Running(scope) => scope.usage(),
+            Kept::Ended(usage) => *usage,
+        })
     }
 
     fn launch(&self, subagent_name: &str, prompt: &str) -> String {
@@ -174,12 +193,12 @@ impl AsyncDelegationFleet {
         let tasks = Arc::clone(&self.tasks);
         // The job runs on its own task, off the launching run's task: its usage reaches that
         // run through this scope, which also keeps the job's own totals.
-        let job_scope = Arc::new(JobUsageScope::launch());
+        let job_scope = JobUsageScope::launch();
         let usage = job_scope.scope().expect("a job launched now is live");
         self.usages
             .lock()
-            .insert(job_id.clone(), Arc::clone(&job_scope));
-        let ends_spend = EndsJobSpend(job_scope);
+            .insert(job_id.clone(), Kept::Running(job_scope));
+        let ends_spend = EndsJobSpend(Arc::clone(&self.usages), job_id.clone());
         // So are the jobs its shell calls start: they keep the launching run's owner (its session), which lists
         // them and ends them at its close.
         let owner = ish_caps::jobs::current_job_owner();
@@ -529,6 +548,45 @@ mod tests {
             "completed JoinHandle retained"
         );
         fleet.close().await;
+    }
+
+    #[tokio::test]
+    async fn an_ended_job_keeps_its_numbers_alone() {
+        let fleet = Arc::new(AsyncDelegationFleet::new(None).unwrap());
+        let child = Agent::builder(Arc::new(MockModel::new(vec![
+            response("one"),
+            response("two"),
+            response("three"),
+        ])))
+        .name("worker")
+        .build()
+        .unwrap();
+        fleet.register_subagent(Arc::new(child)).unwrap();
+        let ids: Vec<String> = (0..3)
+            .map(|_| {
+                let told = fleet.launch("worker", "go");
+                let id = told.split("job_id: '").nth(1).unwrap();
+                id.trim_end_matches("'.").to_string()
+            })
+            .collect();
+        let running = || {
+            let usages = fleet.usages.lock();
+            let running = usages.values();
+            running
+                .filter(|kept| matches!(kept, super::Kept::Running(_)))
+                .count()
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            while running() > 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("a job that has ended still holds its scope");
+        for id in &ids {
+            let total = fleet.job_usage(id).expect("its numbers are kept").total;
+            assert_eq!((total.prompt_tokens, total.completion_tokens), (2, 1));
+        }
     }
 
     #[tokio::test]

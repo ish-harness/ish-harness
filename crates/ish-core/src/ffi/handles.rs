@@ -17,11 +17,42 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
 pub const MAX_OTEL_EXPORTS_IN_FLIGHT: usize = 16;
+
+/// At most one warning of a failed export per exporter in this time; the next one counts the rest.
+const EXPORT_FAILURE_LOG_INTERVAL: Duration = Duration::from_secs(60);
+
+/// The log of an exporter's failed exports: when it last warned and how many failures it kept quiet.
+#[derive(Default)]
+pub struct ExportFailureLog(ParkingMutex<(Option<Instant>, u64)>);
+
+impl ExportFailureLog {
+    /// Warns of one failed export. `reason` must hold no key or header value.
+    pub(crate) fn warn(&self, reason: &str) {
+        let mut state = self.0.lock();
+        if state
+            .0
+            .is_some_and(|last| last.elapsed() < EXPORT_FAILURE_LOG_INTERVAL)
+        {
+            state.1 += 1;
+            return;
+        }
+        let quiet = std::mem::take(&mut state.1);
+        state.0 = Some(Instant::now());
+        drop(state);
+        if quiet == 0 {
+            crate::warnings::ish_warn!("OTel export failed: {reason}");
+        } else {
+            crate::warnings::ish_warn!(
+                "OTel export failed: {reason} ({quiet} earlier failures not logged)"
+            );
+        }
+    }
+}
 
 pub struct OTelExporter {
     pub endpoint: String,
@@ -35,9 +66,11 @@ pub struct OTelExporter {
     /// Seconds one export may take.
     pub export_timeout: f64,
     pub client: reqwest::Client,
-    pub spans: Vec<serde_json::Value>,
+    /// The spans kept with `export_to_memory`.
+    pub(crate) spans: super::lifecycle::SpanLog,
     pub in_flight: Arc<Semaphore>,
     pub cancellation: CancellationToken,
+    pub failures: Arc<ExportFailureLog>,
 }
 
 #[derive(Default)]
@@ -49,7 +82,7 @@ pub(crate) struct EventFailureBuffer {
 pub type EventSubscription = (
     String,
     u64,
-    Arc<ParkingMutex<tokio::sync::broadcast::Receiver<String>>>,
+    Arc<ParkingMutex<ish_storage::mailbox::Subscription>>,
 );
 
 #[derive(Clone)]
@@ -496,7 +529,14 @@ fn close_registered_reporting(
                 // Closing a persistence handle is a durability boundary. Flush
                 // before removing it so callers in every language observe the
                 // same close semantics, including connector-backed stores.
-                logger.flush().map_err(|error| error.to_string())?;
+                if let Err(error) = logger.flush() {
+                    // A quiesced host is never called again: what its connector did not take is
+                    // lost, and the store closes all the same.
+                    if !(logger.is_connector_backed() && super::completion::hosts_quiesced()) {
+                        return Err(error.to_string());
+                    }
+                    warn_unwritten(&logger, &error.to_string());
+                }
             }
             super::persistence::forget_db_path(handle);
             reg.persistence.remove(handle).is_some()
@@ -569,7 +609,17 @@ pub(super) fn close_handle_now(
         return Ok(serde_json::json!({ "closed": false }));
     }
     let mut left = Left::default();
-    let closed = close_unpinned(reg, handle, &mut left)?;
+    let closed = super::host_storage::for_a_caller(|| close_unpinned(reg, handle, &mut left));
+    // A store's connector failed to close: the handle is closed, and the caller hears why. A close
+    // that fails for another reason answers that, so the connector's failure is warned of.
+    let failure = super::host_storage::take_close_failure();
+    if let (Err(_), Some(failure)) = (&closed, &failure) {
+        super::host_storage::warn_close_failure(failure);
+    }
+    let closed = closed?;
+    if let Some(failure) = failure {
+        return Err(failure);
+    }
     let mut response = serde_json::json!({ "closed": closed });
     let survivors = crate::caps::jobs::survivors_warning(&left.processes);
     let survivors = survivors.map(|warning| (warning.code.to_string(), warning.message));
@@ -713,6 +763,15 @@ fn close_calls_host(reg: &UniversalHandleRegistry, handle: &str) -> bool {
     }
 }
 
+/// Warns of a store that is closed with operations its last flush could not write.
+fn warn_unwritten(logger: &SqliteWalLogger, error: &str) {
+    crate::warnings::ish_warn!(
+        "a persistence store closed with unwritten operations ({}), which are lost: {}",
+        logger.unwritten(),
+        ish_data_plane::callback_failure::strip(error)
+    );
+}
+
 /// The close-time work of a handle already taken out of its table.
 type Close = Box<dyn FnOnce() + Send>;
 
@@ -733,7 +792,10 @@ fn detach(reg: &'static UniversalHandleRegistry, handle: &str) -> Option<Close> 
             let logger = reg.persistence.remove(handle)?;
             super::persistence::forget_db_path(handle);
             Some(Box::new(move || {
-                let _ = logger.flush();
+                // Nobody can close this store again, so a failed flush is what is lost.
+                if let Err(error) = logger.flush() {
+                    warn_unwritten(&logger, &error.to_string());
+                }
             }))
         }
         Some(HandleKind::EvalRun) => super::eval::detach_eval_run(reg, handle),
@@ -830,6 +892,7 @@ thread_local! {
 #[cfg(test)]
 fn refuse_threads_for_test() -> bool {
     REFUSE_THREADS.with(std::cell::Cell::get)
+        || super::test_pause::thread_refused("ish-handle-release")
 }
 
 #[cfg(not(test))]
@@ -1009,7 +1072,12 @@ impl Drop for Pins {
         }
         let close = move || {
             for id in released.into_iter().map(ReleasedPins) {
-                let _ = close_released(global_registry(), &id.0, false);
+                if let Err(error) = close_released(global_registry(), &id.0, false) {
+                    crate::warnings::ish_warn!(
+                        "closing a released handle failed: {}",
+                        ish_data_plane::callback_failure::strip(&error)
+                    );
+                }
             }
         };
         // Close-time work may block (a persistence flush, a session close); never inside a Tokio worker.
@@ -1421,18 +1489,7 @@ mod tests {
             .is_empty(),
             HandleKind::ControlPlane => answers("control_plane.status", "handle"),
             HandleKind::Session if handle.starts_with(super::super::sessions::EVENTS_PREFIX) => {
-                // A listed stream answers its next event, or waits for one; an unknown one fails at once.
-                let request = serde_json::json!({ "stream": handle }).to_string();
-                let (taken, answer) = std::sync::mpsc::channel();
-                std::thread::spawn(move || {
-                    let _ = taken.send(super::super::ish_invoke_json(
-                        "session.events.advance",
-                        &request,
-                    ));
-                });
-                answer
-                    .recv_timeout(std::time::Duration::from_millis(200))
-                    .map_or(true, |out| !out.contains("\"ok\":false"))
+                super::super::sessions::cursor_live(handle)
             }
             HandleKind::Session if handle.starts_with(super::super::sessions::HTTP_PREFIX) => {
                 answers("session.http.address", "handle")
@@ -1759,6 +1816,8 @@ mod tests {
             serde_json::json!({"cases": [{"id": "a", "input": "x"}], "handle": wal, "run_id": "release-run"}),
         );
         let run = prepared["run_handle"].as_str().unwrap().to_string();
+        // Another caller's reaper holds the state of every run for a moment, this one's beyond its end here.
+        let read = global_registry().eval_runs.get(&run).unwrap().clone();
         // The Persistence object is collected while the run goes on.
         assert_eq!(
             invoke("handle.release", serde_json::json!({"handle": wal}))["closed"],
@@ -1773,6 +1832,49 @@ mod tests {
         // The run ended: its pin dropped and the released handle closed.
         assert!(!global_registry().persistence.contains_key(&wal));
         assert_eq!(pin_count(&wal), 0);
+        drop(read);
+    }
+
+    /// A run released after its store: the run's claim is released in the store before the store closes.
+    #[test]
+    fn a_released_eval_run_releases_its_claim_before_its_released_store_closes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("eval.db");
+        let open = || {
+            invoke(
+                "persistence.create",
+                serde_json::json!({"path": path.to_str().unwrap()}),
+            )["handle"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let wal = open();
+        let prepared = invoke(
+            "eval.run.prepare",
+            serde_json::json!({"cases": [{"id": "a", "input": "x"}], "handle": wal, "run_id": "store-first"}),
+        );
+        assert_eq!(
+            invoke("handle.release", serde_json::json!({"handle": wal}))["closed"],
+            false
+        );
+        invoke(
+            "handle.release",
+            serde_json::json!({"handle": prepared["run_handle"]}),
+        );
+        // Both close on a thread of the release's own, the store after the claim.
+        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        while global_registry().persistence.contains_key(&wal) {
+            assert!(Instant::now() < deadline, "the released store never closed");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        // The store itself is asked: a claim left in it would be in progress for any other process.
+        let again = open();
+        let logger = global_registry().persistence.get(&again).unwrap().clone();
+        logger
+            .claim_eval_run("store-first", 0.0)
+            .expect("the claim was released in the store");
+        invoke("handle.close", serde_json::json!({"handle": again}));
     }
 
     /// `handle.release` answers `closed: false` for an id that is not open, of every kind, the ones
@@ -2543,10 +2645,7 @@ mod tests {
     /// release, and the run does not hold its slot for ever.
     #[test]
     fn the_reaper_takes_a_run_whose_store_was_closed() {
-        let store = invoke(
-            "persistence.create",
-            serde_json::json!({"db_path": ":memory:"}),
-        )["handle"]
+        let store = invoke("persistence.create", serde_json::json!({"mode": "memory"}))["handle"]
             .as_str()
             .unwrap()
             .to_owned();
@@ -2823,7 +2922,7 @@ mod tests {
     #[test]
     fn saving_a_run_holds_no_guard_of_the_store_map() {
         let cases = serde_json::json!(
-            [{"id": "c", "input": "x", "observed": {"output": "x"}, "expected": {"contains": "x"}}]
+            [{"id": "c", "input": "x", "observed": {"output": "x"}, "expected": {"expected_output_contains": "x"}}]
         );
         let artifact = invoke("eval.suite", serde_json::json!({"cases": cases}));
         for operation in ["save", "save_claimed", "suite", "finish"] {

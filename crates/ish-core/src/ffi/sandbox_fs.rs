@@ -7,7 +7,7 @@ use std::time::Duration;
 
 const MAX_PAGE_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_PAGE_OUTPUT_CHARS: usize = 1_000_000;
-const DEFAULT_FETCH_TIMEOUT_SECONDS: f64 = 15.0;
+const DEFAULT_FETCH_TIMEOUT_SECONDS: u64 = 15;
 /// `sandbox.execute`'s timeout when neither the call nor `sandbox.create` sets one.
 const DEFAULT_EXECUTE_TIMEOUT_SECONDS: f64 =
     crate::sandbox::DEFAULT_SANDBOX_COMMAND_TIMEOUT_SECONDS;
@@ -16,7 +16,7 @@ const MAX_FETCH_REDIRECTS: usize = 20;
 const DEFAULT_FETCH_USER_AGENT: &str = "Mozilla/5.0 (compatible; IshHarness/0.1)";
 
 struct FetchPageOptions {
-    timeout_seconds: f64,
+    timeout: Duration,
     max_redirects: usize,
     user_agent: String,
     max_response_bytes: u64,
@@ -26,7 +26,7 @@ struct FetchPageOptions {
 impl Default for FetchPageOptions {
     fn default() -> Self {
         Self {
-            timeout_seconds: DEFAULT_FETCH_TIMEOUT_SECONDS,
+            timeout: Duration::from_secs(DEFAULT_FETCH_TIMEOUT_SECONDS),
             max_redirects: DEFAULT_FETCH_MAX_REDIRECTS,
             user_agent: DEFAULT_FETCH_USER_AGENT.to_string(),
             max_response_bytes: MAX_PAGE_RESPONSE_BYTES,
@@ -154,7 +154,7 @@ fn run_coding_tool(sandbox: Sandbox, tool: &str, args: &Value) -> Result<Value, 
         .tools
         .into_iter()
         .find(|backend| backend.name() == tool)
-        .ok_or_else(|| format!("Unknown sandbox tool '{tool}'"))?;
+        .ok_or_else(|| crate::ffi::invalid_argument(format!("Unknown sandbox tool '{tool}'")))?;
     // The call runs on the shared runtime: it keeps what the session gives its tools, the owner (the session) and the
     // run of the jobs it starts, and whoever watches what its command prints.
     let reach = crate::caps::session_reach::carried();
@@ -460,16 +460,13 @@ async fn get_with_validated_redirects(
     mut url: reqwest::Url,
     options: &FetchPageOptions,
 ) -> Result<reqwest::Response, String> {
-    let timeout = Duration::from_secs_f64(options.timeout_seconds);
+    let timeout = options.timeout;
     for redirect_count in 0..=options.max_redirects {
         let target = validated_target(url, options.allow_private_hosts, timeout).await?;
         let client = super::ssrf::pin_builder(
             ish_models::transport::client_builder()?
                 .timeout(timeout)
                 .user_agent(&options.user_agent)
-                // Environment-configured proxies can resolve the destination
-                // themselves and bypass the address pinning below.
-                .no_proxy()
                 .redirect(reqwest::redirect::Policy::none()),
             &target,
         )
@@ -512,7 +509,10 @@ fn separate_of(
 
 /// The sandbox of `handle` as a folder of this machine, for `op`, which works on nothing else.
 fn local_of(reg: &UniversalHandleRegistry, handle: &str, op: &str) -> Result<LocalSandbox, String> {
-    let sandbox = reg.sandboxes.get(handle).ok_or("Invalid sandbox handle")?;
+    let sandbox = reg
+        .sandboxes
+        .get(handle)
+        .ok_or_else(|| crate::ffi::invalid_argument("Invalid sandbox handle"))?;
     let local = sandbox.local_for(op);
     local
         .cloned()
@@ -520,7 +520,10 @@ fn local_of(reg: &UniversalHandleRegistry, handle: &str, op: &str) -> Result<Loc
 }
 
 /// A sandbox refusal (a path outside the sandbox root) is `permission_denied`, for every SDK.
-fn sandbox_error_code(error: String) -> String {
+///
+/// Read from the text: the sandbox types answer a plain text, so a code cannot travel with it without a change of
+/// their error type. `texts_a_code_is_read_from` pins the texts.
+pub(super) fn sandbox_error_code(error: String) -> String {
     if error.starts_with("Access denied") {
         super::coded_error("permission_denied", error)
     } else {
@@ -594,7 +597,7 @@ pub(super) fn dispatch(
                 refuse_when_read_only(reg, handle, op)?;
             }
             let sandbox = reg.sandboxes.get(handle).map(|sandbox| sandbox.clone());
-            let sandbox = sandbox.ok_or("Invalid sandbox handle")?;
+            let sandbox = sandbox.ok_or_else(|| crate::ffi::invalid_argument("Invalid sandbox handle"))?;
             super::separate_sandbox::files(op, args, sandbox)
         }
         "sandbox.create" => {
@@ -659,9 +662,14 @@ pub(super) fn dispatch(
         "sandbox.tools" => {
             let requested = args.get("tool").and_then(Value::as_str);
             let handle = args.get("handle").and_then(Value::as_str);
+            if handle.is_some() && requested == Some("eval_code") {
+                return Err(crate::ffi::invalid_argument(
+                    "sandbox.tools handle cannot be combined with tool eval_code, which uses no sandbox",
+                ));
+            }
             if let Some(handle) = handle {
                 if !reg.sandboxes.contains_key(handle) {
-                    return Err(format!("Invalid sandbox handle '{handle}'"));
+                    return Err(crate::ffi::invalid_argument(format!("Invalid sandbox handle '{handle}'")));
                 }
             }
             let read_only = handle
@@ -693,9 +701,10 @@ pub(super) fn dispatch(
             if requested == Some("eval_code") {
                 tools.retain(|tool| tool["name"] == "eval_code");
             }
-            // With a sandbox handle, each tool is bound to that sandbox through its base payload.
+            // With a sandbox handle, each tool is bound to that sandbox through its base payload, but for the one
+            // that runs no sandbox's code or files (`sandbox.eval_expression` takes `code` alone).
             if let Some(handle) = handle {
-                for tool in &mut tools {
+                for tool in tools.iter_mut().filter(|tool| tool["operation"] != "sandbox.eval_expression") {
                     if let Some(object) = tool.as_object_mut() {
                         let base = object.entry("base_payload").or_insert_with(|| json!({}));
                         if let Some(base) = base.as_object_mut() {
@@ -716,7 +725,7 @@ pub(super) fn dispatch(
             let sb = reg
                 .sandboxes
                 .get(h)
-                .ok_or("Invalid sandbox handle")?
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid sandbox handle"))?
                 .clone();
             let tool = match op {
                 "sandbox.bash" => "bash",
@@ -736,17 +745,17 @@ pub(super) fn dispatch(
             let code = args
                 .get("code")
                 .and_then(Value::as_str)
-                .ok_or("sandbox.eval_expression requires code")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("sandbox.eval_expression requires code"))?;
             Ok(json!({"output":crate::caps::safe_expression::evaluate(code)}))
         }
         "sandbox.process.options" => {
             let memory = args.get("max_memory_bytes").and_then(Value::as_i64);
             let cpu = args.get("max_cpu_seconds").and_then(Value::as_i64);
             if memory.is_some_and(|value| value < 0) {
-                return Err("max_memory_bytes must be non-negative".into());
+                return Err(crate::ffi::invalid_argument("max_memory_bytes must be non-negative"));
             }
             if cpu.is_some_and(|value| value < 0) {
-                return Err("max_cpu_seconds must be non-negative".into());
+                return Err(crate::ffi::invalid_argument("max_cpu_seconds must be non-negative"));
             }
             let default_timeout = args
                 .get("default_timeout")
@@ -760,7 +769,7 @@ pub(super) fn dispatch(
                 || timeout_seconds < 0.0
                 || timeout_seconds > (u64::MAX as f64 / 1000.0)
             {
-                return Err("timeout_seconds must be finite and non-negative".into());
+                return Err(crate::ffi::invalid_argument("timeout_seconds must be finite and non-negative"));
             }
             let timeout_ms = (timeout_seconds * 1000.0).trunc() as u64;
             Ok(json!({
@@ -870,22 +879,26 @@ pub(super) fn dispatch(
                 Some(value) => value
                     .as_u64()
                     .filter(|value| *value <= MAX_PAGE_OUTPUT_CHARS as u64)
-                    .ok_or("max_chars must be an integer from 0 to 1000000")?
+                    .ok_or_else(|| crate::ffi::invalid_argument("max_chars must be an integer from 0 to 1000000"))?
                     as usize,
             };
-            let timeout_seconds = match args.get("timeout_seconds") {
-                None | Some(Value::Null) => DEFAULT_FETCH_TIMEOUT_SECONDS,
+            // A number of seconds too large for a `Duration` is refused here, not met later.
+            let timeout = match args.get("timeout_seconds") {
+                None | Some(Value::Null) => Duration::from_secs(DEFAULT_FETCH_TIMEOUT_SECONDS),
                 Some(value) => value
                     .as_f64()
-                    .filter(|v| v.is_finite() && *v > 0.0)
-                    .ok_or("timeout_seconds must be a positive finite number")?,
+                    .filter(|seconds| *seconds > 0.0)
+                    .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
+                    .ok_or_else(|| {
+                        super::invalid_argument("timeout_seconds must be a positive finite number")
+                    })?,
             };
             let max_redirects =
                 optional_nonnegative_usize(args, "max_redirects", DEFAULT_FETCH_MAX_REDIRECTS)?;
             if max_redirects > MAX_FETCH_REDIRECTS {
-                return Err(format!(
+                return Err(crate::ffi::invalid_argument(format!(
                     "max_redirects must be between 0 and {MAX_FETCH_REDIRECTS}"
-                ));
+                )));
             }
             let user_agent = match args.get("user_agent") {
                 None | Some(Value::Null) => DEFAULT_FETCH_USER_AGENT.to_string(),
@@ -894,22 +907,22 @@ pub(super) fn dispatch(
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .map(str::to_string)
-                    .ok_or("user_agent must be a non-empty string")?,
+                    .ok_or_else(|| crate::ffi::invalid_argument("user_agent must be a non-empty string"))?,
             };
             let max_response_bytes = match args.get("max_response_bytes") {
                 None | Some(Value::Null) => MAX_PAGE_RESPONSE_BYTES,
                 Some(value) => value
                     .as_u64()
                     .filter(|v| *v > 0)
-                    .ok_or("max_response_bytes must be a positive integer")?,
+                    .ok_or_else(|| crate::ffi::invalid_argument("max_response_bytes must be a positive integer"))?,
             };
             let allow_private_hosts = match args.get("allow_private_hosts") {
                 None | Some(Value::Null) => false,
                 Some(Value::Bool(value)) => *value,
-                Some(_) => return Err("allow_private_hosts must be a boolean".into()),
+                Some(_) => return Err(crate::ffi::invalid_type("allow_private_hosts must be a boolean")),
             };
             let options = FetchPageOptions {
-                timeout_seconds,
+                timeout,
                 max_redirects,
                 user_agent,
                 max_response_bytes,
@@ -1055,7 +1068,7 @@ pub(super) fn dispatch(
                 .and_then(Value::as_f64)
                 .unwrap_or(execution.default_timeout);
             if !timeout_seconds.is_finite() || timeout_seconds <= 0.0 {
-                return Err("timeout must be a positive finite number".to_string());
+                return Err(crate::ffi::invalid_argument("timeout must be a positive finite number"));
             }
             let timeout = Duration::try_from_secs_f64(timeout_seconds)
                 .map_err(|error| format!("Invalid timeout: {error}"))?;
@@ -1158,7 +1171,9 @@ impl SandboxExecution {
             Some(value) => value
                 .as_f64()
                 .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
-                .ok_or("default_timeout must be a positive finite number")?,
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument("default_timeout must be a positive finite number")
+                })?,
         };
         Ok(Self {
             default_timeout,
@@ -1234,7 +1249,9 @@ fn optional_bool(args: &Value, field: &str) -> Result<Option<bool>, String> {
     match args.get(field) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Bool(value)) => Ok(Some(*value)),
-        Some(_) => Err(format!("{field} must be a boolean")),
+        Some(_) => Err(crate::ffi::invalid_type(format!(
+            "{field} must be a boolean"
+        ))),
     }
 }
 
@@ -1393,7 +1410,10 @@ mod tests {
         )
         .unwrap()
         .unwrap_err();
-        assert_eq!(error, "timeout_seconds must be finite and non-negative");
+        assert_eq!(
+            error,
+            crate::ffi::invalid_argument("timeout_seconds must be finite and non-negative")
+        );
     }
 
     #[test]
@@ -1507,6 +1527,32 @@ mod tests {
             .map(|tool| tool["name"].as_str().unwrap())
             .collect::<Vec<_>>();
         assert_eq!(names, ["bash", "read", "edit", "write"]);
+        // The expression evaluator runs in no sandbox: in a list it is not bound, and asked for alone it takes none.
+        let listed = dispatch(
+            "sandbox.tools",
+            &json!({"handle": handle, "tool_toggles": {"eval_code": true}}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap();
+        let eval = listed["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "eval_code")
+            .unwrap();
+        assert!(eval["base_payload"].get("handle").is_none());
+        let refused = dispatch(
+            "sandbox.tools",
+            &json!({"handle": handle, "tool": "eval_code"}),
+            &registry,
+        )
+        .unwrap()
+        .unwrap_err();
+        assert!(
+            refused.contains("cannot be combined with tool eval_code"),
+            "{refused}"
+        );
         let unbound = dispatch("sandbox.tools", &json!({}), &registry)
             .unwrap()
             .unwrap();
@@ -1931,6 +1977,30 @@ mod tests {
         });
         assert_eq!(result.unwrap_err(), "operation cancelled");
         assert!(server.join().unwrap(), "the fetch went on after its cancel");
+    }
+
+    #[test]
+    fn web_fetch_refuses_a_timeout_no_duration_can_hold() {
+        let fetch = |timeout: Value| {
+            dispatch(
+                "web.fetch_page",
+                &json!({"url": "file:///nowhere", "timeout_seconds": timeout}),
+                &UniversalHandleRegistry::default(),
+            )
+            .unwrap()
+        };
+        for timeout in [json!(1e20), json!(f64::MAX), json!(0), json!("5")] {
+            assert_eq!(
+                fetch(timeout).unwrap_err(),
+                super::super::invalid_argument("timeout_seconds must be a positive finite number")
+            );
+        }
+        // Large but representable is a limit like any other: the URL is what is refused.
+        let answer = fetch(json!(1e19)).unwrap();
+        assert!(answer["output"]
+            .as_str()
+            .unwrap()
+            .starts_with("Error fetching file:///nowhere:"));
     }
 
     #[test]

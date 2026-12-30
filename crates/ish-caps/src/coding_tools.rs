@@ -1,10 +1,10 @@
-//! The agent's built-in tool set (B.5): `bash`, `read`, `edit`, `write` for `coding`, the search
-//! tools `grep` and `glob`, the toggled `ls`, `delete` and `eval_code`, read-only mode (B.4) and
+//! The agent's built-in tool set: `bash`, `read`, `edit`, `write` for `coding`, the search
+//! tools `grep` and `glob`, the toggled `ls`, `delete` and `eval_code`, read-only mode and
 //! the argument-name variants the parsers accept from models (the Rules' explicit exception).
 
 use crate::file_tools::EditSpec;
 use crate::file_tools::{Interrupt, ToolOutputRecord};
-use crate::os_sandbox::LocalSandbox;
+use crate::os_sandbox::{LocalSandbox, Searched};
 use crate::safe_expression;
 use async_trait::async_trait;
 use ish_data_plane::tool_arguments::{
@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 /// the rest are the toggles (`tool_toggles.ls`, `.eval_code`, `.delete`, `.grep`, `.glob`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ToolSelection {
-    /// Read-only mode (B.4): only `read`, `grep` and `glob` are mounted, whatever else is set.
+    /// Read-only mode: only `read`, `grep` and `glob` are mounted, whatever else is set.
     pub read_only_mode: bool,
     pub ls: bool,
     pub eval_code: bool,
@@ -131,7 +131,7 @@ fn grep_descriptor() -> Value {
     descriptor(
         "grep",
         "sandbox.grep",
-        "Search files for a regular expression; returns `path:line: text` lines.",
+        "Search files for a regular expression; returns `path:line: text` lines. A folder search follows no link.",
         json!({"type":"object","properties":{"pattern":{"type":"string"},"path":{"type":"string","description":"File or folder (default: the workspace)."},"case_sensitive":{"type":"boolean","description":"Default true."}},"required":["pattern"]}),
         true,
     )
@@ -141,7 +141,7 @@ fn glob_descriptor() -> Value {
     descriptor(
         "glob",
         "sandbox.glob",
-        "Find files whose path matches a glob pattern (for example `**/*.rs`).",
+        "Find files whose path matches a glob pattern (for example `**/*.rs`). `**` follows no link.",
         json!({"type":"object","properties":{"pattern":{"type":"string"},"path":{"type":"string","description":"Folder to search (default: the workspace)."}},"required":["pattern"]}),
         true,
     )
@@ -278,6 +278,19 @@ fn pick<'a>(arguments: &'a Value, names: &[&str]) -> Option<&'a Value> {
         .find_map(|name| arguments.get(*name).filter(|v| !v.is_null()))
 }
 
+/// The argument of a call under one of `names`, as one that judges the call reads it. `Err` (the first
+/// of `names`): it is there and is no string, so it cannot be judged, and is never read as absent.
+pub fn judged_argument(
+    arguments: &Value,
+    names: &[&'static str],
+) -> Result<Option<String>, &'static str> {
+    match pick(arguments, names) {
+        None => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.clone())),
+        Some(_) => Err(names[0]),
+    }
+}
+
 pub(crate) fn pick_string(arguments: &Value, names: &[&str]) -> Option<String> {
     pick(arguments, names).and_then(|v| match v {
         Value::String(s) => Some(s.clone()),
@@ -304,16 +317,6 @@ pub(crate) fn pick_count(arguments: &Value, names: &[&str]) -> Result<Option<usi
 /// The file path argument of a call, whatever name the model used.
 pub fn argument_path(arguments: &Value) -> Option<String> {
     pick_string(arguments, PATH_NAMES)
-}
-
-/// The command argument of a call, whatever name the model used.
-pub fn argument_command(arguments: &Value) -> Option<String> {
-    pick_string(arguments, COMMAND_NAMES)
-}
-
-/// The code argument of a call, whatever name the model used.
-pub fn argument_code(arguments: &Value) -> Option<String> {
-    pick_string(arguments, CODE_NAMES)
 }
 
 /// The search pattern of a call, whatever name the model used.
@@ -601,10 +604,10 @@ impl CodingTool {
             ("ls", _) => {
                 let path = pick_string(arguments, PATH_NAMES).unwrap_or_else(|| ".".into());
                 let (scoped, relative, outside) = self.search_root(&path)?;
-                let listing = scoped.ls(&relative)?;
+                let listing = scoped.ls_found(&relative)?;
                 sandbox.store_and_cap(
                     "ls",
-                    prefixed(&listing, outside.as_deref(), false).as_bytes(),
+                    prefixed(listing, outside.as_deref(), false).as_bytes(),
                 )
             }
             ("glob", _) => {
@@ -612,11 +615,8 @@ impl CodingTool {
                     .ok_or_else(|| self.bad("missing 'pattern'"))?;
                 let path = pick_string(arguments, PATH_NAMES).unwrap_or_else(|| ".".into());
                 let (scoped, relative, outside) = self.search_root(&path)?;
-                let found = scoped.glob(&pattern, &relative)?;
-                sandbox.store_and_cap(
-                    "glob",
-                    prefixed(&found, outside.as_deref(), true).as_bytes(),
-                )
+                let found = scoped.glob_found(&pattern, &relative)?;
+                sandbox.store_and_cap("glob", prefixed(found, outside.as_deref(), true).as_bytes())
             }
             ("grep", _) => {
                 let pattern = pick_string(arguments, PATTERN_NAMES)
@@ -627,11 +627,8 @@ impl CodingTool {
                     .and_then(Value::as_bool)
                     .unwrap_or(true);
                 let (scoped, relative, outside) = self.search_root(&path)?;
-                let found = scoped.grep(&pattern, &relative, case_sensitive)?;
-                sandbox.store_and_cap(
-                    "grep",
-                    prefixed(&found, outside.as_deref(), true).as_bytes(),
-                )
+                let found = scoped.grep_found(&pattern, &relative, case_sensitive)?;
+                sandbox.store_and_cap("grep", prefixed(found, outside.as_deref(), true).as_bytes())
             }
             ("eval_code", _) => {
                 let code =
@@ -643,23 +640,22 @@ impl CodingTool {
     }
 }
 
-/// Prefix result lines with the folder a search ran in when it lies outside the workspace.
-fn prefixed(text: &str, outside: Option<&std::path::Path>, per_line: bool) -> String {
-    let Some(dir) = outside else {
-        return text.to_string();
-    };
-    if text.starts_with('(') || text.starts_with("Error") {
-        return text.to_string();
+/// Prefix result lines with the folder a search ran in when it lies outside the workspace; what is said about
+/// the search stands as it is.
+fn prefixed(found: Searched, outside: Option<&std::path::Path>, per_line: bool) -> String {
+    let mut all = found.lines;
+    if let Some(dir) = outside.filter(|_| !all.is_empty()) {
+        let dir = dir.to_string_lossy();
+        if per_line {
+            for line in &mut all {
+                *line = format!("{}/{line}", dir.trim_end_matches('/'));
+            }
+        } else {
+            all.insert(0, format!("{dir}:"));
+        }
     }
-    let dir = dir.to_string_lossy();
-    if per_line {
-        text.lines()
-            .map(|line| format!("{}/{line}", dir.trim_end_matches('/')))
-            .collect::<Vec<_>>()
-            .join("\n")
-    } else {
-        format!("{dir}:\n{text}")
-    }
+    all.extend(found.notes);
+    all.join("\n")
 }
 
 /// The folder a sandbox operation that reads or changes files works in.
@@ -682,6 +678,44 @@ pub fn sandbox_written_file(
         return None;
     }
     reached_path(sandbox, arguments.get("path")?.as_str()?).ok()
+}
+
+/// What a tool of a sandbox operation answers to [`ToolBackend::delegable_path`]: `read`, `write`,
+/// `edit` (the file) and `bash` (its `cwd`) resolve the path with the workspace rule they apply
+/// themselves (`tool_path`); the output-folder reader and every other tool have none to hand over.
+pub fn sandbox_delegable_path(
+    operation: &str,
+    sandbox: &LocalSandbox,
+    path: &str,
+) -> Option<Result<std::path::PathBuf, String>> {
+    match operation {
+        "sandbox.read" | "sandbox.write" | "sandbox.edit" | "sandbox.bash" => {
+            Some(reached_path(sandbox, path))
+        }
+        _ => None,
+    }
+}
+
+/// [`ToolBackend::delegated_command_timeout`] of a sandbox operation: `bash` gives a command another
+/// host runs its own default timeout (300 s unless the sandbox sets one). A confined command is not
+/// handed over: nothing would confine it there.
+pub fn sandbox_delegated_timeout(
+    operation: &str,
+    sandbox: &LocalSandbox,
+    requested: Option<f64>,
+) -> Option<Result<f64, String>> {
+    (operation == "sandbox.bash" && sandbox.confinement_now().is_none())
+        .then(|| sandbox.bash_timeout(requested))
+}
+
+/// [`ToolBackend::delegated_command_result`] of a sandbox operation: `bash` caps and stores the
+/// output another host's command printed as its own.
+pub fn sandbox_delegated_result(
+    operation: &str,
+    sandbox: &LocalSandbox,
+    outcome: &ish_data_plane::tool_backend::DelegatedCommandOutcome,
+) -> Option<Result<String, String>> {
+    (operation == "sandbox.bash").then(|| sandbox.delegated_bash_result(outcome))
 }
 
 /// The file `path` names for a tool of `sandbox`, also in a folder the running session added.
@@ -759,12 +793,7 @@ impl ToolBackend for CodingTool {
     /// workspace rule they apply themselves (`tool_path`); the output-folder reader and every
     /// other tool have none to hand over.
     fn delegable_path(&self, path: &str) -> Option<Result<std::path::PathBuf, String>> {
-        match self.descriptor["operation"].as_str() {
-            Some("sandbox.read" | "sandbox.write" | "sandbox.edit" | "sandbox.bash") => {
-                Some(reached_path(&self.sandbox, path))
-            }
-            _ => None,
-        }
+        sandbox_delegable_path(self.descriptor["operation"].as_str()?, &self.sandbox, path)
     }
 
     fn workspace(&self) -> Option<std::path::PathBuf> {
@@ -778,21 +807,23 @@ impl ToolBackend for CodingTool {
         sandbox_written_file(operation, &self.sandbox, &arguments)
     }
 
-    /// `bash` gives a command another host runs its own default timeout (300 s unless the
-    /// sandbox sets one). A confined command is not handed over: nothing would confine it there.
     fn delegated_command_timeout(&self, requested: Option<f64>) -> Option<Result<f64, String>> {
-        (self.descriptor["operation"].as_str() == Some("sandbox.bash")
-            && self.sandbox.confinement_now().is_none())
-        .then(|| self.sandbox.bash_timeout(requested))
+        sandbox_delegated_timeout(
+            self.descriptor["operation"].as_str()?,
+            &self.sandbox,
+            requested,
+        )
     }
 
-    /// `bash` caps and stores the output another host's command printed as its own.
     fn delegated_command_result(
         &self,
         outcome: &ish_data_plane::tool_backend::DelegatedCommandOutcome,
     ) -> Option<Result<String, String>> {
-        (self.descriptor["operation"].as_str() == Some("sandbox.bash"))
-            .then(|| self.sandbox.delegated_bash_result(outcome))
+        sandbox_delegated_result(
+            self.descriptor["operation"].as_str()?,
+            &self.sandbox,
+            outcome,
+        )
     }
 }
 
@@ -887,6 +918,49 @@ mod tests {
             "ended"
         };
         assert_eq!(blocking(&raise, Some(&token), work).await.unwrap(), "ended");
+    }
+
+    /// A path, a parameter and a quoted line are the model's and the repository's text.
+    #[tokio::test]
+    async fn a_refused_file_call_is_read_by_the_model_whatever_it_names() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(
+            folder.path().join("a.py"),
+            "raise SecurityPolicyError('x')\nkeep\n",
+        )
+        .unwrap();
+        let sandbox = LocalSandbox::new(folder.path().to_str().unwrap());
+        let selection = ToolSelection {
+            read_only_mode: false,
+            ..ToolSelection::default()
+        };
+        let tools = sandbox.coding_tools(&selection).tools;
+        for (tool, arguments) in [
+            ("read", json!({"path": "src/ApprovalRequired.tsx"})),
+            ("read", json!({"path": "a.py", "ApprovalRequired": true})),
+            (
+                "edit",
+                json!({"path": "a.py", "old_string": "raise SecurityPolicyError('y')", "new_string": "z"}),
+            ),
+        ] {
+            let backend = tools.iter().find(|t| t.name() == tool).unwrap();
+            let context = ish_data_plane::tool_backend::ToolCallContext {
+                source_data: None,
+                cancellation: None,
+                trace_id: None,
+                parent_span_id: None,
+            };
+            let outcome = backend.call_parts(arguments, context).await;
+            match outcome {
+                Err(ToolCallError::Recoverable(text)) => {
+                    assert!(
+                        text.contains("ApprovalRequired") || text.contains("SecurityPolicyError"),
+                        "{text}"
+                    );
+                }
+                other => panic!("{tool}: {other:?}"),
+            }
+        }
     }
 
     fn names(tools: &[Value]) -> Vec<&str> {

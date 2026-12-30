@@ -13,8 +13,10 @@ fn run(
     calls: &BTreeSet<String>,
 ) -> (Vec<Recorded>, Value, Vec<String>, String) {
     let dir = Scratch::new("read-only");
-    std::fs::create_dir_all(dir.path("ws")).unwrap();
-    std::fs::write(dir.path("ws/kept.txt"), "kept\n").unwrap();
+    // The workspace has a folder of its own around it, with one file beside it.
+    std::fs::create_dir_all(dir.path("outer/ws")).unwrap();
+    std::fs::write(dir.path("outer/ws/kept.txt"), "kept\n").unwrap();
+    std::fs::write(dir.path("outer/outside.txt"), "outside\n").unwrap();
     let stub = Stub::start(
         calls
             .iter()
@@ -33,7 +35,7 @@ fn run(
     );
     let output = ish(&dir.0)
         .args(["code", "run", "do the task", "--model", "stub-model"])
-        .args(["--workspace", &dir.path("ws").to_string_lossy()])
+        .args(["--workspace", &dir.path("outer/ws").to_string_lossy()])
         .args(["--base-url", &stub.base_url, "--api-key-env", "STUB_KEY"])
         .args(["--output-format", "json", "--mode", mode])
         .args(["--planner", "--subagents", "--skills", "--context-tools"])
@@ -47,12 +49,27 @@ fn run(
         .unwrap();
     assert_eq!(status(&output), 0, "{}", text(&output.stderr));
     let result = serde_json::from_str(text(&output.stdout).trim()).unwrap();
-    let mut files: Vec<String> = std::fs::read_dir(dir.path("ws"))
+    let mut beside: Vec<String> = std::fs::read_dir(dir.path("outer"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    beside.sort();
+    assert_eq!(
+        beside,
+        ["outside.txt", "ws"],
+        "something new beside the workspace"
+    );
+    let outside = std::fs::read_to_string(dir.path("outer/outside.txt")).unwrap();
+    assert_eq!(
+        outside, "outside\n",
+        "the file beside the workspace changed"
+    );
+    let mut files: Vec<String> = std::fs::read_dir(dir.path("outer/ws"))
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
     files.sort();
-    let kept = std::fs::read_to_string(dir.path("ws/kept.txt")).unwrap();
+    let kept = std::fs::read_to_string(dir.path("outer/ws/kept.txt")).unwrap();
     (stub.requests(), result, files, kept)
 }
 

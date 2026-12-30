@@ -8,8 +8,9 @@ use crate::persistence::SqliteWalLogger;
 use crate::session::SessionFiles;
 use crate::types::{ChatMessage, ToolCall};
 use ish_data_plane::approvals::{self, RunSpent};
+use ish_data_plane::masking::{secret_tokens_in, SecretMasker, SecretVerifiers};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ApprovalResumeInspection {
@@ -30,6 +31,22 @@ pub struct ApprovalResumeSession {
 }
 
 impl ApprovalResumeSession {
+    /// The rule of `on_drift`.
+    pub fn check_on_drift(on_drift: &str) -> Result<(), String> {
+        if matches!(on_drift, "warn" | "ignore" | "raise") {
+            return Ok(());
+        }
+        Err("on_drift must be warn, ignore, or raise".into())
+    }
+
+    /// The rule of the `status` a claim is finished with.
+    pub fn check_claim_status(status: &str) -> Result<(), String> {
+        if matches!(status, "completed" | "uncertain") {
+            return Ok(());
+        }
+        Err("status must be completed or uncertain".into())
+    }
+
     /// Inspect a versioned approval snapshot and its captured environment before claiming it.
     pub fn inspect(
         logger: &SqliteWalLogger,
@@ -38,9 +55,7 @@ impl ApprovalResumeSession {
         on_drift: &str,
         base_dir: &str,
     ) -> Result<ApprovalResumeInspection, String> {
-        if !matches!(on_drift, "warn" | "ignore" | "raise") {
-            return Err("on_drift must be warn, ignore, or raise".into());
-        }
+        Self::check_on_drift(on_drift)?;
         let (payload, revision) = logger
             .get_snapshot_with_revision(snapshot_id)
             .map_err(|error| format!("Could not load approval snapshot: {error}"))?
@@ -199,9 +214,7 @@ impl ApprovalResumeSession {
         claim_token: &str,
         status: &str,
     ) -> Result<bool, String> {
-        if !matches!(status, "completed" | "uncertain") {
-            return Err("status must be completed or uncertain".into());
-        }
+        Self::check_claim_status(status)?;
         logger
             .finish_approval_resume(snapshot_id, claim_token, status, now_seconds())
             .map_err(|error| format!("Could not finish approval resume claim: {error}"))
@@ -278,6 +291,7 @@ mod reapproval_tests {
                 json!({}),
                 json!({}),
                 None,
+                None,
             )
             .unwrap();
             assert_eq!(hashes(&first) > 0, here, "{name}");
@@ -331,6 +345,7 @@ mod reapproval_tests {
             action.clone(),
             json!({}),
             json!({}),
+            None,
             None,
         )
         .unwrap();
@@ -565,6 +580,7 @@ pub fn append_resume_action_results(
 ) -> Result<Vec<ChatMessage>, String> {
     let mut history = serde_json::from_value::<Vec<ChatMessage>>(history_value.clone())
         .map_err(|error| format!("Invalid resumed history: {error}"))?;
+    crate::history_shape::object_arguments(&mut history);
     for result in action_results {
         let id = result
             .get("id")
@@ -711,9 +727,13 @@ mod resume_history_tests {
         let actions = vec![
             json!({"id":"call-1","name":"write_file","arguments":{}}),
             json!({"id":"call-2","name":"missing_tool","arguments":{}}),
+            json!({"id":"call-3","name":"read_file","arguments":{}}),
         ];
         // Callback completion order is intentionally different from the plan.
-        let callbacks = vec![json!({"id":"call-1","content":"saved"})];
+        let callbacks = vec![
+            json!({"id":"call-3","content":"read"}),
+            json!({"id":"call-1","content":"saved"}),
+        ];
         let normalized = normalize_resume_action_results(&actions, &callbacks).unwrap();
         assert_eq!(
             normalized[0],
@@ -723,6 +743,11 @@ mod resume_history_tests {
             normalized[1],
             json!({"id":"call-2","name":"missing_tool","missing_tool":true})
         );
+        assert_eq!(
+            normalized[2],
+            json!({"id":"call-3","name":"read_file","content":"read"})
+        );
+        assert_eq!(normalized.len(), 3);
         assert!(normalize_resume_action_results(
             &actions,
             &[json!({"id":"outside-plan","content":"unexpected"})]
@@ -948,8 +973,9 @@ pub fn persist_approval_pause(
     source_data: Value,
     inherited_source_data: Value,
     spent: Option<RunSpent>,
+    verifiers: Option<SecretVerifiers>,
 ) -> Result<(), String> {
-    let (snapshot_id, snapshot) = build_approval_snapshot(
+    let (snapshot_id, mut snapshot) = build_approval_snapshot(
         matches!(files, SessionFiles::Machine),
         Some(snapshot_id),
         trace_id,
@@ -959,11 +985,65 @@ pub fn persist_approval_pause(
         &inherited_source_data,
         spent.as_ref(),
     )?;
+    // in the stored pause only: no error, event or trace gets them
+    if let Some(verifiers) = verifiers {
+        snapshot[VERIFIERS] = Value::String(verifiers.to_json().to_string());
+    }
     let payload = serde_json::to_string(&snapshot)
         .map_err(|error| format!("Could not encode approval snapshot: {error}"))?;
     logger
         .save_snapshot(&snapshot_id, &payload, now_seconds())
         .map_err(|error| format!("Could not persist approval snapshot: {error}"))
+}
+
+const VERIFIERS: &str = "secret_verifiers_json";
+
+/// For each placeholder in `written`, the arguments of a call of `tool`, the verifiers that stored
+/// pauses hold of it: those of the pauses that asked for this very call, and where none did and
+/// `masker` did not issue the placeholder, those of any pause that has one.
+pub(crate) fn stored_secret_verifiers(
+    logger: &SqliteWalLogger,
+    masker: &SecretMasker,
+    tool: &str,
+    written: &Value,
+) -> Result<BTreeMap<String, Vec<SecretVerifiers>>, String> {
+    let mut stored = BTreeMap::new();
+    for token in secret_tokens_in(written) {
+        let (mut of_this_call, mut of_others) = (Vec::new(), Vec::new());
+        for payload in logger
+            .snapshots_holding(&token)
+            .map_err(|error| format!("Could not load approval snapshot: {error}"))?
+        {
+            let Ok(snapshot) = serde_json::from_str::<Value>(&payload) else {
+                continue;
+            };
+            let Some(verifiers) = snapshot[VERIFIERS]
+                .as_str()
+                .and_then(|text| serde_json::from_str::<Value>(text).ok())
+                .and_then(|value| SecretVerifiers::from_json(&value))
+                .filter(|verifiers| verifiers.covers(&token))
+            else {
+                continue;
+            };
+            let pending: Vec<ToolCall> = snapshot["pending_actions_json"]
+                .as_str()
+                .and_then(|text| serde_json::from_str(text).ok())
+                .unwrap_or_default();
+            let asked = pending
+                .iter()
+                .any(|call| call.name == tool && call.arguments == *written);
+            if asked {
+                of_this_call.push(verifiers);
+            } else {
+                of_others.push(verifiers);
+            }
+        }
+        if of_this_call.is_empty() && !masker.has_token(&token) {
+            of_this_call = of_others;
+        }
+        stored.insert(token, of_this_call);
+    }
+    Ok(stored)
 }
 
 /// Whether `snapshot_id` already holds a pending approval pause for the action `action_id`.

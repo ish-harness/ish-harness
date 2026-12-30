@@ -165,7 +165,7 @@ class ClassesMixin:
         # Every key of a host call's shape is written, None or an empty table where the call has none: the kernel supplies nothing.
         extra = [f"via={via!r}", f"functions={functions!r}", f"tools={(tools[0] if tools else None)!r}", f"registers={((registers['op'], registers['kind']) if registers else None)!r}", f"register={register!r}", f"register_omitted={register_omitted}", f"by={by!r}",
                  f"graph={('graph_handle' if kind == 'graph_run' else None)!r}", f"owner_functions={owner_functions}", f"stored={stored_member!r}", f"stored_under={under!r}",
-                 f"completion={(call['completion_entry'] if kind == 'graph_run' else None)!r}"]
+                 f"completion={((self.d['entries'][call['entry'].removeprefix('ish_ffi_')].get('completion_entry') or call['entry'] + '_completion') if kind in ('callback', 'graph_run') else None)!r}"]
         target = call["entry"] if kind in ("callback", "graph_run") else call["op"]
         fn = "await call_host_async" if awaited else "call_host"
         response = f"types.{m['response']}" if m.get("response") else "Any"
@@ -190,17 +190,19 @@ class ClassesMixin:
                        + docstring(doc if not awaited else f"The async version of `{m['name']}`.", "        ") + body)
         return "\n".join(reversed(out) if name in BUILTIN_TYPES else out)
 
-    def property_py(self, c: dict, p: dict) -> str:
-        creator = c["creator"]
-        field = ident(self.member(creator["response"], p["field"])["name"])
+    def property_py(self, p: dict) -> str:
         text = self.pty(p["type"], "types.")
         text = f"{text} | None" if p.get("optional") and not text.endswith("| None") else text
         return (f"    def {ident(p['name'])}(self) -> {text}:\n        \"\"\"The `{p['field']}` Rust answered when it created the handle.\"\"\"\n"
-                f"        return created_response(self).{field}\n")
+                f"        return created_member(self, {json.dumps(p['field'])}{self.held_hint(p['type'])})\n")
+
+    def held_hint(self, t: dict) -> str:
+        """The type a member of a kept answer is read as, as an argument: a text, number, flag or enum value is what Rust holds."""
+        return f", {self.pty(t, 'types.')}" if t["k"] in ("list", "map") or (t["k"] == "type" and self.T[t["name"]]["kind"] != "enum") else ""
 
     def close_property_py(self, p: dict) -> str:
         return (f"    def {ident(p['name'])}(self) -> {self.pty(p['type'], 'types.')} | None:\n        \"\"\"The `{p['field']}` Rust answered to `close`; None before it, and when it holds none.\"\"\"\n"
-                f"        return closed_member(self, types.{p['response']}, {json.dumps(ident(p['field']))})\n")
+                f"        return closed_member(self, {json.dumps(p['field'])}{self.held_hint(p['type'])})\n")
 
     # ---- classes ----
     def class_init(self, c: dict) -> str:
@@ -225,6 +227,16 @@ class ClassesMixin:
         store = "        self._functions: dict[str, Any] = {}\n" if any(p.get("stored") or p.get("registers") for m in c["methods"] for p in m["params"]) else ""
         return f"    def __init__({', '.join(params)}) -> None:\n        self._members: {typed} = {built}\n{store}{eager}"
 
+    def declared(self, c: dict) -> list[str]:
+        """The names the constructor of a class takes by keyword; none for a class whose constructor takes nothing by keyword."""
+        members = c.get("members", [])
+        options = [m for m in members if not m.get("positional") and not (m.get("host") and m["host"]["kind"] != "function")]
+        creator = c.get("creator") or {}
+        request = creator.get("request") or next((m["request"] for m in c["methods"] if m["call"]["kind"] == "self_request"), None)
+        positional = [] if options and request else [ident(m["name"]) for m in members if m.get("positional")]  # positional-only otherwise
+        sends_extra = self.d["types"].get(request or "", {}).get("extra") == "send"
+        return positional + [ident(m["name"]) for m in options] + (["extra"] if options and sends_extra else [])
+
     def eager(self, c: dict) -> str:
         """The creator runs in the constructor of a handle a caller builds (`constructible`); a handle a call returns is adopted, never constructed."""
         creator = c.get("creator") or {}
@@ -247,12 +259,12 @@ class ClassesMixin:
         if kind == "entry":
             functions = {m["name"]: m["host"]["signature"] for m in c["members"] if m.get("host") and m["host"].get("route")}
             if functions:
-                return (f"\n    def _open(self) -> None:\n        open_functions(self, {json.dumps(creator['completion_entry'])}, self._members, types.{creator['response']}, "
-                        f"{functions!r}, {json.dumps(creator['names_member'])}, {json.dumps(creator['close_notice'])}, {json.dumps(creator['request'])})\n")
+                return (f"\n    def _open(self) -> None:\n        open_functions(self, {json.dumps(creator['completion_entry'])}, self._members, "
+                        f"{functions!r}, {json.dumps(creator['names_member'])}, {json.dumps(creator['close_notice'])})\n")
             item = next(x for x in c["members"] if x.get("host") and x["host"]["kind"] in ("tools", "subagents"))
             nested = {m["name"]: [m["wire_parent"], m["key"]] for m in c["members"] if m.get("wire_parent") and not m.get("host")}
-            return (f"\n    def _open(self) -> None:\n        open_entry(self, {json.dumps(creator['completion_entry'])}, self._members, types.{creator['response']}, "
-                    f"{json.dumps(item['name'])}, {json.dumps(item['host']['wire'])}, {json.dumps(creator['close_notice'])}, {nested!r}, {json.dumps(creator['request'])})\n")
+            return (f"\n    def _open(self) -> None:\n        open_entry(self, {json.dumps(creator['completion_entry'])}, self._members, "
+                    f"{json.dumps(item['name'])}, {json.dumps(item['host']['wire'])}, {json.dumps(creator['close_notice'])}, {nested!r})\n")
         raise SystemExit(f"python emitter: {c['name']}: creator kind {kind!r} is not rendered yet")
 
     def class_py(self, c: dict) -> str:
@@ -262,6 +274,9 @@ class ClassesMixin:
         head = f"\n\nclass {n}{'(Object)' if owns else ''}:\n" + docstring(c["doc"] or f"The {n} class.", "    ")
         parts = []
         if not static:
+            declared = self.declared(c)
+            if declared:
+                head = f"\n\n@declares({', '.join(json.dumps(name) for name in declared)})\n" + head.lstrip("\n")
             parts.append(self.class_init(c))
         if owns or (c.get("creator") or {}).get("kind") == "borrowed":
             parts.append(self.open_method(c))
@@ -269,9 +284,9 @@ class ClassesMixin:
             parts.append("    def close(self) -> None:\n        \"\"\"Releases the Rust handle, when there is one. Idempotent; a later call fails with Rust's `handle_closed` error.\"\"\"\n        Object.close(self)\n")
         elif c.get("close"):
             parts.append("    def close(self) -> None:\n        \"\"\"Releases nothing: this class holds no Rust handle.\"\"\"\n        return None\n\n    async def close_async(self) -> None:\n        \"\"\"The async version of `close`.\"\"\"\n        return None\n")
-        parts += [self.property_py(c, p) for p in c.get("properties", [])]
+        parts += [self.property_py(p) for p in c.get("properties", [])]
         parts += [self.close_property_py(p) for p in c.get("close_properties", [])]
-        parts += [self.property_py(c, p) for p in c.get("shadowed_properties", [])]
+        parts += [self.property_py(p) for p in c.get("shadowed_properties", [])]
         # A method named like a builtin type (`list`) is defined after every other member of the class: an annotation `list[...]` below
         # its definition would name the method for the type checkers.
         methods = sorted(c["methods"], key=lambda m: ident(m["name"]) in BUILTIN_TYPES)
@@ -295,7 +310,7 @@ class ClassesMixin:
         head = ("# ruff: noqa\nfrom __future__ import annotations\n\nfrom typing import TYPE_CHECKING, Any, Callable\n\n"
                 "from . import types\n"
                 "from .streams import " + ", ".join(sorted(c["name"] for c in self.d["classes"].values() if c["kind"] == "stream")) + "\n"
-                "from ._kernel import Cancellation, Object, adopt_object, request_rows, call, call_async, call_host, call_host_async, closed_member, created_response, filled_member, in_thread, layered, open_entry, open_functions, open_operation\n\n"
+                "from ._kernel import Cancellation, Object, adopt_object, request_rows, call, call_async, call_host, call_host_async, closed_member, created_member, filled_member, in_thread, layered, declares, open_entry, open_functions, open_operation\n\n"
                 f"if TYPE_CHECKING:\n    from typing_extensions import Unpack\n\n    from .values import {self.value_names()}\n")
         return head + "".join(self.class_py(c) for c in sorted(classes, key=lambda c: c["name"]))
 
@@ -318,7 +333,10 @@ class ClassesMixin:
         # an asynchronous kind exists to run an asynchronous function, so it requires the one its base may do without: declared again, without the default
         narrowed = [m for m in self.d["classes"][extends]["members"] if m.get("host") and m["host"]["kind"] == "function" and not m["required"]] if extends else []
         head = f"\n\n@dataclass(kw_only=True)\nclass {n}:\n" if agent else f"\n\n{'@dataclass' if narrowed or not extends else ''}\nclass {n}{f'({extends})' if extends else ''}:\n"
-        out = [head.replace("\n\n\nclass", "\n\nclass"), docstring(c["doc"] or f"The {n} value.", "    "), "\n"]
+        head = head.replace("\n\n\nclass", "\n\nclass")
+        if "@dataclass" in head:
+            head = head.replace("\n\n@dataclass", "\n\n@declares()\n@dataclass", 1)
+        out = [head, docstring(c["doc"] or f"The {n} value.", "    "), "\n"]
         # `field()`: without it the dataclass would take the default its base left on the class
         out += [f"    {ident(m['name'])}: {self.ann({**m, 'required': True})} = field()\n" for m in narrowed]
         if not extends:
@@ -326,9 +344,6 @@ class ClassesMixin:
             out += [self.field_line(m, agent) for m in members]
             wire = ", ".join(f"({json.dumps(ident(m['name']))}, {json.dumps(m['key'])})" for m in members if not m.get("host") and m.get("key"))
             out.append(f"    _WIRE: ClassVar[tuple[tuple[str, str], ...]] = ({wire}{',' if wire else ''})\n")
-            # The type the members are sent as (the request the class builds, or its descriptor): the kernel walks the members by it.
-            shape = (c.get("value") or {}).get("request") or (c.get("value") or {}).get("descriptor")
-            out.append(f"    _SHAPE: ClassVar[str | None] = {shape!r}\n")
             if agent:
                 # Every Agent member and every other option of a run (history, approved_actions, ...: not Agent members) goes to Rust under its wire key.
                 members_by_name = {ident(m["name"]) for m in members if not m.get("host") and m.get("key")}
@@ -405,7 +420,7 @@ class ClassesMixin:
         order = [n for n in ("Tool", "AsyncTool", "Subagent", "AsyncSubagent", "Agent") if n in self.d["classes"]]
         fields = pprint.pformat(self.d["runtime"]["agent"]["members"], width=150, sort_dicts=False)
         head = ("# ruff: noqa\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass, field\nfrom typing import TYPE_CHECKING, Any, Callable, ClassVar\n\n"
-                "from . import types\nfrom .types import _redacted_repr\nfrom .facades import AgentHttpServer, AgentSession\nfrom .streams import AgentStream\nfrom ._kernel import Cancellation, adopt_object, agent_operation, agent_operation_async, filled_member, in_thread, run_agent, run_agent_async, stream_agent, stream_agent_async, validate_agent\n\n"
+                "from . import types\nfrom .types import _redacted_repr\nfrom .facades import AgentHttpServer, AgentSession\nfrom .streams import AgentStream\nfrom ._kernel import Cancellation, adopt_object, declares, agent_operation, agent_operation_async, filled_member, in_thread, run_agent, run_agent_async, stream_agent, stream_agent_async, validate_agent\n\n"
                 f"if TYPE_CHECKING:\n    from typing_extensions import Unpack\n\n    from .facades import {self.facade_names()}\n    from .types import AgentRunResponse, ModelConfig\n\n"
                 f"_FIELDS: list[dict[str, Any]] = {fields}\n")
         return head + "".join(self.value_py(self.d["classes"][n]) for n in order)

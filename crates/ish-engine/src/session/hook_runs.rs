@@ -1,13 +1,14 @@
 //! The user's hooks in a live session: when they run, and the events that say so.
 
-use super::turn::{Built, TurnSettings};
+use super::turn::{mask_value, Built, TurnSettings};
 use super::user_hooks::{
     HookInput, HookMoment, HookOrigin, HookPhase, HookReport, HookStatus, HookTool, HookVerdict,
 };
 use super::Session;
-use crate::batch::mask_texts;
+use crate::settings::file::Origin;
+use crate::types::ChatMessage;
 use ish_data_plane::events::{
-    kind, payload, HookEvent, HookOutcome, HookRun, HookSource, HookState,
+    kind, payload, HookEvent, HookOutcome, HookRun, HookSource, HookState, Mode, UiError,
 };
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
@@ -124,7 +125,7 @@ impl Session {
             }
             HookInput::BeforeTool { tool } => {
                 arguments.clone_from(tool.arguments);
-                mask_texts(&mut arguments, &|text| self.mask(text));
+                mask_value(&mut arguments, &self.hider());
                 let arguments = &arguments;
                 HookInput::BeforeTool {
                     tool: HookTool { arguments, ..tool },
@@ -135,9 +136,13 @@ impl Session {
                 status,
                 result,
             } => {
-                arguments.clone_from(tool.arguments);
-                mask_texts(&mut arguments, &|text| self.mask(text));
-                text.push_str(&self.mask(result));
+                // as one value: what an argument's name says is secret is hidden in the result too
+                let mut told = json!({"arguments": tool.arguments, "result": result});
+                mask_value(&mut told, &self.hider());
+                arguments = told["arguments"].take();
+                if let Value::String(masked) = told["result"].take() {
+                    text = masked;
+                }
                 let arguments = &arguments;
                 HookInput::AfterTool {
                     tool: HookTool { arguments, ..tool },
@@ -167,18 +172,27 @@ impl Session {
             return;
         };
         let mut hooks = read.hooks(&self.folder_store());
-        {
-            let mut began = self.settings.began.lock();
-            hooks.retain(|hook| {
-                let input = HookInput::SessionStart;
-                hook.event() == input.event() && began.insert(hook.key())
-            });
-        }
+        hooks.retain(|hook| hook.event() == HookInput::SessionStart.event());
+        // The user's own first.
+        hooks.sort_by_key(|hook| *hook.origin() != Origin::User);
+        // One at a time: one that a cancel kept from starting stays due.
+        let each = async {
+            for hook in &hooks {
+                if !self.settings.began.lock().insert(hook.key()) {
+                    continue;
+                }
+                let one = std::slice::from_ref(hook);
+                let verdict = self.run_these(runner, one, &HookInput::SessionStart);
+                if matches!(verdict.await, HookVerdict::Blocked { .. }) {
+                    break;
+                }
+            }
+        };
         let give_up = self.starts.lock().clone();
         tokio::select! {
             biased;
             () = give_up.cancelled() => {}
-            _ = self.run_these(runner, &hooks, &HookInput::SessionStart) => {}
+            () = each => {}
         }
     }
 
@@ -214,6 +228,7 @@ impl Session {
         self: &Arc<Self>,
         origin: Option<&Value>,
         cancel: &CancellationToken,
+        entering: Option<Mode>,
     ) -> (TurnSettings, Built) {
         let session = self.clone();
         let read = tokio::task::spawn_blocking(move || session.settings_of_turn()).await;
@@ -237,8 +252,14 @@ impl Session {
         }
         // What the files just said counts from this turn on; a change from here on is told again at its end.
         self.settings.changed.store(false, Ordering::SeqCst);
-        let settings = self.turn_settings();
+        let mut settings = self.turn_settings();
+        settings.entering = entering;
         let agent = self.build_turn_agent(&settings, origin, cancel);
+        if let Ok(Ok(agent)) = &agent {
+            self.follow_folders(agent.system_prompt.as_deref());
+        }
+        // Built again during the turn, the agent is that of the session's mode by then.
+        settings.entering = None;
         (settings, agent)
     }
 
@@ -253,8 +274,38 @@ impl Session {
         if !prompt.is_empty() {
             prompt.push_str("\n\n");
         }
-        prompt.push_str("Further workspace folders, reached by absolute paths: ");
+        prompt.push_str(FURTHER_FOLDERS);
         prompt.push_str(&json!(more).to_string());
+    }
+
+    /// A stored conversation keeps the system prompt it began with. When a folder was added or
+    /// removed since, the prompt of the turn that starts takes its place: it names the folders, and
+    /// has what the added ones bring.
+    fn follow_folders(&self, prompt: Option<&str>) {
+        let Some(prompt) = prompt.filter(|prompt| !prompt.is_empty()) else {
+            return;
+        };
+        if self.in_force().is_err() {
+            return;
+        }
+        let given = self.hider().mask(prompt);
+        let folders = |text: &str| {
+            let named = text.rsplit_once(FURTHER_FOLDERS);
+            named.map(|(_, named)| named.lines().next().unwrap_or_default().to_string())
+        };
+        // (Where the store takes nothing the turn says so; this is tried again at the next one.)
+        let _ = self.commit::<_, UiError>(|state, _| {
+            let first = state.history.first();
+            let Some(first) = first.filter(|first| first["role"] == "system") else {
+                return Ok(());
+            };
+            if folders(&text_of(&first["content"])) != folders(&given) {
+                let mut history = state.history.clone();
+                history[0] = json!(ChatMessage::system(&given)).into();
+                state.rewrite_history(history);
+            }
+            Ok(())
+        });
     }
 
     /// Before the prompt of a turn that has started.
@@ -283,6 +334,9 @@ impl Session {
         let _ = self.run_hooks(&HookInput::TurnEnd { stop_reason }).await;
     }
 }
+
+/// Before the folders beside the one the tools work in, at the end of a system prompt.
+const FURTHER_FOLDERS: &str = "Further workspace folders, reached by absolute paths: ";
 
 /// The text of a message.
 fn text_of(content: &Value) -> String {

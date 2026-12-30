@@ -1,6 +1,9 @@
 //! The default output folder is per user and owner-only (Unix), and a session keeps one folder.
 #![cfg(unix)]
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_caps::LocalSandbox;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 

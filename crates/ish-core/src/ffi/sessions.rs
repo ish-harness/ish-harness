@@ -67,7 +67,12 @@ pub(super) struct SessionEntry {
 struct EventLog {
     cursor: EventCursor,
     last: Option<CoreEvent>,
-    /// The sequence of the event answered before `last`, 0 for none.
+    /// The `sequence` `last` was answered with, which a pull names in `after` once its caller has the
+    /// event; 0 before the first. The event's own sequence, but for the reader's report of a failed
+    /// read: that repeats the sequence of the event before it, so it is named by the next number and
+    /// is not taken as delivered until a pull names that.
+    named: u64,
+    /// The `named` of the event answered before `last`, 0 for none.
     before: u64,
 }
 
@@ -156,6 +161,8 @@ struct Definition {
     prepared: Arc<Value>,
     features: Features,
     options: Vec<ConfigOption>,
+    /// The definition's model is a cascade: its sessions have no `model` option.
+    cascade: bool,
     model_api: String,
     auth_env_names: Vec<String>,
     places: CommandPlaces,
@@ -167,6 +174,8 @@ impl Definition {
     /// Builds the turns, with the functions of the host in `functions`.
     fn factory(&self, functions: Option<Arc<AgentHost>>) -> FnSessionFactory {
         let handle = functions.as_ref().map(|host| host.handle().to_string());
+        let functions_model =
+            matches!(&functions, Some(host) if host.has(completion::HANDLER_MODEL));
         // The host's own model handler signs in on its own.
         let auth_env_names = match &functions {
             Some(host) if host.has(completion::HANDLER_MODEL) => Vec::new(),
@@ -187,7 +196,14 @@ impl Definition {
         factory.secrets = Arc::new(move || crate::models::config::secrets_in(&prepared));
         factory.workspace = Arc::new(AgentWorkspace(self.prepared.clone()));
         factory.options = self.options.clone();
-        factory.model_api = Some(self.model_api.clone());
+        factory.fixed_model = self.cascade.then(|| {
+            "the agent's model is a cascade: its members are set in the agent's definition".into()
+        });
+        let (prepared, api) = (self.prepared.clone(), self.model_api.clone());
+        let host_model = functions_model;
+        factory.model_reader = Some(Arc::new(move |chosen: &str| {
+            read_model(&prepared, &api, chosen, host_model).map_err(super::plain_text)
+        }));
         factory.places = self.places.clone();
         factory.auth_env_names = auth_env_names;
         // an agent without a name keeps its rules with the other agents without one
@@ -198,8 +214,9 @@ impl Definition {
         factory.secret_env_names = self.secret_env_names.clone();
         let prepared = self.prepared.clone();
         factory.folder = Some(Arc::new(move |cwd: &str| {
-            session_folder(&prepared, super::global_registry(), cwd)
-                .map_err(|reason| UiError::new(UiErrorCode::InvalidArgument, reason))
+            session_folder(&prepared, super::global_registry(), cwd).map_err(|reason| {
+                UiError::new(UiErrorCode::InvalidArgument, super::plain_text(reason))
+            })
         }));
         factory
     }
@@ -348,17 +365,37 @@ fn check_host_members(prepared: &Value, functions: Option<&AgentHost>) -> Result
     Ok(())
 }
 
-fn store_path_of(prepared: &Value) -> PathBuf {
-    prepared
-        .get("persistence_handle")
-        .and_then(Value::as_str)
+/// The file of the agent's session store. A persistence handle that is not open is refused: the sessions
+/// would otherwise be written to the default store, not the one the agent names.
+fn store_path_of(prepared: &Value) -> Result<PathBuf, String> {
+    let handle = prepared.get("persistence_handle").and_then(Value::as_str);
+    let registry = super::global_registry();
+    if handle.is_some_and(|handle| !registry.persistence.contains_key(handle)) {
+        return Err(crate::ffi::invalid_argument("Invalid persistence handle"));
+    }
+    Ok(handle
         .and_then(super::persistence::db_path_of)
-        .unwrap_or_else(crate::engine::session::default_store_path)
+        .unwrap_or_else(crate::engine::session::default_store_path))
+}
+
+/// A session's agent is read again for every turn, so what belongs to one run would apply again each time:
+/// an approval meant for one call would never be used up.
+fn refuse_per_run_members(agent: &Value) -> Result<(), String> {
+    let held = agent_definition::AgentRunRequest::PER_RUN_MEMBERS
+        .iter()
+        .find(|member| agent.get(**member).is_some_and(|value| !value.is_null()));
+    match held {
+        Some(member) => Err(super::invalid_argument(format!(
+            "{member} belongs to one run: a session's agent cannot hold it"
+        ))),
+        None => Ok(()),
+    }
 }
 
 pub(super) fn host_of(
     agent: &Value,
     functions: Option<&AgentHost>,
+    to_open: bool,
 ) -> Result<Arc<HostEntry>, String> {
     if !agent.is_object() {
         return Err(invalid_argument(
@@ -367,9 +404,17 @@ pub(super) fn host_of(
     }
     // Taken first, so a host that fails to start drops them on its way out.
     let pins = super::handles::Pins::of(agent);
-    let mut prepared = agent_definition::prepare_agent_request(agent)?;
+    let host_model = functions.is_some_and(|host| host.has(completion::HANDLER_MODEL));
+    let agent = &super::request_walk::agent(agent.clone())?;
+    // A session that is opened or served is refused what a run refuses, then and not at its first turn. One that
+    // is listed, searched or deleted runs nothing: only the definition's form is read.
+    if to_open {
+        refuse_per_run_members(agent)?;
+        agent_definition::checked_agent(agent, host_model)?;
+    }
+    let mut prepared = agent_definition::prepare_agent_request_for(agent, host_model)?;
     check_host_members(&prepared, functions)?;
-    let path = store_path_of(&prepared);
+    let path = store_path_of(&prepared)?;
     let key = format!("{}|{}", path.display(), agent);
     if let Some(found) = hosts().lock().get(&key).and_then(Weak::upgrade) {
         return Ok(found);
@@ -377,11 +422,13 @@ pub(super) fn host_of(
     let resources = agent_definition::RunResources::acquire(&mut prepared)?;
     let store = SessionStore::open(&path)
         .map_err(|error| format!("cannot open the session store {}: {error}", path.display()))?;
-    let model_name = prepared
-        .pointer("/model/name")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
+    let named = prepared["model"].as_object().map_or("", named_model);
+    // An agent without a model is run with the default one: that is the value the option has and takes.
+    let model_name = match named {
+        "" if !host_model && prepared.pointer("/model/providers").is_none() => "gpt-4o-mini",
+        named => named,
+    }
+    .to_string();
     let provider = crate::models::config::resolve_provider(
         prepared.pointer("/model/provider").and_then(Value::as_str),
         &model_name,
@@ -410,20 +457,28 @@ pub(super) fn host_of(
     let tools_root = match roots.len() {
         0 => None,
         1 => roots.pop().map(Ok),
-        _ => Some(Err("the agent's sandboxes work in different folders".into())),
+        _ => Some(Err(crate::ffi::invalid_argument(
+            "the agent's sandboxes work in different folders",
+        ))),
     };
     let secret_env_names = sandboxes.iter().flat_map(|s| s.secret_env_vars.clone());
-    let secret_env_names = secret_env_names.collect();
+    let secret_env_names: Vec<String> = secret_env_names.collect();
     let features = features_of(&prepared, registry);
-    let mut options = vec![
-        ConfigOption::model("The model the session's turns call.", &model_name, vec![]),
-        ConfigOption::effort("default"),
-    ];
+    let cascade = !host_model
+        && prepared
+            .pointer("/model/providers")
+            .is_some_and(Value::is_array);
+    let mut options = vec![ConfigOption::effort(&configured_effort(&prepared))];
+    if !cascade {
+        let model = ConfigOption::model("The model the session's turns call.", &model_name, vec![]);
+        options.insert(0, model);
+    }
     options.extend(features.options());
     let definition = Definition {
         prepared: Arc::new(prepared),
         features,
         options,
+        cascade,
         model_api: provider.to_string(),
         auth_env_names,
         places,
@@ -549,7 +604,7 @@ fn session_folder(
             sandbox.session_folder(&folder)?;
         }
         if !sandbox_job_controllers(prepared, reg).is_empty() {
-            return Err("an agent whose sandboxes are partly folders of this machine and partly not takes no cwd".into());
+            return Err(crate::ffi::invalid_argument("an agent whose sandboxes are partly folders of this machine and partly not takes no cwd"));
         }
         return Ok(folder);
     }
@@ -561,7 +616,9 @@ fn session_folder(
         None => ish_data_plane::paths::canonicalize(cwd)
             .ok()
             .filter(|folder| folder.is_dir())
-            .ok_or_else(|| format!("cwd '{cwd}' is not an existing folder"))?,
+            .ok_or_else(|| {
+                crate::ffi::invalid_argument(format!("cwd '{cwd}' is not an existing folder"))
+            })?,
     };
     let folder = folder.to_string_lossy().into_owned();
     for sandbox in sandboxes {
@@ -628,6 +685,7 @@ fn switch_off(request: &mut serde_json::Map<String, Value>, features: Features) 
     }
     if features.skills == Some(false) {
         request.remove("skill_catalog_handle");
+        request.remove(agent_definition::SKILL_WARNINGS);
     }
     if features.subagents == Some(false) {
         request.remove("subagents");
@@ -646,13 +704,160 @@ fn build_turn(
     functions: Option<&Arc<AgentHost>>,
     build: &TurnBuild<'_>,
 ) -> Result<TurnAgent, UiError> {
-    build_turn_agent(prepared, features, reg, functions, build).map_err(|message| {
-        let text = message
-            .strip_prefix(super::CODED_ERROR_PREFIX)
-            .and_then(|rest| rest.split_once(':').map(|(_, text)| text.to_string()))
-            .unwrap_or(message);
-        UiError::invalid_request(text)
+    let mut refused_model = false;
+    let built = build_turn_agent(
+        prepared,
+        features,
+        reg,
+        functions,
+        build,
+        &mut refused_model,
+    );
+    built.map_err(|message| {
+        let message = super::plain_text(message);
+        match refused_model {
+            true => UiError::new(UiErrorCode::InvalidArgument, message),
+            false => UiError::invalid_request(message),
+        }
     })
+}
+
+/// The reasoning effort the agent's requests carry: the agent's own member, else the one of its
+/// model configuration (of every member of a cascade). `default`: none, or members that differ.
+fn configured_effort(prepared: &Value) -> String {
+    let text = |value: &Value| {
+        value
+            .get("reasoning_effort")
+            .and_then(Value::as_str)
+            .filter(|effort| !effort.is_empty())
+            .map(str::to_string)
+    };
+    let model = || {
+        let model = prepared.get("model")?;
+        let Some(members) = model.get("providers").and_then(Value::as_array) else {
+            return text(model);
+        };
+        let first = members.first().and_then(text);
+        first.filter(|first| members.iter().all(|m| text(m).as_ref() == Some(first)))
+    };
+    text(prepared)
+        .or_else(model)
+        .unwrap_or_else(|| "default".into())
+}
+
+/// Puts the effort a client chose on `request` in the place of the definition's; `default`
+/// leaves the model's own, with none sent.
+fn set_effort(request: &mut serde_json::Map<String, Value>, effort: &str) {
+    request.remove("reasoning_effort");
+    let set = |config: &mut serde_json::Map<String, Value>| {
+        if effort == "default" {
+            config.remove("reasoning_effort");
+        } else {
+            config.insert("reasoning_effort".into(), json!(effort));
+        }
+    };
+    let Some(model) = request.get_mut("model").and_then(Value::as_object_mut) else {
+        return;
+    };
+    // A cascade has it on its members: beside them nothing is read.
+    match model.get_mut("providers").and_then(Value::as_array_mut) {
+        Some(members) => members
+            .iter_mut()
+            .filter_map(Value::as_object_mut)
+            .for_each(set),
+        None => set(model),
+    }
+}
+
+/// The model a configuration names.
+fn named_model(config: &serde_json::Map<String, Value>) -> &str {
+    let text = |key: &str| config.get(key).and_then(Value::as_str);
+    text("model").or_else(|| text("name")).unwrap_or("")
+}
+
+/// The provider a configuration's model is called at.
+fn provider_of(config: &serde_json::Map<String, Value>) -> Result<&'static str, String> {
+    let text = |key: &str| config.get(key).and_then(Value::as_str);
+    let name = Some(named_model(config)).filter(|name| !name.is_empty());
+    crate::models::config::resolve_provider(
+        text("provider"),
+        name.unwrap_or("gpt-4o-mini"),
+        text("base_url"),
+    )
+}
+
+/// The first part of a provider's name: `openai_chat` and `openai_responses` are two wires of one provider.
+fn family(provider: &str) -> &str {
+    provider.split('_').next().unwrap_or_default()
+}
+
+/// Puts the model a session has, `chosen`, on the definition's configuration `config`. The definition says where the
+/// model is called, the session only which model there: the provider, the endpoint and the key never change. A name
+/// is one of the definition's provider, whatever it looks like. A prefix of that provider is taken (`openai:` keeps
+/// the definition's wire, `openai_chat:` and `openai_responses:` say the wire); a prefix of another one is refused.
+/// A host model provider gets the string as written: what it names is the host's to say.
+fn choose_model(
+    config: &mut serde_json::Map<String, Value>,
+    chosen: &str,
+    host_model: bool,
+) -> Result<(), String> {
+    if chosen.is_empty() || chosen == named_model(config) {
+        return Ok(());
+    }
+    if host_model {
+        if config.contains_key("model") {
+            config.insert("model".into(), json!(chosen));
+        }
+        config.insert("name".into(), json!(chosen));
+        return Ok(());
+    }
+    if config.contains_key("providers") {
+        return Ok(());
+    }
+    let read = agent_definition::model_configuration(chosen)?;
+    let own = provider_of(config)?;
+    let new = match read["provider"].as_str() {
+        None => own,
+        Some(other) if family(other) != family(own) => {
+            return Err(format!(
+                "model '{chosen}' is of another provider than the agent's ({}): a session's model is one of the \
+                 agent's provider",
+                family(own)
+            ));
+        }
+        Some(_) if chosen.starts_with("openai:") => own,
+        Some(wire) => crate::models::config::resolve_provider(Some(wire), chosen, None)?,
+    };
+    config.remove("model");
+    config.insert("name".into(), read["name"].clone());
+    config.insert("provider".into(), json!(new));
+    Ok(())
+}
+
+/// The API and the name of the model a turn calls with the session's model `chosen`, or why it names none.
+fn read_model(
+    prepared: &Value,
+    api: &str,
+    chosen: &str,
+    host_model: bool,
+) -> Result<(String, String), String> {
+    let mut config = prepared["model"].as_object().cloned().unwrap_or_default();
+    choose_model(&mut config, chosen, host_model)?;
+    let name = match named_model(&config) {
+        "" => chosen,
+        name => name,
+    };
+    let api = if host_model {
+        config
+            .get("provider")
+            .and_then(Value::as_str)
+            .unwrap_or(api)
+    } else if config.contains_key("providers") {
+        api
+    } else {
+        provider_of(&config)?
+    };
+    Ok((api.to_string(), name.to_string()))
 }
 
 fn build_turn_agent(
@@ -661,6 +866,7 @@ fn build_turn_agent(
     reg: &UniversalHandleRegistry,
     functions: Option<&Arc<AgentHost>>,
     build: &TurnBuild<'_>,
+    refused_model: &mut bool,
 ) -> Result<TurnAgent, String> {
     let mut request = prepared.clone();
     if let Some(object) = request.as_object_mut() {
@@ -671,14 +877,14 @@ fn build_turn_agent(
             .as_object_mut();
         if let Some(model) = model {
             if let Some(Value::String(name)) = build.config.get("model") {
-                if !name.is_empty() {
-                    model.insert("name".into(), json!(name));
-                }
+                let host_model = functions.is_some_and(|host| host.has(completion::HANDLER_MODEL));
+                choose_model(model, name, host_model)?;
             }
-            if let Some(Value::String(effort)) = build.config.get("effort") {
-                if effort != "default" {
-                    model.insert("reasoning_effort".into(), json!(effort));
-                }
+        }
+        // The session's value is the definition's until the client sets another.
+        if let Some(Value::String(effort)) = build.config.get("effort") {
+            if *effort != configured_effort(prepared) {
+                set_effort(object, effort);
             }
         }
     }
@@ -709,12 +915,19 @@ fn build_turn_agent(
         // so a handle of an earlier open of the same id cannot stop this one's.
         .or_else(|| super::host_ops::kept_policy_engine(args, reg, Some(build.closing.clone())));
     let calls = turn.as_ref().map(host_calls).unwrap_or_default();
-    let parts = super::agent_parts(&planned, args, reg, &calls, policy)?;
+    let mut parts = super::agent_parts(&planned, args, reg, &calls, policy, refused_model)?;
+    let mut system_prompt = super::prepare_agent_system_prompt(args);
+    let added = super::agent_request::added_instructions(args, reg, build.folders)?;
+    parts.config.startup_warnings.extend(added.warnings);
+    for text in added.texts {
+        system_prompt.push_str(crate::engine::presets::SYSTEM_PROMPT_SEPARATOR);
+        system_prompt.push_str(&text);
+    }
     Ok(TurnAgent {
         model: parts.model,
         tools: parts.tools,
         config: parts.config,
-        system_prompt: Some(super::prepare_agent_system_prompt(args)),
+        system_prompt: Some(system_prompt),
         host: turn.map(|turn| Arc::new(TurnFunctions(turn)) as Arc<dyn TurnHooks>),
     })
 }
@@ -897,7 +1110,7 @@ fn start(args: &Value) -> Result<Value, String> {
             .map_err(|error| invalid_request(format!("invalid session options: {error}")))?,
     };
     let functions = agent_host::named(args)?;
-    let host = host_of(agent, functions.as_deref())?;
+    let host = host_of(agent, functions.as_deref(), true)?;
     #[cfg(test)]
     let name = agent["name"].as_str().unwrap_or_default().to_string();
     open_owned(async move {
@@ -975,7 +1188,7 @@ fn load(args: &Value) -> Result<Value, String> {
         settings,
     };
     let functions = agent_host::named(args)?;
-    let host = host_of(agent, functions.as_deref())?;
+    let host = host_of(agent, functions.as_deref(), true)?;
     #[cfg(test)]
     let name = agent["name"].as_str().unwrap_or_default().to_string();
     open_owned(async move {
@@ -1027,8 +1240,7 @@ fn prompt(args: &Value, parts: bool) -> Result<Value, String> {
             .get("parts")
             .filter(|value| value.is_array())
             .ok_or_else(|| invalid_argument("parts is required (an array of content parts)"))?;
-        serde_json::from_value(value.clone())
-            .map_err(|error| invalid_request(format!("invalid content part: {error}")))?
+        ish_engine::session::prompt_parts(value).map_err(ui_error)?
     } else {
         let text = args
             .get("text")
@@ -1075,6 +1287,8 @@ fn prompt(args: &Value, parts: bool) -> Result<Value, String> {
         let runtime = super::shared_ffi_runtime().handle().clone();
         let mut pins = Some(pins);
         let mut outcome: Option<Result<Value, String>> = None;
+        // The reader's own report that the log could not be read; it is no stored event.
+        let mut unread: Option<String> = None;
         loop {
             let next = if pins.is_some() {
                 runtime.block_on(async {
@@ -1097,6 +1311,10 @@ fn prompt(args: &Value, parts: bool) -> Result<Value, String> {
             if event.kind == kind::TURN_END {
                 outcome = Some(turn_outcome(&event.payload));
             }
+            if event.kind == kind::ERROR && event.event_id.is_empty() {
+                let text = |name| event.payload[name].as_str().unwrap_or_default();
+                unread = Some(coded_error(text("code"), text("message")));
+            }
             if agent_stream.is_closed() {
                 pins = None;
             } else {
@@ -1110,16 +1328,18 @@ fn prompt(args: &Value, parts: bool) -> Result<Value, String> {
         }
         let outcome = outcome.unwrap_or_else(|| {
             // No end of the turn in the log: the store refused an event (the log ended there and
-            // the turn was stopped), or the session closed first.
+            // the turn was stopped) or could not be read, or the session closed first.
             Err(match cursor.session().log_failure() {
                 Some(failure) => coded_error(
                     "invalid_request",
                     format!("session store: {failure}; the turn was stopped"),
                 ),
-                None => coded_error(
-                    "stream_cancelled",
-                    "the session closed before the turn ended",
-                ),
+                None => unread.unwrap_or_else(|| {
+                    coded_error(
+                        "stream_cancelled",
+                        "the session closed before the turn ended",
+                    )
+                }),
             })
         });
         agent_stream.record_outcome(&outcome);
@@ -1265,6 +1485,7 @@ fn events(args: &Value) -> Result<Value, String> {
             log: tokio::sync::Mutex::new(EventLog {
                 cursor,
                 last: None,
+                named: 0,
                 before: 0,
             }),
             closed: CancellationToken::new(),
@@ -1277,14 +1498,18 @@ fn events(args: &Value) -> Result<Value, String> {
     Ok(json!({"stream": handle}))
 }
 
-/// The sequence of the event a session event stream answered last.
+/// The `sequence` a session event stream answered last.
 #[cfg(test)]
 pub(super) fn answered(handle: &str) -> u64 {
     let entry = event_streams().get(handle).map(|entry| entry.clone());
     entry.map_or(0, |entry| {
         let log = entry.log.try_lock();
-        log.map_or(0, |log| log.last.as_ref().map_or(0, |event| event.sequence))
+        log.map_or(0, |log| log.named)
     })
+}
+
+pub(super) fn cursor_live(handle: &str) -> bool {
+    handle.starts_with(EVENTS_PREFIX) && event_streams().contains_key(handle)
 }
 
 fn events_advance(args: &Value) -> Result<Value, String> {
@@ -1303,7 +1528,7 @@ fn events_advance(args: &Value) -> Result<Value, String> {
             // Before the end the events already logged: the cursor reads them without waiting.
             let pull = async {
                 let mut log = entry.log.lock().await;
-                let last = log.last.as_ref().map_or(0, |event| event.sequence);
+                let last = log.named;
                 if after > last {
                     return Err(super::stream::after_unknown(after));
                 }
@@ -1311,7 +1536,7 @@ fn events_advance(args: &Value) -> Result<Value, String> {
                     if after != log.before {
                         return Err(super::stream::after_passed(after, last));
                     }
-                    return Ok(log.last.clone());
+                    return Ok(log.last.clone().map(|event| (event, last)));
                 }
                 let (reader, taken) = (entry.clone(), log.cursor.position());
                 let _waiting =
@@ -1319,12 +1544,18 @@ fn events_advance(args: &Value) -> Result<Value, String> {
                         reader.closed.is_cancelled() || reader.session.last_sequence() > taken
                     });
                 let event = log.cursor.next().await;
-                if event.is_some() {
+                if let Some(event) = &event {
                     log.before = last;
-                    log.last.clone_from(&event);
+                    log.named = if event.event_id.is_empty() {
+                        last + 1
+                    } else {
+                        event.sequence
+                    };
+                    log.last = Some(event.clone());
                 }
                 super::test_pause::at("session.events.taken", &handle);
-                Ok(event)
+                let named = log.named;
+                Ok(event.map(|event| (event, named)))
             };
             tokio::select! {
                 biased;
@@ -1336,8 +1567,7 @@ fn events_advance(args: &Value) -> Result<Value, String> {
         })
     })??;
     match event {
-        Some(event) => {
-            let sequence = event.sequence;
+        Some((event, sequence)) => {
             let event = serde_json::to_value(&event).map_err(|e| e.to_string())?;
             Ok(json!({"event": event, "sequence": sequence}))
         }
@@ -1396,6 +1626,15 @@ fn end_job(args: &Value) -> Result<Value, String> {
 // --- servers -----------------------------------------------------------------------------------
 
 fn serve_acp(args: &Value) -> Result<Value, String> {
+    serve_acp_over(args, tokio::io::stdin(), tokio::io::stdout())
+}
+
+/// `session.serve_acp` over the given streams. Every argument is checked before the first byte is read.
+pub(super) fn serve_acp_over(
+    args: &Value,
+    reader: impl tokio::io::AsyncRead + Unpin + Send + 'static,
+    writer: impl tokio::io::AsyncWrite + Unpin + Send + 'static,
+) -> Result<Value, String> {
     let agent = args
         .get("agent")
         .ok_or_else(|| invalid_argument("agent is required (the agent definition)"))?;
@@ -1421,17 +1660,9 @@ fn serve_acp(args: &Value) -> Result<Value, String> {
         Some(_) => return Err(invalid_argument("settings_files must be a boolean")),
     };
     let functions = agent_host::named(args)?;
-    let host = host_of(agent, functions.as_deref())?;
+    let host = host_of(agent, functions.as_deref(), true)?;
     let served = super::run_on_shared_ffi_runtime_no_enter(async move {
-        serve_acp_on(
-            host,
-            functions,
-            extra,
-            settings_files,
-            tokio::io::stdin(),
-            tokio::io::stdout(),
-        )
-        .await
+        serve_acp_on(host, functions, extra, settings_files, reader, writer).await
     })?;
     served.map_err(|error| format!("the ACP server failed: {error}"))?;
     Ok(json!({}))
@@ -1601,7 +1832,7 @@ fn serve_http(args: &Value) -> Result<Value, String> {
     }
     let notice = webhook.notice()?;
     let functions = agent_host::named(args)?;
-    let host = host_of(agent, functions.as_deref())?;
+    let host = host_of(agent, functions.as_deref(), true)?;
     let mut api = crate::engine::http_api::SessionApi::new(
         host.serving(functions),
         crate::engine::http_api::ApiPolicy {
@@ -1667,7 +1898,6 @@ fn http_address(args: &Value) -> Result<Value, String> {
 
 // --- handle.close ------------------------------------------------------------------------------
 
-/// Whether a session, session event stream or session HTTP server handle is open.
 /// `handle.close` of a session, session event stream or session HTTP server handle. False when the
 /// handle is unknown or already released.
 pub(super) fn close_handle(handle: &str) -> bool {
@@ -1709,6 +1939,7 @@ pub(super) fn detach_handle(handle: &str) -> Option<Box<dyn FnOnce() + Send>> {
     }
     if handle.starts_with(EVENTS_PREFIX) {
         let (_, entry) = event_streams().remove(handle)?;
+        super::foreign_stream::forget(handle);
         entry.closed.cancel();
         return Some(Box::new(|| {}));
     }
@@ -1729,3 +1960,7 @@ pub(super) fn detach_handle(handle: &str) -> Option<Box<dyn FnOnce() + Send>> {
     }
     None
 }
+
+#[cfg(test)]
+#[path = "session_model_option_tests.rs"]
+mod model_option_tests;

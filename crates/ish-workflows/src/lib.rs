@@ -245,20 +245,13 @@ pub fn reject_durable_step(
         .map_err(|e| format!("Workflow rejection update failed: {e}"))
 }
 
-/// Resolve a crash-ambiguous workflow execution after inspecting its external
-/// effects. Retrying requires explicit caller confirmation; completed
-/// reconciliation writes a replayable snapshot atomically with the claim.
-#[allow(clippy::too_many_arguments)]
-pub fn reconcile_workflow_step_claim(
-    logger: &SqliteWalLogger,
-    workflow_id: &str,
-    step_name: &str,
-    step_key: &str,
+/// What a claim may be resolved with, whatever the store holds.
+pub fn check_claim_resolution(
     resolution: &str,
-    output: Option<Value>,
+    output: Option<&Value>,
     process_stopped: bool,
     safe_to_retry: bool,
-) -> Result<Option<String>, String> {
+) -> Result<(), String> {
     if !process_stopped {
         return Err(
             "claim resolution requires confirmation that the original process has stopped".into(),
@@ -277,6 +270,24 @@ pub fn reconcile_workflow_step_claim(
             "Unsupported workflow claim resolution '{resolution}'"
         ));
     }
+    Ok(())
+}
+
+/// Resolve a crash-ambiguous workflow execution after inspecting its external
+/// effects. Retrying requires explicit caller confirmation; completed
+/// reconciliation writes a replayable snapshot atomically with the claim.
+#[allow(clippy::too_many_arguments)]
+pub fn reconcile_workflow_step_claim(
+    logger: &SqliteWalLogger,
+    workflow_id: &str,
+    step_name: &str,
+    step_key: &str,
+    resolution: &str,
+    output: Option<Value>,
+    process_stopped: bool,
+    safe_to_retry: bool,
+) -> Result<Option<String>, String> {
+    check_claim_resolution(resolution, output.as_ref(), process_stopped, safe_to_retry)?;
 
     let output_json = output
         .as_ref()

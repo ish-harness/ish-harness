@@ -158,7 +158,9 @@ fn run_inspection_command(command: &str, args: Vec<String>) -> Result<(), rusqli
             _ => positional.push(arg),
         }
     }
-    let conn = rusqlite::Connection::open(db)?;
+    // Without the flag that creates: a mistyped path is an error, not a new empty database.
+    let flags = rusqlite::OpenFlags::default() - rusqlite::OpenFlags::SQLITE_OPEN_CREATE;
+    let conn = rusqlite::Connection::open_with_flags(db, flags)?;
     match command {
         "logs" => {
             println!("Recent Traces\nTRACE ID | AGENT | STATUS | DURATION MS | PROMPT");
@@ -227,6 +229,18 @@ mod tests {
             run_inspection_command(command, command_args).unwrap();
         }
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn an_inspection_command_does_not_create_a_database() {
+        let path =
+            std::env::temp_dir().join(format!("ish-server-missing-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        for command in ["logs", "inspect", "workflows", "memories"] {
+            let args = vec!["--db".to_string(), path.to_string_lossy().into_owned()];
+            assert!(run_inspection_command(command, args).is_err(), "{command}");
+            assert!(!path.exists(), "{command}");
+        }
     }
 }
 

@@ -3,7 +3,7 @@ use ish_data_plane::{BlobTable, ObjectTable};
 #[test]
 fn test_object_table_roundtrip() {
     let table = ObjectTable::new();
-    let handle = table.store(b"hello");
+    let handle = table.store(b"hello").unwrap();
     assert!(handle.starts_with("$DATA:"));
     assert_eq!(table.get(&handle).unwrap(), b"hello");
 }

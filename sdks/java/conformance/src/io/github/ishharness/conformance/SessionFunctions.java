@@ -477,7 +477,7 @@ final class SessionFunctions {
     ObjectNode out;
     try (Fleet fleet = new Fleet(List.of(worker), new FleetOptions())) {
       ArrayNode launch = arr();
-      for (JsonNode tool : Host.invoke("async_fleet.tool_definitions", obj().put("handle", fleet.handleId())).path("tools")) {
+      for (JsonNode tool : Host.invoke("async_fleet.tool_definitions", obj().put("handle", io.github.ishharness.internal.Handled.id(fleet))).path("tools")) {
         if ("launch_subagent".equals(tool.path("name").asText())) {
           launch.add(tool);
         }

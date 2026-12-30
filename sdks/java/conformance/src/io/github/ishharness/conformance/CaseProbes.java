@@ -1075,7 +1075,7 @@ public final class CaseProbes {
     Host.MemoryConnector graphConnector = new Host.MemoryConnector();
     Persistence graphStore = Host.connector(graphConnector.storage(), o("mode", "memory", "capacity", 128, "overflow_policy", "reject"));
     try {
-      String persistenceHandle = graphStore.handleId();
+      String persistenceHandle = io.github.ishharness.internal.Handled.id(graphStore);
       JsonNode graph = parse("""
           {
             "entry": "start", "max_steps": 24,
@@ -1397,7 +1397,7 @@ public final class CaseProbes {
       default -> {}
     }
     switch (kind) {
-      case "metrics_interceptor_facade", "otel_interceptor_facade", "otel_exporter_telemetry", "mcp_client_facade", "mcp_tool_set_facade", "model_providers_facade" ->
+      case "metrics_interceptor_facade", "otel_interceptor_facade", "otel_exporter_telemetry", "otel_exporter_memory_limit", "mcp_client_facade", "mcp_tool_set_facade", "model_providers_facade" ->
           c.workflowResults = j(Probes.observabilityMcpFacadeResults(c.testCase));
       default -> {}
     }
@@ -1520,7 +1520,7 @@ public final class CaseProbes {
   static JsonNode workflowAdapter() {
     Map<String, JsonNode> rows = new HashMap<>();
     Function<StorageRequest, Object> adapter = storageRequest -> {
-      JsonNode request = io.github.ishharness.internal.Unions.encodeStorageRequest(storageRequest);
+      JsonNode request = io.github.ishharness.internal.Wire.folded(io.github.ishharness.internal.Unions.encodeStorageRequest(storageRequest));
       String method = s(at(request, "method"));
       JsonNode payload = at(request, "arguments");
       String key = strOr(at(payload, "workflow_id"), "") + "/" + strOr(at(payload, "step_name"), "") + "/" + strOr(at(payload, "step_key"), "");
@@ -1555,7 +1555,7 @@ public final class CaseProbes {
     Persistence adapterStore = Host.connector(adapter, o("mode", "memory", "workflow_adapter", true,
             "connector_methods", a("get_step_result", "claim_workflow_step", "save_step_result")));
     try {
-      String handle = adapterStore.handleId();
+      String handle = io.github.ishharness.internal.Handled.id(adapterStore);
       JsonNode request = o("handle", handle, "workflow_id", "adapter-workflow", "step_name", "work",
           "step_key", "fixed", "input", o("value", 1));
       JsonNode prepared = inv("workflow.callback_step.prepare", request.deepCopy());
@@ -1859,8 +1859,8 @@ public final class CaseProbes {
     JsonNode suiteFinalization = inv("eval.suite", parse("""
         {
           "cases": [
-            {"id":"first","input":"one","expected_output_contains":"1"},
-            {"id":"second","input":"two","expected_output_contains":"2"}
+            {"id":"first","input":"one","expected":{"expected_output_contains":"1"}},
+            {"id":"second","input":"two","expected":{"expected_output_contains":"2"}}
           ],
           "captures": [
             {"id":"second","observed":{"content":"2","history":[],"duration_ms":2}},

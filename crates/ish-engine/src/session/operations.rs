@@ -179,7 +179,9 @@ impl SessionHost {
             if let Some(session) = live {
                 hides.join(session.redactor());
             }
-            (host.store().fork_until(&source, &copy, point, &stop, hides)).map_err(ui_store_error)
+            (host.store())
+                .fork_until(&source, &copy, point, &stop, hides, &host.inner.owner)
+                .map_err(ui_store_error)
         });
         let copied = copied.await.map_err(|_| shutting_down())?;
         match copied? {

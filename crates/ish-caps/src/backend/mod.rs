@@ -20,6 +20,7 @@ mod separate;
 
 pub use container::{ContainerOptions, ContainerPlaces, EngineKind, Mount};
 pub use jobs::SeparateJobs;
+pub(crate) use jobs::Shared;
 pub use separate::{SeparateError, SeparateSandbox, SeparateSettings};
 
 use crate::coding_tools::{MountedTools, ToolSelection};
@@ -40,6 +41,8 @@ pub fn absolute_path(what: &str, folder: &str) -> Result<String, String> {
 pub const SANDBOX_UNAVAILABLE: &str = "sandbox_unavailable";
 /// Code of an error that says the sandbox, with its files, is no longer there.
 pub const SANDBOX_GONE: &str = "sandbox_gone";
+/// Code of an error that says the work was cancelled.
+pub const STREAM_CANCELLED: &str = "stream_cancelled";
 
 /// Why a backend did not do what it was asked. Nothing has run anywhere else instead.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,6 +53,8 @@ pub enum BackendError {
     Gone(String),
     /// An application's function did not answer in time. Its answer, should it still come, goes nowhere.
     Late(String),
+    /// The work was cancelled: an application's function answered so.
+    Cancelled(String),
     /// This operation failed.
     Failed(String),
 }
@@ -61,6 +66,7 @@ impl BackendError {
             BackendError::Unavailable(_) => Some(SANDBOX_UNAVAILABLE),
             BackendError::Gone(_) => Some(SANDBOX_GONE),
             BackendError::Late(_) => Some("handler_timeout"),
+            BackendError::Cancelled(_) => Some(STREAM_CANCELLED),
             BackendError::Failed(_) => None,
         }
     }
@@ -70,6 +76,7 @@ impl BackendError {
         let (BackendError::Unavailable(text)
         | BackendError::Gone(text)
         | BackendError::Late(text)
+        | BackendError::Cancelled(text)
         | BackendError::Failed(text)) = &mut self;
         text.insert_str(0, before);
         self
@@ -80,6 +87,7 @@ impl BackendError {
             BackendError::Unavailable(text)
             | BackendError::Gone(text)
             | BackendError::Late(text)
+            | BackendError::Cancelled(text)
             | BackendError::Failed(text) => text,
         }
     }
@@ -190,6 +198,12 @@ pub trait SandboxBackend: Send + Sync + Debug {
         &self,
         paths: Vec<String>,
     ) -> Result<Vec<Result<Vec<u8>, FileError>>, BackendError>;
+
+    /// Warnings about what calls since the last time this was asked did outside the sandbox, for the answer of a
+    /// call.
+    fn notices(&self) -> Vec<String> {
+        Vec::new()
+    }
 
     /// Whether the sandbox runs, asked without starting it: one that does not has no process.
     async fn up(&self) -> Result<bool, BackendError> {

@@ -183,6 +183,8 @@ struct State {
     replies: VecDeque<Reply>,
     requests: Vec<RecordedRequest>,
     conns: Vec<AbortHandle>,
+    /// No request is answered before this many were recorded.
+    hold_until: usize,
 }
 
 struct Shared {
@@ -249,6 +251,12 @@ impl StubServer {
     /// Append another scripted reply while running.
     pub fn push_reply(&self, reply: Reply) {
         self.shared.state.lock().unwrap().replies.push_back(reply);
+    }
+
+    /// Answers no request before `n` requests were recorded (or 30 s passed), so that calls which
+    /// start together are all sent before the first of them hears of its reply.
+    pub fn hold_replies_until(&self, n: usize) {
+        self.shared.state.lock().unwrap().hold_until = n;
     }
 
     /// Wait until at least `n` requests were recorded; false on timeout.
@@ -417,13 +425,21 @@ async fn serve_connection(mut stream: TcpStream, shared: Arc<Shared>) -> io::Res
         let close_requested = req
             .header("connection")
             .is_some_and(|v| v.eq_ignore_ascii_case("close"));
-        let reply = {
+        let (reply, hold_until) = {
             let mut st = shared.state.lock().unwrap();
             st.requests.push(req);
-            st.replies
-                .pop_front()
-                .unwrap_or_else(|| Reply::text(599, "stub exhausted"))
+            let reply = st.replies.pop_front();
+            (
+                reply.unwrap_or_else(|| Reply::text(599, "stub exhausted")),
+                st.hold_until,
+            )
         };
+        let held = Instant::now();
+        while shared.state.lock().unwrap().requests.len() < hold_until
+            && held.elapsed() < Duration::from_secs(30)
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
         let keep_open = write_reply(&mut stream, reply).await?;
         if !keep_open || close_requested {
             let _ = stream.shutdown().await;

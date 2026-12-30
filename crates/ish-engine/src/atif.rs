@@ -793,7 +793,7 @@ impl FileSink {
             let _ = std::fs::remove_file(&self.replaced);
             linked = std::fs::hard_link(&self.path, &self.replaced).is_ok();
         }
-        if let Err(e) = std::fs::rename(&self.spare, &self.path) {
+        if let Err(e) = ish_data_plane::paths::replace_file(&self.spare, &self.path) {
             self.spare_state = None;
             if linked {
                 let _ = std::fs::remove_file(&self.replaced);
@@ -1013,13 +1013,32 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
     }
-    let mut temp = path.as_os_str().to_owned();
-    temp.push(format!(".tmp-{}", std::process::id()));
-    let temp = PathBuf::from(temp);
-    create_new_file(&temp)
-        .and_then(|mut file| file.write_all(bytes))
-        .map_err(|e| format!("could not write {}: {e}", temp.display()))?;
-    std::fs::rename(&temp, path).map_err(|e| format!("could not replace {}: {e}", path.display()))
+    // A temp file of this call's own, removed again when it cannot take the place of `path`.
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".tmp-");
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
+    let parent = parent.unwrap_or(Path::new("."));
+    let mut temp = tempfile::Builder::new()
+        .prefix(&name)
+        .make_in(parent, |temp| {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(temp)
+        })
+        .map_err(|e| {
+            format!(
+                "could not create a temporary file beside {}: {e}",
+                path.display()
+            )
+        })?;
+    temp.as_file_mut()
+        .write_all(bytes)
+        .map_err(|e| format!("could not write {}: {e}", temp.path().display()))?;
+    // Closed first: Windows renames no open file.
+    let temp = temp.into_temp_path();
+    ish_data_plane::paths::replace_file(&temp, path)
+        .map_err(|e| format!("could not replace {}: {e}", path.display()))
 }
 
 fn count(run: &Value, key: &str) -> u64 {
@@ -1171,8 +1190,8 @@ fn image_note(media_type: &str) -> String {
 
 /// Builds the trajectory of a session from its event log, one event at a time and in order.
 ///
-/// Each turn's prompt is a user step. A subagent's events reach the log twice, as they happen (with
-/// `parent_tool_call_id`) and whole in its `subagent` event: only the latter is used.
+/// Each turn's prompt is a user step. A subagent's events are in the log under the call that ran it
+/// (`parent_tool_call_id`); its `subagent` event makes its trajectory of them.
 pub struct SessionTrajectory {
     builder: StepBuilder,
     prompt_tokens: u64,
@@ -1185,6 +1204,10 @@ pub struct SessionTrajectory {
     tool_calls: u64,
     turn_tool_calls: u64,
     stop_reason: Value,
+    /// The events of the subagent runs that have not ended, by the call each one runs under.
+    running: HashMap<String, Vec<StreamEvent>>,
+    /// The arguments of the calls that have not ended, by the call each was made under and its id.
+    calls: HashMap<(Option<String>, String), Value>,
 }
 
 impl SessionTrajectory {
@@ -1200,11 +1223,21 @@ impl SessionTrajectory {
             tool_calls: 0,
             turn_tool_calls: 0,
             stop_reason: Value::Null,
+            running: HashMap::new(),
+            calls: HashMap::new(),
         }
     }
 
     pub fn push(&mut self, event: &CoreEvent) {
-        if event.parent_tool_call_id.is_some() {
+        let ended = (event.kind == kind::SUBAGENT).then(|| self.subagent_run(&event.payload));
+        self.note_call(event);
+        if let Some(call) = &event.parent_tool_call_id {
+            let part = ended.unwrap_or_else(|| StreamEvent {
+                event_type: event.kind.clone(),
+                data: event.payload.clone(),
+                ..Default::default()
+            });
+            self.running.entry(call.clone()).or_default().push(part);
             return;
         }
         self.builder.clock = chrono::DateTime::from_timestamp_millis(event.time_ms)
@@ -1236,7 +1269,17 @@ impl SessionTrajectory {
                     }
                 }
             }
-            kind::TURN_END => self.end_turn(&event.payload),
+            kind::TURN_END => {
+                // every call has had its end: nothing of the turn is left to place
+                self.running.clear();
+                self.calls.clear();
+                self.end_turn(&event.payload)
+            }
+            kind::SUBAGENT => {
+                if let Some(run) = ended {
+                    self.builder.on_event(&run);
+                }
+            }
             name => {
                 if name == kind::USAGE {
                     for (total, key) in self.turn.iter_mut().zip([
@@ -1255,6 +1298,93 @@ impl SessionTrajectory {
                     ..Default::default()
                 });
             }
+        }
+    }
+
+    /// Keep the arguments of each call, and at the end of one whose subagent run failed or was
+    /// cancelled, which has no `subagent` event, place what the run did.
+    fn note_call(&mut self, event: &CoreEvent) {
+        if event.kind != kind::TOOL_START && event.kind != kind::TOOL_END {
+            return;
+        }
+        let at = event.parent_tool_call_id.clone();
+        let id = event.payload_str("id").unwrap_or_default().to_string();
+        if event.kind == kind::TOOL_START {
+            self.calls
+                .insert((at, id), event.payload["arguments"].clone());
+            return;
+        }
+        let Some(arguments) = self.calls.remove(&(at.clone(), id.clone())) else {
+            return;
+        };
+        let ran = matches!(event.payload_str("status"), None | Some("completed"));
+        if ran || at.as_deref() == Some(id.as_str()) || !self.running.contains_key(&id) {
+            return;
+        }
+        let task = crate::subagents::normalize_task_arguments(&arguments).ok();
+        let name = task
+            .as_ref()
+            .map(|task| task.subagent_name.as_str())
+            .filter(|name| !name.is_empty())
+            .or_else(|| event.payload_str("name"));
+        let stop_reason = match event.payload_str("status") {
+            Some("cancelled") => "cancelled",
+            _ => "error",
+        };
+        let run = self.subagent_run(&json!({
+            "tool_call_id": id,
+            "name": name,
+            "task": task.as_ref().map(|task| task.prompt.as_str()),
+            "content": event.payload["result"],
+            "stop_reason": stop_reason,
+        }));
+        match at {
+            Some(outer) => self.running.entry(outer).or_default().push(run),
+            None => {
+                self.builder.on_event(&run);
+            }
+        }
+    }
+
+    /// The `subagent` event of a session as [`StepBuilder`] reads one: with its task and its events.
+    fn subagent_run(&mut self, payload: &Value) -> StreamEvent {
+        let call = payload["tool_call_id"].as_str().unwrap_or_default();
+        let mut events = self.running.remove(call).unwrap_or_default();
+        for compaction in payload["compactions"].as_array().into_iter().flatten() {
+            let after = compaction["after_tool_calls"].as_u64().unwrap_or(0);
+            let (mut ended, mut at) = (0, 0);
+            while at < events.len() && ended < after {
+                ended += u64::from(events[at].event_type == kind::TOOL_END);
+                at += 1;
+            }
+            // past what the last of these calls' replies said, and compactions already placed
+            while at < events.len() && events[at].event_type == kind::COMPACTION {
+                at += 1;
+            }
+            let mut data = compaction.clone();
+            if let Some(members) = data.as_object_mut() {
+                members.remove("after_tool_calls");
+            }
+            events.insert(
+                at,
+                StreamEvent {
+                    event_type: kind::COMPACTION.to_string(),
+                    data,
+                    ..Default::default()
+                },
+            );
+        }
+        StreamEvent {
+            event_type: kind::SUBAGENT.to_string(),
+            data: json!({
+                "parent_call_id": call,
+                "name": payload["name"],
+                "content": payload["content"],
+                "stop_reason": payload["stop_reason"],
+                "history": [ChatMessage::user(payload["task"].as_str().unwrap_or_default())],
+                "events": events,
+            }),
+            ..Default::default()
         }
     }
 
@@ -1357,6 +1487,39 @@ mod tests {
             .expect("the referenced trajectory is embedded")
     }
 
+    #[test]
+    fn calls_that_write_one_file_at_once_do_not_get_in_each_others_way() {
+        let root = Scratch::new("at-once");
+        let path = root.0.join("result.json");
+        std::thread::scope(|scope| {
+            for thread in 0..8 {
+                let path = &path;
+                scope.spawn(move || {
+                    for _ in 0..200 {
+                        write_atomic(path, &[b'0' + thread; 512]).unwrap();
+                    }
+                });
+            }
+        });
+        // One call's bytes as a whole, and nothing beside them.
+        let kept = std::fs::read(&path).unwrap();
+        assert_eq!(
+            (kept.len(), kept.iter().all(|b| *b == kept[0])),
+            (512, true)
+        );
+        assert_eq!(std::fs::read_dir(&root.0).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_write_that_cannot_take_the_files_place_leaves_nothing_behind() {
+        let root = Scratch::new("no-place");
+        let path = root.0.join("result.json");
+        std::fs::create_dir_all(path.join("held")).unwrap();
+        let error = write_atomic(&path, b"{}").unwrap_err();
+        assert!(error.starts_with("could not replace"), "{error}");
+        assert_eq!(std::fs::read_dir(&root.0).unwrap().count(), 1);
+    }
+
     #[cfg(unix)]
     #[test]
     fn the_trajectory_file_follows_the_umask_and_is_replaced_atomically() {
@@ -1385,14 +1548,15 @@ mod tests {
         assert_ne!(std::fs::metadata(&path).unwrap().ino(), before);
         assert_eq!(mode(&path), expected);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"a\":1}");
-        // a temp file left by a run that died is removed, not reused
+        // a temp file left by a run that died is not written into: each call makes its own
         let mut stale = path.as_os_str().to_owned();
         stale.push(format!(".tmp-{}", std::process::id()));
         std::fs::write(&stale, b"old").unwrap();
         std::fs::set_permissions(&stale, std::fs::Permissions::from_mode(0o600)).unwrap();
         write_atomic(&path, b"{}").unwrap();
         assert_eq!(mode(&path), expected);
-        assert!(!std::path::Path::new(&stale).exists());
+        assert_eq!(std::fs::read_to_string(&stale).unwrap(), "old");
+        std::fs::remove_file(&stale).unwrap();
         // missing folders are created with default modes
         let created = root.join("new").join("logs");
         write_atomic(&created.join("trajectory.json"), b"{}").unwrap();
@@ -2390,8 +2554,9 @@ mod tests {
             core("tool_end", json!({"id": "c", "result": "answer"}), None),
             core(
                 "subagent",
-                json!({"parent_call_id": "c", "name": "helper", "history": [], "events": [],
-                       "content": "answer"}),
+                json!({"tool_call_id": "c", "name": "helper", "task": "look", "content": "answer",
+                       "stop_reason": "end_turn",
+                       "compactions": [{"after_tool_calls": 0, "summary": "so far"}]}),
                 None,
             ),
             core(
@@ -2452,6 +2617,10 @@ mod tests {
             doc["subagent_trajectories"][0]["trajectory_id"],
             reference["trajectory_id"]
         );
+        let child = &doc["subagent_trajectories"][0]["steps"];
+        assert_eq!(child[0]["message"], "look");
+        assert_eq!(child[1]["message"], "so far");
+        assert_eq!(child[2]["message"], "a child speaks");
         // The first turn's result, and what the second turn's events counted before it failed.
         assert_eq!(doc["final_metrics"]["total_prompt_tokens"], 17);
         assert_eq!(doc["final_metrics"]["total_cost_usd"], 0.75);

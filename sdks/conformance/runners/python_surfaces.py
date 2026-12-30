@@ -744,6 +744,18 @@ def observability_mcp_facade_results(test_case: Any) -> Any:
             "observer_handle_matches": _at(observer, "handle") == exporter,
             "preset_name": _at(preset, "preset"), "preset_endpoint": _at(preset, "endpoint"), "preset_headers": preset_headers,
         }
+    if kind == "otel_exporter_memory_limit":
+        # More tool spans than an exporter keeps in memory: the oldest are dropped and counted.
+        opened = invoke("otel.exporter.create", {"service_name": "conformance-otel-limit", "export_to_memory": True})
+        for number in range(test_case["span_count"]):
+            context = {"trace_id": "0123456789abcdef0123456789abcdef", "span_id": "0123456789abcdef",
+                       "entity_type": "tool", "entity_name": f"tool-{number}", "duration_ms": 1}
+            invoke("otel.exporter.on_lifecycle", {"handle": handle_of(opened), "request": {"event": "after_tool", "context": context}})
+        answer = invoke("otel.exporter.spans", {"handle": handle_of(opened)})
+        invoke("handle.close", {"handle": handle_of(opened)})
+        spans = _list(_at(answer, "spans"))
+        return {"kept": len(spans), "dropped": _at(answer, "dropped"),
+                "first_name": _at(spans[0], "name"), "last_name": _at(spans[-1], "name")}
     if kind == "otel_exporter_telemetry":
         # Model and tool success/error spans, in the standard and the GenAI convention, kept in memory; and one span
         # exported over HTTP to the mock collector (its requests are read through the mock's barrier).
@@ -990,6 +1002,9 @@ def restored_surface_results(kind: str) -> Any:
         replace = probe(lambda _: {"allowed": True, "sanitized_payload": "[engine]"})
         unmasked_engine = with_engine_call("data_policy.engine.unmask",
                                            {"handle": policy, "masker_handle": masker, "value": {"a": reference}}, replace)
+        unmasked_opaque = with_engine_call("data_policy.engine.unmask",
+                                           {"handle": policy, "masker_handle": masker, "value": {"token": "[SECRET:forged]"},
+                                            "fail_closed": True, "opaque_paths": [["token"]]}, None)
         for handle in (masker, policy):
             invoke("handle.close", {"handle": handle})
         policy_facade.close()
@@ -1009,6 +1024,7 @@ def restored_surface_results(kind: str) -> Any:
             "engine_denial_message": None if denial is None else denial.message,
             "unmasked_without_engine": _at(unmasked, "value"), "unmasked_with_engine": _at(unmasked_engine, "value"),
             "unmask_engine_payloads": unmask_payloads,
+            "unmasked_opaque": _at(unmasked_opaque, "value"),
         }
     if kind == "policy_rule_json":
         permissions = handle_of(invoke("permissions.create", {

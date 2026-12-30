@@ -952,6 +952,23 @@ public final class Probes {
             "observer_handle_matches", same(g(observer, "handle"), F.textNode(exporter)),
             "preset_name", g(preset, "preset"), "preset_endpoint", g(preset, "endpoint"), "preset_headers", presetHeaders);
       }
+      case "otel_exporter_memory_limit": {
+        // More tool spans than an exporter keeps in memory: the oldest are dropped and counted.
+        String opened = handleOf(invoke("otel.exporter.create",
+            obj("service_name", "conformance-otel-limit", "export_to_memory", true)));
+        int count = g(testCase, "span_count").asInt();
+        for (int number = 0; number < count; number++) {
+          ObjectNode context = obj("trace_id", "0123456789abcdef0123456789abcdef", "span_id", "0123456789abcdef",
+              "entity_type", "tool", "entity_name", "tool-" + number, "duration_ms", 1);
+          invoke("otel.exporter.on_lifecycle",
+              obj("handle", opened, "request", obj("event", "after_tool", "context", context)));
+        }
+        JsonNode answer = invoke("otel.exporter.spans", obj("handle", opened));
+        invoke("handle.close", obj("handle", opened));
+        JsonNode spans = g(answer, "spans");
+        return obj("kept", spans.size(), "dropped", g(answer, "dropped"),
+            "first_name", g(spans.get(0), "name"), "last_name", g(spans.get(spans.size() - 1), "name"));
+      }
       case "otel_exporter_telemetry": {
         // Model and tool success/error spans, in the standard and the GenAI convention, kept in memory; and one span
         // exported over HTTP to the mock collector (its requests are read through the mock's barrier).
@@ -1208,6 +1225,9 @@ public final class Probes {
         EngineProbe replace = new EngineProbe(args -> obj("allowed", true, "sanitized_payload", "[engine]"));
         JsonNode unmaskedEngine = invokeWithEngine(policyFacade, "data_policy.engine.unmask",
             obj("handle", policy, "masker_handle", masker, "value", obj("a", reference)), replace);
+        JsonNode unmaskedOpaque = invokeWithEngine(policyFacade, "data_policy.engine.unmask",
+            obj("handle", policy, "masker_handle", masker, "value", obj("token", "[SECRET:forged]"),
+                "fail_closed", true, "opaque_paths", List.of(List.of("token"))), null);
         for (String handle : List.of(masker, policy)) {
           invoke("handle.close", obj("handle", handle));
         }
@@ -1230,7 +1250,7 @@ public final class Probes {
             "engine_denial_code", denial == null ? null : denial.code,
             "engine_denial_message", denial == null ? null : denial.message,
             "unmasked_without_engine", g(unmasked, "value"), "unmasked_with_engine", g(unmaskedEngine, "value"),
-            "unmask_engine_payloads", unmaskPayloads);
+            "unmask_engine_payloads", unmaskPayloads, "unmasked_opaque", g(unmaskedOpaque, "value"));
       }
       case "policy_rule_json": {
         String permissions = handleOf(invoke("permissions.create", obj("default_mode", "deny",
@@ -1527,7 +1547,7 @@ public final class Probes {
     String event = s(g(req, "event"));
     state.events.add(event);
     JsonNode ctx = g(req, "context").deepCopy();
-    if (state.kind.equals("model_lifecycle") && event.equals("before_model")) {
+    if (state.kind.equals("model_lifecycle") && event.equals("before_model") && (!req.has("chunk") || req.get("chunk").isNull())) {
       JsonNode input = ctx.isObject() ? ctx.get("input_payload") : null;
       if (input != null && input.isArray()) {
         ((ArrayNode) input).add(obj("role", "system", "content", arr(obj("type", "text", "text", "conformance-before-model"))));
@@ -2096,9 +2116,18 @@ public final class Probes {
         error = null;
         answer = null;
         try {
-          answer = step.path("raw").asBoolean(false) ? Host.invokeRaw(operation, payload) : invoke(operation, payload);
+          answer = step.path("raw").asBoolean(false) ? Host.invokeRaw(operation, payload) : Host.invoke(operation, payload, expect != null);
         } catch (InvokeError failed) {
           error = failed;
+        }
+        // The typed request cannot hold a value a case is about: Rust is asked with the payload as written.
+        if ((expect != null || step.has("as_written_if_unholdable")) && error != null && error.unholdable) {
+          try {
+            error = null;
+            answer = Host.invokeRaw(operation, payload);
+          } catch (InvokeError failed) {
+            error = failed;
+          }
         }
         if ((error == null) == (expect == null) || System.nanoTime() >= deadline) {
           break;

@@ -54,12 +54,11 @@ class AgentMixin:
                     sub = m
             elif m["kind"] == "functions_by_name":
                 facts.append(f"        hosts.{n}.as_ref().map(|hooks| serde_json::json!({{\"member\": {name}, {json.dumps(m['fact_field'])}: hooks.keys().collect::<Vec<_>>()}})),\n")
-                routes.append(f"        ({name}, hosts.{n}.as_ref().map(|hooks| (0, {json.dumps(m['callback'])}, ToolHandler::selected(hooks.clone(), persistence_hook, \"host_persistence\")))),\n")
+                routes.append(f"        ({name}, hosts.{n}.as_ref().map(|hooks| ({json.dumps(m['callback'])}, ToolHandler::selected(hooks.clone(), {json.dumps(m['select'])}.to_string(), \"host_persistence\".to_string())))),\n")
             else:
-                provider = ("draft_model_provider" if m["name"].startswith("draft") else "model_provider") if m["handler_kind"] == "model" else None
-                given = f"Some({json.dumps(provider)})" if provider else "None"
-                facts.append(f"        function({name}, &hosts.{n}, {given}),\n")
-                routes.append(f"        ({name}, hosts.{n}.as_ref().map(|h| ({m['mask']}, {json.dumps(m['callback'])}, h.clone().route()))),\n")
+                model = str(m["handler_kind"] == "model").lower()
+                facts.append(f"        function({name}, &hosts.{n}, {model}),\n")
+                routes.append(f"        ({name}, hosts.{n}.as_ref().map(|h| ({json.dumps(m['callback'])}, h.clone().route()))),\n")
         return self.hosts_struct() + '''/// The host members one layer carries, with the facts `agent.request.compose` takes: what the host provides, never which layer serves it.
 fn layer_facts(hosts: &Hosts) -> Result<Json, Error> {
     let members = [
@@ -73,9 +72,9 @@ fn listed<T>(member: &str, items: &Option<Vec<T>>, describe: impl Fn(&T) -> Resu
     Ok(primitives.map(|primitives| serde_json::json!({"member": member, "primitives": primitives})))
 }
 
-/// A function member the layer carries; a model function provides the model argument `provider`.
-fn function<T>(member: &str, given: &Option<T>, provider: Option<&str>) -> Option<Json> {
-    given.as_ref().map(|_| present(serde_json::json!({"member": member, "model_arguments": provider.map(|field| serde_json::json!([{"field": field, "host_provider": true}]))})))
+/// A function member the layer carries; a model function supplies a host model.
+pub(crate) fn function<T>(member: &str, given: &Option<T>, model: bool) -> Option<Json> {
+    given.as_ref().map(|_| present(serde_json::json!({"member": member, "host_model": model.then_some(true)})))
 }
 
 /// The handlers of the tools, workflows and host subagents of one layer, by host member and position (none for an item without a handler:
@@ -91,13 +90,13 @@ fn primitive_handler(hosts: &Hosts, member: &str, index: usize) -> Option<ToolHa
 }
 
 /// The reserved callback, the handler-mask bit and the route of each function member one layer carries.
-fn member_routes(hosts: &Hosts) -> Vec<(&'static str, Option<(u32, &'static str, Route)>)> {
+fn member_routes(hosts: &Hosts) -> Vec<(&'static str, Option<(&'static str, Route)>)> {
     vec![
 ''' + "".join(routes) + '''    ]
 }
 
 /// The reserved callback, the handler-mask bit and the route of the function member `member` of one layer, when the layer carries it.
-fn member_route(hosts: &Hosts, member: &str) -> Option<(u32, &'static str, Route)> {
+fn member_route(hosts: &Hosts, member: &str) -> Option<(&'static str, Route)> {
     member_routes(hosts).into_iter().find(|(name, _)| *name == member).and_then(|(_, route)| route)
 }
 
@@ -118,41 +117,40 @@ struct ChosenPrimitive {
 }
 
 /// Adds the route of each tool and workflow Rust named, under its name, and returns the host subagents Rust named by name.
-fn serve_primitives(chosen: Vec<ChosenPrimitive>, layers: &[Hosts], routes: &mut HashMap<String, Route>) -> BTreeMap<String, ToolHandler> {
-    let mut hosted: BTreeMap<String, ToolHandler> = BTreeMap::new();
+fn serve_primitives(chosen: Vec<ChosenPrimitive>, layers: &[Hosts], routes: &mut HashMap<String, Route>) {
     for item in chosen {
         if let Some(handler) = primitive_handler(&layers[item.layer], &item.member, item.index) {
-            if item.member == ''' + json.dumps(sub["name"]) + ''' {
-                hosted.insert(item.name, handler);
-            } else {
-                routes.insert(item.name, handler.route());
-            }
+            routes.insert(item.name, handler.route());
         }
     }
-    hosted
 }
 
 /// Adds the route of each function or hook member Rust chose under its callback name, and returns the handler mask of those members.
-fn serve_members(chosen: Vec<ChosenMember>, layers: &[Hosts], routes: &mut HashMap<String, Route>) -> u32 {
-    let mut mask = 0;
+fn serve_members(chosen: Vec<ChosenMember>, layers: &[Hosts], routes: &mut HashMap<String, Route>) {
     for item in chosen {
-        if let Some((bit, callback, route)) = member_route(&layers[item.layer], &item.member) {
+        if let Some((callback, route)) = member_route(&layers[item.layer], &item.member) {
             routes.insert(callback.to_string(), route);
-            mask |= bit;
         }
     }
-    mask
 }
 
 /// Reports the host members of each layer to `agent.request.compose` and builds the table of handlers of the members Rust chose.
 fn compose(request: Json, layers: &[Hosts]) -> Result<(Json, HashMap<String, Route>, u32), Error> {
     let described = layers.iter().map(layer_facts).collect::<Result<Vec<_>, _>>()?;
-    let composed: Json = native_call("agent.request.compose", &encode(&serde_json::json!({"request": request, "host": {"layers": described}}))?)?;
+    let mut composed: Json = native_call("agent.request.compose", &encode(&serde_json::json!({"request": request, "host": {"layers": described}}))?)?;
     let mut routes: HashMap<String, Route> = HashMap::new();
-    let hosted = serve_primitives(decode(composed["host_primitives"].clone())?, layers, &mut routes);
-    routes.insert(''' + json.dumps(sub["callback"]) + '''.to_string(), ToolHandler::selected(hosted, subagent_name, "subagent"));
-    let mask = serve_members(decode(composed["host_members"].clone())?, layers, &mut routes);
-    Ok((composed["request"].clone(), routes, mask))
+    serve_primitives(decode(composed["host_primitives"].take())?, layers, &mut routes);
+    let mut hosted = BTreeMap::new();
+    for item in decode::<Vec<ChosenPrimitive>>(composed["host_subagents"].take())? {
+        if let Some(handler) = primitive_handler(&layers[item.layer], &item.member, item.index) {
+            hosted.insert(item.name, handler);
+        }
+    }
+    let spec = &composed["host_subagent_route"];
+    if spec["active"] == true { routes.insert(decode(spec["callback"].clone())?, ToolHandler::selected(hosted, decode(spec["selector"].clone())?, decode(spec["subject"].clone())?)); }
+    serve_members(decode(composed["host_members"].take())?, layers, &mut routes);
+    let mask = decode(composed["handler_mask"].take())?;
+    Ok((composed["request"].take(), routes, mask))
 }
 
 '''
@@ -172,7 +170,8 @@ fn compose(request: Json, layers: &[Hosts]) -> Result<(Json, HashMap<String, Rou
             Some(prompt) => serde_json::json!({{{json.dumps(prompt_key)}: prompt}}),
             None => Json::Null,
         }};
-        let merged = layered(request.wire()?, self.wire()?, fixed)?;
+        let own = self.wire()?; // the agent's handles are read first, as in every SDK
+        let merged = layered(request.wire()?, own, fixed)?;
         Ok((merged, hosts))
     }}
 
@@ -184,11 +183,13 @@ fn compose(request: Json, layers: &[Hosts]) -> Result<(Json, HashMap<String, Rou
 
     /// The agent composed as a run composes it, without per-run options and prompt, and the handle of its functions, which Rust keeps for the
     /// sessions of the one call that names them until its closed notice.
-    fn session_parts(&self) -> Result<(Json, String), Error> {{
+    fn session_parts(&self, payload: &mut Json, agent: &str, host: &str) -> Result<(), Error> {{
         let (composed, routes, mask) = compose(self.own_request()?, &[self.hosts()])?;
+        payload[agent] = composed;
+        crate::runtime::union_answer("HostPreflight", &encode(payload)?)?;
         let session = Session::new(routes, None, vec![{json.dumps(sessions["closed_notice"])}.to_string()]);
-        let opened = open_retained(ish_core::ffi::{sessions["entry"]}, &encode(&serde_json::json!({{"handlers": mask}}))?, session, 0)?;
-        Ok((composed, handle_in(&opened)?.into()))
+        payload[host] = handle_in(&open_retained(ish_core::ffi::{sessions["entry"]}, &encode(&serde_json::json!({{"handlers": mask}}))?, session, 0)?)?.into();
+        Ok(())
     }}
 
     pub(crate) fn run_impl(&self, prompt: Option<String>, request: AgentRunRequest, cancel: Option<&Cancellation>, allow_async: bool) -> Result<AgentRunResponse, Error> {{
@@ -198,13 +199,14 @@ fn compose(request: Json, layers: &[Hosts]) -> Result<(Json, HashMap<String, Rou
     }}
 
     pub(crate) fn stream_impl(&self, prompt: Option<String>, request: AgentRunRequest, cancel: Option<&Cancellation>, allow_async: bool) -> Result<AgentStream, Error> {{
-        let opened = native_call({json.dumps(stream["op"])}, &encode(&serde_json::json!({{}}))?)?;
-        let id = handle_of(opened.get("stream").and_then(Json::as_str).map(str::to_string))?;
-        // The handle is held from here on: anything that fails before the stream is returned drops it, which releases it to Rust (`handle.release`).
-        let stream = Held::of_subject(id.clone(), "stream");
         let (merged, hosts) = self.request_for(prompt, &request)?;
-        let (mut composed, routes, mask) = compose(merged, &hosts)?;
-        composed["stream_handle"] = Json::String(id);
+        let (composed, routes, mask) = compose(merged, &hosts)?;
+        #[derive(serde::Deserialize)]
+        struct Opened {{ stream: String, member: String }}
+        let Opened {{ stream: id, member }} = decode(crate::runtime::union_answer("HostStream", &encode(&serde_json::json!({{"action": "open"}}))?)?)?;
+        let mut composed = composed;
+        composed[member] = id.clone().into();
+        let stream = Held::of_subject(id, "stream");
         let session = Session::new(routes, None, Vec::new());
         let receiver = spawn_entry({json.dumps(stream["entry"])}, &encode(&composed)?, &session, cancel, 0, call_mask(mask, allow_async))?;
         Ok(AgentStream::start(stream, session, receiver))
@@ -272,8 +274,6 @@ pub struct AgentStream {
     _done: Arc<Mutex<Option<std::sync::mpsc::Receiver<String>>>>,
     pulls: Arc<Pulls>,
     pending: Arc<Mutex<Option<Pending>>>,
-    /// The loop over the stream reached its end or surfaced a pull's error (and closed the stream): it yields nothing more.
-    ended: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl std::fmt::Debug for AgentStream {
@@ -285,11 +285,11 @@ impl std::fmt::Debug for AgentStream {
 impl AgentStream {
     /// The stream of a session turn over a handle Rust already started: the pull side only (no run is composed or started here).
     pub(crate) fn opened(handle: String) -> AgentStream {
-        AgentStream { stream: Arc::new(Held::of_subject(handle, "stream")), _session: Session::new(HashMap::new(), None, Vec::new()), _done: Arc::new(Mutex::new(None)), pulls: Pulls::new("agent.stream.advance"), pending: Arc::new(Mutex::new(None)), ended: Arc::new(std::sync::atomic::AtomicBool::new(false)) }
+        AgentStream { stream: Arc::new(Held::of_subject(handle, "stream")), _session: Session::new(HashMap::new(), None, Vec::new()), _done: Arc::new(Mutex::new(None)), pulls: Pulls::new("agent.stream.advance"), pending: Arc::new(Mutex::new(None)) }
     }
 
     pub(crate) fn start(stream: Held, session: Arc<Session>, receiver: std::sync::mpsc::Receiver<String>) -> AgentStream {
-        AgentStream { stream: Arc::new(stream), _session: session, _done: Arc::new(Mutex::new(Some(receiver))), pulls: Pulls::new("agent.stream.advance"), pending: Arc::new(Mutex::new(None)), ended: Arc::new(std::sync::atomic::AtomicBool::new(false)) }
+        AgentStream { stream: Arc::new(stream), _session: session, _done: Arc::new(Mutex::new(Some(receiver))), pulls: Pulls::new("agent.stream.advance"), pending: Arc::new(Mutex::new(None)) }
     }
 
     /// The native handle of the stream (the conformance runner closes it behind the stream's back).
@@ -322,15 +322,14 @@ impl AgentStream {
 
     /// An event as it is handed out: the end of the stream releases what the call held.
     fn read(&self, pulled: Result<Option<StreamEvent>, Error>) -> Result<Option<StreamEvent>, Error> {
-        matches!(pulled, Ok(None)).then(|| self._session.end());
-        pulled
+        match pulled { Ok(None) => self._session.settle("end").map(|()| None), pulled => pulled }
     }
 
     /// The run's response for the stream `id` (`agent.stream.result`).
     fn outcome(id: &str, session: &Session) -> Result<AgentRunResponse, Error> {
         // Only a result that was delivered ends the call: a failure (stream_not_finished while the run goes on) leaves the session in place.
         let response = native_call("agent.stream.result", &encode(&serde_json::json!({"stream": id}))?).map_err(|error| error.with_cause(session))?;
-        session.end();
+        session.settle("result")?;
         decode(response)
     }
 
@@ -359,13 +358,7 @@ impl AgentStream {
 
     /// Stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent.
     pub fn close(&self) -> Result<(), Error> {
-        let stop = match self.stream.open_id() {
-            Some(id) => native_call("agent.stream.close", &encode(&serde_json::json!({"stream": id}))?).map(|_| ()),
-            None => Ok(()),
-        };
-        let release = self.stream.close();
-        self._session.end();
-        stop.and(release)
+        self.stream.close().inspect_err(|_| report(self._session.settle("close"))).and_then(|()| self._session.settle("close"))
     }
 
     /// The asynchronous variant of `close`.
@@ -379,27 +372,22 @@ impl AgentStream {
     /// One step of the loop over the stream: the next event; the end, or a pull that failed (surfaced once, and the stream is
     /// closed at once), ends the loop.
     fn loop_next(&self) -> Option<Result<StreamEvent, Error>> {
-        if self.ended.load(std::sync::atomic::Ordering::SeqCst) {
+        if self.pulls.iteration_done() {
             return None;
         }
-        let pulled = AgentStream::next(self);
-        if pulled.is_err() {
-            let _ = self.close();
-        }
-        self.ended.fetch_or(!matches!(pulled, Ok(Some(_))), std::sync::atomic::Ordering::SeqCst);
+        let pulled = self.read(self.stream.id().and_then(|id| self.pulls.loop_next(&id, || self.stream.close()))).inspect_err(|_| report(self._session.settle("iteration_error")));
+        self.pulls.observed(&pulled);
         pulled.transpose()
     }
 
     /// The asynchronous variant of `loop_next`.
     async fn loop_next_async(self) -> Option<Result<StreamEvent, Error>> {
-        if self.ended.load(std::sync::atomic::Ordering::SeqCst) {
+        if self.pulls.iteration_done() {
             return None;
         }
-        let pulled = self.next_async().await;
-        if pulled.is_err() {
-            let _ = self.close_async().await;
-        }
-        self.ended.fetch_or(!matches!(pulled, Ok(Some(_))), std::sync::atomic::Ordering::SeqCst);
+        let closing = self.stream.clone();
+        let pulled = self.read(self.pulls.loop_next_async(self.stream.id(), move || closing.close()).await).inspect_err(|_| report(self._session.settle("iteration_error")));
+        self.pulls.observed(&pulled);
         pulled.transpose()
     }
 }
@@ -428,14 +416,7 @@ impl futures::Stream for AgentStream {
         if polled.is_ready() {
             *slot = None;
         }
-        // a pull that outlived the stream's close delivers nothing: the loop ends
-        match polled {
-            std::task::Poll::Ready(Some(Ok(_))) if this.stream.open_id().is_none() => {
-                this.ended.store(true, std::sync::atomic::Ordering::SeqCst);
-                std::task::Poll::Ready(None)
-            }
-            polled => polled,
-        }
+        polled.map(|event| this.pulls.delivered(event, this.stream.open_id().is_some()))
     }
 }
 
@@ -454,8 +435,6 @@ pub struct SessionEventStream {{
     stream: Arc<Held>,
     pulls: Arc<Pulls>,
     pending: Arc<Mutex<Option<PendingEvent>>>,
-    /// The loop over the stream reached its end or surfaced a pull's error (and closed the stream): it yields nothing more.
-    ended: Arc<std::sync::atomic::AtomicBool>,
 }}
 
 impl std::fmt::Debug for SessionEventStream {{
@@ -467,7 +446,7 @@ impl std::fmt::Debug for SessionEventStream {{
 impl SessionEventStream {{
     /// The stream over a handle Rust already made (the answer of `AgentSession.events`).
     pub(crate) fn opened(handle: String) -> SessionEventStream {{
-        SessionEventStream {{ stream: Arc::new(Held::of_subject(handle, "stream")), pulls: Pulls::new({json.dumps(op)}), pending: Arc::new(Mutex::new(None)), ended: Arc::new(std::sync::atomic::AtomicBool::new(false)) }}
+        SessionEventStream {{ stream: Arc::new(Held::of_subject(handle, "stream")), pulls: Pulls::new({json.dumps(op)}), pending: Arc::new(Mutex::new(None)) }}
     }}
 
     /// The native handle of the stream.
@@ -514,27 +493,22 @@ impl SessionEventStream {{
     /// One step of the loop over the stream: the next event; the end, or a pull that failed (surfaced once, and the stream is
     /// closed at once), ends the loop.
     fn loop_next(&self) -> Option<Result<{item}, Error>> {{
-        if self.ended.load(std::sync::atomic::Ordering::SeqCst) {{
+        if self.pulls.iteration_done() {{
             return None;
         }}
-        let pulled = SessionEventStream::next(self);
-        if pulled.is_err() {{
-            let _ = self.close();
-        }}
-        self.ended.fetch_or(!matches!(pulled, Ok(Some(_))), std::sync::atomic::Ordering::SeqCst);
+        let pulled = self.stream.id().and_then(|id| self.pulls.loop_next(&id, || self.close()));
+        self.pulls.observed(&pulled);
         pulled.transpose()
     }}
 
     /// The asynchronous variant of `loop_next`.
     async fn loop_next_async(self) -> Option<Result<{item}, Error>> {{
-        if self.ended.load(std::sync::atomic::Ordering::SeqCst) {{
+        if self.pulls.iteration_done() {{
             return None;
         }}
-        let pulled = self.next_async().await;
-        if pulled.is_err() {{
-            let _ = self.close_async().await;
-        }}
-        self.ended.fetch_or(!matches!(pulled, Ok(Some(_))), std::sync::atomic::Ordering::SeqCst);
+        let closing = self.clone();
+        let pulled = self.pulls.loop_next_async(self.stream.id(), move || closing.close()).await;
+        self.pulls.observed(&pulled);
         pulled.transpose()
     }}
 }}
@@ -563,14 +537,7 @@ impl futures::Stream for SessionEventStream {{
         if polled.is_ready() {{
             *slot = None;
         }}
-        // a pull that outlived the stream's close delivers nothing: the loop ends
-        match polled {{
-            std::task::Poll::Ready(Some(Ok(_))) if this.stream.open_id().is_none() => {{
-                this.ended.store(true, std::sync::atomic::Ordering::SeqCst);
-                std::task::Poll::Ready(None)
-            }}
-            polled => polled,
-        }}
+        polled.map(|event| this.pulls.delivered(event, this.stream.open_id().is_some()))
     }}
 }}
 

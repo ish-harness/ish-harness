@@ -1,6 +1,9 @@
 //! A `Cancellation` is backed by a Rust token: its state is read from Rust and the token is released with it.
 //! One test only: the live-token count is process-wide, so no other test of this binary may create tokens meanwhile.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_harness::*;
 
 #[test]

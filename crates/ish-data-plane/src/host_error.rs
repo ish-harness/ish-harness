@@ -21,6 +21,7 @@
 //!
 //! [`classify_tool_failure`] decides what a failed host tool does to the run:
 //!
+//! * a report Rust worded to end the call ([`ends_call_mark`]): the run ends with code `host_callback_failed`;
 //! * code `approval_required`: the run ends with that code, the text `Approval required: <reason>`
 //!   and the host's details;
 //! * a code in [`FATAL_TOOL_CODES`] (or `source_register_*`): the run ends with that code and the
@@ -84,6 +85,15 @@ pub struct HostError {
     /// The typed error's details as a JSON object, if any (see the module docs for non-object
     /// details).
     pub details: Option<Map<String, Value>>,
+    /// The failure ends the call whatever `tool_errors` says (see [`ends_call_mark`]).
+    pub ends_call: bool,
+}
+
+/// The `ends_call` member of a report Rust itself words so that it ends the call. It is this process's own, so a host
+/// that writes `ends_call` itself gains nothing by it.
+pub fn ends_call_mark() -> &'static str {
+    static MARK: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    MARK.get_or_init(|| uuid::Uuid::new_v4().simple().to_string())
 }
 
 impl HostError {
@@ -114,10 +124,14 @@ impl HostError {
                     } else {
                         message
                     };
+                    let ends_call = code.as_deref() == Some(HOST_CALLBACK_FAILED)
+                        && object.get("ends_call").and_then(Value::as_str)
+                            == Some(ends_call_mark());
                     return Self {
                         message,
                         code,
                         details,
+                        ends_call,
                     };
                 }
             }
@@ -131,6 +145,7 @@ impl HostError {
             message,
             code: None,
             details: None,
+            ends_call: false,
         }
     }
 
@@ -173,8 +188,23 @@ pub fn tool_failure_text(tool: &str, message: &str) -> String {
 /// Classify the failure `error` of host tool `tool` (see the module docs). `raise` is the run's
 /// `tool_errors: "raise"`.
 pub fn classify_tool_failure(tool: &str, error: &HostError, raise: bool) -> ToolFailure {
-    let mut details = error.details.clone().unwrap_or_default();
+    // details are a typed error's: a report without a code has none to hand on
+    let mut details = error
+        .code
+        .as_ref()
+        .and(error.details.clone())
+        .unwrap_or_default();
     match error.code.as_deref() {
+        _ if error.ends_call => {
+            details
+                .entry("message")
+                .or_insert_with(|| Value::String(error.message.clone()));
+            ToolFailure::Fatal {
+                code: HOST_CALLBACK_FAILED.into(),
+                error: error.message.clone(),
+                details,
+            }
+        }
         Some("approval_required") => {
             details
                 .entry("kind")
@@ -230,6 +260,12 @@ mod tests {
         let empty_with_details =
             HostError::parse(r#"{"type":"E","message":"m","code":"","details":{"a":1}}"#);
         assert_eq!(empty_with_details.code, None);
+        let ToolFailure::Fatal { details, .. } =
+            classify_tool_failure("t", &empty_with_details, true)
+        else {
+            panic!("a raised failure ends the run");
+        };
+        assert_eq!(Value::Object(details), json!({"message": "m"}));
     }
 
     #[test]
@@ -246,7 +282,8 @@ mod tests {
             HostError {
                 message: "ValueError: boom".into(),
                 code: None,
-                details: None
+                details: None,
+                ends_call: false,
             }
         );
         // JSON that is not a failure report is plain text.

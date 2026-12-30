@@ -30,6 +30,7 @@ function appSandbox() {
     if (command.includes("refuse this")) throw new Error("the box is full");
     if (command.includes("no box today")) throw new errors.SandboxUnavailableError("there is no box", {});
     if (command.includes("lost the box")) throw new errors.SandboxGoneError("the box is gone");
+    if (command.includes("stop the work")) throw new errors.CancelledError("the work was stopped", {});
     let said = "ran in the app";
     if (command.includes("wait for the second")) {
       let timer;
@@ -89,6 +90,7 @@ export async function sandbox_backend() {
   out.failed = await failure(() => sandbox.executeAsync("refuse this"));
   out.unavailable = await failure(() => sandbox.executeAsync("no box today"));
   out.gone = await failure(() => sandbox.executeAsync("lost the box"));
+  out.cancelled = await failure(() => sandbox.executeAsync("stop the work"));
   out.unknown_session = (await failure(() => sandbox.executeAsync("the second", { session_id: "nobody" }))).code;
 
   const before = app.asked.length;
@@ -98,6 +100,7 @@ export async function sandbox_backend() {
   };
   out.agent = (await agent("build it").runAsync("Build it.")).content;
   out.agent_without_a_box = (await failure(() => agent("no box today").runAsync("Build it."))).code;
+  out.agent_cancelled = (await failure(() => agent("stop the work").runAsync("Build it."))).code;
   out.agent_ran_in_app = app.asked.slice(before).some((command) => command.command.includes("build it"));
   backend.close();
   out.after_backend_close = await sandbox.executeAsync("still there");

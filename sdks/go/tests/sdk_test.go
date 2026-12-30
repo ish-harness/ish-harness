@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 	"weak"
 
 	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
@@ -18,6 +19,28 @@ import (
 )
 
 const abcSha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+func TestNestedRequestReportsEncodingFailure(t *testing.T) {
+	if _, err := core.Nested("options", func() {}); err == nil {
+		t.Fatal("an unencodable nested request was accepted")
+	}
+}
+
+func TestUnencodableAgentRequestNeverCallsTheModel(t *testing.T) {
+	load(t)
+	calls := 0
+	agent := ish.Agent{ModelHandler: func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
+		calls++
+		return types.ModelResponse{}, nil
+	}}
+	_, err := agent.RunWith("hello", types.AgentRunRequest{ModelConfig: func() {}})
+	if err == nil {
+		t.Fatal("an unencodable request was accepted")
+	}
+	if calls != 0 {
+		t.Fatal("the model was called")
+	}
+}
 
 // load loads the native library the way the first call of a program does (ISH_NATIVE_LIBRARY, else the bundled copy).
 func load(t *testing.T) {
@@ -91,7 +114,7 @@ func TestFacadeOwnsItsHandleAndCloseIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id, err := scratch.ScratchpadHandle(); err != nil || id == "" {
+	if id, err := core.HandleOf(scratch); err != nil || id == "" {
 		t.Fatalf("handle %q %v", id, err)
 	}
 	for range 2 {
@@ -99,7 +122,7 @@ func TestFacadeOwnsItsHandleAndCloseIsIdempotent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err = scratch.ScratchpadHandle()
+	_, err = core.HandleOf(scratch)
 	if code := codeOf(t, err); code != "handle_closed" {
 		t.Fatalf("code = %s", code)
 	}
@@ -133,7 +156,7 @@ func TestReleasingAHandleAfterItsCloseIsHarmless(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handle, err := first.ContextHandle()
+	handle, err := core.HandleOf(first)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,11 +312,13 @@ func TestAgentStreamIteratesEventsAndReturnsTheResult(t *testing.T) {
 }
 
 func TestCancellationFiresItsCallbacksOnceAndUnsubscribes(t *testing.T) {
-	cancellation := ish.NewCancellation()
+	cancellation := must(ish.NewCancellation())
 	var fired, removed atomic.Int64
 	cancellation.OnCancel(func() { fired.Add(1) })
-	unsubscribe := cancellation.OnCancel(func() { removed.Add(1) })
-	unsubscribe()
+	unsubscribe, err := cancellation.OnCancel(func() { removed.Add(1) })
+	if err != nil || unsubscribe() != nil {
+		t.Fatalf("subscribe and unsubscribe: %v", err)
+	}
 	if cancellation.IsCancelled() {
 		t.Fatal("cancelled before Cancel")
 	}
@@ -318,7 +343,7 @@ func TestACancelledPollEndsWithStreamCancelled(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer bus.Close()
-	cancellation := ish.NewCancellation()
+	cancellation := must(ish.NewCancellation())
 	cancellation.Cancel()
 	subscription, err := bus.Subscribe("*")
 	if err != nil || subscription == "" {
@@ -363,8 +388,10 @@ func TestZeroValueClientAndCancellationDoNotPanic(t *testing.T) {
 	if nilCancel.IsCancelled() {
 		t.Fatal("nil cancellation should not be cancelled")
 	}
-	unsub := nilCancel.OnCancel(func() {})
-	unsub()
+	unsub, err := nilCancel.OnCancel(func() {})
+	if err != nil || unsub() != nil {
+		t.Fatalf("a nil cancellation refused a callback: %v", err)
+	}
 
 	zeroCancel := &ish.Cancellation{}
 	var fired atomic.Int64
@@ -451,14 +478,21 @@ func TestACarriedMemberIsTheClassesOwnAndTheRequestsIsNeverSent(t *testing.T) {
 	}
 }
 
-// `extra` is sent as given and Rust folds it beside the known members: an unknown key reaches Rust's request (which accepts it), and a key that
-// is already a member is Rust's invalid_argument (the SDK does not merge).
+// `extra` is sent as given and Rust folds it beside the known members of an open type: an unknown key reaches Rust's request (which accepts
+// it), and a key that is already a member is Rust's invalid_argument (the SDK does not merge).
 func TestExtraIsSentAsGivenAndRustRefusesACollision(t *testing.T) {
 	load(t)
-	if _, err := ish.Evaluation.CaseIDWith("hello", types.EvalCaseIdRequest{Extra: map[string]any{"unknown_member": 1}}); err != nil {
+	plan, err := ish.NewPlan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = plan.Close() }()
+	step := types.PlanStepUpdate{ID: "s1", Title: "t", Extra: map[string]any{"unknown_member": 1}}
+	if _, err := plan.UpdateSteps([]types.PlanStepUpdate{step}); err != nil {
 		t.Fatalf("an unknown extra member must be accepted: %v", err)
 	}
-	_, err := ish.Evaluation.CaseIDWith("hello", types.EvalCaseIdRequest{ID: "a", Extra: map[string]any{"id": "b"}})
+	step.Extra = map[string]any{"id": "b"}
+	_, err = plan.UpdateSteps([]types.PlanStepUpdate{step})
 	if err == nil || codeOf(t, err) != "invalid_argument" {
 		t.Fatalf("a colliding extra member must be refused by Rust: %v", err)
 	}
@@ -485,6 +519,78 @@ func TestATextIsSentAsItIsWhateverItLooksLike(t *testing.T) {
 			if _, err := context.Set(text, map[string]any{text: []any{text, number}}); err == nil || codeOf(t, err) != "invalid_argument" {
 				t.Fatalf("set %v = %v", number, err)
 			}
+		}
+	}
+}
+
+func TestAnOpenThatAnswersWithoutAHandleIsRefused(t *testing.T) {
+	for _, answer := range []string{`{"ok":true,"data":{}}`, `{"ok":true,"data":{"handle":""}}`, `{"ok":true,"data":null}`} {
+		session := core.NewSession(nil, nil, nil, false, nil)
+		_, err := core.OpenOn[any](func(string, uintptr, uint32) (string, bool) { return answer, true }, map[string]any{}, session)
+		var typed interface{ Code() *string }
+		if !errors.As(err, &typed) || typed.Code() == nil || *typed.Code() != "no_handle" {
+			t.Fatalf("%s: %v", answer, err)
+		}
+	}
+}
+
+func TestTypedErrorDetailsFollowTheCatalogue(t *testing.T) {
+	if err := core.LoadNative(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		details string
+		present bool
+	}{
+		{`{"reason":"r","total_tokens":7,"total_cost_usd":0.5,"kind":4}`, true},
+		{`{"kind":"x"}`, false},
+	} {
+		_, err := core.OpenEnvelope(`{"ok":false,"error":"x","code":"budget_exceeded","details":`+c.details+`}`, true)
+		var raised *isherrors.BudgetExceededError
+		if !errors.As(err, &raised) {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if (raised.Details != nil) != c.present { // a required member is missing: no typed details
+			t.Fatalf("details: %#v", raised.Details)
+		}
+		if c.present && (raised.Details.Reason != "r" || raised.Details.TotalTokens != 7 || raised.Details.TotalCostUsd != 0.5 || raised.Details.Kind != nil) {
+			t.Fatalf("details: %#v", raised.Details)
+		}
+	}
+}
+
+func TestNulInLoadedNativeArgumentUsesCatalogueError(t *testing.T) {
+	load(t)
+	err := core.RefuseNul("bad\x00name")
+	if codeOf(t, err) != "nul_byte" || err.Error() != core.HostError("nul_byte", nil, nil).Error() {
+		t.Fatalf("unexpected native argument error: %v", err)
+	}
+}
+
+func TestConstructedTypedErrorUsesCoreDetails(t *testing.T) {
+	load(t)
+	err := isherrors.NewBudgetExceededError("budget", isherrors.BudgetExceededDetails{Reason: "r", TotalTokens: 7, TotalCostUsd: 0.5})
+	if err.Details == nil || err.Details.Reason != "r" || err.Details.TotalTokens != 7 || err.Details.TotalCostUsd != 0.5 {
+		t.Fatalf("typed details: %#v", err.Details)
+	}
+}
+
+func TestADateIsRefusedByTheCore(t *testing.T) {
+	_, err := core.Encode(time.Unix(0, 0))
+	if codeOf(t, err) != "encode_failed" {
+		t.Fatalf("date: %v", err)
+	}
+}
+
+func TestInvalidTextIsRefusedByTheCore(t *testing.T) {
+	ctx, err := ish.NewContext(ish.ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ctx.Close()
+	for _, value := range []any{"bad\xff", map[string]any{"bad\xff": 1}} {
+		if _, err := ctx.Set("k", value); err == nil || codeOf(t, err) != "invalid_argument" {
+			t.Fatalf("value: %v", err)
 		}
 	}
 }

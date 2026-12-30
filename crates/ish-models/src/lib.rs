@@ -19,6 +19,9 @@ pub mod images;
 pub mod limits;
 pub mod mock;
 pub mod openai;
+#[cfg(test)]
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
 mod proto;
 mod proto_anthropic;
 mod proto_chat;
@@ -39,7 +42,7 @@ pub use cascade::ModelCascade;
 pub use config::model_backend_from_config;
 pub use decisions::{
     decide_from_args, decide_from_args_async, DecisionAnswer, DecisionQuestion, DecisionResponse,
-    DecisionsClient,
+    DecisionsClient, MODEL_DECIDE_MEMBERS,
 };
 pub use host::{HostModelBackend, HostModelCallback, HostModelRequest};
 pub use mock::MockModel;
@@ -84,9 +87,9 @@ pub enum ModelError {
     },
     InvalidProviderAccounting(String),
     /// The provider's 400 says input plus output does not fit the window (and the strict-window
-    /// retry, when it applied, did not help): the loop compacts and retries (plan A.4, A.8).
+    /// retry, when it applied, did not help): the loop compacts and retries.
     ContextOverflow(String),
-    /// The provider's 400 says the reply limit is too large, after the halved retry (plan A.4).
+    /// The provider's 400 says the reply limit is too large, after the halved retry.
     LengthError(String),
     /// W − C − 4,096 is below min(L, 1,024): the request was not sent; compaction runs first.
     RoomTooSmall {
@@ -189,11 +192,11 @@ impl ModelError {
             Self::ProviderResponse {
                 status: Some(status),
                 ..
-            // 401, 403 and 404 belong to the member (its key, its access, its model name), as a
-            // missing key does: the next member may succeed
+            // 401, 402, 403 and 404 belong to the member (its key, its account's balance, its
+            // access, its model name), as a missing key does: the next member may succeed
             } => {
                 (400..500).contains(status)
-                    && !matches!(*status, 401 | 403 | 404 | 408 | 409 | 425 | 429)
+                    && !matches!(*status, 401..=404 | 408 | 409 | 425 | 429)
             }
             Self::ContextOverflow(_) | Self::LengthError(_) | Self::RoomTooSmall { .. } => true,
             Self::Configuration(_)

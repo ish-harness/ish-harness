@@ -42,9 +42,14 @@ public final class Kernel {
   private static final int STICKY = 01000;
   /** S_IWGRP | S_IWOTH. */
   private static final int OTHERS_WRITE = 0022;
-  private static Native loaded;
+  static Native loaded;
 
   private Kernel() {}
+
+  /** Whether a library is loaded: from then on Rust words every failure. */
+  static synchronized boolean isLoaded() {
+    return loaded != null;
+  }
 
   /** The operating system key: macos, windows or linux. */
   private static String system() {

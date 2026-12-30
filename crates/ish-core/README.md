@@ -2,7 +2,7 @@
 
 Rust agent execution runtime and shared ISH harness core.
 
-`ish-core` is the Rust entry point for the ISH runtime and the native library every language SDK loads over the C ABI. Most Rust applications depend on the [`ish-harness`](https://crates.io/crates/ish-harness) facade, which re-exports this crate.
+`ish-core` is the Rust entry point for the ISH runtime and the native library every language SDK loads over the C ABI. Most Rust applications use the [`ish-harness`](https://crates.io/crates/ish-harness) SDK, which is built on this crate.
 
 It exposes:
 
@@ -17,7 +17,7 @@ Rust applications can use the high-level builder, or compose the core directly a
 
 ```toml
 [dependencies]
-ish-core = "0.1"
+ish-core = "0.2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 

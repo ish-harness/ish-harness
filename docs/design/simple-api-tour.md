@@ -209,7 +209,7 @@ if paused.status != "pending_approval" or paused.snapshot_id is None:
 workflow.approve(paused.snapshot_id)
 persistence.save_snapshot("snapshot-1", {"snapshot_id": "snapshot-1", "status": "pending_approval",
                                          "pending_actions": [{"id": "call-1", "name": "delete_files", "arguments": {"path": "/tmp/demo"}}]})
-render(ApprovalSession(persistence, "snapshot-1").inspect().blocked)
+render(ApprovalSession(persistence, "snapshot-1", True).inspect().blocked)
 SideEffect(persistence).execute("intent-1", "step-1", "send_email", "stable_idempotency",
                                 lambda arguments, cancellation: {"sent": True})
 fleet = Fleet([Subagent("researcher", "Researches a topic.", research)])
@@ -238,9 +238,9 @@ render(Trace.parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"))
 serve = Tool("run", "Run the agent on a prompt.", "prompt: string", lambda arguments, cancellation: agent.run(arguments["prompt"]).content)
 render(HttpServer([serve]).start())
 render(ControlPlaneServer(port=8787).status())
-render(Evaluation.evaluate_case({"input": "2+2", "expected_output_contains": "4"}, "4"))
+render(Evaluation.evaluate_case({"input": "2+2", "expected_output_contains": "4"}, {"content": "4"}))
 run: EvalRun = Evaluation.prepare_run([{"input": "2+2", "expected_output_contains": "4"}])
-run.record_case("4")
+run.record_case({"content": "4"})
 render(run.finish())
 question: types.DecisionQuestion = {"type": "choice", "name": "intent", "instructions": "Pick the intent.",
                                     "choices": ["refund", "question"]}
@@ -254,7 +254,8 @@ delete_files = Tool("delete_files", "Delete files.", "path: string", lambda argu
 try:
     Agent(model="openai:gpt-4o", tools=[delete_files]).run("Delete the files in /tmp/demo.")
 except errors.ApprovalRequiredError as error:
-    render(f"needs approval: {error.details.reason}")
+    if error.details:
+        render(f"needs approval: {error.details.reason}")
 finally:
     cancellation.cancel()
 ```
@@ -398,7 +399,7 @@ if (paused.status !== "pending_approval" || paused.snapshot_id === undefined) th
 workflow.approve(paused.snapshot_id);
 persistence.saveSnapshot("snapshot-1", { snapshot_id: "snapshot-1", status: "pending_approval",
   pending_actions: [{ id: "call-1", name: "delete_files", arguments: { path: "/tmp/demo" } }] });
-render(new ApprovalSession(persistence, "snapshot-1").inspect().blocked);
+render(new ApprovalSession(persistence, "snapshot-1", true).inspect().blocked);
 new SideEffect(persistence).execute("intent-1", "step-1", "send_email", "stable_idempotency", () => ({ sent: true }));
 const fleet = new Fleet([new Subagent("researcher", "Researches a topic.", research)]);
 render(fleet.launch("researcher", "Rust FFI"));
@@ -426,9 +427,9 @@ render(Trace.parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"));
 const serve = new Tool("run", "Run the agent on a prompt.", "prompt: string", (args: Record<string, unknown>) => agent.run(String(args.prompt)).content);
 render(new HttpServer([serve]).start());
 render(new ControlPlaneServer({ port: 8787 }).status());
-render(Evaluation.evaluateCase({ input: "2+2", expected_output_contains: "4" }, "4"));
+render(Evaluation.evaluateCase({ input: "2+2", expected_output_contains: "4" }, { content: "4" }));
 const run: EvalRun = Evaluation.prepareRun([{ input: "2+2", expected_output_contains: "4" }]);
-run.recordCase("4");
+run.recordCase({ content: "4" });
 render(run.finish());
 const question: types.DecisionQuestion = { type: "choice", name: "intent", instructions: "Pick the intent.", choices: ["refund", "question"] };
 render(Decisions.decide("I want a refund.", [question]));
@@ -440,7 +441,7 @@ const deleteFiles = new Tool("delete_files", "Delete files.", "path: string", ()
 try {
   new Agent({ model: "openai:gpt-4o", tools: [deleteFiles] }).run("Delete the files in /tmp/demo.");
 } catch (error) {
-  if (error instanceof errors.ApprovalRequiredError) render(`needs approval: ${error.details.reason}`);
+  if (error instanceof errors.ApprovalRequiredError && error.details) render(`needs approval: ${error.details.reason}`);
 } finally {
   cancellation.cancel();
 }
@@ -613,7 +614,7 @@ func main() {
 	render(result.Content)
 	render(must(agent.RunWith("And tomorrow?", types.AgentRunRequest{History: result.History})).Content)
 
-	cancellation := ish.NewCancellation()
+	cancellation := must(ish.NewCancellation())
 	var stream *ish.AgentStream = must(agent.StreamWith("Plan a trip to Oslo.", types.AgentRunRequest{Cancellation: cancellation}))
 	for event, err := range stream.Events() {
 		var e ish.StreamEvent = must(event, err)
@@ -642,7 +643,7 @@ func main() {
 		},
 		UploadFiles:   func(types.SandboxUpload) ([]types.SandboxFile, error) { return nil, nil },
 		DownloadFiles: func(types.SandboxDownload) ([]types.SandboxFile, error) { return nil, nil },
-		WorkingDir:    "/work",
+		WorkingDir:    new("/work"),
 	}))
 	render(must(must(ish.NewSandbox(ish.SandboxOptions{Backend: box})).WorkingDir()))
 	must(plan.UpdateSteps([]types.PlanStepUpdate{{Title: "Research", Status: "done"}}))
@@ -690,7 +691,7 @@ func main() {
 	check(workflow.Approve(*paused.SnapshotID))
 	check(persistence.SaveSnapshot("snapshot-1", map[string]any{"snapshot_id": "snapshot-1", "status": "pending_approval",
 		"pending_actions": []any{map[string]any{"id": "call-1", "name": "delete_files", "arguments": map[string]any{"path": "/tmp/demo"}}}}))
-	render(must(must(ish.NewApprovalSession(persistence, "snapshot-1", ish.ApprovalSessionOptions{})).Inspect()).Blocked)
+	render(must(must(ish.NewApprovalSession(persistence, "snapshot-1", true, ish.ApprovalSessionOptions{})).Inspect()).Blocked)
 	must((&ish.SideEffect{Persistence: persistence}).Execute("intent-1", "step-1", "send_email", "stable_idempotency",
 		func(map[string]any, *ish.Cancellation) (any, error) { return map[string]any{"sent": true}, nil }))
 	fleet := must(ish.NewFleet([]ish.Subagent{{Name: "researcher", Description: "Researches a topic.", Function: research}}, ish.FleetOptions{}))
@@ -723,20 +724,20 @@ func main() {
 	}}
 	render(must(must(ish.NewHttpServer([]ish.Tool{serve}, ish.HttpServerOptionsInit{})).Start()))
 	render(must(must(ish.NewControlPlaneServer(ish.ControlPlaneServerOptions{Port: 8787})).Status()))
-	render(must(ish.Evaluation.EvaluateCase(map[string]any{"input": "2+2", "expected_output_contains": "4"}, "4")))
+	render(must(ish.Evaluation.EvaluateCase(map[string]any{"input": "2+2", "expected_output_contains": "4"}, map[string]any{"content": "4"})))
 	run := must(ish.Evaluation.PrepareRun([]types.EvalCase{{Input: "2+2", ExpectedOutputContains: new("4")}}))
-	must(run.RecordCase("4"))
+	must(run.RecordCase(map[string]any{"content": "4"}))
 	render(must(run.Finish()))
 	render(must(ish.Decisions.Decide("I want a refund.", []types.DecisionQuestion{{Type: "choice", Name: "intent",
 		Instructions: "Pick the intent.", Choices: []string{"refund", "question"}}})))
 	render(must(must(ish.NewMetrics()).Snapshot()))
-	render(must(must(ish.NewOtelExporter(ish.OtelExporterOptions{ServiceName: "demo", ExportToMemory: true})).ExportedSpans()))
+	render(must(must(ish.NewOtelExporter(ish.OtelExporterOptions{ServiceName: new("demo"), ExportToMemory: true})).ExportedSpans()))
 
 	// ---- 9. Errors -------------------------------------------------------------------------
 	deleteFiles := ish.Tool{Name: "delete_files", Description: "Delete files.", Parameters: "path: string", RequiresApproval: true,
 		Function: func(map[string]any, *ish.Cancellation) (any, error) { return "deleted", nil }}
 	_, err := ish.Agent{Model: "openai:gpt-4o", Tools: []ish.Tool{deleteFiles}}.Run("Delete the files in /tmp/demo.")
-	if approval, ok := errors.AsType[*isherrors.ApprovalRequiredError](err); ok {
+	if approval, ok := errors.AsType[*isherrors.ApprovalRequiredError](err); ok && approval.Details != nil {
 		render("needs approval: " + approval.Details.Reason)
 	}
 	cancellation.Cancel()
@@ -912,7 +913,7 @@ if (!paused.Status.Equals(GraphRunStatus.PendingApproval) || paused.SnapshotId i
 workflow.Approve(paused.SnapshotId);
 persistence.SaveSnapshot("snapshot-1", new { snapshot_id = "snapshot-1", status = "pending_approval",
     pending_actions = new[] { new { id = "call-1", name = "delete_files", arguments = new { path = "/tmp/demo" } } } });
-Render(new ApprovalSession(persistence, "snapshot-1").Inspect().Blocked);
+Render(new ApprovalSession(persistence, "snapshot-1", true).Inspect().Blocked);
 new SideEffect(persistence).Execute("intent-1", "step-1", "send_email", "stable_idempotency", (args, c) => new { sent = true });
 var fleet = new Fleet([new Subagent("researcher", "Researches a topic.", Research)]);
 Render(fleet.Launch("researcher", "Rust FFI"));
@@ -940,9 +941,9 @@ Render(Trace.Parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"));
 var serve = new Tool("run", "Run the agent on a prompt.", "prompt: string", (JsonObject args, Cancellation c) => (object)agent.Run((string)args["prompt"]!).Content);
 Render(new HttpServer([serve]).Start());
 Render(new ControlPlaneServer(port: 8787).Status());
-Render(Evaluation.EvaluateCase(new { input = "2+2", expected_output_contains = "4" }, "4"));
+Render(Evaluation.EvaluateCase(new { input = "2+2", expected_output_contains = "4" }, new { content = "4" }));
 EvalRun run = Evaluation.PrepareRun([new() { Input = "2+2", ExpectedOutputContains = "4" }]);
-run.RecordCase("4");
+run.RecordCase(new { content = "4" });
 Render(run.Finish());
 Render(Decisions.Decide("I want a refund.",
     [new() { Type = "choice", Name = "intent", Instructions = "Pick the intent.", Choices = ["refund", "question"] }]));
@@ -957,7 +958,10 @@ try
 }
 catch (ApprovalRequiredError error)
 {
-    Render($"needs approval: {error.Details.Reason}");
+    if (error.Details is { } details)
+    {
+        Render($"needs approval: {details.Reason}");
+    }
 }
 finally
 {
@@ -1136,7 +1140,7 @@ public final class Tour {
         workflow.approve(java.util.Objects.requireNonNull(paused.getSnapshotId()));
         persistence.saveSnapshot("snapshot-1", Map.of("snapshot_id", "snapshot-1", "status", "pending_approval",
             "pending_actions", List.of(Map.of("id", "call-1", "name", "delete_files", "arguments", Map.of("path", "/tmp/demo")))));
-        render(new ApprovalSession(persistence, "snapshot-1", new ApprovalSessionOptions()).inspect().getBlocked());
+        render(new ApprovalSession(persistence, "snapshot-1", true, new ApprovalSessionOptions()).inspect().getBlocked());
         new SideEffect(persistence).execute("intent-1", "step-1", "send_email", SideEffectCapabilityTier.STABLE_IDEMPOTENCY,
             (args, c) -> Map.of("sent", true));
         var fleet = new Fleet(List.of(new Subagent("researcher", "Researches a topic.", Tour::research)), new FleetOptions());
@@ -1166,9 +1170,9 @@ public final class Tour {
         var serve = new Tool("run", "Run the agent on a prompt.", "prompt: string", (ObjectNode args, Cancellation c) -> agent.run(args.get("prompt").asText()).getContent());
         render(new HttpServer(List.of(serve), new HttpServerOptionsInit()).start());
         render(new ControlPlaneServer(new ControlPlaneServerOptions().withPort(8787)).status());
-        render(Evaluation.evaluateCase(Map.of("input", "2+2", "expected_output_contains", "4"), "4"));
+        render(Evaluation.evaluateCase(Map.of("input", "2+2", "expected_output_contains", "4"), Map.of("content", "4")));
         EvalRun run = Evaluation.prepareRun(List.of(new EvalCase().withInput("2+2").withExpectedOutputContains("4")));
-        run.recordCase("4");
+        run.recordCase(Map.of("content", "4"));
         render(run.finish());
         render(Decisions.decide("I want a refund.", List.of(new DecisionQuestion().withType("choice").withName("intent")
             .withInstructions("Pick the intent.").withChoices(List.of("refund", "question")))));
@@ -1180,7 +1184,9 @@ public final class Tour {
         try {
             new Agent().withModel("openai:gpt-4o").withTools(List.of(deleteFiles)).run("Delete the files in /tmp/demo.");
         } catch (ApprovalRequiredError error) {
-            render("needs approval: " + error.getDetails().getReason());
+            if (error.getDetails() != null) {
+                render("needs approval: " + error.getDetails().getReason());
+            }
         } finally {
             cancellation.cancel();
         }
@@ -1381,7 +1387,7 @@ async fn main() -> Result<(), Error> {
     workflow.approve(paused.snapshot_id.as_deref().expect("a paused run has a snapshot_id"))?;
     persistence.save_snapshot("snapshot-1", json!({"snapshot_id": "snapshot-1", "status": "pending_approval",
         "pending_actions": [{"id": "call-1", "name": "delete_files", "arguments": {"path": "/tmp/demo"}}]}))?;
-    render(ApprovalSession::new(&persistence, "snapshot-1", ApprovalSessionOptions::new())?.inspect()?.blocked);
+    render(ApprovalSession::new(&persistence, "snapshot-1", true, ApprovalSessionOptions::new())?.inspect()?.blocked);
     SideEffect::new(&persistence).execute("intent-1", "step-1", "send_email",
         SideEffectCapabilityTier::STABLE_IDEMPOTENCY, |_: Args, _: Cancellation| Ok(json!({"sent": true})))?;
     let fleet = Fleet::new([Subagent::new("researcher", "Researches a topic.", research)], FleetOptions::new())?;
@@ -1413,9 +1419,9 @@ async fn main() -> Result<(), Error> {
     });
     render(HttpServer::new([&serve], HttpServerOptionsInit::new())?.start()?);
     render(ControlPlaneServer::new(ControlPlaneServerOptions::new().port(8787))?.status()?);
-    render(Evaluation::evaluate_case(json!({"input": "2+2", "expected_output_contains": "4"}), "4")?);
+    render(Evaluation::evaluate_case(json!({"input": "2+2", "expected_output_contains": "4"}), json!({"content": "4"}))?);
     let run: EvalRun = Evaluation::prepare_run([EvalCase::new().input("2+2").expected_output_contains("4")])?;
-    run.record_case("4")?;
+    run.record_case(json!({"content": "4"}))?;
     render(run.finish()?);
     let question = DecisionQuestion::new().r#type("choice").name("intent").instructions("Pick the intent.").choices(["refund", "question"]);
     render(Decisions::decide("I want a refund.", [question])?);
@@ -1427,7 +1433,9 @@ async fn main() -> Result<(), Error> {
         .requires_approval(true);
     let outcome = Agent::new().model("openai:gpt-4o").tools([&delete_files]).run("Delete the files in /tmp/demo.");
     if let Err(Error::ApprovalRequired(error)) = outcome {
-        render(format!("needs approval: {}", error.details.reason));
+        if let Some(details) = &error.details {
+            render(format!("needs approval: {}", details.reason));
+        }
     }
     cancellation.cancel();
     Ok(())

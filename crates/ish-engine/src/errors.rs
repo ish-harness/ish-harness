@@ -261,7 +261,8 @@ pub enum CoreRunnerError {
     ModelFailure(crate::models::ModelError),
     HostHandleAccess(HostHandleAccessError),
     SecurityPolicyViolation(Box<SecurityPolicyViolationDetails>),
-    GuardrailConfiguration(String),
+    /// A member of the run that cannot be read: the run is refused before any request.
+    RequestConfiguration(String),
     GuardrailViolation(GuardrailViolationDetails),
     CostConfiguration(String),
     StructuredOutputConfiguration(String),
@@ -284,7 +285,7 @@ pub enum CoreRunnerError {
     /// The sandbox of a tool cannot be used: no container engine, one that does not answer, or one the
     /// application says cannot be had.
     SandboxUnavailable(String),
-    /// The request cannot fit the context window even after compaction (A.8):
+    /// The request cannot fit the context window even after compaction:
     /// the run ends with stop reason `context_overflow`.
     ContextOverflow(String),
     /// The final answer did not match the requested schema after every repair attempt.
@@ -327,9 +328,7 @@ impl std::fmt::Display for CoreRunnerError {
             Self::ModelFailure(error) => error.fmt(formatter),
             Self::HostHandleAccess(error) => error.fmt(formatter),
             Self::SecurityPolicyViolation(details) => details.error.fmt(formatter),
-            Self::GuardrailConfiguration(message) => {
-                write!(formatter, "GuardrailConfigurationError: {message}")
-            }
+            Self::RequestConfiguration(message) => formatter.write_str(message),
             Self::GuardrailViolation(details) => write!(
                 formatter,
                 "GuardrailViolationError: {}: {}: {}",
@@ -503,10 +502,7 @@ impl CoreRunnerError {
                 }
                 (Some("security_policy_violation"), members)
             }
-            Self::GuardrailConfiguration(message) => (
-                Some("guardrail_configuration"),
-                json!({"kind": "guardrail_configuration", "message": message}),
-            ),
+            Self::RequestConfiguration(_) => (Some("invalid_argument"), json!({})),
             Self::GuardrailViolation(details) => (
                 Some("guardrail_violation"),
                 json!({

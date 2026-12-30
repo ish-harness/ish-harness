@@ -84,7 +84,7 @@ internal static class PublicRuns
         Known(
             members, "model_config", "instructions", "preset", "reasoning_effort", "max_turns", "max_total_tokens", "max_tool_result_chars", "max_cost_usd", "on_budget_exceeded",
             "cost_rate_provenance", "prompt_cost_per_million_tokens", "completion_cost_per_million_tokens", "context_window_tokens", "tool_toggles", "tools",
-            "compaction_ceiling", "finish_gate", "enable_circuit_breaker", "mcp_clients");
+            "compaction_ceiling", "finish_gate", "enable_circuit_breaker", "mcp_clients", "skill_paths", "subagent_definitions");
         return new Agent(
             modelConfig: Js.Clone(Js.At(members, "model_config")), instructions: Of<string>(members, "instructions"), preset: Of<string>(members, "preset"),
             reasoningEffort: Of<string>(members, "reasoning_effort"), maxTurns: Of<long?>(members, "max_turns"), maxTotalTokens: Of<long?>(members, "max_total_tokens"),
@@ -93,7 +93,9 @@ internal static class PublicRuns
             completionCostPerMillionTokens: Of<double?>(members, "completion_cost_per_million_tokens"), contextWindowTokens: Of<long?>(members, "context_window_tokens"),
             toolToggles: Of<ToolToggles>(members, "tool_toggles"), tools: (Js.At(members, "tools") as JsonArray)?.Select(ToolOf).ToList(), sandbox: sandbox,
             compactionCeiling: Of<long?>(members, "compaction_ceiling"), finishGate: Of<bool?>(members, "finish_gate"),
-            enableCircuitBreaker: Of<bool?>(members, "enable_circuit_breaker"), mcpClients: clients.Count > 0 ? clients : null);
+            enableCircuitBreaker: Of<bool?>(members, "enable_circuit_breaker"), mcpClients: clients.Count > 0 ? clients : null,
+            subagentDefinitions: Of<List<SubagentDefinition>>(members, "subagent_definitions"),
+            skillPaths: (Js.At(members, "skill_paths") as JsonArray)?.Select(path => Js.Str(path)!).ToList());
     }
 
     private static T? Of<T>(JsonNode members, string key) => Js.At(members, key) is { } value ? Host.Typed<T>(value) : default;
@@ -124,7 +126,7 @@ internal static class PublicRuns
             }
             catch (IshException error)
             {
-                var details = Host.ToJson(error.Details);
+                var details = Host.ToJson(error.RawDetails);
                 found = new JsonObject { ["code"] = error.Code };
                 foreach (var path in Paths(entry, "error_fields")) found[path] = Member(details, path);
             }
@@ -149,10 +151,19 @@ internal static class PublicRuns
     {
         using var session = agent.StartSession();
         var contents = new JsonArray();
+        var kinds = new JsonArray();
+        var typed = new JsonArray();
         foreach (var prompt in prompts)
         {
             using var stream = session.Prompt(prompt);
-            foreach (var _ in stream) { }
+            foreach (var ev in stream)
+            {
+                var kind = ev.EventType;
+                var payload = Host.ToJson(ev.Data)!;
+                if (kind == "subagent") typed.Add(Host.ToJson(Host.Typed<SubagentEnded>(payload)));
+                if (kind == "compaction") typed.Add(new JsonObject { ["archive_id"] = Host.Typed<CompactionEnded>(payload).ArchiveId });
+                if (kinds.Count == 0 || Js.Str(kinds[^1]) != kind) kinds.Add(kind);
+            }
             contents.Add(stream.Result().Content);
         }
         var trajectory = Host.ToJson(session.Trajectory(path: path))!;
@@ -164,7 +175,9 @@ internal static class PublicRuns
             step!.AsObject().Remove("timestamp");
         }
         var sameSession = Js.Str(Js.At(trajectory, "session_id")) == session.Id();
-        return new JsonObject { ["contents"] = contents, ["trajectory"] = trajectory, ["written"] = written, ["same_session"] = sameSession, ["timed"] = timed };
+        // the session's id is its own in every run
+        var named = JsonNode.Parse(trajectory.ToJsonString().Replace(Js.Str(Js.At(trajectory, "session_id"))!, "$session"));
+        return new JsonObject { ["contents"] = contents, ["trajectory"] = named, ["written"] = written, ["same_session"] = sameSession, ["timed"] = timed, ["kinds"] = kinds, ["typed"] = typed };
     }
 
     private static JsonNode? Answer(JsonNode entry, Agent agent, JsonNode members, string root)

@@ -1,6 +1,5 @@
-//! Loop-level acceptance cases for the 0.2.1 engine items (plan A.2, A.4,
-//! A.6, A.7, A.8, A.9, A.10, A.11), run against scripted stub models that
-//! record every request.
+//! Loop-level acceptance cases for the 0.2.1 engine items, run against scripted
+//! stub models that record every request.
 
 use crate::barrier::ArtifactBarrierConfig;
 use crate::types::{ChatMessage, ModelResponse, StopReason, ToolCall};
@@ -274,7 +273,10 @@ async fn unknown_tool_and_bad_arguments_are_answered_and_the_run_continues() {
         "{}",
         tools[0]
     );
-    assert!(tools[1].contains("path"), "{}", tools[1]);
+    // the answer to wrong arguments has every parameter, not only the wrong one
+    for parameter in ["path", "command", "content"] {
+        assert!(tools[1].contains(parameter), "{parameter}: {}", tools[1]);
+    }
 }
 
 /// Every tool of the coding preset and of its read-only form, not of a stand-in: a wrong name, broken JSON and wrong
@@ -350,6 +352,181 @@ async fn a_wrong_call_of_each_coding_tool_is_answered_and_the_right_one_runs() {
     let mut expected = expected.map(String::from);
     expected.sort();
     assert_eq!(seen, expected);
+}
+
+/// A ceiling below what a compaction has to keep: the run goes on to its end, is told once, and
+/// does not compact again right after.
+#[tokio::test]
+async fn a_run_whose_ceiling_cannot_be_reached_warns_once_and_runs_to_its_end() {
+    let tool = Arc::new(Probe::new("read", true, false));
+    *tool.value.lock() = "z".repeat(40_000);
+    // a summary that alone is above the ceiling: no compaction can get below it
+    let calls = AtomicUsize::new(0);
+    let model = Scripted::new(move |_, history| {
+        let asked = |m: &ChatMessage| m.text() == "go" || m.text().starts_with("[Summary");
+        if history
+            .last()
+            .is_some_and(|m| m.role == "user" && !asked(m))
+        {
+            return reply(Some(&"s ".repeat(30_000)), vec![]);
+        }
+        let next = calls.fetch_add(1, Ordering::SeqCst);
+        match next {
+            4 => reply(Some("done"), vec![]),
+            _ => {
+                let id = format!("c{next}");
+                reply(None, vec![call(&id, "read", json!({"path": id}))])
+            }
+        }
+    });
+    let config = RunnerConfig {
+        context_window_tokens: Some(131_072),
+        compaction_ceiling: Some(8_000),
+        ..RunnerConfig::default()
+    };
+    let mut kinds = Vec::new();
+    let result = {
+        let mut on_event = |event: crate::types::StreamEvent| kinds.push(event.event_type);
+        runner(model, vec![tool], 20, config)
+            .run_with_history_streaming("t".into(), None, "go".into(), None, &mut on_event)
+            .await
+            .unwrap()
+    };
+    assert_eq!(result.content, "done", "{kinds:?}");
+    assert_eq!(result.stop_reason, StopReason::EndTurn);
+    let warned = |code: &str| result.warnings.iter().filter(|w| w.code == code).count();
+    assert_eq!(warned("ceiling_unattainable"), 1, "{:?}", result.warnings);
+    let compactions = kinds.iter().filter(|kind| *kind == "compaction").count();
+    assert_eq!(compactions, 1, "{kinds:?}");
+}
+
+/// A 1M window leaves its own trigger far away: the run compacts at the fixed ceiling, and no
+/// request reaches it. The same run without a ceiling never compacts.
+#[tokio::test]
+async fn a_run_compacts_at_the_fixed_ceiling() {
+    const CEILING: u64 = 40_000;
+    const CALLS: usize = 40;
+    for ceiling in [Some(CEILING), None] {
+        let tool = Arc::new(Probe::new("read", true, false));
+        *tool.value.lock() = "z".repeat(8_000);
+        // the size of every request that is not for a summary, at four bytes a token
+        let sizes = Arc::new(Mutex::new(Vec::new()));
+        let calls = AtomicUsize::new(0);
+        let seen = sizes.clone();
+        let model = Scripted::new(move |_, history| {
+            let tokens = history.iter().map(|m| m.text().len() as u64).sum::<u64>() / 4;
+            let asked = |m: &ChatMessage| m.text() == "go" || m.text().starts_with("[Summary");
+            let summary = history
+                .last()
+                .is_some_and(|m| m.role == "user" && !asked(m));
+            let mut response = if summary {
+                reply(Some("what was read so far"), vec![])
+            } else {
+                seen.lock().push(tokens);
+                match calls.fetch_add(1, Ordering::SeqCst) {
+                    CALLS => reply(Some("done"), vec![]),
+                    next => {
+                        let id = format!("c{next}");
+                        reply(None, vec![call(&id, "read", json!({"path": id}))])
+                    }
+                }
+            };
+            response.prompt_tokens = tokens;
+            response
+        });
+        let config = RunnerConfig {
+            context_window_tokens: Some(1_048_576),
+            compaction_ceiling: ceiling.map(|k| k as usize),
+            ..RunnerConfig::default()
+        };
+        let mut compactions = 0;
+        let result = {
+            let mut on_event = |event: crate::types::StreamEvent| {
+                compactions += usize::from(event.event_type == "compaction");
+            };
+            runner(model, vec![tool], CALLS + 5, config)
+                .run_with_history_streaming("t".into(), None, "go".into(), None, &mut on_event)
+                .await
+                .unwrap()
+        };
+        assert_eq!(result.content, "done");
+        assert_eq!(result.stop_reason, StopReason::EndTurn);
+        let largest = sizes.lock().iter().copied().max().unwrap_or(0);
+        if ceiling.is_none() {
+            assert_eq!(compactions, 0, "the window alone is not reached");
+            assert!(largest > CEILING, "{largest}: the run outgrows the ceiling");
+            continue;
+        }
+        assert!(compactions >= 1, "the run compacts at the ceiling");
+        assert!(
+            largest < CEILING,
+            "{largest}: a request reached the ceiling"
+        );
+        assert!(largest > CEILING / 2, "{largest}: it compacted early");
+        let dropped = result
+            .warnings
+            .iter()
+            .any(|w| w.code == "ceiling_unattainable");
+        assert!(!dropped, "{:?}", result.warnings);
+    }
+}
+
+/// On a window large enough, a compaction keeps 20,000 tokens of recent history and no more.
+#[tokio::test]
+async fn a_compaction_on_a_large_window_keeps_at_most_20_000_recent_tokens() {
+    const CALLS: usize = 70;
+    let tool = Arc::new(Probe::new("read", true, false));
+    *tool.value.lock() = "z".repeat(8_000);
+    // the tokens of the tool results in the first request after a summary, as ish counts them: the newest was
+    // in no request yet, so no provider figure covers it and it counts a token a byte; the others were
+    // reported, at four bytes a token
+    let kept = Arc::new(Mutex::new(None));
+    let calls = AtomicUsize::new(0);
+    let summarised = std::sync::atomic::AtomicBool::new(false);
+    let seen = kept.clone();
+    let model = Scripted::new(move |_, history| {
+        let size = |m: &ChatMessage| m.text().len() as u64;
+        let asked = |m: &ChatMessage| m.text() == "go" || m.text().starts_with("[Summary");
+        let summary = history
+            .last()
+            .is_some_and(|m| m.role == "user" && !asked(m));
+        let mut response = if summary {
+            summarised.store(true, Ordering::SeqCst);
+            reply(Some("what was read so far"), vec![])
+        } else {
+            if summarised.load(Ordering::SeqCst) {
+                let mut results = history.iter().filter(|m| m.role == "tool").map(size);
+                seen.lock().get_or_insert_with(|| {
+                    let newest = results.next_back().unwrap_or(0);
+                    newest + results.sum::<u64>() / 4
+                });
+            }
+            match calls.fetch_add(1, Ordering::SeqCst) {
+                CALLS => reply(Some("done"), vec![]),
+                next => {
+                    let id = format!("c{next}");
+                    reply(None, vec![call(&id, "read", json!({"path": id}))])
+                }
+            }
+        };
+        response.prompt_tokens = history.iter().map(size).sum::<u64>() / 4;
+        response
+    });
+    let config = RunnerConfig {
+        context_window_tokens: Some(131_072),
+        ..RunnerConfig::default()
+    };
+    let result = runner(model, vec![tool], CALLS + 5, config)
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap();
+    assert_eq!(result.content, "done");
+    let kept = kept
+        .lock()
+        .expect("70 results of 2,000 tokens outgrow a 128k window");
+    // a 32k window keeps about 13,000; here the limit of 20,000 decides
+    // six results of 8,000 bytes: a seventh would pass the limit of 20,000, and a 32k window keeps fewer
+    assert!(kept > 18_000 && kept <= 20_000, "{kept} tokens kept");
 }
 
 #[tokio::test]
@@ -681,6 +858,90 @@ async fn stuck_guard_nudges_once_per_repeated_call_and_never_ends_the_run() {
     );
 }
 
+/// A `$` that is no handle keeps no call from running beside another.
+#[tokio::test]
+async fn a_dollar_in_an_argument_does_not_stop_calls_running_together() {
+    let tool = Arc::new(Probe::new("read", true, false));
+    let most = tool.max_in_flight.clone();
+    let model = Scripted::new(|n, _| match n {
+        0 => reply(
+            None,
+            vec![
+                call("a", "read", json!({"path": "one$"})),
+                call("b", "read", json!({"path": "cost [SECRET:x] $5"})),
+            ],
+        ),
+        _ => reply(Some("done"), vec![]),
+    });
+    runner(model, vec![tool], 5, RunnerConfig::default())
+        .run("t".into(), None, "go".into())
+        .await
+        .unwrap();
+    assert_eq!(most.load(Ordering::SeqCst), 2);
+}
+
+/// A call of the archive reader in a run without archives is told and answered as that of any unknown tool.
+#[tokio::test]
+async fn the_archive_reader_without_archives_is_an_unknown_tool() {
+    let name = crate::context_archive::CONTEXT_ARCHIVE_TOOL_NAME;
+    let tool = Arc::new(Probe::new("read", true, false));
+    let model = Scripted::new(move |n, _| match n {
+        0 => reply(None, vec![call("a", name, json!({"archive_id": "none"}))]),
+        _ => reply(Some("done"), vec![]),
+    });
+    let mut kinds = Vec::new();
+    let mut seen = |event: crate::types::StreamEvent| kinds.push(event.event_type);
+    let result = runner(model, vec![tool], 5, RunnerConfig::default())
+        .run_with_history_streaming("t".into(), None, "go".into(), None, &mut seen)
+        .await
+        .unwrap();
+    let answer = result
+        .history
+        .iter()
+        .find(|m| m.role == "tool")
+        .unwrap()
+        .text();
+    assert!(answer.contains("read"), "names what there is: {answer}");
+    for kind in ["tool_start", "tool_end"] {
+        assert!(kinds.iter().any(|k| k == kind), "{kind}: {kinds:?}");
+    }
+}
+
+/// The nudge comes for a repeated command whose output is over a cap, the tool's (which stores it under a new name
+/// each time) or the run's.
+#[tokio::test]
+async fn a_repeated_call_with_a_long_output_gets_the_nudge() {
+    for max_tool_result_chars in [0, 500] {
+        let dir = tempfile::tempdir().unwrap();
+        let sandbox = ish_caps::LocalSandbox::new(dir.path().to_str().unwrap())
+            .with_output_dir(dir.path().join("outputs"));
+        let tools = sandbox.coding_tools(&Default::default()).tools;
+        let model = Scripted::new(|n, _| match n {
+            0..=2 => reply(
+                None,
+                vec![call(
+                    &format!("c{n}"),
+                    "bash",
+                    json!({"command": "seq 1 5000"}),
+                )],
+            ),
+            _ => reply(Some("done"), vec![]),
+        });
+        let config = RunnerConfig {
+            max_tool_result_chars,
+            ..RunnerConfig::default()
+        };
+        let result = runner(model, tools, 30, config)
+            .run("t".into(), None, "go".into())
+            .await
+            .unwrap();
+        let nudge = crate::stuck::stuck_nudge(3);
+        let answers = result.history.iter().filter(|m| m.role == "tool");
+        let nudged: Vec<bool> = answers.map(|m| m.text().contains(&nudge)).collect();
+        assert_eq!(nudged, [false, false, true], "{max_tool_result_chars}");
+    }
+}
+
 /// The tool results (or, for calls written as text, the user messages) of a run whose model sends
 /// `calls` on each of its first four turns, with the guard's setting.
 async fn answers_to_repeated(
@@ -944,16 +1205,10 @@ async fn every_request_extends_the_previous_one_without_changing_it() {
             tools_before, tools_after,
             "tool definitions never change between requests"
         );
-        let a: Vec<Value> = before
-            .iter()
-            .map(|m| serde_json::to_value(m).unwrap())
-            .collect();
-        let b: Vec<Value> = after
-            .iter()
-            .map(|m| serde_json::to_value(m).unwrap())
-            .collect();
-        assert!(b.len() > a.len());
-        assert_eq!(&b[..a.len()], &a[..], "earlier messages are byte-identical");
+        assert!(
+            extends(before, after),
+            "earlier messages are byte-identical"
+        );
     }
 }
 
@@ -997,13 +1252,27 @@ async fn a_short_run_sends_the_same_bytes_with_the_long_run_features_on_and_off(
     assert_eq!(sent[0], sent[1]);
 }
 
-#[test]
-fn the_prefix_check_rejects_a_changed_earlier_message() {
-    let a = vec![json!({"role":"user","content":"x"})];
-    let mut b = a.clone();
-    b[0]["content"] = json!("y");
-    b.push(json!({"role":"assistant","content":"z"}));
-    assert_ne!(&b[..a.len()], &a[..]);
+/// Whether `after` is `before`, byte for byte, with messages added.
+fn extends(before: &[ChatMessage], after: &[ChatMessage]) -> bool {
+    let bytes = |messages: &[ChatMessage]| -> Vec<Value> {
+        let messages = messages.iter();
+        messages.map(|m| serde_json::to_value(m).unwrap()).collect()
+    };
+    let (a, b) = (bytes(before), bytes(after));
+    b.len() > a.len() && b[..a.len()] == a[..]
+}
+
+/// A compaction is the one place the engine rewrites what it has sent: the check sees it.
+#[tokio::test]
+async fn the_prefix_check_rejects_a_changed_earlier_message() {
+    let run = past_the_trigger().await;
+    let requests = run.model.requests.lock();
+    assert!(extends(&requests[3].0, &requests[4].0));
+    let after = run.summarised_at + 1;
+    assert!(!extends(
+        &requests[run.summarised_at - 1].0,
+        &requests[after].0
+    ));
 }
 
 // ---------------------------------------------------------------- Compaction
@@ -1012,13 +1281,21 @@ fn big(n: usize) -> String {
     "word ".repeat(n)
 }
 
-#[tokio::test]
-async fn compaction_runs_at_the_trigger_and_keeps_the_task_verbatim() {
+struct PastTheTrigger {
+    model: Arc<Scripted>,
+    /// The number, from 0, of the model call that was the first summary call.
+    summarised_at: usize,
+    task: String,
+    result: crate::AgentResult,
+}
+
+/// A run whose reported prompt counts climb past the trigger.
+async fn past_the_trigger() -> PastTheTrigger {
     let tool = Arc::new(Probe::new("read", true, false));
     // A 32k window with a 1,024 reply limit: T = 27,648. The model reports a
     // prompt count that climbs past T.
-    let summaries = Arc::new(AtomicUsize::new(0));
-    let seen = summaries.clone();
+    let summarised_at = Arc::new(AtomicUsize::new(usize::MAX));
+    let seen = summarised_at.clone();
     let model = Scripted::new(move |n, history| {
         let summarising = history.last().is_some_and(|m| {
             Some(m.text())
@@ -1031,7 +1308,7 @@ async fn compaction_runs_at_the_trigger_and_keeps_the_task_verbatim() {
                 && n > 0
         });
         if summarising {
-            seen.fetch_add(1, Ordering::SeqCst);
+            seen.fetch_min(n, Ordering::SeqCst);
             let mut r = reply(Some("## Summary\nthe work so far"), vec![]);
             r.prompt_tokens = 2_000;
             return r;
@@ -1061,11 +1338,26 @@ async fn compaction_runs_at_the_trigger_and_keeps_the_task_verbatim() {
         .run("t".into(), Some("sys".into()), task.clone())
         .await
         .unwrap();
+    PastTheTrigger {
+        model,
+        summarised_at: summarised_at.load(Ordering::SeqCst),
+        task,
+        result,
+    }
+}
+
+#[tokio::test]
+async fn compaction_runs_at_the_trigger_and_keeps_the_task_verbatim() {
+    let PastTheTrigger {
+        model,
+        summarised_at,
+        task,
+        result,
+    } = past_the_trigger().await;
     assert_eq!(result.stop_reason, StopReason::EndTurn);
-    assert!(
-        summaries.load(Ordering::SeqCst) >= 1,
-        "a summary call was made"
-    );
+    // Calls 0 to 4 report 6,000 to 30,000 prompt tokens: 24,000 is under the trigger, 30,000 is
+    // past it, so the summary call comes right after the fifth.
+    assert_eq!(summarised_at, 5);
     let requests = model.requests.lock();
     let after = requests
         .iter()

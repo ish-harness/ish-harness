@@ -20,6 +20,7 @@ use ish_data_plane::events::kind;
 use ish_data_plane::tool_backend::ToolBackend;
 use serde_json::{json, Value};
 use std::sync::Arc;
+use std::time::Duration;
 
 #[derive(Clone)]
 pub struct Delegation {
@@ -62,7 +63,64 @@ fn delegated_shell() -> Option<String> {
         .then(|| shell.to_string_lossy().into_owned())
 }
 
+/// The path and content of a `write` the client can be given.
+fn write_arguments(arguments: &Value) -> Option<(&str, &str)> {
+    let path = arg_str(arguments, &["path", "file_path"])?;
+    Some((path, arg_str(arguments, &["content", "text"])?))
+}
+
+/// The path and replacements of an `edit` the client can be given.
+fn edit_arguments(arguments: &Value) -> Option<(&str, Vec<(String, String)>)> {
+    let path = arg_str(arguments, &["path", "file_path"])?;
+    let replacement = |edit: &Value| {
+        let old = arg_str(edit, &["old_string", "old_text", "oldText"])?;
+        let new = arg_str(edit, &["new_string", "new_text", "newText"])?;
+        Some((old.to_string(), new.to_string()))
+    };
+    let edits = match arguments.get("edits").and_then(Value::as_array) {
+        Some(list) => list.iter().map(replacement).collect::<Option<_>>()?,
+        None => vec![replacement(arguments)?],
+    };
+    Some((path, edits))
+}
+
+/// How long a permission request waits for the client's text: it can be asked without a change, so it is not held
+/// up as long as a call that needs the answer.
+const PREVIEW_READ_WAIT: Duration = Duration::from_secs(5);
+
+/// The answer to a read of the client's text.
+pub enum HeldText {
+    Text(String),
+    /// It answered with an error, as for a file there is none of.
+    Failed,
+    NoAnswer,
+}
+
 impl Delegation {
+    /// The path as the client is given it when this `write` or `edit` of `tool` works on the text the client holds;
+    /// `None`: it works on the file on disk.
+    pub fn held_path(&self, tool: &dyn ToolBackend, arguments: &Value) -> Option<String> {
+        let path = match tool.name() {
+            "write" => write_arguments(arguments)?.0,
+            "edit" => edit_arguments(arguments)?.0,
+            _ => return None,
+        };
+        delegable(tool, path).filter(|_| self.client.has_fs())
+    }
+
+    /// What the client says it holds of the file at `path`, for the change a permission request shows.
+    pub async fn held_text(&self, path: &str) -> HeldText {
+        let read = self
+            .client
+            .read_text_file(&self.session_id, path, None, None);
+        let wait = self.client.answer_wait().min(PREVIEW_READ_WAIT);
+        match tokio::time::timeout(wait, read).await {
+            Ok(Ok(text)) => HeldText::Text(text),
+            Ok(Err(_)) => HeldText::Failed,
+            Err(_) => HeldText::NoAnswer,
+        }
+    }
+
     /// `None`: not delegated, run the tool itself. `Some(Err(message))`: the client failed; the
     /// message becomes the tool's error result.
     pub async fn run(
@@ -146,8 +204,7 @@ impl Delegation {
         tool: &dyn ToolBackend,
         arguments: &Value,
     ) -> Option<Result<String, String>> {
-        let path = arg_str(arguments, &["path", "file_path"])?;
-        let content = arg_str(arguments, &["content", "text"])?;
+        let (path, content) = write_arguments(arguments)?;
         let abs = delegable(tool, path)?;
         if hidden_text::marks(content) > 0 {
             // (A file that is not there cannot be read either.)
@@ -173,20 +230,7 @@ impl Delegation {
         tool: &dyn ToolBackend,
         arguments: &Value,
     ) -> Option<Result<String, String>> {
-        let path = arg_str(arguments, &["path", "file_path"])?;
-        let mut edits: Vec<(String, String)> = Vec::new();
-        if let Some(list) = arguments.get("edits").and_then(Value::as_array) {
-            for edit in list {
-                let old = arg_str(edit, &["old_string", "old_text", "oldText"])?.to_string();
-                let new = arg_str(edit, &["new_string", "new_text", "newText"])?.to_string();
-                edits.push((old, new));
-            }
-        } else {
-            edits.push((
-                arg_str(arguments, &["old_string", "old_text", "oldText"])?.to_string(),
-                arg_str(arguments, &["new_string", "new_text", "newText"])?.to_string(),
-            ));
-        }
+        let (path, edits) = edit_arguments(arguments)?;
         let abs = delegable(tool, path)?;
         let mut text = match self
             .client

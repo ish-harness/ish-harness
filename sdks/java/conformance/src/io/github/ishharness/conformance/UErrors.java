@@ -222,11 +222,34 @@ public final class UErrors {
         throw error;
       }
     });
+    ToolFn unreadable = (arguments, cancel) -> {
+      RunSpent spent = new RunSpent().withTurns(1L).withToolCalls(1L).withPromptTokens(0L).withCompletionTokens(0L)
+          .withReasoningTokens(0L).withCostUsd(-1.0).withCostEstimateComplete(true).withDurationMs(0.0);
+      throw new ApprovalRequiredError("Approval required: needs sign-off", new ApprovalRequiredDetails().withReason("needs sign-off").withSpent(spent));
+    };
+    // a resume claim settled as `failed` ends `uncertain`. The claim is of an earlier pause, held while this
+    // run is made: Rust does not tie the two, so this shows the outcome a host may give, not one Rust chose
+    JsonNode store = at(at(call("persistence.create", obj().put("mode", "memory")), "data"), "handle");
+    ObjectNode snapshot = obj().put("snapshot_id", "snap_unreadable").put("trace_id", "tr_unreadable").put("status", "pending_approval")
+        .put("step_index", 0).put("history_json", "[]").put("pending_actions_json", "[{\"id\":\"call_1\",\"name\":\"ship\",\"arguments\":{}}]");
+    ObjectNode save = obj().<ObjectNode>set("handle", store).put("snapshot_id", "snap_unreadable");
+    save.set("payload", snapshot);
+    call("persistence.snapshot.save", save);
+    ObjectNode begin = obj().<ObjectNode>set("persistence_handle", store).put("snapshot_id", "snap_unreadable").put("approved", true);
+    JsonNode session = at(at(call("approval.resume.session.begin", begin), "data"), "handle");
+    Probe refusing = new Probe(toolCallScript("ship"), unreadable);
+    ObjectNode refused = Host.envelope(() -> runRaw(refusing, toolRequest("ship"), null));
     ObjectNode out = obj();
+    JsonNode settled = call("approval.resume.session.settle", obj().<ObjectNode>set("handle", session).put("outcome", "failed"));
+    JsonNode claim = call("persistence.snapshot.get_resume_claim", obj().<ObjectNode>set("handle", store).put("snapshot_id", "snap_unreadable"));
+    call("handle.close", obj().set("handle", session));
+    call("handle.close", obj().set("handle", store));
     out.put("error_type", errorType(envelopeCode(envelope)));
     out.set("code", at(envelope, "code"));
     out.set("message", at(envelope, "error"));
     out.put("cause_is_original", caused);
+    out.set("unreadable_spent", obj().<ObjectNode>set("code", at(refused, "code")).put("names_member", String.valueOf(at(refused, "error")).contains("`spent`")).put("model_calls", refusing.modelCalls.get())
+        .<ObjectNode>set("settled_status", at(at(settled, "data"), "status")).set("claim_status", at(at(at(claim, "data"), "claim"), "status")));
     ObjectNode typed = obj();
     typed.set("host_raised", approvalDetails(failure[0]));
     typed.set("runner_paused", approvalDetails(paused[0]));
@@ -286,6 +309,7 @@ public final class UErrors {
       }
       eventTypes.add(event.get().getEventType());
     }
+    int eventsAfterEnd = stream.loop(); // a loop over an ended stream has nothing left
     try {
       stream.result();
     } catch (IshError ignored) {
@@ -328,6 +352,12 @@ public final class UErrors {
     } catch (IshError failure) {
       resultAfterClose = failure.getCode();
     }
+    String loopAfterClose = null;
+    try {
+      early.loop();
+    } catch (IshError failure) {
+      loopAfterClose = failure.getCode();
+    }
     // Opening does not start the run: a close before any pull never does; a result() before any pull never does; the first pull does.
     Probe lazyProbe = new Probe(toolCallScript("lookup"), (arguments, cancel) -> "found");
     Raw.RunnerStream lazy = streamRequest(lazyProbe);
@@ -364,11 +394,13 @@ public final class UErrors {
     lazyStart.put("model_calls_after_result_before_pull", modelCallsAfterResultBeforePull);
     lazyStart.put("run_started_by_pull", runStartedByPull);
     out.set("event_types", eventTypes);
+    out.put("events_after_end", eventsAfterEnd);
     ObjectNode earlyStop = out.putObject("early_stop");
     earlyStop.put("events_seen", eventsSeen);
     earlyStop.put("closed", closed);
     earlyStop.put("next_after_close", nextAfterClose);
     earlyStop.put("result_after_close", resultAfterClose);
+    earlyStop.put("loop_after_close", loopAfterClose);
     return out;
   }
 
@@ -638,7 +670,8 @@ public final class UErrors {
       try {
         boolean cancelled = cancellation.await(timeout);
         outcome.put("cancelled", cancelled);
-        outcome.put("waited", io.github.ishharness.internal.Wire.waitMilliseconds(timeout) > 0);
+        outcome.put("waited", io.github.ishharness.internal.Wire.readEnvelope(io.github.ishharness.internal.Kernel.load().unionVariant("WaitTimeout",
+            io.github.ishharness.internal.Wire.text(io.github.ishharness.internal.Wire.real(timeout)))).path("milliseconds").longValue() > 0);
         outcome.putNull("code");
         outcome.putNull("message");
       } catch (IshError error) {

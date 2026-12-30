@@ -32,6 +32,7 @@ pub use validator::{Direction, Validator};
 mod validator {
     use super::*;
     use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
 
     /// Who sent a message.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +47,9 @@ mod validator {
         methods: HashMap<String, (Option<String>, Option<String>)>,
         /// Requests seen and not yet answered: (direction of the request, id) -> method.
         pending: HashMap<(bool, String), String>,
+        /// The definitions compiled so far, by name. Compiling one takes far longer than checking a message
+        /// against it, and a test checks every message on the wire as it is read.
+        compiled: Mutex<HashMap<String, Arc<jsonschema::Validator>>>,
     }
 
     impl Default for Validator {
@@ -74,17 +78,12 @@ mod validator {
                 defs,
                 methods,
                 pending: HashMap::new(),
+                compiled: Mutex::default(),
             }
         }
 
         fn check(&self, def: &str, instance: &Value) -> Result<(), String> {
-            let schema = serde_json::json!({
-                "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "$ref": format!("#/$defs/{def}"),
-                "$defs": self.defs,
-            });
-            let validator = jsonschema::validator_for(&schema)
-                .map_err(|e| format!("schema compile error: {e}"))?;
+            let validator = self.compiled(def)?;
             let errors: Vec<String> = validator
                 .iter_errors(instance)
                 .map(|e| format!("{} at {}", e, e.instance_path()))
@@ -94,6 +93,35 @@ mod validator {
             } else {
                 Err(format!("{def}: {}", errors.join("; ")))
             }
+        }
+
+        fn compiled(&self, def: &str) -> Result<Arc<jsonschema::Validator>, String> {
+            let mut compiled = self
+                .compiled
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(validator) = compiled.get(def) {
+                return Ok(validator.clone());
+            }
+            let schema = serde_json::json!({
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "$ref": format!("#/$defs/{def}"),
+                "$defs": self.defs,
+            });
+            let validator = Arc::new(
+                jsonschema::validator_for(&schema)
+                    .map_err(|e| format!("schema compile error: {e}"))?,
+            );
+            compiled.insert(def.to_string(), validator.clone());
+            Ok(validator)
+        }
+
+        /// How many definitions have been compiled.
+        pub fn compiled_definitions(&self) -> usize {
+            self.compiled
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .len()
         }
 
         /// Validate one JSON-RPC message sent in `direction`.
@@ -152,6 +180,21 @@ mod agreement {
     use super::*;
     use agent_client_protocol::schema::{MethodDispatchError, ProtocolVersion};
     use agent_client_protocol::v1::schema::ClientRequest;
+
+    #[cfg(feature = "acp-validate")]
+    #[test]
+    fn a_definition_is_compiled_once_however_many_messages_are_checked_against_it() {
+        let mut validator = Validator::new();
+        let message = serde_json::json!({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": "s"}});
+        for _ in 0..100 {
+            validator
+                .validate(Direction::ClientToAgent, &message)
+                .unwrap();
+        }
+        assert_eq!(validator.compiled_definitions(), 1);
+        let bad = serde_json::json!({"jsonrpc": "2.0", "method": "session/cancel", "params": {}});
+        assert!(validator.validate(Direction::ClientToAgent, &bad).is_err());
+    }
 
     /// The crate and the vendored schema describe the same protocol: same version, and every
     /// method the vendored schema's agent side lists is dispatched by the crate's types.

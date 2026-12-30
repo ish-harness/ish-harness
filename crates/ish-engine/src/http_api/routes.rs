@@ -2,6 +2,7 @@
 //! and body become the members of the operation. A server's rules for its clients are asked here.
 
 use super::{bad, object_body, ok, query_pairs, ApiReply, ApiRequest, ClientLimits, SessionApi};
+use crate::request_members::unknown_option;
 use crate::session::{call_from, call_host, reads_record};
 use ish_data_plane::events::UiError;
 use serde_json::{json, Map, Value};
@@ -201,6 +202,14 @@ pub(super) fn find(parts: &[&str], request: &ApiRequest) -> Result<Found, UiErro
     })
 }
 
+/// Whether the route of `operation` takes its members from a body.
+#[cfg(test)]
+pub(super) fn reads_body(operation: &str) -> bool {
+    ROUTES.iter().any(|route| {
+        route.operation == operation && matches!(route.input, Input::Body | Input::OptionalBody)
+    })
+}
+
 fn input(
     input: &Input,
     request: &ApiRequest,
@@ -211,7 +220,8 @@ fn input(
         Input::Query(wanted) => {
             for (name, value) in query_pairs(request.query.as_deref())? {
                 let Some((_, kind)) = wanted.iter().find(|(wanted, _)| *wanted == name) else {
-                    return Err(bad(format!("unknown query member '{name}'")));
+                    let names: Vec<&str> = wanted.iter().map(|(wanted, _)| *wanted).collect();
+                    return Err(wrong(unknown_option(&name, &names)));
                 };
                 query_member(&mut members, name, value, *kind)?;
             }
@@ -357,20 +367,14 @@ impl SessionApi {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::tests::{api_with, create, json as answer, serve_policy};
     use super::*;
 
-    /// Every route reaches its operation: the answer says "not built" exactly for the operations
-    /// that have no body yet.
-    #[tokio::test]
-    async fn every_route_reaches_its_operation() {
-        let (api, _, _) = api_with(vec![], vec![], serve_policy());
+    /// A request for every route under session `id`, with members that fit its operation.
+    pub(in crate::http_api) fn every_request(id: &str) -> Vec<(&'static str, ApiRequest)> {
         let parts = json!([{"type": "text", "text": "a"}]);
-        for route in ROUTES {
-            // of its own: some operations change the session
-            let options = json!({"mode": "auto", "settings_files": true});
-            let id = create(&api, options).await;
+        let request = |route: &Route| {
             let segments = route.path.iter().map(|segment| match *segment {
                 member if member.starts_with('{') => "/x".to_string(),
                 fixed => format!("/{fixed}"),
@@ -406,9 +410,23 @@ mod tests {
                 headers: vec![],
                 body: bytes,
             };
+            (route.operation, request)
+        };
+        ROUTES.iter().map(request).collect()
+    }
+
+    /// Every route reaches its operation: the answer says "not built" exactly for the operations
+    /// that have no body yet.
+    #[tokio::test]
+    async fn every_route_reaches_its_operation() {
+        let (api, _, _) = api_with(vec![], vec![], serve_policy());
+        for at in 0..ROUTES.len() {
+            // of its own: some operations change the session
+            let options = json!({"mode": "auto", "settings_files": true});
+            let id = create(&api, options).await;
+            let (operation, request) = every_request(&id).swap_remove(at);
             let (status, body) = answer(&api, request).await;
             let not_built = body.to_string().contains("not_built");
-            let operation = route.operation;
             let built = crate::session::built(operation);
             assert_eq!(not_built, !built, "{operation}: {status} {body}");
             // members that do not fit would hide where the request went

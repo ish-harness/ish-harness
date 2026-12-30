@@ -5,8 +5,10 @@
 //! to. A path is judged by where an open or a create of it would land: links and `..` are resolved first, on the
 //! file system as it is at the time of the question.
 
-use crate::os_sandbox::{link_to_network_path, network_or_device_path, resolve_through_links};
-use ish_data_plane::paths::{canonicalize, simplify_windows_verbatim_path, strip_canonical_prefix};
+use crate::os_sandbox::{link_to_network_path, network_or_device_path};
+use ish_data_plane::paths::{
+    canonicalize, resolve_through_links, simplify_windows_verbatim_path, strip_canonical_prefix,
+};
 use std::path::{Component, Path, PathBuf};
 
 /// The most folders one session holds, the first included.
@@ -252,17 +254,40 @@ fn holds_a_ruling_folder(folder: &Path, mut left: usize) -> Removal {
 pub struct FolderSet {
     folders: Vec<Folder>,
     excluded: Vec<PathBuf>,
+    /// The set is only looked at: nothing runs or writes in it, and the process registers none of its folders.
+    looked_at: bool,
 }
 
 impl FolderSet {
-    /// The set of `cwd` alone.
+    /// The set of `cwd` alone, for a session that runs or writes in it: no program ish starts for itself is taken
+    /// from its folders any more ([`crate::own_program`]).
     pub fn new(cwd: &Path) -> Result<Self, String> {
-        let cwd = Folder::open(cwd)?;
-        crate::own_program::commands_write_in(&cwd.path);
-        Ok(Self {
-            folders: vec![cwd],
+        Self::of(cwd, false)
+    }
+
+    /// [`Self::new`] to tell what a session would have, such as a stored one: nothing is registered, also for a
+    /// folder added later.
+    pub fn looked_at(cwd: &Path) -> Result<Self, String> {
+        Self::of(cwd, true)
+    }
+
+    fn of(cwd: &Path, looked_at: bool) -> Result<Self, String> {
+        let set = Self {
+            folders: vec![Folder::open(cwd)?],
             excluded: Vec::new(),
-        })
+            looked_at,
+        };
+        set.register();
+        Ok(set)
+    }
+
+    /// Says again that commands write in the folders, unless the set is only looked at.
+    pub fn register(&self) {
+        if !self.looked_at {
+            for folder in &self.folders {
+                crate::own_program::commands_write_in(&folder.path);
+            }
+        }
     }
 
     /// Adds a folder. `Ok(false)`: it is in the set already, under this or another name.
@@ -275,7 +300,9 @@ impl FolderSet {
 
     /// [`Self::add`] of a folder that was opened before.
     pub fn add_opened(&mut self, folder: Folder) -> Result<bool, String> {
-        crate::own_program::commands_write_in(&folder.path);
+        if !self.looked_at {
+            crate::own_program::commands_write_in(&folder.path);
+        }
         if let Some(known) = self.folders.iter_mut().find(|f| f.path == folder.path) {
             // Asked for again after it was replaced: the folder now there is the one that is meant.
             let same = known.identity == folder.identity;
@@ -400,13 +427,14 @@ impl FolderSet {
         {
             return Err(format!("'{name}' is a network or device path"));
         }
+        crate::file_tools::refuse_drive_relative(name)?;
         let joined = base.join(name);
         if cfg!(windows) && link_to_network_path(&joined, self.cwd().path()).is_some() {
             return Err(format!(
                 "'{name}' leads through a link to a network or device path"
             ));
         }
-        let path = canonicalize(&joined).unwrap_or_else(|_| resolve_through_links(&joined));
+        let path = ish_data_plane::paths::opened_path(base, name);
         // A `..` still in it could not be resolved: where it leads is not known.
         if path.components().any(|part| part == Component::ParentDir) {
             return Err(format!("'{name}' could not be resolved"));
@@ -512,6 +540,27 @@ mod tests {
     #[cfg(unix)]
     fn link(target: &Path, at: &Path) {
         std::os::unix::fs::symlink(target, at).unwrap();
+    }
+
+    #[test]
+    fn a_set_that_is_looked_at_registers_no_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, added) = (dir.path().join("first"), dir.path().join("added"));
+        for folder in [&first, &added] {
+            std::fs::create_dir(folder).unwrap();
+            std::fs::write(folder.join("program"), "").unwrap();
+        }
+        let changeable = || {
+            [&first, &added]
+                .map(|folder| crate::own_program::commands_can_change(&folder.join("program")))
+        };
+        let mut set = FolderSet::looked_at(&first).unwrap();
+        set.add(&added).unwrap();
+        set.register();
+        assert_eq!(changeable(), [false, false]);
+        let mut set = FolderSet::new(&first).unwrap();
+        set.add(&added).unwrap();
+        assert_eq!(changeable(), [true, true]);
     }
 
     #[test]

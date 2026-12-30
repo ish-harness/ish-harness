@@ -117,7 +117,6 @@ final class Raw {
     private final Map<Long, Cancellation> pending = new ConcurrentHashMap<>();
     private final Set<Long> cancelledIds = ConcurrentHashMap.newKeySet();
     private final Map<Long, Throwable> failures = new ConcurrentHashMap<>();
-    volatile Runnable onClosed = () -> {};
     private volatile boolean released;
 
     Session(Map<String, Route> routes, Route fallback, boolean allowAsync, List<String> closed) {
@@ -178,7 +177,6 @@ final class Raw {
         default -> {
           if (closed.contains(name)) {
             release();
-            onClosed.run();
           }
         }
       }
@@ -365,7 +363,7 @@ final class Raw {
     List<List<HostPrimitive>> lists = List.of(handlers.tools, handlers.workflows, handlers.hostSubagents);
     String[] names = {"tools", "workflows", "subagents"};
     String[] kinds = {"tool", "workflow", "host_subagent"};
-    // member, handler, callback, bit, model argument
+    // member, handler, callback, bit, the model member the function supplies (null: none)
     Object[][] functions = {{"on_event", handlers.stream, "__ish_event", 32, null}, {"on_lifecycle", handlers.lifecycle, "__ish_lifecycle", 2, null},
         {"model_handler", handlers.model, "__ish_model", 4, "model_provider"}, {"draft_model_handler", handlers.draftModel, "__ish_draft_model", 16, "draft_model_provider"},
         {"policy_handler", handlers.policyDecision, "__ish_policy_decision", 1, null}, {"on_tool_stage", handlers.toolStages, "__ish_tool_stage", 8, null}};
@@ -374,7 +372,7 @@ final class Raw {
       if (row[1] != null) {
         ObjectNode carried = member((String) row[0]);
         if (row[4] != null) {
-          carried.putArray("model_arguments").addObject().put("field", (String) row[4]).put("host_provider", true);
+          carried.put("host_model", true);
         }
         agentMembers.add(carried);
       }
@@ -495,6 +493,21 @@ final class Raw {
 
     Optional<StreamEvent> next() {
       return raw != null ? raw.next() : stream.next();
+    }
+
+    /** The events a for loop over the stream yields. */
+    int loop() {
+      int count = 0;
+      if (raw != null) {
+        while (raw.next().isPresent()) {
+          count++;
+        }
+        return count;
+      }
+      for (StreamEvent ignored : stream) {
+        count++;
+      }
+      return count;
     }
 
     Optional<io.github.ishharness.AgentRunResponse> result() {

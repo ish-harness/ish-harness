@@ -228,7 +228,7 @@ public final class Sockets {
     JsonNode spec = at(testCase, "socket");
     JsonNode defaults = inv("server.validate_bind", o());
     try (io.github.ishharness.HttpServer server = openSocketServer(at(spec, "handlers").isArray() ? namesOf(at(spec, "handlers")) : List.of("run", "stream", "stream_next", "stream_close"), at(spec, "options"))) {
-      JsonNode handle = Host.F.textNode(server.handleId());
+      JsonNode handle = Host.F.textNode(io.github.ishharness.internal.Handled.id(server));
       JsonNode before = inv("http_server.address", o("handle", handle));
       JsonNode started = inv("http_server.start", o("handle", handle));
       Long portValue = u64(at(started, "port"));

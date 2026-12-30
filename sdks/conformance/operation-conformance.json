@@ -2267,14 +2267,7 @@
       "rust",
       "typescript"
     ],
-    "otel.export_payload": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
+    "otel.export_payload": [],
     "otel.exporter.create": [
       "csharp",
       "go",
@@ -2323,14 +2316,7 @@
       "rust",
       "typescript"
     ],
-    "otel.lifecycle_span": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
+    "otel.lifecycle_span": [],
     "otel.project": [
       "csharp",
       "go",
@@ -2339,14 +2325,7 @@
       "rust",
       "typescript"
     ],
-    "otel.resolve_exporter": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "rust",
-      "typescript"
-    ],
+    "otel.resolve_exporter": [],
     "output.extract_structured_json": [
       "csharp",
       "go",

@@ -1,6 +1,6 @@
 use parking_lot::RwLock;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -320,10 +320,13 @@ pub struct CycleRecord {
     pub timestamp: f64,
 }
 
+/// The most cycle records a detector keeps, each with a copy of its call's arguments; the oldest go first.
+pub const MAX_CYCLE_RECORDS: usize = 100;
+
 #[derive(Default)]
 struct CycleDetectorInner {
     history: Vec<(String, String)>,
-    detected_cycles: Vec<CycleRecord>,
+    detected_cycles: VecDeque<CycleRecord>,
 }
 
 #[derive(Clone)]
@@ -423,6 +426,23 @@ mod metrics_lifecycle_tests {
     }
 }
 
+#[cfg(test)]
+mod cycle_record_tests {
+    use super::{CycleDetector, MAX_CYCLE_RECORDS};
+
+    #[test]
+    fn a_long_repeat_keeps_only_the_latest_cycle_records() {
+        let detector = CycleDetector::new(2, 1000);
+        for _ in 0..MAX_CYCLE_RECORDS + 50 {
+            detector.record_and_check_payload("search", r#"{"query":"same"}"#);
+        }
+        let records = detector.detected_cycles();
+        assert_eq!(records.len(), MAX_CYCLE_RECORDS);
+        assert_eq!(records.first().unwrap().count, 51);
+        assert_eq!(records.last().unwrap().count, MAX_CYCLE_RECORDS + 50);
+    }
+}
+
 /// Canonical user-facing message for a repeated identical tool call.
 /// `action == "warn"` yields the warning wording; anything else the error wording.
 pub fn cycle_detection_message(tool_name: &str, repeated_calls: usize, action: &str) -> String {
@@ -489,7 +509,10 @@ impl CycleDetector {
                 payload: payload_value,
                 timestamp,
             };
-            inner.detected_cycles.push(record.clone());
+            if inner.detected_cycles.len() == MAX_CYCLE_RECORDS {
+                inner.detected_cycles.pop_front();
+            }
+            inner.detected_cycles.push_back(record.clone());
             Some(record)
         } else {
             None
@@ -497,8 +520,9 @@ impl CycleDetector {
         (is_cycle, total, record)
     }
 
+    /// The latest [`MAX_CYCLE_RECORDS`] repeats that reached the limit, oldest first.
     pub fn detected_cycles(&self) -> Vec<CycleRecord> {
-        self.inner.read().detected_cycles.clone()
+        self.inner.read().detected_cycles.iter().cloned().collect()
     }
 }
 
@@ -526,7 +550,9 @@ impl GuardrailChecker {
 
     pub fn check(&self, payload_str: &str) -> Option<(String, String)> {
         let low = normalize_guardrail_text(payload_str);
-        for d in &self.denied_commands {
+        // An entry that is empty or blank names nothing, as in the other lists of what to match; every text holds it.
+        let names = |entry: &&String| !entry.trim().is_empty();
+        for d in self.denied_commands.iter().filter(names) {
             if low.contains(d) {
                 return Some((
                     "security_policy".to_string(),
@@ -534,7 +560,7 @@ impl GuardrailChecker {
                 ));
             }
         }
-        for k in &self.blocked_keywords {
+        for k in self.blocked_keywords.iter().filter(names) {
             if low.contains(k) {
                 return Some((
                     "content_policy".to_string(),
@@ -787,5 +813,28 @@ mod trace_context_header_tests {
         assert!(
             TraceContext::parse_headers(&json!({"traceparent": header, "tracestate": 1})).is_err()
         );
+    }
+}
+
+#[cfg(test)]
+mod guardrail_entry_tests {
+    use super::GuardrailChecker;
+
+    #[test]
+    fn an_empty_or_blank_entry_names_nothing() {
+        let blank = || vec![String::new(), "  \t ".into()];
+        let mut built = GuardrailChecker::new(blank(), blank());
+        assert_eq!(built.check("echo hello"), None);
+        // as a run reads them: not through `new`
+        let read = GuardrailChecker {
+            denied_commands: blank(),
+            blocked_keywords: blank(),
+        };
+        assert_eq!(read.check("echo hello"), None);
+        built.denied_commands.push("rm -rf".into());
+        built.blocked_keywords.push("secret".into());
+        assert_eq!(built.check("rm  -RF /").unwrap().0, "security_policy");
+        assert_eq!(built.check("a Secret").unwrap().0, "content_policy");
+        assert_eq!(built.check("echo hello"), None);
     }
 }

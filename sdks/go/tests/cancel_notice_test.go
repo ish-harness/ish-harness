@@ -1,9 +1,14 @@
 package tests
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"runtime"
 	"runtime/cgo"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -11,6 +16,8 @@ import (
 	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
 	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	isherrors "github.com/ish-harness/ish-harness/sdks/go/ish/errors"
+	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
 )
 
 // neverIssued is an id no request of Rust has: a request that is over is not started.
@@ -86,18 +93,18 @@ func TestASlowCloseFunctionDoesNotHoldTheNotifyingThread(t *testing.T) {
 	load(t)
 	release, closing := make(chan struct{}), make(chan struct{})
 	defer close(release)
-	session := core.NewSession(nil, map[string]core.Route{}, nil, true, []string{"closed"})
-	session.SetOnClosed(func() { close(closing); <-release })
+	route := core.StorageCloseRoute(func() error { close(closing); <-release; return nil })
+	session := core.NewSession(nil, map[string]core.Route{"__ish_storage_close": route}, nil, true, []string{"closed"})
 	handle := cgo.NewHandle(session)
 	notified := make(chan struct{})
 	go func() {
-		core.Dispatch(uintptr(handle), 0, "closed", "{}")
+		core.Dispatch(uintptr(handle), 1<<62, "__ish_storage_close", "{}")
 		close(notified)
 	}()
 	select {
 	case <-notified:
 	case <-time.After(2 * time.Second):
-		t.Fatal("the closed notice waited for a slow close function")
+		t.Fatal("the close request waited for a slow close function")
 	}
 	<-closing
 }
@@ -106,7 +113,7 @@ func TestASlowCloseFunctionDoesNotHoldTheNotifyingThread(t *testing.T) {
 // once, before (or without) the request's own cancel notice.
 func TestAHandlersWaitAndOnCancelSeeACallThatIsAlreadyCancelled(t *testing.T) {
 	load(t)
-	call := core.NewCancellation()
+	call := must(core.NewCancellation())
 	call.Cancel()
 	type seen struct {
 		woke    bool
@@ -174,5 +181,69 @@ func TestARequestThatIsOverBeforeItsGoroutineRunsStartsNoHandler(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if started.Load() {
 		t.Fatal("the function of a request that is over was started")
+	}
+}
+
+func TestACallbackThatPanicsOnACancelNoticeIsOneWarningAndTheOthersRun(t *testing.T) {
+	const childOf = "ISH_TEST_CANCEL_CALLBACK_CHILD"
+	if os.Getenv(childOf) == "" {
+		child := exec.Command(os.Args[0], "-test.run=^TestACallbackThatPanicsOnACancelNoticeIsOneWarningAndTheOthersRun$")
+		child.Env = append(os.Environ(), childOf+"=1")
+		var written bytes.Buffer
+		child.Stderr = &written
+		if output, err := child.Output(); err != nil {
+			t.Fatalf("%v\n%s%s", err, output, &written)
+		}
+		if strings.Count(written.String(), "ish: warning: an error nobody was waiting for") != 1 || !strings.Contains(written.String(), "first callback") {
+			t.Fatalf("the warnings:\n%s", &written)
+		}
+		return
+	}
+	load(t)
+	registered, second := make(chan struct{}), make(chan struct{})
+	route := func(_ string, _ []byte, _ uint64, cancellation *core.Cancellation) core.Work {
+		cancellation.OnCancel(func() { panic("first callback") })
+		cancellation.OnCancel(func() { close(second) })
+		close(registered)
+		<-second
+		runtime.Goexit()
+		return core.Work{}
+	}
+	session := core.NewSession(nil, map[string]core.Route{"work": route}, nil, true, nil)
+	handle := cgo.NewHandle(session)
+	defer handle.Delete()
+	core.Dispatch(uintptr(handle), neverIssued, "work", "{}")
+	<-registered
+	core.Dispatch(uintptr(handle), 0, "__ish_cancel", fmt.Sprintf(`{"id":%d}`, neverIssued))
+	select {
+	case <-second:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second callback did not run")
+	}
+}
+
+func TestWithoutALibraryDebugTextIsThePlaceholderAndTheNextCallRaisesTheLoadError(t *testing.T) {
+	const childOf, token = "ISH_TEST_UNLOADED_CHILD", "tok-never-printed"
+	if os.Getenv(childOf) != "" {
+		spec := types.McpServerSpec{Name: "s", Env: []types.NameValue{{Name: "n", Value: token}}}
+		if text := fmt.Sprintf("%+v", spec); strings.Contains(text, token) || !strings.Contains(text, "<redacted>") {
+			t.Fatalf("debug text: %s", text)
+		}
+		_, err := ish.NewCancellation()
+		if code := codeOf(t, err); code != "library_not_found" {
+			t.Fatalf("the next call: %v", err)
+		}
+		var unloaded *isherrors.NativeLibraryError // its details are read with no library to ask
+		if !errors.As(err, &unloaded) || unloaded.Details == nil || *unloaded.Details.Path != "/nonexistent/ish" {
+			t.Fatalf("details: %#v", unloaded)
+		}
+		return
+	}
+	child := exec.Command(os.Args[0], "-test.run=^TestWithoutALibraryDebugTextIsThePlaceholderAndTheNextCallRaisesTheLoadError$")
+	child.Env = append(os.Environ(), childOf+"=1", "ISH_NATIVE_LIBRARY=/nonexistent/ish")
+	var written bytes.Buffer
+	child.Stderr = &written
+	if output, err := child.Output(); err != nil || written.Len() != 0 {
+		t.Fatalf("%v\n%s%s", err, output, &written)
 	}
 }

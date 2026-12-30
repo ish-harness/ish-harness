@@ -4,7 +4,7 @@ use crate::config::RunSettings;
 use ish_models::{ModelBackend, ProviderModel};
 use std::sync::Arc;
 
-/// Temperature ish sends: none unless the caller sets one (A.3), and `ish code` has no flag for it.
+/// Temperature ish sends: none unless the caller sets one, and `ish code` has no flag for it.
 // ish-setting: temperature
 pub const SENT_TEMPERATURE: Option<f64> = None;
 

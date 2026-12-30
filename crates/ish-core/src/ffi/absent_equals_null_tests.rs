@@ -25,10 +25,7 @@ fn stable(value: &Value) -> Value {
             members
                 .iter()
                 .filter(|(key, _)| {
-                    !matches!(
-                        key.as_str(),
-                        "timestamp" | "event_id" | "id" | "event" | "handle"
-                    )
+                    !matches!(key.as_str(), "timestamp" | "event_id" | "id" | "handle")
                 })
                 .map(|(key, item)| (key.clone(), stable(item)))
                 .collect::<Map<_, _>>(),
@@ -83,43 +80,88 @@ fn an_a2a_message_without_correlation_id_is_one_with_null() {
     }
 }
 
+/// Calls `operation` with `member` left out and with it null, each on the fresh state `base` makes. The handler
+/// must run both times, and leave the same answer and the same `then`.
+fn handled_alike(
+    operation: &str,
+    member: &str,
+    base: impl Fn() -> Value,
+    then: impl Fn(&Value) -> Value,
+) {
+    let run = |present: bool| {
+        let mut payload = base();
+        if present {
+            set(&mut payload, member, Value::Null);
+        }
+        let answer = call(operation, payload.clone());
+        assert_eq!(answer["ok"], true, "{operation} {member}: {answer}");
+        (stable(&answer), stable(&then(&payload)))
+    };
+    assert_eq!(
+        run(false),
+        run(true),
+        "{operation}: absent {member} must answer as null does"
+    );
+}
+
+/// A bus with two events for agent `a`.
+fn bus_with_events() -> String {
+    let bus = handle("events.create");
+    for payload in [1, 2] {
+        let sent = call(
+            "events.publish",
+            json!({"handle": bus, "topic": "inbox.a", "payload": payload}),
+        );
+        assert_eq!(sent["ok"], true, "{sent}");
+    }
+    bus
+}
+
+// `events.matches_topic` and `events.unsubscribe` have no member whose type admits null, so they have no case.
 #[test]
 fn events_operations_without_their_nullable_member_answer_as_with_null() {
-    absent_is_null(
-        "events.inbox",
-        "events.create",
-        "agent",
-        |owner| json!({"handle": owner}),
-    );
-    absent_is_null(
-        "events.matches_topic",
-        "events.create",
-        "topic",
-        |owner| json!({"handle": owner, "pattern": "*"}),
-    );
-    absent_is_null(
-        "events.publish",
-        "events.create",
-        "topic",
-        |owner| json!({"handle": owner, "payload": {}}),
-    );
-    absent_is_null(
-        "events.poll",
-        "events.create",
-        "subscription",
-        |_| json!({}),
-    );
-    absent_is_null(
-        "events.unsubscribe",
-        "events.create",
-        "subscription",
-        |_| json!({}),
-    );
-    absent_is_null(
+    let nothing = |_: &Value| Value::Null;
+    // What was read before decides what each way of reading the inbox gives.
+    let read_inbox = || {
+        let payload = json!({"handle": bus_with_events(), "agent": "a"});
+        let read = call("events.inbox", payload.clone());
+        assert_eq!(
+            read["data"]["events"].as_array().unwrap().len(),
+            2,
+            "{read}"
+        );
+        payload
+    };
+    for member in ["since_timestamp", "unread_only"] {
+        handled_alike("events.inbox", member, read_inbox, nothing);
+    }
+    for member in ["source", "payload_text"] {
+        handled_alike(
+            "events.publish",
+            member,
+            || json!({"handle": handle("events.create"), "topic": "a", "payload": {"n": 1}}),
+            |payload| call("events.history", json!({"handle": payload["handle"]})),
+        );
+    }
+    for member in ["limit", "wait_ms"] {
+        let subscribed = || {
+            let bus = handle("events.create");
+            let subscribed = call("events.subscribe", json!({"handle": bus, "pattern": "a"}));
+            for payload in [1, 2] {
+                call(
+                    "events.publish",
+                    json!({"handle": bus, "topic": "a", "payload": payload}),
+                );
+            }
+            json!({"subscription": subscribed["data"]["subscription"]})
+        };
+        handled_alike("events.poll", member, subscribed, nothing);
+    }
+    handled_alike(
         "events.mailbox.send",
-        "events.mailbox.create",
-        "topic",
-        |owner| json!({"handle": owner, "payload": {}}),
+        "message_class",
+        || json!({"handle": handle("events.mailbox.create"), "topic": "t", "payload": {}}),
+        |payload| call("events.mailbox.pop", json!({"handle": payload["handle"]})),
     );
 }
 

@@ -1,4 +1,4 @@
-//! The provider model: one streaming call pipeline for all four wire protocols (plan A.1–A.5).
+//! The provider model: one streaming call pipeline for all four wire protocols.
 
 use crate::call::{
     AttemptUsage, CallKind, FinishReason, ModelCallOptions, ModelEvent, ModelReply, ModelWarning,
@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Endpoint choices a run learns and keeps (plan A.4, A.5).
+/// Endpoint choices a run learns and keeps.
 #[derive(Debug, Default)]
 pub(crate) struct RunChoices {
     /// A Chat endpoint rejected `max_completion_tokens`: use `max_tokens`.
@@ -451,6 +451,13 @@ impl ProviderModel {
                 .reasoning_effort
                 .clone()
                 .filter(|effort| effort != "default"),
+            summary_thinking_budget: effort::summary_budget_in_limit(
+                &self.provider,
+                &self.model,
+                self.reasoning_effort
+                    .as_deref()
+                    .filter(|effort| *effort != "default"),
+            ),
         }
     }
 
@@ -472,6 +479,9 @@ impl ProviderModel {
                     .map(|name| (*name).to_string())
                     .collect(),
             });
+        }
+        if !self.api_key.is_empty() {
+            self.credential()?;
         }
         if let Some(error) = config::base_url_error(&self.base_url) {
             return Err(ModelError::Configuration(error.into()));
@@ -506,6 +516,24 @@ impl ProviderModel {
             )));
         }
         Ok(())
+    }
+
+    /// The header that carries the API key, with its value.
+    fn credential(&self) -> Result<(&'static str, HeaderValue), ModelError> {
+        let (name, value) = match self.provider.as_str() {
+            "anthropic" => ("x-api-key", self.api_key.clone()),
+            "gemini" => ("x-goog-api-key", self.api_key.clone()),
+            _ => ("authorization", format!("Bearer {}", self.api_key)),
+        };
+        // the error names the fault and never the key
+        let mut value = HeaderValue::from_str(&value).map_err(|_| {
+            ModelError::Configuration(
+                "api_key holds a character an HTTP header cannot carry, such as a line break at its end"
+                    .into(),
+            )
+        })?;
+        value.set_sensitive(true);
+        Ok((name, value))
     }
 
     fn include_usage(&self) -> bool {
@@ -550,22 +578,14 @@ impl ProviderModel {
         let url = self.endpoint();
         let mut own = HeaderMap::new();
         own.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-        let key = |value: String| HeaderValue::from_str(&value).ok();
         if self.provider == "anthropic" {
             own.insert("anthropic-version", HeaderValue::from_static("2023-06-01"));
         }
         // the credential goes in the provider's header when there is one; a caller's header of
         // the same name never replaces it
         if !self.api_key.is_empty() {
-            let credential = match self.provider.as_str() {
-                "anthropic" => ("x-api-key", key(self.api_key.clone())),
-                "gemini" => ("x-goog-api-key", key(self.api_key.clone())),
-                _ => ("authorization", key(format!("Bearer {}", self.api_key))),
-            };
-            if let (name, Some(mut value)) = credential {
-                value.set_sensitive(true);
-                own.insert(name, value);
-            }
+            let (name, value) = self.credential()?;
+            own.insert(name, value);
         }
         let body = serde_json::to_vec(body).unwrap_or_default();
         // no client timeout here: `attempt` holds the one configured deadline, so a late request
@@ -745,6 +765,23 @@ fn stamp_cost(error: AttemptError, cost: Option<f64>) -> AttemptError {
             AttemptError::Stream(failure, usage)
         }
         other => other,
+    }
+}
+
+/// The most kept of a reply that is one JSON body, to read the usage it reports.
+const MAX_JSON_REPLY_BYTES: usize = 8 * 1024 * 1024;
+
+/// Whether a body starts as a JSON object does, which no event stream does.
+fn starts_object(body: &[u8]) -> bool {
+    body.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'{')
+}
+
+/// Keep the start of a reply in which no event has been decoded yet.
+fn keep_head(head: &mut Vec<u8>, chunk: &[u8]) {
+    let room = MAX_JSON_REPLY_BYTES.saturating_sub(head.len());
+    head.extend_from_slice(&chunk[..chunk.len().min(room)]);
+    if !starts_object(head) {
+        head.truncate(MAX_ERROR_BODY_BYTES);
     }
 }
 
@@ -1009,10 +1046,9 @@ impl ProviderModel {
             .filter(|effort| *effort != "default");
 
         let planned = if summary {
-            let budget = effort::summary_budget_in_limit(&self.provider, &self.model, effort);
             reply_limit::summary_reply_limit(
                 options.summary_text_tokens,
-                budget,
+                resolved.summary_thinking_budget,
                 window,
                 options.prompt,
             )
@@ -1326,7 +1362,7 @@ impl ProviderModel {
         let Some(effort) = effort else {
             return Thinking::None;
         };
-        let thinking = if summary {
+        if summary {
             effort::plan_summary_thinking(
                 &self.provider,
                 &self.model,
@@ -1345,30 +1381,10 @@ impl ProviderModel {
                     (None, None, _) => Room::Unbounded,
                 };
             effort::plan_turn_thinking(&self.provider, &self.model, effort, room)
-        };
-        // Anthropic takes thinking only with temperature 1. A model that accepts another
-        // temperature without thinking keeps the caller's temperature and gets no thinking (the
-        // models from Claude 4.7 on accept no other temperature at all, so there it is the
-        // temperature that is not sent: `sent_temperature`).
-        if let (Thinking::Budget(_) | Thinking::Adaptive(_), Some(temperature)) =
-            (&thinking, self.sent_temperature())
-        {
-            if self.provider == "anthropic"
-                && temperature != 1.0
-                && crate::limits::anthropic_surface(&self.model).temperature_without_thinking
-            {
-                return Thinking::Skipped {
-                    reason: format!(
-                        "temperature {temperature} is set, and {} takes thinking only with temperature 1",
-                        self.model
-                    ),
-                };
-            }
         }
-        thinking
     }
 
-    /// A 400's recovery (plan A.4, A.5). `Ok(Some(reason))` retries; `Ok(None)` is not handled
+    /// A 400's recovery. `Ok(Some(reason))` retries; `Ok(None)` is not handled
     /// here; `Err` ends the call.
     #[allow(clippy::too_many_arguments)]
     fn handle_bad_request(
@@ -1610,8 +1626,8 @@ impl ProviderModel {
         let mut stream = response.bytes_stream();
         let idle = self.transport.idle_timeout();
         let mut failure: Option<AttemptError> = None;
-        // the body's first bytes while no event has been decoded: a server that ignores
-        // `stream: true` answers with one JSON body
+        // the body's start while no event has been decoded: a server that ignores `stream: true`
+        // answers with one JSON body
         let mut head: Option<Vec<u8>> = Some(Vec::new());
         // Once the reply's terminal event was seen the reply is complete: a server that then holds
         // the connection open, or drops it, does not make it broken.
@@ -1654,13 +1670,10 @@ impl ProviderModel {
                 }
                 Ok(Some(Ok(chunk))) => match decoder.push(&chunk) {
                     Ok(events) => {
-                        if let Some(bytes) = head.as_mut() {
-                            if events.is_empty() && bytes.len() < MAX_ERROR_BODY_BYTES {
-                                let room = MAX_ERROR_BODY_BYTES - bytes.len();
-                                bytes.extend_from_slice(&chunk[..chunk.len().min(room)]);
-                            } else {
-                                head = None;
-                            }
+                        if !events.is_empty() {
+                            head = None;
+                        } else if let Some(bytes) = head.as_mut() {
+                            keep_head(bytes, &chunk);
                         }
                         events
                     }
@@ -1676,30 +1689,35 @@ impl ProviderModel {
             *reported = parser.usage();
             reported.cost = reported_cost;
         }
+        // Not an event stream, however long it is and however it ended: repeating the request would
+        // get the same answer and be billed again.
+        if let Some(bytes) = head.filter(|bytes| starts_object(bytes)) {
+            let reply = serde_json::from_slice::<Value>(&bytes).ok();
+            // the reply was produced all the same, so what it reports of its usage is kept
+            let mut usage = reply.as_ref().map_or_else(Usage::default, |reply| {
+                json_reply_usage(&self.provider, reply)
+            });
+            usage.cost = reported_cost.or_else(|| {
+                crate::usage::provider_reported_cost(reply.as_ref(), &HeaderMap::new())
+                    .ok()
+                    .flatten()
+            });
+            let shown = &bytes[..bytes.len().min(MAX_ERROR_BODY_BYTES)];
+            let complete = reply.is_some() && shown.len() == bytes.len();
+            return Err(AttemptError::Fatal(
+                ModelError::ProviderResponse {
+                    status: Some(status.as_u16()),
+                    message: format!(
+                        "the provider answered with one JSON body instead of an event stream (ish streams every call; the endpoint must honour \"stream\": true): {}",
+                        error_text(shown, complete, &self.secrets())
+                    ),
+                    retry_after_seconds: None,
+                },
+                usage,
+            ));
+        }
         if let Some(error) = failure {
             return Err(stamp_cost(error, reported_cost));
-        }
-        if let Some(bytes) = head.filter(|bytes| !bytes.is_empty()) {
-            if let Some(reply) = serde_json::from_slice::<Value>(&bytes)
-                .ok()
-                .filter(Value::is_object)
-            {
-                // not an event stream: repeating the request would get the same answer. The reply
-                // was produced all the same, so the usage it reports is kept.
-                let mut usage = json_reply_usage(&self.provider, &reply);
-                usage.cost = reported_cost;
-                return Err(AttemptError::Fatal(
-                    ModelError::ProviderResponse {
-                        status: Some(status.as_u16()),
-                        message: format!(
-                            "the provider answered with one JSON body instead of an event stream (ish streams every call; the endpoint must honour \"stream\": true): {}",
-                            error_text(&bytes, true, &self.secrets())
-                        ),
-                        retry_after_seconds: None,
-                    },
-                    usage,
-                ));
-            }
         }
         if !parser.terminal() {
             let mut usage = parser.usage();
@@ -2054,6 +2072,29 @@ impl ModelBackend for ProviderModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_model_has_no_total_deadline_until_one_is_set() {
+        let built = ProviderModel::new(
+            "openai_chat".into(),
+            "gpt-4.1".into(),
+            "http://127.0.0.1:9/v1".into(),
+            "k".into(),
+            None,
+        );
+        assert_eq!(built.timeout, None);
+        let config = |extra: serde_json::Value| {
+            let mut config = serde_json::json!({"model": "gpt-4.1", "api_key": "k"});
+            config
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            crate::config::provider_from_config(&config, None).unwrap()
+        };
+        assert_eq!(config(serde_json::json!({})).timeout, None);
+        let set = config(serde_json::json!({"timeout": 2.0}));
+        assert_eq!(set.timeout, Some(Duration::from_secs(2)));
+    }
 
     /// No HTTPS client: a configuration error of the call, with nothing sent.
     #[test]

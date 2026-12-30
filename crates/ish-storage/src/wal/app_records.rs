@@ -94,6 +94,35 @@ impl SqliteWalLogger {
         Ok(changed == 1)
     }
 
+    /// Delete a record only while its revision is the expected one; false when it has another one
+    /// or is gone. A host connector has no conditional delete, so it is read first.
+    pub fn delete_app_record_if(
+        &self,
+        collection: &str,
+        key: &str,
+        expected_revision: u64,
+    ) -> Result<bool, rusqlite::Error> {
+        if let Some(connector) = self.storage_connector() {
+            let current = connector
+                .get(collection, key)
+                .map_err(connector_backend::sql_error)?;
+            let revision = current
+                .as_ref()
+                .map(|record| record.get("revision").and_then(Value::as_u64).unwrap_or(1));
+            if revision != Some(expected_revision) {
+                return Ok(false);
+            }
+            return connector
+                .delete(collection, key)
+                .map_err(connector_backend::sql_error);
+        }
+        let conn = self.sqlite_connection().expect("SQLite backend").lock();
+        Ok(conn.execute(
+            "DELETE FROM app_records WHERE collection = ?1 AND record_key = ?2 AND record_revision = ?3",
+            params![collection, key, expected_revision],
+        )? > 0)
+    }
+
     pub fn query_app_records(
         &self,
         collection: &str,
@@ -167,6 +196,20 @@ mod tests {
                 .query_app_records("memory_entries", &filters)
                 .unwrap(),
             vec![record.clone()]
+        );
+        // A filter names a top-level member, dot and all: never a member of a member.
+        let dotted = serde_json::json!({"a.b": 1});
+        let nested = serde_json::json!({"a": {"b": 1}});
+        assert!(logger
+            .put_app_record_if("dots", "dotted", &dotted, None)
+            .unwrap());
+        assert!(logger
+            .put_app_record_if("dots", "nested", &nested, None)
+            .unwrap());
+        let by_name = BTreeMap::from([("a.b".to_string(), serde_json::json!(1))]);
+        assert_eq!(
+            logger.query_app_records("dots", &by_name).unwrap(),
+            vec![dotted]
         );
         let next = serde_json::json!({"namespace":"user-1","revision":2,"entry":{"key":"theme","value":"light"}});
         assert!(!logger

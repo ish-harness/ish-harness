@@ -1,3 +1,6 @@
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use async_trait::async_trait;
 use serde_json::json;
 use std::sync::Arc;
@@ -35,7 +38,7 @@ async fn test_artifact_barrier_verification_and_healing() {
     ];
 
     let barrier = ArtifactBarrierConfig::new(expected.clone(), 2);
-    let missing = barrier.find_missing().await;
+    let missing = barrier.find_missing().await.unwrap();
     assert_eq!(missing.len(), 2);
 
     let healing_prompt = ArtifactBarrierConfig::format_barrier_prompt(&missing);
@@ -46,7 +49,7 @@ async fn test_artifact_barrier_verification_and_healing() {
     std::fs::write(tmp.path().join("README.md"), "# Title").unwrap();
     std::fs::write(tmp.path().join("Cargo.toml"), "[package]").unwrap();
 
-    let after_create = barrier.find_missing().await;
+    let after_create = barrier.find_missing().await.unwrap();
     assert!(after_create.is_empty());
 }
 

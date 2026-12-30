@@ -530,10 +530,11 @@ async fn gemini_usage_in_a_chunk_after_the_finish_reason_is_counted_even_when_th
             frame(None, &json!({"candidates":[{"content":{"parts":[]}}],"usageMetadata":{"promptTokenCount":7,"candidatesTokenCount":2}})),
             Duration::from_millis(200),
         ),
-        (b": still here\n\n".to_vec(), Duration::from_millis(1500)),
+        // held far past the idle limit, which is far past the wait for the usage
+        (b": still here\n\n".to_vec(), Duration::from_secs(30)),
     ])])
     .await;
-    let m = idle_model("gemini", "gemini-2.5-flash", &server, 0.5);
+    let m = idle_model("gemini", "gemini-2.5-flash", &server, 3.0);
     let (result, events) = run(&m, &[user("hi")], &[], &opts()).await;
     let reply = result.unwrap();
     assert_eq!(
@@ -833,6 +834,32 @@ async fn responses_parallel_calls_without_item_ids_keep_their_own_arguments() {
     );
 }
 
+/// A server may send a reply's text in its message item only, and it is then read from there, once.
+#[tokio::test]
+async fn responses_text_that_came_in_no_delta_is_read_from_the_message_item() {
+    let message = json!({"type":"message","role":"assistant","content":[{"type":"output_text","text":"Hello"}]});
+    let delta = json!({"type":"response.output_text.delta","delta":"Hello"});
+    let done = json!({"type":"response.output_item.done","output_index":0,"item":message});
+    let completed = json!({"type":"response.completed","response":{"output":[message]}});
+    let bare = json!({"type":"response.completed","response":{"output":[]}});
+    for events in [
+        vec![&completed],
+        vec![&done, &completed],
+        vec![&done, &bare],
+        vec![&delta, &done, &completed],
+    ] {
+        let server = StubServer::start(vec![Reply::sse(
+            events.iter().map(|event| frame(None, event)).collect(),
+        )])
+        .await;
+        let m = model("openai_responses", "gpt-4.1", &server);
+        let (reply, emitted) = run(&m, &[user("hi")], &[], &opts()).await;
+        let content = reply.unwrap().response.content;
+        assert_eq!(content.as_deref(), Some("Hello"), "{events:?}");
+        assert_eq!(texts(&emitted), [(0, "Hello".to_string())], "{events:?}");
+    }
+}
+
 #[tokio::test]
 async fn generated_tool_call_ids_never_repeat_across_turns() {
     let chat_reply = || {
@@ -1107,4 +1134,38 @@ async fn done_without_a_finish_reason_ends_a_whole_reply_but_not_a_cut_tool_call
     assert!(events
         .iter()
         .any(|event| matches!(event, ModelEvent::Retry { .. })));
+}
+
+#[tokio::test]
+async fn a_later_cascade_members_billed_attempt_is_announced_at_the_switch() {
+    use ish_models::{ModelBackend, ModelCascade};
+    use std::sync::Arc;
+    let refused = StubServer::start(vec![Reply::status_only(401)]).await;
+    let billed_failure = StubServer::start(vec![usage_then(
+        "openai_chat",
+        error_frame("openai_chat", "invalid_request_error"),
+    )])
+    .await;
+    let working = StubServer::start(vec![Reply::sse(complete_frames("openai_chat", "ok"))]).await;
+    let member = |server: &StubServer| -> Arc<dyn ModelBackend> {
+        Arc::new(with_clock(
+            model("openai_chat", "gpt-4.1", server),
+            &FakeClock::new(0.0),
+        ))
+    };
+    let cascade = ModelCascade {
+        providers: vec![member(&refused), member(&billed_failure), member(&working)],
+    };
+    let mut announced = Vec::new();
+    let reply = cascade
+        .call(&[user("hi")], &[], None, &opts(), &mut |event| {
+            if let ModelEvent::Retry { usage, .. } = event {
+                announced.extend(usage);
+            }
+        })
+        .await
+        .unwrap();
+    assert_eq!(reply.failed_attempts.len(), 1);
+    assert_eq!(reply.failed_attempts[0].attempt, 1);
+    assert_eq!(announced, reply.failed_attempts);
 }

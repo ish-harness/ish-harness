@@ -180,23 +180,8 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
         return self.kind_of(t) in ("list", "map", "json", "json_object", "bytes", "union")
 
     def plain_member(self, f: dict) -> bool:
-        """Whether a member is a plain value (zero is not set) rather than a pointer: the description's `plain` flag (rules 13, 21), an enum
-        (Go writes its strings as untyped constants), or a member every answer carries (required and not nullable)."""
-        t = f["type"]
-        if f.get("render"):
-            # The description decides (member optionality): `optional` is the only pointer.
-            return f["render"] != "optional"
-        if self.nilable(t) or self.kind_of(t) == "enum":
-            return True
-        if "plain" in f:
-            if f["plain"] or (f.get("required") and not f.get("nullable")):
-                return True
-            # An optional member that cannot be null and declares no default has its type's zero value as the default (rule 21).
-            return (not f.get("required") and not f.get("nullable") and "default" not in f
-                    and self.kind_of(t) in ("string", "integer", "number", "boolean"))
-        default = f.get("default")
-        zero_default = default is None or default in (0, False, "")
-        return (self.kind_of(t) in ("string", "integer", "number", "boolean") and zero_default) or bool(f.get("required") and not f.get("nullable"))
+        """The description marks the only pointer rendering as optional."""
+        return f["render"] != "optional"
 
     def handle_ty(self, f: dict) -> str:
         """The type of a member that holds an object: an interface of the types package (the classes live in ish, which imports types)."""
@@ -276,7 +261,7 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
         if any(f.get("secret") for n, t in self.T.items() if self.is_public(n) == public for f in t.get("fields", [])):
             extra += '\t"fmt"\n'
         sink = "var _ types.Tool\n" if not public else ""
-        reflected = '\t"reflect"\n' if public else ""
+        reflected = ""
         out = [BANNER, f"\n// {summary}\npackage {package}\n\nimport (\n\t\"encoding/json\"\n{reflected}\n\t\"{MODULE}/internal/core\"\n{extra})\n\nvar _ = json.Marshal\nvar _ = core.Ptr[int]\n{sink}\n"]
         for name in sorted(self.T):
             if self.is_public(name) != public:
@@ -289,7 +274,6 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
             else:
                 out.append(self.union_go(t))
         if public:
-            out.append("func init() { core.PairsType = reflect.TypeFor[[]NameValue]() }\n\n")
             out.append("// ModelChunks is the sink a host model streams its partial answers to: Send one text, the function's result is the final response.\ntype ModelChunks = core.ModelChunks\n\n")
             out.append(self.tool_values_go())
         self.pkg_now = "types"
@@ -306,7 +290,21 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
 
     def types_value_struct(self, c: dict) -> str:
         text = self.class_struct_go(c)
-        return text.replace("*core.Cancellation", "*core.Cancellation").replace("types.", "")
+        for m in c["members"]:  # an object member is an interface of core here: the classes are in ish, which imports types
+            if m.get("handle"):
+                text = text.replace(f"*{m['handle']['class']} ", f"core.{m['handle']['class']} ")
+        return text.replace("types.", "") + self.value_objects_go(c)
+
+    def value_objects_go(self, c: dict) -> str:
+        """A value of the types package is encoded where a request holds it: with the handle ids of its object members."""
+        held = [m for m in c["members"] if m.get("handle")]
+        if not held:
+            return ""
+        lines = "".join(f"\tcore.Object(objects, {json.dumps(m['key'])}, v.{pascal_words(m['name'])}, core.HandleOfAs[core.{m['handle']['class']}])\n" for m in held)
+        n = c["name"]
+        return (f"// MarshalJSON writes the handle id of every object member that is set beside the other members.\nfunc (v {n}) MarshalJSON() ([]byte, error) {{\n"
+                f"\ttype plain {n}\n\tobjects := core.NewExtra()\n{lines}\tdefer objects.KeepAlive()\n\tids, err := objects.Done()\n"
+                "\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn core.MarshalBeside(plain(v), ids)\n}\n\n")
 
     def handle_classes(self) -> list[str]:
         """The classes some member of a struct holds: types names each by an interface, since the classes themselves are in ish."""
@@ -321,8 +319,10 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
         out = []
         for cls in self.handle_classes():
             out.append(f"// {cls} is the handle interface of ish.{cls}, accepted by members of that type.\n"
-                       f"type {cls} interface {{\n\t// {cls}Handle is the handle id of the object.\n\t{cls}Handle() (string, error)\n}}\n\n")
-        return "".join(out)
+                       f"type {cls} interface{{ is{cls}() }}\n\n"
+                       f"// {cls}Seal makes a type a {cls}; only this module embeds it.\ntype {cls}Seal struct{{}}\n\nfunc ({cls}Seal) is{cls}() {{}}\n\n")
+        return "".join(out) + ("// HandleOf is the handle id of an object a member holds; package ish provides it.\nvar HandleOf func(object any) (string, error)\n\n"
+                               "// HandleOfAs is HandleOf for one type of object.\nfunc HandleOfAs[T any](object T) (string, error) { return HandleOf(object) }\n")
 
     def enum_go(self, t: dict) -> str:
         n = t["name"]
@@ -368,40 +368,18 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
             lines.append("\t// nulls records the members Rust sent as an explicit null: they are written back as null while unset.\n\tnulls map[string]bool `json:\"-\"`\n")
         if t["open"] and not t.get("union_member"):
             if t.get("extra") == "send":
-                lines.append("\t// Extra holds the members this SDK version does not know: the caller may send them beside the known ones.\n\tExtra map[string]any `json:\"-\"`\n")
-            else:
-                lines.append("\t// extra keeps the members this SDK version does not know, so the value round-trips; it is not a member of the type.\n\textra map[string]any `json:\"-\"`\n")
+                lines.append("\t// Extra holds the members this SDK version does not know: the caller may send them beside the known ones.\n\tExtra map[string]any `json:\"extra,omitempty\"`\n")
+            lines.append("\t// extra keeps the names the type lacks, written back beside the members; it is not a member of the type.\n\textra map[string]any `json:\"-\"`\n")
         lines.append("}\n\n")
-        lines.append(redacting_format(n, [self.member_name(n, f) for f in t["fields"] if f.get("secret") and f.get("render") != "filled"]))
+        lines.append(redacting_format(n, [(self.member_name(n, f), bool(f.get("secret")), bool(f.get("pairs"))) for f in t["fields"] if f.get("render") != "filled"]))
         unions = self.union_fields(t)
-        # a bytes member is read from the base64 text of its bytes only (runtime.json json_codec): the type's decoder checks the text it was given
-        # (a request type is only written)
-        binary = [f for f in t["fields"] if t.get("direction") != "request" and f.get("key") and f["type"].get("k") == "bytes"]
-        if binary and unions:
-            raise SystemExit(f"{n} holds a bytes member and a union: its decoder does not check the base64 text")
-
-        def canonical(f: dict) -> str:
-            return f"core.CanonicalBytes(raw, {json.dumps(f['key'])}, {'' if self.field_ty(t, f)[0].startswith('*') else '&'}v.{self.member_name(n, f)})"
-        if omittable:
-            lines.append(f"var {self.lower_first(n)}Omittable = []string{{{', '.join(json.dumps(k) for k in omittable)}}}\n\n")
-        keys = ", ".join(json.dumps(f["key"]) for f in t["fields"] if f.get("key"))
-        if t["open"] and not t.get("union_member"):
-            if unions:
-                raise SystemExit(f"{n} is open and holds a union")
-            extra_field = "Extra" if t.get("extra") == "send" else "extra"
-            marshal = "MarshalOpen" if t.get("extra") == "send" else "MarshalKept"
-            lines.append(f"var {self.lower_first(n)}Known = []string{{{keys}}}\n\n")
-            lines.append(f"func (v {n}) MarshalJSON() ([]byte, error) {{\n\ttype plain {n}\n\treturn core.{marshal}(plain(v), v.{extra_field})\n}}\n\n"
-                         f"func (v *{n}) UnmarshalJSON(raw []byte) error {{\n\ttype plain {n}\n\tvar decoded plain\n\textra, err := core.UnmarshalOpen(raw, &decoded, {self.lower_first(n)}Known)\n"
-                         f"\t*v = {n}(decoded)\n\tv.{extra_field} = extra\n" + (f"\tv.nulls = core.NullMembers(raw, {self.lower_first(n)}Omittable)\n" if omittable else "")
-                         + ("\tif err != nil {\n\t\treturn err\n\t}\n" if binary else "")
-                         + "".join(f"\tif err := {canonical(f)}; err != nil {{\n\t\treturn err\n\t}}\n" for f in binary) + "\treturn err\n}\n\n")
-        elif unions:
-            lines.append(self.union_member_decode(t, unions, omittable))
-        elif (omittable or binary) and not t["open"]:
-            lines.append(f"func (v *{n}) UnmarshalJSON(raw []byte) error {{\n\ttype plain {n}\n\tif err := core.DecodeInto(raw, (*plain)(v)); err != nil {{\n\t\treturn err\n\t}}\n"
-                         + "".join(f"\tif err := {canonical(f)}; err != nil {{\n\t\treturn err\n\t}}\n" for f in binary)
-                         + (f"\tv.nulls = core.NullMembers(raw, {self.lower_first(n)}Omittable)\n" if omittable else "") + "\treturn nil\n}\n\n")
+        binary = any(t.get("direction") != "request" and f.get("key") and f["type"].get("k") == "bytes" for f in t["fields"])
+        keeps = t["open"] and not t.get("union_member")
+        if keeps:
+            lines.append(f"func (v {n}) MarshalJSON() ([]byte, error) {{\n\ttype plain {n}\n\treturn core.MarshalBeside(plain(v), v.extra)\n}}\n\n")
+        # a type only the SDK writes is never read, and its reader would call itself
+        if t.get("public", True) and (keeps or unions or ((omittable or binary) and not t["open"])):
+            lines.append(f"func (v *{n}) UnmarshalJSON(raw []byte) error {{\n\treturn core.DecodeInto(raw, v)\n}}\n\n")
         if t.get("string_shorthand"):
             member = self.go_field(t["string_shorthand"])
             ty = next(self.field_ty(t, f)[0] for f in t["fields"] if f["name"] == t["string_shorthand"])
@@ -415,37 +393,11 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
     def lower_first(name: str) -> str:
         return name[:1].lower() + name[1:]
 
-    def union_member_decode(self, t: dict, unions: list, omittable: list | None = None) -> str:
-        n = t["name"]
-        nulls = f"\tv.nulls = core.NullMembers(raw, {self.lower_first(n)}Omittable)\n" if omittable else ""
-        aux_fields, converts = [], []
-        for f, shape in unions:
-            fname = self.go_field(f["name"])
-            union = f["type"]
-            while union["k"] in ("list", "map"):
-                union = union["of"]
-            decoder = f"decode{union['name']}"
-            if shape == "direct":
-                aux_fields.append(f'\t\t{fname} json.RawMessage `json:"{f["key"]}"`\n')
-                if self.plain_member(f):
-                    converts.append(f"\tif v.{fname}, err = core.DecodeOptional(aux.{fname}, {decoder}); err != nil {{\n\t\treturn err\n\t}}\n")
-                else:
-                    converts.append(f"\tif core.Set(aux.{fname}) {{\n\t\tvalue, err := core.DecodeOptional(aux.{fname}, {decoder})\n\t\tif err != nil {{\n\t\t\treturn err\n\t\t}}\n\t\tv.{fname} = &value\n\t}}\n")
-            elif shape == "list":
-                aux_fields.append(f'\t\t{fname} []json.RawMessage `json:"{f["key"]}"`\n')
-                if self.plain_member(f):
-                    converts.append(f"\tif v.{fname}, err = core.DecodeEach(aux.{fname}, {decoder}); err != nil {{\n\t\treturn err\n\t}}\n")
-                else:
-                    converts.append(f"\tif core.Set(aux.{fname}) {{\n\t\tvalue, err := core.DecodeEach(aux.{fname}, {decoder})\n\t\tif err != nil {{\n\t\t\treturn err\n\t}}\n\t\tv.{fname} = &value\n\t}}\n")
-            else:
-                raise SystemExit(f"{n}.{f['key']}: unsupported union shape {shape}")
-        return (f"func (v *{n}) UnmarshalJSON(raw []byte) error {{\n\ttype plain {n}\n\taux := struct {{\n\t\t*plain\n{''.join(aux_fields)}\t}}{{plain: (*plain)(v)}}\n\tvar err error\n"
-                f"\tif err = core.DecodeInto(raw, &aux); err != nil {{\n\t\treturn err\n\t}}\n{''.join(converts)}{nulls}\treturn nil\n}}\n\n")
-
     def union_go(self, t: dict) -> str:
         n = t["name"]
         rows = "".join(f"\t{json.dumps(v)}: func(raw []byte) ({n}, error) {{ return core.DecodeAs[{v}](raw) }},\n" for v in t["variants"])
         return (doc(t["doc"]) + f"type {n} interface {{\n\tis{n}()\n}}\n\n"
+                f"var _ = core.Variants({', '.join(v + '{}' for v in t['variants'])})\n\n"
                 f"// {lower_first_name(n)}Variants decode the variants Rust names, by variant name.\n"
                 f"var {lower_first_name(n)}Variants = map[string]func([]byte) ({n}, error){{\n{rows}}}\n\n"
                 f"// decode{n} reads one {n} by the variant name Rust gives it.\nfunc decode{n}(raw []byte) ({n}, error) {{\n\treturn core.DecodeRustVariant({json.dumps(n)}, raw, {lower_first_name(n)}Variants)\n}}\n\n")
@@ -467,8 +419,8 @@ import (
 // Cancellation is the cancellation primitive passed to cancellable calls and to host functions: Cancel it to stop the call, read IsCancelled in a function.
 type Cancellation = core.Cancellation
 
-// NewCancellation returns a new, uncancelled Cancellation.
-func NewCancellation() *Cancellation {{
+// NewCancellation returns a new, uncancelled Cancellation, or the failure to load the library.
+func NewCancellation() (*Cancellation, error) {{
 	return core.NewCancellation()
 }}
 
@@ -538,7 +490,7 @@ def ops_go(description: dict) -> str:
 
 def typed_ops_go(description: dict) -> str:
     """The internal typed operation layer: one function per operation of the Rust core, the request any JSON-encodable value, the answer typed.
-    It is not public (an internal package of ish); the classes and the conformance runner sit on the same calls."""
+    It is not public (an internal package of ish) and nothing calls it: check_sdk_ops_generated.py reads its operation names."""
     emitter = Emitter(description, "")
     funcs = []
     for m in description["operation_methods"]:
@@ -569,7 +521,7 @@ def render_files(description: dict, header_text: str) -> dict[str, str]:
 
 
 def _dispatch_go(description: dict) -> str:
-    """Conformance support: the typed call of an operation (the internal operation layer every class method sits on), called from an operation name and
+    """Conformance support: the typed call of an operation, from an operation name and
     its JSON payload. Every request and response passes through the SDK's types."""
     emitter = Emitter(description, "")
     arms = []
@@ -579,23 +531,22 @@ def _dispatch_go(description: dict) -> str:
             continue
         request = f"{emitter.ref_in('types', m['request'])}" if m["request"] else "any"
         response = f"{emitter.ref_in('types', m['response'])}" if m["response"] else "any"
-        arms.append(f"\t\t{json.dumps(m['op'])}: func(payload []byte) (any, error) {{\n"
+        arms.append(f"\t\t{json.dumps(m['op'])}: func(payload []byte, refused bool) (any, error) {{\n"
                     f"\t\t\tvar request {request}\n\t\t\tif err := decodeRequest(payload, &request); err != nil {{\n\t\t\t\treturn nil, err\n\t\t\t}}\n"
-                    f"\t\t\treturn core.Call[{response}]({json.dumps(m['op'])}, request)\n\t\t}},\n")
+                    f"\t\t\treturn typedSend[{response}]({json.dumps(m['op'])}, payload, request, refused)\n\t\t}},\n")
     body = "".join(arms)
     inner_import = f'\t"{MODULE}/internal/inner"\n' if "inner." in body else ""
     return (BANNER + f"""
 package main
 
 import (
-	"{MODULE}/internal/core"
 {inner_import}	"{MODULE}/ish/types"
 )
 
 var _ *types.AgentRunResponse
 
 // typedCalls maps an operation to the typed call that serves it: the payload becomes the SDK's request type and the typed response comes back.
-var typedCalls = map[string]func([]byte) (any, error){{
+var typedCalls = map[string]func([]byte, bool) (any, error){{
 """ + body + "}\n")
 
 

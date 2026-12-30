@@ -146,7 +146,7 @@ async fn a_session_load_reports_a_change_of_the_sign_in() {
     let session = host.start_session(Default::default()).await.unwrap();
     *sign_in.key.lock() = true;
     assert!(client.params_of("auth/status_update").is_empty());
-    let folder = std::env::temp_dir();
+    let folder = super::test_support::workspace();
     client
         .request(
             "session/load",

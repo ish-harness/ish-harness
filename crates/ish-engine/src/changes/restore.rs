@@ -412,7 +412,7 @@ impl ChangeTracker {
     ///
     /// A restore that was cut short goes on when it is asked for again, under the checkpoint it
     /// had made. Any other restore, and the next turn, gives it up. An error means that no file
-    /// was changed.
+    /// was changed; what fails once files were is in the report's notes.
     pub(crate) fn restore_files(
         &self,
         checkpoint: i64,
@@ -463,7 +463,14 @@ impl ChangeTracker {
         live.journal.flushed(false);
         done?;
         hooks::at("decided", Path::new(""));
-        writes.extend(live.journal.decided(checkpoint, &decided)?);
+        // the files are back: a failure from here on goes into the report, not instead of it
+        match live.journal.decided(checkpoint, &decided) {
+            Ok(ended) => writes.extend(ended),
+            Err(error) => report.notes.push(format!(
+                "the files are as this report says, but an earlier restore to this point could not \
+                 be written down as ended: {error}"
+            )),
+        }
         report
             .files
             .sort_by(|a, b| (&a.folder, &a.path).cmp(&(&b.folder, &b.path)));
@@ -752,8 +759,10 @@ impl Inner {
             ..
         } = &chain.first
         {
-            if !self.objects.has(name) {
-                return unavailable(NOT_KEPT.of("what it was is not kept"));
+            match self.objects.has(name) {
+                Ok(true) => {}
+                Ok(false) => return unavailable(NOT_KEPT.of("what it was is not kept")),
+                Err(why) => return unavailable(why.of("what it was is not kept")),
             }
         }
         if chain.last.uncopied() == Some(&TOO_SLOW) {

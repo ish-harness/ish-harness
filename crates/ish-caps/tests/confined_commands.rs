@@ -4,6 +4,9 @@
 //! On a machine that cannot confine commands a test prints `not run here: …`; with `ISH_REQUIRE_CONFINEMENT=1` it
 //! fails instead.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 #[cfg(unix)]
 use ish_caps::confine::Limit;
 use ish_caps::confine::{self, ConfinementSettings};
