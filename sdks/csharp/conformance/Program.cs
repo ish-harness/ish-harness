@@ -23,6 +23,11 @@ internal static partial class Runner
     public static JsonNode? RunCase()
     {
         var c = Ctx.Load();
+        if (c.Kind == "session_entries")
+        {
+            SessionEntries.Run(c.TestCase!);
+            return null; // it answered run.py on standard output itself
+        }
         try
         {
             Phase1(c);
@@ -60,6 +65,7 @@ public static class Program
     public static int Main()
     {
         Console.OutputEncoding = new UTF8Encoding(false);
+        Send.SelfCheck();
         JsonNode? output;
         try
         {
@@ -76,7 +82,7 @@ public static class Program
             return 1;
         }
         var stdout = Console.Out;
-        stdout.WriteLine(Js.Dump(output));
+        if (output is not null) stdout.WriteLine(Js.Dump(output));
         stdout.Flush();
         Environment.Exit(0);
         return 0;

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import ast
 import json
-import pprint
 import re
 from pathlib import Path
 
@@ -47,11 +46,11 @@ class Emitter(TypesMixin, ClassesMixin):
                 members, keys, named = [], [], []
                 for member, spec in v["details"].items():
                     ts = [x for x in (spec["type"] if isinstance(spec["type"], list) else [spec["type"]]) if x != "null"]
-                    single = len(ts) == 1
                     attr = ident(snake_words(member))
                     if spec.get("x-ish-type"):
                         named.append(f"{json.dumps(member)}: {json.dumps(spec['x-ish-type'])}")
-                    base = spec.get('x-ish-type') or (pytypes[ts[0]] if single else 'Any')
+                    base = spec.get('x-ish-type') or (pytypes[ts[0]] if len(ts) == 1 else 'Any')
+                    base = f"list[{base}]" if spec.get("x-ish-list") else base
                     members.append(f"    {attr}: {base} | None = None\n")  # every member is optional: unset is absent, Rust refuses what it needs
                     keys.append(f"{json.dumps(attr)}: {json.dumps(member)}")
                 blocks.append(f"\n\n@dataclass(kw_only=True)\nclass {c}Details:\n    \"\"\"The details members of an {c} error.\"\"\"\n\n{''.join(members)}")
@@ -59,11 +58,11 @@ class Emitter(TypesMixin, ClassesMixin):
                         f"    _details_keys: ClassVar[dict[str, str]] = {{{', '.join(keys)}}}\n"
                         "\n"
                         f"    def __init__(self, message: str, details: {c}Details) -> None:\n"
-                        f"        IshError.__init__(self, message, {codes[0]!r}, self._wire_details(details))\n\n"
-                        + f"    @property\n    def details(self) -> {c}Details:\n        \"\"\"The details members of this error, as Rust reads them from what it sent.\"\"\"\n        return self._typed_details()\n")
+                        f"        IshError.__init__(self, message, {v['default_code']!r}, {{}})\n        self._record = details\n\n"
+                        + f"    @property\n    def details(self) -> {c}Details | None:\n        \"\"\"The record the caller gave, or as Rust reads it from what it sent (None when a required member is missing).\"\"\"\n        return self._typed_details()\n")
             else:
-                body = f"    def __init__(self, message: str) -> None:\n        IshError.__init__(self, message, {codes[0]!r}, {{}})\n"
-            blocks.append(f"\n\nclass {cls}(IshError):\n{docstring(v['doc'] or f'An {c} error.', '    ')}\n    _type: ClassVar[str] = {c!r}\n    _codes: ClassVar[tuple[str, ...]] = {codes!r}\n\n{body}")
+                body = f"    def __init__(self, message: str) -> None:\n        IshError.__init__(self, message, {v['default_code']!r}, {{}})\n"
+            blocks.append(f"\n\nclass {cls}(IshError):\n{docstring(v['doc'] or f'An {c} error.', '    ')}\n    _type: ClassVar[str] = {c!r}\n    _codes: ClassVar[tuple[str, ...]] = {codes!r}\n    _default_code: ClassVar[str] = {v['default_code']!r}\n\n{body}")
             for code in codes:
                 table.append(f"    {json.dumps(code)}: {cls},\n")
         for code, cls in e["codes"].items():
@@ -71,8 +70,7 @@ class Emitter(TypesMixin, ClassesMixin):
                 raise SystemExit(f"python emitter: code {code} has no class")
         named = sorted({x["x-ish-type"] for v in e["classes"].values() for x in (v["details"] or {}).values() if x.get("x-ish-type")})
         imports = f"\nif TYPE_CHECKING:\n    from .types import {', '.join(named)}\n\n" if named else ""
-        return (BANNER + "# ruff: noqa\n" + self.errors_head().replace("\nclass IshError", imports + "\nclass IshError", 1) + "".join(blocks) + "\n\n_CLASSES = {\n" + "".join(table) + "}\n"
-                + self.errors_tail())
+        return (BANNER + "# ruff: noqa\n" + self.errors_head().replace("\nclass IshError", imports + "\nclass IshError", 1) + "".join(blocks) + "\n\n_CLASSES = {\n" + "".join(table) + "}\n")
 
     def errors_head(self) -> str:
         return '''"""The error hierarchy generated from the Rust-owned catalogue (error-codes.json): one class per error type."""
@@ -80,18 +78,21 @@ class Emitter(TypesMixin, ClassesMixin):
 from __future__ import annotations
 
 import dataclasses
+import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 class IshError(Exception):
-    """The one base error of the SDK: Rust's message verbatim, its stable code (None when Rust sent none), its details (a JSON object, empty when none) and the host error that caused it."""
+    """The one base error of the SDK: Rust's message verbatim, its stable code (None when Rust sent none), its raw details (a JSON object, empty when none) and the host error that caused it."""
 
     message: str
     code: str | None
     cause: BaseException | None
-    _raw_details: dict[str, Any]
+    _sent: dict[str, Any]
+    _record: Any = None
     _type: ClassVar[str] = "Ish"
     _codes: ClassVar[tuple[str, ...]] = ()
+    _default_code: ClassVar[str] = ""
     _details_type: ClassVar[type | None] = None
     _details_keys: ClassVar[dict[str, str]] = {}
 
@@ -99,7 +100,7 @@ class IshError(Exception):
         super().__init__(message)
         self.message = message
         self.code = code
-        self._raw_details = details
+        self._sent = details
         self.cause = cause
         self.__cause__ = cause
 
@@ -112,58 +113,47 @@ class IshError(Exception):
         return self._type
 
     @property
-    def details(self) -> dict[str, Any]:
-        """What Rust sent with the error: a JSON object; the classes that document their members answer a typed record (`error.details.reason`)."""
-        return self._raw_details
+    def raw_details(self) -> dict[str, Any]:
+        """The details object: what Rust sent, or for a typed error the caller made, its record as Rust writes it now."""
+        from ._kernel import native_union_answer
+
+        if self._record is None:
+            return self._sent
+        return native_union_answer("RecordDetails", {key: value for name, key in self._details_keys.items() if (value := getattr(self._record, name)) is not None})["members"]
 
     @classmethod
     def _from_envelope(cls, envelope: dict[str, Any], cause: BaseException | None = None) -> IshError:
         """The typed error of a validated failure envelope `{"error", "code", "details"}` (Rust's normalised answer always carries a code); the class
         is the catalogue's for that code, and a code the catalogue does not have is the catalogue's `envelope_malformed`."""
         code = envelope["code"]
-        try:
-            kind = _CLASSES[code]
-        except KeyError:
-            from ._kernel import _host_error
-
-            raise _host_error("envelope_malformed") from None
+        kind = _CLASSES.get(code, IshError)
         error: IshError = Exception.__new__(kind)
         IshError.__init__(error, envelope["error"], code, envelope["details"], cause)
         return error
 
-    def _wire_detail(self, value: Any) -> Any:
-        from ._kernel import _struct_wire
-
-        return _struct_wire(value) if dataclasses.is_dataclass(value) else value
-
-    def _wire_details(self, details: Any) -> dict[str, Any]:
-        return {self._details_keys[name]: self._wire_detail(value) for name, value in vars(details).items() if value is not None} if details is not None else {}
-
     def _typed_details(self) -> Any:
         from ._kernel import typed_details
 
-        return typed_details(self)
+        return self._record or typed_details(self)
 '''
 
-
-    def errors_tail(self) -> str:
-        return '''
-'''
 
     # ---- handlers ----
     # ---- ops (the operation names the runtime uses, spelled outside the runtime) ----
     def ops_py(self) -> str:
-        used = {"HOST_STATE_REQUIRE": "host.state.require", "HANDLE_CLOSE": "handle.close", "AGENT_REQUEST_COMPOSE": "agent.request.compose",
+        used = {"HANDLE_CLOSE": "handle.close", "HANDLE_RELEASE": self.d["runtime"]["finalizers"]["operation"], "AGENT_REQUEST_COMPOSE": "agent.request.compose",
                 "AGENT_REQUEST_LAYER": "agent.request.layer", "AGENT_STREAM_OPEN": "agent.stream.open", "AGENT_STREAM_ADVANCE": "agent.stream.advance",
-                "AGENT_STREAM_DEMAND": "agent.stream.demand", "AGENT_STREAM_RESULT": "agent.stream.result", "AGENT_STREAM_CLOSE": "agent.stream.close",
-                "AGENT_OPTIONS_VALIDATE": "agent.options.validate"}
+                "AGENT_STREAM_DEMAND": "agent.stream.demand", "AGENT_STREAM_RESULT": "agent.stream.result",
+                "AGENT_OPTIONS_VALIDATE": "agent.options.validate", "SESSION_EVENTS_ADVANCE": "session.events.advance", "HOST_VALUE_REQUIRE": "host.value.require", "HOST_OPTIONS_VALIDATE": "host.options.validate"}
         missing = [v for v in used.values() if v not in self.ops]
         if missing:
             raise SystemExit(f"python emitter: the runtime uses operations the ABI does not have: {missing}")
         used["CALL"] = "ish_ffi_call"
         used["CALL_WITH_HANDLERS"] = "ish_ffi_call_with_completion_handlers"
         rows = "".join(f"{k} = {json.dumps(v)}\n" for k, v in used.items())
-        rows += f"BLOCKING_CALL_MASK = {self.d['runtime']['session']['blocking_call_mask']}\n"
+        rows += f"DEBUG_PLACEHOLDER = {self.d['runtime']['debug_text']['placeholder']!r}\n"
+
+        rows += f"MAX_DEPTH = {self.d['runtime']['json_codec']['max_depth']}\n"
         return BANNER + '"""The operation names the runtime asks Rust for; the runtime itself is operation-agnostic."""\n\n' + rows
 
     # ---- the operation layer ----
@@ -204,7 +194,7 @@ class IshError(Exception):
         """Each top-level name under the module that defines it."""
         top = list(self.d["namespaces"]["top"])
         values = set(self.VALUE_CLASSES)
-        where = {"Cancellation": "_kernel", "ModelChunks": "_kernel", "AgentStream": "streams"}
+        where = {"Cancellation": "_kernel", "ModelChunks": "_kernel", **{n: "streams" for n, c in self.d["classes"].items() if c["kind"] == "stream"}}
         sources: dict[str, list[str]] = {}
         for name in top:
             module = where.get(name) or ("types" if name in self.T else "values" if name in values else "facades")
@@ -265,6 +255,7 @@ def kernel_py(description: dict) -> str:
     froms = [f"from {m} import {', '.join(sorted(n))}" for m, n in sorted(imports.items())]
     header = "\n".join(plain + froms + ["", "from . import _ops", "from . import _internal as wire_internal",
                           "from ._loader import ABI_MAJOR, ABI_MINOR, ENV, EVENT, FILES, NOTIFY, _system, bundled_relative, loaded, locate",
+            "from ._loader import _host_error as _loader_host_error  # the failures the SDK words itself, never by asking the library (MESSAGES)",
                           "from ._loader import load_native as _load", "from . import types as wire_types", "from .errors import IshError"])
     return BANNER + KERNEL_HEAD + "from __future__ import annotations\n\n" + header + "\n\n\n" + "\n\n\n".join(bodies) + "\n"
 

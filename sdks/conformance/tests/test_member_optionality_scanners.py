@@ -88,3 +88,85 @@ def test_only_a_wire_key_that_is_another_members_name_is_looked_up_by_name():
 def test_a_source_that_exists_but_yields_no_member_fails_the_gate_instead_of_passing(monkeypatch):
     monkeypatch.setitem(cmo.SCANNERS, "python", lambda: {})
     assert cmo.main([]) == 2
+
+
+def test_java_constructor_options_value_is_not_a_positional_member(tmp_path, monkeypatch):
+    src = (
+        "public final class DocumentIndex {\n"
+        "  public DocumentIndex(String source, DocumentIndexOptions options) {\n"
+        "  }\n"
+        "}\n"
+    )
+    (tmp_path / "DocumentIndex.java").write_text(src, encoding="utf-8")
+    monkeypatch.setattr(cmo, "generated_files", lambda sdk: [tmp_path / "DocumentIndex.java"])
+    table = cmo._java(tmp_path)
+    assert table[("DocumentIndex", "document_index")] == ["source"]
+
+
+def test_a_csharp_keyword_parameter_escaped_with_at_is_read_by_its_name():
+    import re
+
+    part = "string? @namespace = default"
+    pm = re.match(r"\s*(.+?)\s+@?(\w+)(\s*=\s*.+)?$", part)
+    assert pm and pm.group(2) == "namespace"
+    assert cmo.EAGER_OPTIONS["HttpServerOptionsInit"] == "HttpServer"  # `HttpServerOptions` is a schema type: the handle's options are `...Init`
+    assert cmo.EAGER_OPTIONS["SandboxOptions"] == "Sandbox"
+
+
+def test_a_csharp_method_written_as_one_expression_is_read():
+    source = "public sealed class Events\n{\n    public CoreEvent? Next() => Advance(null);\n    public CoreEvent? Pull(string key, Func<int> f = Of(1)) => Go(key, (f));\n}\n"
+    table = cmo._cs(source)
+    assert (table[("Events", "next")], table[("Events", "pull")]) == ([], ["key"])
+    assert cmo.RETS[("csharp", "Events", "next")] == "CoreEvent?"
+    counts, bad = cmo.csharp_methods({"classes": {"SessionEventStream": cmo._API["classes"]["SessionEventStream"]}})
+    assert (counts["method_not_found"], bad) == (0, [])
+
+
+def test_every_described_read_only_member_is_rendered():
+    assert not any(cmo.check_read_only(cmo._API).values())
+
+
+def test_a_described_read_only_member_that_no_sdk_renders_is_found_in_all_six():
+    row = {"name": "not_emitted", "field": "not_emitted", "type": {"k": "string"}, "optional": True}
+    for kind in ("properties", "close_properties", "shadowed_properties"):
+        found = cmo.check_read_only({"classes": {"Fleet": {"internal": False, kind: [row]}}})
+        assert {sdk: [f[:2] for f in rows] for sdk, rows in found.items()} == {s: [("Fleet", "not_emitted")] for s in cmo.SDKS}, kind
+
+
+def test_a_read_only_member_that_is_not_rendered_fails_the_gate(monkeypatch, capsys):
+    scan = cmo.scan_signatures
+
+    def without_fleet_warnings():
+        return {sdk: {k: v for k, v in table.items() if k != ("Fleet", "warnings")} for sdk, table in scan().items()}
+
+    monkeypatch.setattr(cmo, "scan_signatures", without_fleet_warnings)
+    assert cmo.main([]) == 1
+    assert capsys.readouterr().out.count("Fleet.warnings: expected a read-only member, rendered not rendered") == len(cmo.SDKS)
+
+
+def test_one_sdk_that_drops_a_read_only_member_is_named(tmp_path, monkeypatch):
+    api = {"classes": {"Pad": {"internal": False, "properties": [{"name": "node_id"}], "shadowed_properties": [{"name": "path"}]}}}
+    full = {("Pad", "node_i_d"): [], ("Pad", "path"): [], ("Pad", "get_path"): []}
+    sigs = {s: full for s in cmo.SDKS}
+    assert not any(cmo.check_read_only(api, sigs, set()).values())
+    without = {**sigs, "go": {("Pad", "node_i_d"): [], ("Pad", "path"): []}}  # Go reads a shadowed member as GetPath
+    assert {s: f for s, f in cmo.check_read_only(api, without, set()).items() if f} == {"go": [("Pad", "path", "a read-only member", "not rendered")]}
+    lost = {}  # and Java as get_path: `path` alone is the member the caller sets
+    for getter in ("", "  public String getPath() {\n    return null;\n  }\n"):
+        body = "public final class Pad {\n  public String nodeId() {\n    return null;\n  }\n  public String path() {\n    return null;\n  }\n" + getter + "}\n"
+        (tmp_path / "Pad.java").write_text(body, encoding="utf-8")
+        monkeypatch.setattr(cmo, "generated_files", lambda sdk: [tmp_path / "Pad.java"])
+        found = cmo.check_read_only(api, {**sigs, "java": cmo._java(tmp_path)}, set())
+        lost[bool(getter)] = {sdk: rows for sdk, rows in found.items() if rows}
+    assert lost == {False: {"java": [("Pad", "path", "a read-only member", "not rendered")]}, True: {}}
+    source = "public sealed class Pad\n{\n    public string? Path => _created?.Path;\n}\n"
+    assert cmo.csharp_read_only(source) == {("Pad", "path")}
+
+
+def test_a_list_whose_empty_value_means_something_is_optional_where_unset_is_empty():
+    marked = {"key": "names", "render": "plain", "empty_is_a_value": True}
+    api = {"types": {"T": {"fields": [marked, {"key": "other", "render": "plain"}]}}, "classes": {"C": {"members": [marked]}}}
+    assert cmo.empty_values(api) == {("T", "names"), ("C", "names")}
+    assert {sdk: cmo.wanted("plain", sdk, True) for sdk in ("go", "rust", "python")} == {"go": "plain", "rust": "optional", "python": "optional"}
+    assert cmo.wanted("plain", "rust", False) == "plain"
+    assert cmo.wanted("required", "rust", True) == "required"

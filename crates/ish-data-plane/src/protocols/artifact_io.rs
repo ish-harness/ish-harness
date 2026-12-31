@@ -2,6 +2,9 @@ use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
+/// The refusal of a file name that leaves the storage directory.
+pub const OUTSIDE_STORAGE: &str = "Access outside storage_dir is denied.";
+
 fn relative_storage_path(filename: &str) -> Result<PathBuf, String> {
     let rel = Path::new(filename);
     if rel.is_absolute()
@@ -12,7 +15,7 @@ fn relative_storage_path(filename: &str) -> Result<PathBuf, String> {
             )
         })
     {
-        return Err("Access outside storage_dir is denied.".to_string());
+        return Err(OUTSIDE_STORAGE.to_string());
     }
     Ok(rel.to_path_buf())
 }
@@ -41,6 +44,29 @@ fn safe_filename_part(value: &str) -> String {
     }
 }
 
+/// Writes `bytes` to `file` so that only its owner can read it, whole or not at all: under a new name beside it,
+/// then renamed over it. A link at `file` is replaced, not written through.
+fn write_private(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let partial = file.with_file_name(format!(".offload-{}.partial", uuid::Uuid::new_v4()));
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let written = options
+        .open(&partial)
+        .and_then(|mut open| std::io::Write::write_all(&mut open, bytes))
+        .and_then(|()| crate::paths::replace_file(&partial, file));
+    if written.is_err() {
+        let _ = fs::remove_file(&partial);
+    }
+    written
+}
+
+/// Saves an output over `max_bytes` in `offload_dir`, readable by its owner only (Unix; on Windows it has the access
+/// list of the folder), and returns the text that stands for it. `None` when it is not over the limit or cannot be saved.
 pub fn offload_large_output(
     output: &str,
     max_bytes: usize,
@@ -54,7 +80,7 @@ pub fn offload_large_output(
         return None;
     }
     let dir = Path::new(offload_dir);
-    if fs::create_dir_all(dir).is_err() {
+    if crate::private_fs::create_private_dir_all(dir).is_err() {
         return None;
     }
     let identity = format!("{entity_name}\0{span_id}");
@@ -65,7 +91,7 @@ pub fn offload_large_output(
         safe_filename_part(span_id),
         &identity_hash[..12]
     ));
-    if fs::write(&fp, output.as_bytes()).is_err() {
+    if write_private(&fp, output.as_bytes()).is_err() {
         return None;
     }
     let abs = crate::paths::canonicalize(&fp).ok()?;
@@ -90,7 +116,7 @@ pub fn context_check_storage_path(storage_dir: &str, filename: &str) -> Result<P
             )
         })
     {
-        return Err("Access outside storage_dir is denied.".to_string());
+        return Err(OUTSIDE_STORAGE.to_string());
     }
 
     let mut candidate = base.clone();
@@ -103,14 +129,14 @@ pub fn context_check_storage_path(storage_dir: &str, filename: &str) -> Result<P
                 let resolved = crate::paths::canonicalize(&candidate)
                     .map_err(|e| format!("Cannot resolve storage path: {e}"))?;
                 if crate::paths::strip_canonical_prefix(&resolved, &base).is_none() {
-                    return Err("Access outside storage_dir is denied.".to_string());
+                    return Err(OUTSIDE_STORAGE.to_string());
                 }
                 candidate = resolved;
             }
         }
     }
     if crate::paths::strip_canonical_prefix(&candidate, &base).is_none() {
-        return Err("Access outside storage_dir is denied.".to_string());
+        return Err(OUTSIDE_STORAGE.to_string());
     }
     Ok(candidate)
 }
@@ -162,20 +188,30 @@ pub fn context_write_file(
     Ok(base.join(relative).to_string_lossy().into_owned())
 }
 
+/// The largest artifact [`context_read_file`] returns whole.
+pub const MAX_ARTIFACT_READ_BYTES: u64 = 10 * 1024 * 1024;
+
 pub fn context_read_file(storage_dir: &str, filename: &str) -> Result<String, String> {
     let relative = relative_storage_path(filename)?;
     let root = open_storage_root(storage_dir)?;
-    let mut file = root.open(&relative).map_err(|error| {
+    let file = root.open(&relative).map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
             format!("Artifact '{filename}' not found.")
         } else {
             format!("Cannot read artifact: {error}")
         }
     })?;
-    let mut content = String::new();
-    file.read_to_string(&mut content)
+    // Read through the limit, not by the size the file system reports: the file may grow.
+    let mut bytes = Vec::new();
+    file.take(MAX_ARTIFACT_READ_BYTES + 1)
+        .read_to_end(&mut bytes)
         .map_err(|error| format!("Cannot read artifact: {error}"))?;
-    Ok(content)
+    if bytes.len() as u64 > MAX_ARTIFACT_READ_BYTES {
+        return Err(format!(
+            "Cannot read artifact: '{filename}' is larger than {MAX_ARTIFACT_READ_BYTES} bytes."
+        ));
+    }
+    String::from_utf8(bytes).map_err(|_| "Cannot read artifact: it is not UTF-8 text.".to_string())
 }
 
 #[cfg(test)]
@@ -184,6 +220,21 @@ mod tests {
         context_check_storage_path_optional, context_read_file, context_write_file,
         offload_large_output,
     };
+
+    #[test]
+    fn an_artifact_over_the_read_limit_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().to_str().unwrap();
+        let file = std::fs::File::create(root.path().join("big.txt")).unwrap();
+        file.set_len(super::MAX_ARTIFACT_READ_BYTES).unwrap();
+        assert_eq!(
+            context_read_file(folder, "big.txt").unwrap().len() as u64,
+            super::MAX_ARTIFACT_READ_BYTES
+        );
+        file.set_len(super::MAX_ARTIFACT_READ_BYTES + 1).unwrap();
+        let error = context_read_file(folder, "big.txt").unwrap_err();
+        assert!(error.contains("is larger than 10485760 bytes"), "{error}");
+    }
 
     #[test]
     fn optional_context_storage_root_policy_is_shared() {
@@ -237,6 +288,40 @@ mod tests {
             .to_file_path()
             .unwrap();
         assert_eq!(std::fs::read_to_string(path).unwrap(), "0123456789");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn offloaded_output_is_readable_by_its_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let _umask = crate::private_fs::test_support::Umask022::set();
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("offload");
+        let other = root.path().join("other.txt");
+        std::fs::write(&other, "untouched").unwrap();
+        let offload = |text: &str| {
+            offload_large_output(text, 1, directory.to_str().unwrap(), "agent", "span", 0).unwrap()
+        };
+        let mode =
+            |path: &std::path::Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        offload("first output");
+        let file = std::fs::read_dir(&directory)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        assert_eq!((mode(&directory), mode(&file)), (0o700, 0o600));
+
+        // What is at the name already, readable by all or a link elsewhere, is replaced and not written into.
+        std::fs::remove_file(&file).unwrap();
+        std::os::unix::fs::symlink(&other, &file).unwrap();
+        offload("second output");
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "untouched");
+        assert!(std::fs::symlink_metadata(&file).unwrap().is_file());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "second output");
+        assert_eq!(mode(&file), 0o600);
+        assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 1);
     }
 
     #[test]

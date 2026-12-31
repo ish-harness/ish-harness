@@ -1,108 +1,193 @@
 name: Cross-SDK Behavioral Parity
 
+# Every conformance case in all six SDKs on the four release platforms, the comparison of the four reports, and fault injection
+# and mutation. It takes hours of runner time, so it is a workflow of its own beside CI: it runs on pushes to main, weekly, and
+# by hand (with full_sweep for every fault-injection and mutation pair). release-all.yml publishes only a commit for which a
+# run of CI and a run of this workflow, both of the push to main, succeeded.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      full_sweep:
+        description: Fail and poison every Rust operation for every SDK (all pairs), not a sample of 40
+        required: false
+        type: boolean
+        default: false
   schedule:
     - cron: "0 6 * * 0"
 
 permissions:
   contents: read
 
+env:
+  # The Rust toolchain of every job; ci.yml and release-all.yml set the same value (checked in ci.yml's python-source job).
+  RUST_TOOLCHAIN: "1.100.1"
+
+# The event is part of the group: a run started by hand on main never cancels the push run that release-all.yml would release.
 concurrency:
-  group: parity-${{ github.ref }}
+  group: parity-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  conformance-parts:
+    # The gates before the cases, and the cases in parts that run at the same time (run.py --part). Nothing is judged here
+    # as a whole: the job named "Cross-SDK mock-LLM contracts" of the platform joins what these write and fails unless every
+    # part ran every one of its SDK and case pairs once. macOS has three parts, not four: an account runs few macOS jobs at once.
+    name: Conformance ${{ matrix.work }} (${{ matrix.platform }})
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux-x86_64, linux-aarch64, macos-arm64, windows-x86_64]
+        work: [gates, "1", "2", "3", "4"]
+        exclude:
+          - platform: macos-arm64
+            work: "4"
+        include:
+          - {platform: linux-x86_64, os: ubuntu-latest, library: target/bundled/libish_core.so, parts: 4}
+          - {platform: linux-aarch64, os: ubuntu-24.04-arm, library: target/bundled/libish_core.so, parts: 4}
+          - {platform: macos-arm64, os: macos-15, library: target/bundled/libish_core.dylib, parts: 3}
+          - {platform: windows-x86_64, os: windows-latest, library: target/bundled/ish_core.dll, parts: 4}
+    runs-on: ${{ matrix.os }}
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      CARGO_INCREMENTAL: "0"
+      ISH_PORTABLE_SUPERVISOR: ${{ contains(matrix.os, 'ubuntu') && '1' || '0' }}
+      ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/parity-setup
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          platform: ${{ matrix.platform }}
+      - name: Record every response Rust returns in the parity run
+        if: matrix.platform == 'linux-x86_64'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/conformance-out"
+          trace="$RUNNER_TEMP/conformance-out/abi-responses-${{ matrix.work }}.txt"
+          # The gates may call nothing, and the judge reads their file all the same.
+          if [ "${{ matrix.work }}" = gates ]; then : > "$trace"; fi
+          echo "ISH_ABI_RESPONSE_TRACE_FILE=$trace" >> "$GITHUB_ENV"
+      - name: Note when the parity run starts (the inventory files must be newer)
+        if: matrix.work == 'gates' && matrix.platform == 'linux-x86_64'
+        run: touch "$RUNNER_TEMP/parity-run-started"
+      - name: Run the gates that come before the cases
+        if: matrix.work == 'gates'
+        shell: bash
+        run: python sdks/conformance/run.py --sdk all --require-surface-complete --gates-only "$RUNNER_TEMP/conformance-out/gates"
+      - name: Run one part of the cross-SDK mock-LLM contracts
+        if: matrix.work != 'gates'
+        shell: bash
+        run: python sdks/conformance/run.py --sdk all --part ${{ matrix.work }}/${{ matrix.parts }} --results "$RUNNER_TEMP/conformance-out/part-${{ matrix.work }}.json"
+      - name: No test used the user's data folder of ish
+        run: python scripts/own_home.py
+      - name: Generated Go, C# and Java SDKs are up to date
+        if: matrix.work == 'gates'
+        run: python sdks/generator/check_generated.py
+      - name: The committed Rust public API inventory is the one this tree gives
+        # The parity run regenerated the files from rustdoc. rust_public_api_inventory.py --check compares the committed files with each
+        # other only, so it cannot see a declaration that was added or removed since they were written.
+        id: rust-inventory
+        if: ${{ !cancelled() && matrix.work == 'gates' && matrix.platform == 'linux-x86_64' }}
+        run: python sdks/conformance/rust_public_api_inventory.py --compare-committed "$RUNNER_TEMP/parity-run-started"
+      - name: Hand out the regenerated Rust public API inventory
+        # rustdoc's answer depends on the system: who works on another one commits these files.
+        if: ${{ !cancelled() && steps.rust-inventory.outcome == 'failure' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ish-rust-public-api-inventory
+          path: |
+            sdks/conformance/rust-public-api-surface.json
+            sdks/conformance/rust-public-api-map.json
+            sdks/conformance/capabilities.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Report Rust compiler cache statistics
+        run: sccache --show-stats
+      - name: Hand the results to the job that judges them
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ish-conformance-work-${{ matrix.platform }}-${{ matrix.work }}
+          path: ${{ runner.temp }}/conformance-out
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
   sdk-conformance:
+    # release-all.yml looks this job up by name in the run of the commit it releases: keep the names in step.
     name: Cross-SDK mock-LLM contracts (${{ matrix.platform }})
+    needs: conformance-parts
+    # also after a failed part, to report every failure; the last step then fails the job
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: linux-x86_64
             os: ubuntu-latest
-            library: target/release/libish_core.so
+            library: target/bundled/libish_core.so
+            parts: 4
           - platform: linux-aarch64
             os: ubuntu-24.04-arm
-            library: target/release/libish_core.so
+            library: target/bundled/libish_core.so
+            parts: 4
           - platform: macos-arm64
             os: macos-15
-            library: target/release/libish_core.dylib
+            library: target/bundled/libish_core.dylib
+            parts: 3
           - platform: windows-x86_64
             os: windows-latest
-            library: target/release/ish_core.dll
+            library: target/bundled/ish_core.dll
+            parts: 4
     runs-on: ${{ matrix.os }}
     env:
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: sccache
       CARGO_INCREMENTAL: "0"
+      ISH_PORTABLE_SUPERVISOR: ${{ contains(matrix.os, 'ubuntu') && '1' || '0' }}
       ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
       PYTHONUTF8: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/parity-setup
         with:
-          python-version: "3.12"
-      - uses: astral-sh/setup-uv@v5
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          platform: ${{ matrix.platform }}
+      - name: Take what the gates and the parts of this platform wrote
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          enable-cache: true
-          cache-dependency-glob: sdks/python/uv.lock
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: sdks/typescript/package-lock.json
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "10.0.x"
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.26"
-          cache: false
-      - name: Generate the SDK sources (not committed; after Go is installed, so the Go sources are gofmt-formatted)
-        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} sdks/generator/generate.py
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "25"
-          cache: maven
-          cache-dependency-path: sdks/java/pom.xml
-      - uses: msys2/setup-msys2@v2
-        if: runner.os == 'Windows'
-        with:
-          msystem: MINGW64
-          install: mingw-w64-x86_64-gcc
-      - name: Add MinGW to PATH
-        if: runner.os == 'Windows'
+          pattern: ish-conformance-work-${{ matrix.platform }}-*
+          path: ${{ runner.temp }}/conformance-in
+          merge-multiple: true
+      - name: Join the parts and require every cross-SDK mock-LLM contract of all of them
         shell: bash
-        run: printf '%s\n' 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
-      - name: Build the shared Rust runtime
-        run: cargo build -p ish-core --release --locked
-      - name: Install Python SDK and test dependencies
-        run: uv sync --locked --extra dev
-        working-directory: sdks/python
-      - name: Install and build TypeScript SDK
         run: |
-          npm ci
-          npm run build
-          npm run build:native
-        working-directory: sdks/typescript
-      - name: Run all cross-SDK mock-LLM contracts
-        run: python sdks/conformance/run.py --sdk all --require-surface-complete
+          set -euo pipefail
+          files=()
+          for part in $(seq 1 ${{ matrix.parts }}); do files+=("$RUNNER_TEMP/conformance-in/part-$part.json"); done
+          python sdks/conformance/run.py --sdk all --require-surface-complete \
+            --merge "${files[@]}" --expect-parts ${{ matrix.parts }} --gates-from "$RUNNER_TEMP/conformance-in/gates"
         env:
           ISH_OPERATION_TRACE_DUMP: ${{ runner.temp }}/operation-trace.json
+      - name: No test used the user's data folder of ish
+        run: python scripts/own_home.py
       - name: Fail Rust operations and require the SDKs to fail with them (sampled)
-        if: github.event_name != 'schedule'
+        if: github.event_name != 'schedule' && !inputs.full_sweep
         run: python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json" --limit 40
       - name: Fail Rust operations and require the SDKs to fail with them (full sweep)
-        # The scheduled run proves every operation/SDK pair (about 1,000 runs).
-        if: github.event_name == 'schedule'
+        # The scheduled run, and a run with full_sweep, proves every operation/SDK pair (about 1,000 runs).
+        if: github.event_name == 'schedule' || inputs.full_sweep
         run: python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json"
       - name: Poison Rust answers and require the SDK results to change (sampled)
-        if: github.event_name != 'schedule'
+        if: github.event_name != 'schedule' && !inputs.full_sweep
         # bash -e stops at the first failing command (PowerShell, Windows' default, would not).
         shell: bash
         run: |
@@ -110,44 +195,68 @@ jobs:
           python sdks/conformance/check_unit_test_mutation.py --from "${{ runner.temp }}/case-survivors.json"
       - name: Poison Rust answers and require the SDK results to change (full sweep)
         # Cases first, then each SDK's own unit tests for what the cases did not prove.
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'schedule' || inputs.full_sweep
         # bash -e stops at the first failing command (PowerShell, Windows' default, would not).
         shell: bash
         run: |
           python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json" --mutate --out "${{ runner.temp }}/case-survivors.json"
           python sdks/conformance/check_unit_test_mutation.py --from "${{ runner.temp }}/case-survivors.json" --full
-      - name: Generated Go, C# and Java SDKs are up to date
-        run: python sdks/generator/check_generated.py
+      - name: Retain the pairs the mutation sweep never poisoned
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ish-mutation-vacuous-${{ matrix.platform }}
+          path: ${{ runner.temp }}/mutation_vacuous.json
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Check every operation's responses in the parity run against its closed response schema
+        # The full suite reaches every operation, so one without a successful response fails here.
+        if: matrix.platform == 'linux-x86_64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/conformance-in"
+          files=(abi-responses-gates.txt)
+          for part in $(seq 1 ${{ matrix.parts }}); do files+=("abi-responses-$part.txt"); done
+          cat "${files[@]}" > "$RUNNER_TEMP/abi-responses.txt"
+          python "$GITHUB_WORKSPACE/sdks/conformance/check_response_schemas.py" "$RUNNER_TEMP/abi-responses.txt" --require-all
       - name: Report Rust compiler cache statistics
         run: sccache --show-stats
       - name: Retain cross-SDK conformance report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: ish-sdk-conformance-report-${{ matrix.platform }}
           path: sdks/conformance/last-results.json
           if-no-files-found: warn
           retention-days: 30
+      - name: Every part and gate job succeeded
+        if: always() && needs.conformance-parts.result != 'success'
+        run: |
+          echo "a gate or a part did not succeed: ${{ needs.conformance-parts.result }}"
+          exit 1
 
   compare-sdk-platforms:
     name: Compare conformance across supported platforms
     needs: sdk-conformance
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-sdk-conformance-report-linux-x86_64
           path: artifacts/linux-x86_64
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-sdk-conformance-report-linux-aarch64
           path: artifacts/linux-aarch64
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-sdk-conformance-report-macos-arm64
           path: artifacts/macos-arm64
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ish-sdk-conformance-report-windows-x86_64
           path: artifacts/windows-x86_64

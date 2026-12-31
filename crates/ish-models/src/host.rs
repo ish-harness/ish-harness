@@ -1,4 +1,4 @@
-use crate::{CostRateRequirement, ModelBackend, ModelError};
+use crate::{CostRateRequirement, ModelBackend, ModelError, ResolvedLimits};
 use async_trait::async_trait;
 use ish_data_plane::types::{ChatMessage, ModelResponse};
 use serde_json::Value;
@@ -74,6 +74,24 @@ impl HostModelBackend {
 
 #[async_trait]
 impl ModelBackend for HostModelBackend {
+    /// What the model's configuration says of images: its `images` option, else the model
+    /// table's answer for its `model`, else off.
+    fn resolved_limits(&self) -> ResolvedLimits {
+        let option = |name: &str| self.options.get(name);
+        let listed = || {
+            option("model")
+                .and_then(Value::as_str)
+                .and_then(crate::limits::lookup)
+                .is_some_and(|entry| entry.vision)
+        };
+        ResolvedLimits {
+            images: option("images")
+                .and_then(Value::as_bool)
+                .unwrap_or_else(listed),
+            ..ResolvedLimits::default()
+        }
+    }
+
     async fn generate(&self, history: &[ChatMessage]) -> Result<ModelResponse, String> {
         self.callback
             .generate(self.request(history, &[], None))
@@ -174,6 +192,33 @@ mod tests {
                 estimated_cost_usd: None,
                 cost_rate_provenance: None,
             })
+        }
+    }
+
+    #[test]
+    fn a_host_model_takes_images_when_its_configuration_or_the_table_says_so() {
+        let images = |options: Value| {
+            let callback = Arc::new(Silent);
+            HostModelBackend::with_options(callback, options)
+                .resolved_limits()
+                .images
+        };
+        assert!(!images(serde_json::json!({"model": "house-model"})));
+        assert!(images(
+            serde_json::json!({"model": "house-model", "images": true})
+        ));
+        assert!(images(serde_json::json!({"model": "gpt-4o"})));
+        assert!(!images(
+            serde_json::json!({"model": "gpt-4o", "images": false})
+        ));
+    }
+
+    struct Silent;
+
+    #[async_trait]
+    impl HostModelCallback for Silent {
+        async fn generate(&self, _request: HostModelRequest) -> Result<ModelResponse, String> {
+            Err("not called".into())
         }
     }
 

@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "unit": "non-blank non-comment, non-documentation lines of hand-written SDK source",
   "budget": {
     "go": 0,
@@ -9,5 +9,27 @@
     "typescript": 0,
     "rust": 0
   },
-  "note": "Every SDK is counted the same way and has none: the native-library loader and the raw FFI binding are generated too (HAND_WRITTEN_CAP is 0 in check_generated.py)."
+  "note": "Every SDK is counted the same way: kernel lines (check_generated.py, one KERNEL_CAP for all) plus declared glue lines (glue.json, as check_glue.py counts them).",
+  "hand_written": {
+    "templates": {
+      "go": 2157,
+      "csharp": 984,
+      "java": 1496,
+      "python": 1082,
+      "typescript": 1051,
+      "rust": 849
+    },
+    "emitters": {
+      "go": 2768,
+      "csharp": 1656,
+      "java": 1666,
+      "python": 1052,
+      "typescript": 1685,
+      "rust": 2071,
+      "shared": 9,
+      "tests": 6244
+    }
+  },
+  "hand_written_note": "The text the SDKs are generated from, counted under sdks/generator/emit: `templates` are the source files of emit/<sdk>/, `emitters` the modules emit/<sdk>*.py (`shared`: the modules that write for several SDKs, `tests`: every *_tests.py). A ratchet: --update only lowers a number; a higher count needs the number raised here in a reviewed change.",
+  "hand_written_raised": "0.2.1: the templates keep the glue that Rust cannot hold. Go's encoder (encoding/json's own rules for a caller's types) and Java's (Jackson's), the writer that stops at the depth limit, the debug text that hides secret members, one number per stream and the order of pulls made at once, the cancellation of a pull and of a drain, the routing and unloading of host callbacks, and the loaders (`Kernel.java`, `go_native_loader.py`, `native.ts`: the path of the library on every platform and the system loader's own message). The core keeps the last event of a stream now; that took the kept events out of the SDKs, but the cancellation and the order of pulls need more lines than it saved. `tests` are the modules that write generated tests; they were counted under `shared` and the SDKs' emitters before. A `SandboxBackend` is an object of named functions with typed requests and answers: the emitters write its creator and the route of each function. Sessions of an agent: the composed agent and the handle of its functions are sent with each session call; an asynchronous function of the application is served on the caller's loop or task and Rust says whether its request still waits; the loaders place the library without a lock in a folder only its owner can change; a Java loop left early is released."
 }

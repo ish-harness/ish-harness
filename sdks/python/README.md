@@ -121,7 +121,7 @@ print(stream.result().content)
 
 ## Errors and cancellation
 
-Every error is generated from Rust's error-code catalogue and lives in `ish.errors`. A failed call raises `errors.IshError` or the class of its code (`errors.BudgetExceededError`, `errors.ApprovalRequiredError`, ...), with Rust's message verbatim, its stable `code`, its `details` object and the host exception that caused it as `cause`.
+Every error is generated from Rust's error-code catalogue and lives in `ish.errors`. A failed call raises `errors.IshError` or the class of its code (`errors.BudgetExceededError`, `errors.ApprovalRequiredError`, ...), with Rust's message verbatim, its stable `code`, its `raw_details` object (a class whose code documents members also has them typed, in `details`) and the host exception that caused it as `cause`.
 
 ```python
 from ish import Agent, Tool, errors
@@ -131,27 +131,30 @@ delete_files = Tool("delete_files", "Delete files.", "path: string", lambda argu
 try:
     Agent(model="openai:gpt-4o", tools=[delete_files]).run("Delete the files in /tmp/demo.")
 except errors.ApprovalRequiredError as error:
-    print("needs approval:", error.details.reason)
+    if error.details:  # None when a member the class requires was not sent
+        print("needs approval:", error.details.reason)
 ```
 
-A `Cancellation` token ends a call from any thread; Rust ends the call with `stream_cancelled`. It is a named option of `run`, `stream` and the other long calls. Cancelling the task awaiting an `_async` call cancels the call the same way.
+A `Cancellation` token ends a call from any thread. A cancelled agent run returns a result whose `stop_reason` is `cancelled`; other cancelled calls raise `stream_cancelled`. It is a named option of `run`, `stream` and the other long calls. Cancelling the task awaiting an `_async` call cancels the call the same way.
 
 ```python
-from ish import Agent, Cancellation, errors
+from ish import Agent, Cancellation
 
 token = Cancellation()
 token.cancel()
-try:
-    Agent(model="openai:gpt-4o").run("never runs", cancellation=token)
-except errors.IshError as error:
-    print(type(error).__name__, error.code)
+result = Agent(model="openai:gpt-4o").run("never runs", cancellation=token)
+print(result.stop_reason)  # cancelled
 ```
 
 JSON numbers cross exactly, including integers beyond 2^53. `NaN` and `Infinity` are sent as written and Rust refuses them with `invalid_argument`.
 
+## Sessions
+
+`Agent.start_session()` keeps a conversation with permissions, modes, background jobs, undo and an event log. `Agent.serve_acp()` serves sessions to editors and `Agent.serve_http()` to HTTP clients. See [Sessions while a turn runs](https://github.com/ish-harness/ish-harness/blob/main/docs/session-turns.md).
+
 ## State, policy and servers
 
-Every class is a value built from its members; Rust creates the handle on first use, so construction cannot fail. Required members are positional and optional ones are keyword arguments. Stateless classes are called statically (`Security.sanitize`, `CodeEvaluator.eval`, `Evaluation.evaluate_case`, `Decisions.decide`, `Web.fetch_page`, `Trace.parse`). Each class owns its handle and has an idempotent `close()`.
+Every class is built from its members; a class that owns a handle runs its Rust creator in the constructor, so an invalid configuration raises at construction (and `storage_directory()` and the other creator answers are methods). Required members are positional and optional ones are keyword arguments. Stateless classes are called statically (`Security.sanitize`, `CodeEvaluator.eval`, `Evaluation.evaluate_case`, `Decisions.decide`, `Web.fetch_page`, `Trace.parse`). Each class owns its handle and has an idempotent `close()`.
 
 ```python
 from ish import Agent, Context, Memory, Persistence, Sandbox, Scratchpad, Security
@@ -193,13 +196,14 @@ The package is pure Python over the `libish_core` C ABI (no PyO3). Every line of
 
 The first step that yields a path decides, in this order, identically in every ISH SDK:
 
-1. The `ISH_NATIVE_LIBRARY` environment variable, trimmed; blank is none. It must name an existing regular file. The SDKs have no client or options object, so this is the only way to name a library.
+1. The `ISH_NATIVE_LIBRARY` environment variable, trimmed of ASCII white space at both ends (space, tab, line feed, vertical tab, form feed, carriage return, and nothing else); blank is none. It must name an existing regular file by an absolute path; a relative one is `library_not_found`, so nothing is ever loaded from the current folder. The SDKs have no client or options object, so this is the only way to name a library.
 2. The copy bundled with the package, when it exists: `native/<os>-<arch>/<file>` under the `ish` package directory (`ish/native/<os>-<arch>/<file>` in a platform wheel).
-3. The platform file name (`libish_core.so`, `libish_core.dylib` or `ish_core.dll`) for the system loader.
 
-A path in step 1 that is not an existing regular file fails with `library_not_found` (detail `path`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.
+The library is always loaded by the absolute path of the file found, never by a bare file name that the system loader would search for (on Windows and macOS that search includes the current folder, where a planted library could wait). On a platform with no bundled copy, set `ISH_NATIVE_LIBRARY`.
 
-The library is loaded once, on first use, and stays loaded for the process.
+A path in step 1 that is not an existing regular file fails with `library_not_found` (detail `path`), and so does a lookup where neither step finds a file (detail `path`: the platform file name, `libish_core.so`, `libish_core.dylib` or `ish_core.dll`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.
+
+The library is loaded once, on first use, and stays loaded for the process. A library that passes no answer to the ABI check fails with `native_null`, and one whose answer is not an envelope with `envelope_malformed`; the SDK words both itself and does not ask that library again.
 
 | OS | Architecture | Bundled copy |
 | --- | --- | --- |
@@ -224,6 +228,8 @@ CI builds platform wheels for:
 - Windows x86-64
 
 Each wheel bundles the `libish_core` built for its platform and works on every supported Python version.
+
+On any other platform `pip` installs the source distribution, which holds no library: the package installs as a pure Python wheel, and it needs a `libish_core` of the same version that you build or provide, named by `ISH_NATIVE_LIBRARY`.
 
 ### Building from source
 

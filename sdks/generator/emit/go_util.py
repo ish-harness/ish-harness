@@ -32,3 +32,19 @@ def snake_words(name: str) -> str:
 def doc(text: str, indent: str = "") -> str:
     lines = [ln.strip() for ln in (text or "").strip().splitlines() if ln.strip()]
     return "".join(f"{indent}// {ln}\n" for ln in lines)
+
+
+def redacting_format(name: str, fields: list[tuple[str, bool, bool]]) -> str:
+    """Render secret fields through Rust, keeping their displayed type independent of their stored type."""
+    if not any(secret for _, secret, _ in fields):
+        return ""
+    members = "; ".join(f"{field} any" for field, _, _ in fields)
+    values = ", ".join(f'{field}: core.Redacted(v.{field}, "{"DebugText" if pairs else "DebugValues"}")' if secret else f"{field}: v.{field}"
+                       for field, secret, pairs in fields)
+    return (f"// Format hides secret members of {name}.\nfunc (v {name}) Format(s fmt.State, verb rune) {{\n"
+            f"\tshown := struct {{ {members} }}{{{values}}}\n\tfmt.Fprintf(s, fmt.FormatString(s, verb), shown)\n}}\n\n")
+
+
+def with_fmt(source: str) -> str:
+    """`source` with `fmt` imported where it uses it (the Format methods of the structs with secret members)."""
+    return source.replace("import (\n", 'import (\n\t"fmt"\n', 1) if "fmt." in source and '\t"fmt"\n' not in source else source

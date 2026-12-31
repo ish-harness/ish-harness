@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/url"
 	"os"
@@ -58,12 +57,15 @@ type conformanceStorageConnector struct {
 // runWorkflowAdapterSection drives a workflow_adapter step store opened over host callbacks: prepare claims the
 // step, finish saves it and a second prepare replays the saved output.
 func runWorkflowAdapterSection(client *IshClient) (_ map[string]any, closeErr error) {
-	store := &gen.Persistence{Storage: b_workflowAdapterHandler(),
+	store, err := gen.NewPersistence(gen.PersistenceOptions{Storage: b_workflowAdapterHandler(),
 		Mode: new(types.WalModeMemory), WorkflowAdapter: true,
 		ConnectorMethods: []types.StorageMethod{"get_step_result", "claim_workflow_step", "save_step_result"},
+	})
+	if err != nil {
+		return nil, err
 	}
 	defer closeInto(&closeErr, store)
-	handle, err := store.PersistenceHandle()
+	handle, err := core.HandleOf(store)
 	if err != nil {
 		return nil, err
 	}
@@ -101,9 +103,12 @@ func runWorkflowAdapterSection(client *IshClient) (_ map[string]any, closeErr er
 
 func runWorkflowCallbackStepLifecycleSection(client *IshClient) (_ map[string]any, closeErr error) {
 	// The workflow is its own in-memory step store (the old DurableWorkflow borrowed a separate persistence handle).
-	workflow := &gen.Workflow{WorkflowID: "conformance-callback-lifecycle", Mode: new(types.WalModeMemory)}
+	workflow, err := gen.NewWorkflow("conformance-callback-lifecycle", gen.WorkflowOptions{Mode: new(types.WalModeMemory)})
+	if err != nil {
+		return nil, err
+	}
 	defer closeInto(&closeErr, workflow)
-	storeHandle, err := workflow.WorkflowHandle()
+	storeHandle, err := core.HandleOf(workflow)
 	if err != nil {
 		return nil, err
 	}
@@ -647,12 +652,15 @@ func runConformanceSections(
 			}
 		}
 		if testCase["id"] == "workflow_spec_validation" || testCase["id"] == "workflow_fanout_conditional_loop_and_replay" {
-			graphStore := &gen.Persistence{Storage: b_newMemoryConnector().handler(),
+			graphStore, err := gen.NewPersistence(gen.PersistenceOptions{Storage: b_newMemoryConnector().handler(),
 				Mode: new(types.WalModeMemory), Capacity: ref(128),
 				OverflowPolicy: new(types.WalOverflowPolicyReject),
+			})
+			if err != nil {
+				return out, err
 			}
 			defer closeInto(&closeErr, graphStore)
-			graphHandle, err := graphStore.PersistenceHandle()
+			graphHandle, err := core.HandleOf(graphStore)
 			if err != nil {
 				return out, err
 			}
@@ -875,7 +883,7 @@ func runConformanceSections(
 			return out, err
 		}
 		out.workflowResults = wr
-	case "metrics_interceptor_facade", "otel_interceptor_facade", "otel_exporter_telemetry", "mcp_client_facade", "mcp_tool_set_facade",
+	case "metrics_interceptor_facade", "otel_interceptor_facade", "otel_exporter_telemetry", "otel_exporter_memory_limit", "mcp_client_facade", "mcp_tool_set_facade",
 		"model_providers_facade":
 		wr, err := runObservabilityMcpFacadeSection(client, testCase, kind, mockURL)
 		if err != nil {
@@ -1469,7 +1477,7 @@ func runSandboxWebSection(client *IshClient, tempDirs *[]string) (_ any, closeEr
 		return nil, err
 	}
 	sbH := asString(sbRes["handle"])
-	fsToolsRes, err := invoke(client, "sandbox.tools", map[string]any{})
+	fsToolsRes, err := invoke(client, "sandbox.tools", map[string]any{"tool_toggles": map[string]any{"ls": true, "delete": true, "grep": true, "glob": true}})
 	if err != nil {
 		return nil, err
 	}
@@ -1483,17 +1491,14 @@ func runSandboxWebSection(client *IshClient, tempDirs *[]string) (_ any, closeEr
 	if err != nil {
 		return nil, err
 	}
-	wasiModule, err := base64.StdEncoding.DecodeString("AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL")
-	if err != nil {
-		return nil, err
-	}
-	wasiRes, err := (&gen.Sandbox{}).RunWasiModuleWith(wasiModule, types.SandboxWasmExecuteRequest{
-		Args: []string{}, Env: map[string]string{}, Stdin: []byte{},
+	// The raw operation, as in every other runner: a Sandbox object would create a sandbox of its own (handles are made at construction).
+	wasiMap, err := invoke(client, "sandbox.wasm.execute", map[string]any{
+		"module": "AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL", "args": []any{}, "env": map[string]any{}, "stdin": "",
 	})
-	wasi := decodeWasi(ref(wasiRes))
 	if err != nil {
 		return nil, err
 	}
+	wasi := wasiOfMap(wasiMap)
 
 	domAllow, err := invoke(client, "security.check_domain", map[string]any{"url": "https://api.example.com/v1", "allowed_domains": []string{"*.example.com"}})
 	if err != nil {
@@ -1584,7 +1589,7 @@ func runSandboxWebSection(client *IshClient, tempDirs *[]string) (_ any, closeEr
 	if err != nil {
 		return nil, err
 	}
-	grepRes, err := invoke(client, "sandbox.grep", map[string]any{"handle": bH, "query": "gamma", "path": "operations/docs", "case_sensitive": true})
+	grepRes, err := invoke(client, "sandbox.grep", map[string]any{"handle": bH, "pattern": "gamma", "path": "operations/docs", "case_sensitive": true})
 	if err != nil {
 		return nil, err
 	}
@@ -1695,7 +1700,10 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 	}
 
 	// A2A: the worker endpoint is a host endpoint, so a dispatched message is answered by the host.
-	router := &gen.A2aRouter{}
+	router, err := gen.NewA2aRouter(gen.A2aRouterOptions{})
+	if err != nil {
+		return nil, err
+	}
 	if _, err := router.RegisterEndpointWith("worker", types.A2aEndpointRegisterRequest{HasHandler: new(true)}); err != nil {
 		return nil, err
 	}
@@ -1735,7 +1743,10 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 	if err := router.Close(); err != nil {
 		return nil, err
 	}
-	limited := &gen.A2aRouter{MaxMessages: ref(1)}
+	limited, err := gen.NewA2aRouter(gen.A2aRouterOptions{MaxMessages: ref(1)})
+	if err != nil {
+		return nil, err
+	}
 	if _, err := limited.RegisterEndpointWith("worker", types.A2aEndpointRegisterRequest{HasHandler: new(true)}); err != nil {
 		return nil, err
 	}
@@ -1750,48 +1761,6 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 	}
 	a2aCapacityEnforced := len(limitedHistory) == 1 && asString(asMap(asMap(limitedHistory[0])["payload"])["task"]) == "second"
 	if err := limited.Close(); err != nil {
-		return nil, err
-	}
-
-	// ACP: session/prompt needs the host's agent turn, which the host completes through the agent_prompt handler.
-	acp := &gen.AcpServer{}
-	acpServe := func(line string) (map[string]any, error) {
-		turn := []gen.Tool{{Name: "agent_prompt", Function: func(arguments map[string]any, _ *gen.Cancellation) (any, error) {
-			return "handled: " + asString(arguments["prompt"]), nil
-		}}}
-		served, err := acp.ServeRpc(line, turn)
-		if err != nil {
-			return nil, err
-		}
-		return asMap(plain(served)), nil
-	}
-	acpRequest := func(id int, method string, params map[string]any) string {
-		request := map[string]any{"jsonrpc": "2.0", "id": id, "method": method}
-		if params != nil {
-			request["params"] = params
-		}
-		text, _ := encodeJSON(request)
-		return text
-	}
-	if _, err := acpServe(acpRequest(3, "initialize", nil)); err != nil {
-		return nil, err
-	}
-	acpCreated, err := acpServe(acpRequest(4, "session/create", nil))
-	if err != nil {
-		return nil, err
-	}
-	sid := asString(asMap(acpCreated["result"])["sessionId"])
-	acpPrompted, err := acpServe(acpRequest(5, "session/prompt", map[string]any{"sessionId": sid, "prompt": "check build"}))
-	if err != nil {
-		return nil, err
-	}
-	acpAnswer := asMap(acpPrompted["result"])["response"]
-	acpTurnResult := asMap(acpPrompted["result"])
-	acpStatusRes, err := acp.SessionStatus(sid)
-	if err != nil {
-		return nil, err
-	}
-	if err := acp.Close(); err != nil {
 		return nil, err
 	}
 
@@ -1909,19 +1878,11 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 	if err != nil {
 		return nil, err
 	}
-	acpTurnKeys := make([]string, 0, len(acpTurnResult))
-	for key := range acpTurnResult {
-		acpTurnKeys = append(acpTurnKeys, key)
-	}
-	sort.Strings(acpTurnKeys)
 	probes["a2a_send_response"] = a2aSendResponse
-	probes["acp_turn_result"] = map[string]any{"keys": acpTurnKeys, "session_id_echoed": asString(acpTurnResult["sessionId"]) == sid}
 	results := map[string]any{
 		"mcp_tool_names":                        listedToolNames,
 		"mcp_tool_result":                       mcpToolResult,
 		"mcp_tool_error":                        mcpToolError,
-		"acp_answer":                            acpAnswer,
-		"acp_status":                            acpStatusRes,
 		"a2a_answer":                            a2aAnswer,
 		"a2a_history_count":                     len(a2aHistory),
 		"a2a_unknown_recipient_rejected":        a2aUnknownRejected,
@@ -2052,7 +2013,10 @@ func protocolHostProbes(client *IshClient) (_ map[string]any, closeErr error) {
 
 // mcpServerHostTools: McpServer.Handle registers the Tool values it is given, so tools/list shows them and tools/call runs them.
 func mcpServerHostTools() (_ map[string]any, closeErr error) {
-	server := &gen.McpServer{ServerName: "host-tools", ServerVersion: "1.0.0"}
+	server, err := gen.NewMcpServer(gen.McpServerOptions{ServerName: "host-tools", ServerVersion: "1.0.0"})
+	if err != nil {
+		return nil, err
+	}
 	defer closeInto(&closeErr, server)
 	tools := []gen.Tool{
 		{Name: "add", Description: "Add two integers.", Parameters: "a: integer, b: integer", Function: func(arguments map[string]any, _ *gen.Cancellation) (any, error) {
@@ -2175,33 +2139,6 @@ func runProtocolEventProbesSection(client *IshClient) (any, error) {
 		return nil, err
 	}
 
-	acpRes, err := invoke(client, "acp.create", map[string]any{})
-	if err != nil {
-		return nil, err
-	}
-	acpH := asString(acpRes["handle"])
-	acpC, err := invoke(client, "acp.handle_rpc", map[string]any{"handle": acpH, "request": `{"jsonrpc":"2.0","id":1,"method":"session/create"}`})
-	if err != nil {
-		return nil, err
-	}
-	sid := asString(acpC["session_id"])
-	readyRes, err := invoke(client, "acp.session_status", map[string]any{"handle": acpH, "session_id": sid})
-	if err != nil {
-		return nil, err
-	}
-	cancelRPC, _ := encodeJSON(map[string]any{"jsonrpc": "2.0", "id": 2, "method": "session/cancel", "params": map[string]any{"sessionId": sid}})
-	if _, err := invoke(client, "acp.handle_rpc", map[string]any{"handle": acpH, "request": cancelRPC}); err != nil {
-		return nil, err
-	}
-	cancelledRes, err := invoke(client, "acp.session_status", map[string]any{"handle": acpH, "session_id": sid})
-	if err != nil {
-		return nil, err
-	}
-	invACPRes, err := invoke(client, "acp.handle_rpc", map[string]any{"handle": acpH, "request": "{}"})
-	if err != nil {
-		return nil, err
-	}
-
 	a2aRes, err := invoke(client, "a2a.create", map[string]any{"max_messages": 2})
 	if err != nil {
 		return nil, err
@@ -2261,7 +2198,7 @@ func runProtocolEventProbesSection(client *IshClient) (any, error) {
 	_, mcpMismatchErr := invoke(client, "mcp.client.result", map[string]any{"response": map[string]any{"jsonrpc": "2.0", "id": 2, "result": map[string]any{}}, "expected_id": 1})
 	_, aguiInvErr := invoke(client, "agui.event.validate", map[string]any{"event_type": "unsupported", "data": map[string]any{}, "timestamp": 1.5})
 
-	for _, h := range []string{a2aH, acpH, mbH, evH} {
+	for _, h := range []string{a2aH, mbH, evH} {
 		if _, err := invoke(client, "handle.close", map[string]any{"handle": h}); err != nil {
 			return nil, err
 		}
@@ -2278,8 +2215,6 @@ func runProtocolEventProbesSection(client *IshClient) (any, error) {
 		"mcp_default_version":               asMap(asMap(mcpDef["params"])["_meta"])["io.modelcontextprotocol/protocolVersion"],
 		"mcp_override_client":               asMap(asMap(asMap(mcpOvr["params"])["_meta"])["io.modelcontextprotocol/clientInfo"])["name"],
 		"mcp_id_mismatch_rejected":          mcpMismatchErr != nil,
-		"acp_statuses":                      []any{readyRes["status"], cancelledRes["status"]},
-		"acp_invalid_request_code":          asMap(asMap(invACPRes["response"])["error"])["code"],
 		"a2a_retained_payload_order":        retainedVals,
 		"a2a_correlation_count":             len(a2aHist),
 		"agui_sse":                          aguiSSE["sse"],
@@ -2951,15 +2886,15 @@ func runPortableHelpersSection(client *IshClient, tempDirs *[]string, probes []a
 		searchMetadata = asMap(hits[0])["metadata"]
 	}
 
-	pRead, err := invoke(client, "permissions.check_file_tool", map[string]any{"handle": permH, "tool_name": "read_file", "path": "secret/api-key"})
+	pRead, err := invoke(client, "permissions.check_file_tool", map[string]any{"handle": permH, "tool_name": "read", "path": "secret/api-key"})
 	if err != nil {
 		return nil, err
 	}
-	pExp, err := invoke(client, "permissions.check_file_tool", map[string]any{"handle": permH, "tool_name": "read_file", "path": "secret/api-key"})
+	pExp, err := invoke(client, "permissions.check_file_tool", map[string]any{"handle": permH, "tool_name": "read", "path": "secret/api-key"})
 	if err != nil {
 		return nil, err
 	}
-	pWrite, err := invoke(client, "permissions.check_file_tool", map[string]any{"handle": permH, "tool_name": "write_file", "path": "secret/config"})
+	pWrite, err := invoke(client, "permissions.check_file_tool", map[string]any{"handle": permH, "tool_name": "write", "path": "secret/config"})
 	if err != nil {
 		return nil, err
 	}
@@ -3559,7 +3494,7 @@ func runApprovalResumeRustHelpersSection(client *IshClient) (any, error) {
 	handle := asString(pRes["handle"])
 	defer invoke(client, "handle.close", map[string]any{"handle": handle})
 	historyRes, err := invoke(client, "approval.resume.history", map[string]any{
-		"history": []any{map[string]any{"role": "assistant", "content": "seed"}},
+		"history": []any{map[string]any{"role": "assistant", "content": []any{map[string]any{"type": "text", "text": "seed"}}}},
 		"warning": "[ENVIRONMENT DRIFT WARNING: 1 files modified.]",
 		"actions": []any{
 			map[string]any{"id": "call_success", "name": "write", "arguments": map[string]any{}},
@@ -3570,10 +3505,10 @@ func runApprovalResumeRustHelpersSection(client *IshClient) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	contents, toolIDs := []string{}, []string{}
+	contents, toolIDs := []any{}, []string{}
 	for _, entry := range historyRes["history"].([]any) {
 		item := entry.(map[string]any)
-		contents = append(contents, asString(item["content"]))
+		contents = append(contents, item["content"])
 		toolIDs = append(toolIDs, asString(item["tool_call_id"]))
 	}
 	claimTokens := map[string]string{}
@@ -3816,8 +3751,8 @@ func runSubagentConfigValidationSection(_ *IshClient, mockURL string) any {
 	return map[string]any{
 		"max_turns_zero_rejected":     strings.Contains(probeErr(types.SubagentDefinition{Name: "reviewer", MaxTurns: ref(0)}), "max_turns must be a positive integer"),
 		"max_depth_negative_rejected": strings.Contains(probeErr(types.SubagentDefinition{Name: "reviewer", MaxDepth: ref(-1)}), "max_depth must be a non-negative integer"),
-		"unknown_tool_rejected":       strings.Contains(probeErr(types.SubagentDefinition{Name: "reviewer", Tools: ref([]string{"missing"})}), "unknown tool 'missing'"),
-		"task_tool_rejected":          strings.Contains(probeErr(types.SubagentDefinition{Name: "reviewer", Tools: ref([]string{"task"})}), "cannot use 'task' as a regular tool"),
+		"unknown_tool_rejected":       strings.Contains(probeErr(types.SubagentDefinition{Name: "reviewer", Tools: []string{"missing"}}), "unknown tool 'missing'"),
+		"task_tool_rejected":          strings.Contains(probeErr(types.SubagentDefinition{Name: "reviewer", Tools: []string{"task"}}), "cannot use 'task' as a regular tool"),
 	}
 }
 
@@ -3898,7 +3833,7 @@ func runEvaluationSection(client *IshClient) (any, error) {
 		return nil, err
 	}
 	suiteFinalization, err := invoke(client, "eval.suite", map[string]any{
-		"cases":            []any{map[string]any{"id": "first", "input": "one"}, map[string]any{"id": "second", "input": "two"}},
+		"cases":            []any{map[string]any{"id": "first", "input": "one", "expected": map[string]any{"expected_output_contains": "1"}}, map[string]any{"id": "second", "input": "two", "expected": map[string]any{"expected_output_contains": "2"}}},
 		"captures":         []any{map[string]any{"id": "second", "observed": map[string]any{"content": "2", "history": []any{}, "duration_ms": 2}}, map[string]any{"id": "first", "observed": map[string]any{"content": "1", "history": []any{}, "duration_ms": 1}}},
 		"capture_artifact": true, "capture_inputs": false,
 	})
@@ -4196,9 +4131,12 @@ func runPersistenceLimitSection(client *IshClient) (_ any, closeErr error) {
 	if _, err := invoke(client, "handle.close", map[string]any{"handle": zH}); err != nil {
 		return nil, err
 	}
-	telemetryStore := &gen.Persistence{Mode: new(types.WalModeMemory)}
+	telemetryStore, err := gen.NewPersistence(gen.PersistenceOptions{Mode: new(types.WalModeMemory)})
+	if err != nil {
+		return nil, err
+	}
 	defer closeInto(&closeErr, telemetryStore)
-	telemetryHandle, err := telemetryStore.PersistenceHandle()
+	telemetryHandle, err := core.HandleOf(telemetryStore)
 	if err != nil {
 		return nil, err
 	}
@@ -4503,11 +4441,11 @@ func (s *conformanceStorageConnector) Scan(collection string) ([]map[string]any,
 }
 
 // connectorOptions asks Rust to open the host connector in scan mode.
-func connectorStore(storage func(types.StorageRequest) (any, error)) *gen.Persistence {
-	return &gen.Persistence{Storage: storage,
+func connectorStore(storage func(types.StorageRequest) (any, error)) (*gen.Persistence, error) {
+	return gen.NewPersistence(gen.PersistenceOptions{Storage: storage,
 		Capacity: ref(1024), Mode: new(types.WalModeMemory),
 		OverflowPolicy: new(types.WalOverflowPolicyReject), ScanMode: true,
-	}
+	})
 }
 
 // httpSocketResults runs the http_server_socket case over the public AgentHttpServer: each raw request (code points
@@ -4579,41 +4517,27 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 	for _, name := range served {
 		tools = append(tools, gen.Tool{Name: name, Function: handlers[name]})
 	}
-	latin1 := func(s string) []byte {
-		out := make([]byte, 0, len(s))
-		for _, r := range s {
-			out = append(out, byte(r))
-		}
-		return out
-	}
-	exchange := func(port int64, raw string) (string, error) {
-		conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-		if err != nil {
-			return "", err
-		}
-		defer conn.Close()
-		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-		if _, err := conn.Write(latin1(raw)); err != nil {
-			return "", err
-		}
-		data, _ := io.ReadAll(conn)
-		return strings.ToValidUTF8(string(data), "�"), nil
-	}
+	latin1 := socketLatin1
 
 	defaultBind, err := invoke(client, "server.validate_bind", map[string]any{})
 	if err != nil {
 		return nil, err
 	}
-	server, err := viaJSON[*gen.HttpServer](spec["options"])
+	serverOptions, err := viaJSON[gen.HttpServerOptionsInit](spec["options"])
 	if err != nil {
 		return nil, err
 	}
-	if server == nil {
-		server = &gen.HttpServer{}
+	server, err := gen.NewHttpServer(tools, serverOptions)
+	if err != nil {
+		return nil, err
 	}
-	server.Tools = tools
-	defer closeInto(&closeErr, server)
-	handle, err := server.HttpServerHandle()
+	serverClosed := false
+	defer func() {
+		if !serverClosed {
+			closeInto(&closeErr, server)
+		}
+	}()
+	handle, err := core.HandleOf(server)
 	if err != nil {
 		return nil, err
 	}
@@ -4626,23 +4550,36 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 		return nil, err
 	}
 	port, _ := asInt64(started["port"])
-	exchanges := map[string]any{}
-	for name, raw := range asMap(spec["requests"]) {
-		if exchanges[name], err = exchange(port, asString(raw)); err != nil {
-			return nil, fmt.Errorf("exchange %s: %w", name, err)
-		}
-	}
-	// A client that leaves: its running handler is cancelled (__ish_cancel with its request id).
-	beforeCancel := cancelledCount()
-	conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	held, err := socketHeld(port, spec["held_connections"])
 	if err != nil {
 		return nil, err
 	}
-	_, writeErr := conn.Write(latin1(asString(spec["disconnect"])))
-	time.Sleep(200 * time.Millisecond)
-	conn.Close()
-	if writeErr != nil {
-		return nil, writeErr
+	exchanges := map[string]any{}
+	for name, raw := range asMap(spec["requests"]) {
+		if exchanges[name], err = socketExchange(port, asString(raw)); err != nil {
+			socketRelease(held)
+			return nil, fmt.Errorf("exchange %s: %w", name, err)
+		}
+	}
+	socketRelease(held)
+	// A client that leaves: its running handler is cancelled (__ish_cancel with its request id).
+	beforeCancel := cancelledCount()
+	// Its handler never answers; an answer within 200 ms is a refusal, as while the server still counts the held connections: 5 s at most.
+	admittedBy := time.Now().Add(5 * time.Second)
+	for silent := false; !silent && time.Now().Before(admittedBy); {
+		conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if err != nil {
+			return nil, err
+		}
+		_, exchangeErr := conn.Write(latin1(asString(spec["disconnect"])))
+		if exchangeErr == nil {
+			if err := conn.SetReadDeadline(time.Now().Add(200 * time.Millisecond)); err != nil {
+				return nil, err
+			}
+			_, exchangeErr = conn.Read(make([]byte, 1))
+		}
+		silent = errors.Is(exchangeErr, os.ErrDeadlineExceeded)
+		conn.Close()
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for cancelledCount() == beforeCancel && time.Now().Before(deadline) {
@@ -4657,7 +4594,7 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{
+	results := map[string]any{
 		"default_host":                defaultBind["host"],
 		"default_port":                defaultBind["port"],
 		"default_max_body_bytes":      defaultBind["max_body_bytes"],
@@ -4668,7 +4605,30 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 		"client_disconnect_cancelled": disconnectCancelled,
 		"stopped":                     stopped["stopped"],
 		"stopped_again":               stoppedAgain["stopped"],
-	}, nil
+	}
+	serverClosed = true
+	if err := server.Close(); err != nil {
+		return nil, err
+	}
+	// refused_options: an HttpServer opened with these options must be refused; Rust's error code and message.
+	if refusedOptions, given := spec["refused_options"]; given && refusedOptions != nil {
+		options, err := viaJSON[gen.HttpServerOptionsInit](refusedOptions)
+		if err != nil {
+			return nil, err
+		}
+		refused := map[string]any{"code": nil, "error": nil}
+		if other, openErr := gen.NewHttpServer(tools, options); openErr != nil {
+			message := openErr.Error()
+			if ishErr, ok := errors.AsType[*isherrors.Error](openErr); ok {
+				message = ishErr.Message()
+			}
+			refused = map[string]any{"code": errorCode(openErr), "error": message}
+		} else if err := other.Close(); err != nil {
+			return nil, err
+		}
+		results["refused"] = refused
+	}
+	return results, nil
 }
 
 // protocolRegistrationErrors reports the error text of each refused MCP or A2A registration: Rust decides every one.

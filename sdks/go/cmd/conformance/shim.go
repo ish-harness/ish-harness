@@ -7,9 +7,11 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -40,14 +42,27 @@ func closeInto(err *error, c interface{ Close() error }) {
 
 // decodeRequest is the payload of an operation as the SDK's request type (a payload Rust would refuse as invalid is refused the same way).
 func decodeRequest(payload []byte, target any) error {
+	if captured != nil {
+		captured(target)
+		return errCaptured
+	}
 	if err := decodeJSON(string(payload), target); err != nil {
-		return fmt.Errorf("the typed request cannot express this payload: %w", err)
+		return cannotHold(fmt.Errorf("the typed request cannot express this payload: %w", err))
 	}
 	return nil
 }
 
+// captured, when set, takes the empty typed request of an operation instead of a call being made (request_members_test.go).
+var captured func(request any)
+
+var errCaptured = errors.New("the request type was taken")
+
 // Invoke runs one operation through the typed call the SDK generated for it.
 func (c *IshClient) Invoke(op string, payload any) (map[string]any, error) {
+	return c.invoke(op, payload, false)
+}
+
+func (c *IshClient) invoke(op string, payload any, refused bool) (map[string]any, error) {
 	if op == "agent.run" { // the run is the SDK's Agent (its host functions are the SDK's), not a typed call
 		members, err := viaJSON[map[string]any](payload)
 		if err != nil {
@@ -55,16 +70,13 @@ func (c *IshClient) Invoke(op string, payload any) (map[string]any, error) {
 		}
 		return b_agentRun(c, members)
 	}
+	if op == "mcp.transport.close" || op == "events.durable_mailbox.close" {
+		op = "handle.close"
+	}
 	call, ok := typedCalls[op]
 	raw, err := encodeJSON(payload)
 	if err != nil {
 		return nil, core.HostError("invalid_argument", nil, err)
-	}
-	if ok {
-		// The SDK's request and response types leave out the members the SDK fills itself (handle ids, registered handler
-		// names): a map-based call names and reads them, so the operation runs on the same internal operation layer with the
-		// payload as given and answers Rust's answer as it came.
-		call = func(payload []byte) (any, error) { return rawCall(op, json.RawMessage(payload)) }
 	}
 	if entry, isEntryOnly := entryOnlyCalls[op]; !ok && isEntryOnly {
 		// An entry-only operation (served through the handler-taking entry point) with no host handler given: the payload,
@@ -73,12 +85,12 @@ func (c *IshClient) Invoke(op string, payload any) (map[string]any, error) {
 		if err := decodeJSON(raw, &members); err != nil {
 			return nil, core.HostError("invalid_argument", nil, err)
 		}
-		call, ok = func([]byte) (any, error) { return entry(members) }, true
+		call, ok = func([]byte, bool) (any, error) { return entry(members) }, true
 	}
 	if !ok {
 		return nil, fmt.Errorf("operation '%s' has no typed call", op)
 	}
-	response, err := call([]byte(raw))
+	response, err := call([]byte(raw), refused)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +174,7 @@ func (r AgentRunRequest) toSDK() (types.AgentRunRequest, error) {
 	for _, raw := range asSlice(members["tools"]) {
 		typed, err := a_toolOf(asMap(raw))
 		if err != nil {
-			return types.AgentRunRequest{}, err
+			return types.AgentRunRequest{}, cannotHold(err)
 		}
 		tools = append(tools, typed)
 	}
@@ -233,6 +245,9 @@ func (c *IshClient) Run(ctx context.Context, req AgentRunRequest) (map[string]an
 	prompt := request.UserPrompt
 	request.UserPrompt = ""
 	agent := hostAgent(&request, req.SubagentDefinitions)
+	if names, given := req.AdditionalProperties["registered_tools"].([]any); given && len(names) == 0 {
+		agent.RegisteredTools = []string{}
+	}
 	var response types.AgentRunResponse
 	if asyncRuns {
 		response, err = agent.RunWithAsync(prompt, request).Wait()
@@ -264,7 +279,10 @@ func streamAgent(agent ish.Agent, request types.AgentRunRequest, onEvent func(ma
 	if err != nil {
 		return nil, err
 	}
-	for event := range stream.Events() {
+	for event, err := range stream.Events() {
+		if err != nil {
+			return nil, err
+		}
 		onEvent(asMap(plain(event)))
 	}
 	result, resultErr := stream.Result()
@@ -314,17 +332,20 @@ type wasiResult struct {
 	Stdout, Stderr  []byte
 }
 
-// decodeWasi decodes the base64 output fields Rust returns.
-func decodeWasi(r *types.SandboxWasmExecuteResponse) wasiResult {
-	if r == nil {
-		return wasiResult{}
+// wasiOfMap decodes the answer of sandbox.wasm.execute as the raw operation returns it (base64 output fields).
+func wasiOfMap(m map[string]any) wasiResult {
+	decode := func(key string) []byte {
+		text, _ := m[key].(string)
+		out, _ := base64.StdEncoding.DecodeString(text)
+		return out
 	}
-	out, errb := r.Stdout, r.Stderr
 	code := 0
-	if r.ExitCode != nil {
-		code = int(*r.ExitCode)
+	if value, ok := m["exit_code"].(float64); ok {
+		code = int(value)
 	}
-	return wasiResult{ExitCode: code, TimedOut: r.TimedOut, OutputTruncated: r.OutputTruncated, Stdout: out, Stderr: errb}
+	timedOut, _ := m["timed_out"].(bool)
+	truncated, _ := m["output_truncated"].(bool)
+	return wasiResult{ExitCode: code, TimedOut: timedOut, OutputTruncated: truncated, Stdout: decode("stdout"), Stderr: decode("stderr")}
 }
 
 // contextOf is the context.Context form of the cancellation a handler receives (the runner's own helpers take a context).
@@ -342,8 +363,8 @@ func cancellationOf(ctx context.Context) *ish.Cancellation {
 	if ctx == nil || ctx.Done() == nil {
 		return nil
 	}
-	cancellation := ish.NewCancellation()
-	context.AfterFunc(ctx, cancellation.Cancel)
+	cancellation := must(ish.NewCancellation())
+	context.AfterFunc(ctx, func() { cancellation.Cancel() })
 	return cancellation
 }
 
@@ -367,20 +388,31 @@ func modelConfigMember(members map[string]any) {
 }
 
 // handleID is a handle id the runner holds as a string: the SDK's handle members take an object, which this stands in for.
-type handleID string
+type handleID struct {
+	id string
+	core.BlobTableSeal
+	core.ObjectTableSeal
+	core.PersistenceSeal
+	core.DataPolicySeal
+	core.SecretMaskerSeal
+	core.SkillsSeal
+	core.ContextSeal
+	core.MemorySeal
+	core.SandboxSeal
+	core.PlanSeal
+	core.EventBusSeal
+	core.McpClientSeal
+}
 
-func (h handleID) BlobTableHandle() (string, error)    { return string(h), nil }
-func (h handleID) ObjectTableHandle() (string, error)  { return string(h), nil }
-func (h handleID) PersistenceHandle() (string, error)  { return string(h), nil }
-func (h handleID) DataPolicyHandle() (string, error)   { return string(h), nil }
-func (h handleID) SecretMaskerHandle() (string, error) { return string(h), nil }
-func (h handleID) SkillsHandle() (string, error)       { return string(h), nil }
-func (h handleID) ContextHandle() (string, error)      { return string(h), nil }
-func (h handleID) MemoryHandle() (string, error)       { return string(h), nil }
-func (h handleID) SandboxHandle() (string, error)      { return string(h), nil }
-func (h handleID) PlanHandle() (string, error)         { return string(h), nil }
-func (h handleID) EventBusHandle() (string, error)     { return string(h), nil }
-func (h handleID) McpClientHandle() (string, error)    { return string(h), nil }
+func init() {
+	ofObject := core.HandleOf
+	core.HandleOf = func(object any) (string, error) {
+		if held, ok := object.(handleID); ok {
+			return held.id, nil
+		}
+		return ofObject(object)
+	}
+}
 
 // handleMembers are the agent request members that hold a handle (the typed request keeps them as objects, not JSON).
 var handleMembers = []string{"blob_table_handle", "object_table_handle", "persistence_handle", "data_policy_handle", "secret_masker_handle",
@@ -415,6 +447,27 @@ func setHandles(request *types.AgentRunRequest, handles map[string]handleID) {
 	}
 }
 
+// unknownMembers names the members that are neither a JSON member of the typed request nor one it holds as objects.
+func unknownMembers(members map[string]any) []string {
+	known := map[string]bool{"subagents": true, "workflows": true, "mcp_client_handles": true}
+	for _, name := range handleMembers {
+		known[name] = true
+	}
+	typed := reflect.TypeFor[types.AgentRunRequest]()
+	for index := range typed.NumField() {
+		name, _, _ := strings.Cut(typed.Field(index).Tag.Get("json"), ",")
+		known[name] = true
+	}
+	var names []string
+	for name := range members {
+		if !known[name] {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
 // typedAgentRequest is an agent request given as JSON members as the SDK's typed request: a model configuration object is
 // model_config and the handle members (objects in the typed request) are the handles named.
 func typedAgentRequest(members map[string]any) (types.AgentRunRequest, error) {
@@ -422,28 +475,37 @@ func typedAgentRequest(members map[string]any) (types.AgentRunRequest, error) {
 	modelConfigMember(members)
 	handles := map[string]handleID{}
 	for _, name := range handleMembers {
+		// a handle is text: the typed request cannot hold anything else
+		if _, text := members[name].(string); !text && members[name] != nil {
+			return types.AgentRunRequest{}, cannotHold(nil)
+		}
 		if id, ok := members[name].(string); ok && id != "" {
-			handles[name] = handleID(id)
+			handles[name] = handleID{id: id}
 		}
 	}
 	var mcpClients []core.McpClient
 	for _, id := range asSlice(members["mcp_client_handles"]) {
 		if text, ok := id.(string); ok {
-			mcpClients = append(mcpClients, handleID(text))
+			mcpClients = append(mcpClients, handleID{id: text})
 		}
+	}
+	// a member the public request does not have is never dropped on the way to Rust: the case needs a public member for it
+	if names := unknownMembers(members); len(names) > 0 {
+		return types.AgentRunRequest{}, cannotHold(fmt.Errorf("the request holds members with no public API member: %s", strings.Join(names, ", ")))
 	}
 	request, err := viaJSON[types.AgentRunRequest](members)
 	if err != nil {
+		return request, cannotHold(err) // nothing is sent yet: the request cannot be built from these members
+	}
+	sent, err := viaJSON[map[string]any](request)
+	if err != nil {
 		return request, err
 	}
-	if len(request.Extra) > 0 {
-		// a member the public request does not have is never smuggled to Rust through `extra`: the case needs a public member for it
-		names := make([]string, 0, len(request.Extra))
-		for name := range request.Extra {
-			names = append(names, name)
+	for name, value := range members {
+		// the runner sets the handles, the MCP clients and the host's persistence hooks itself
+		if !strings.HasSuffix(name, "_handle") && name != "mcp_client_handles" && name != "host_persistence" && !held(value, sent[name]) {
+			return request, cannotHold(nil)
 		}
-		sort.Strings(names)
-		return request, fmt.Errorf("the request holds members with no public API member: %s", strings.Join(names, ", "))
 	}
 	setHandles(&request, handles)
 	// host_persistence names the hooks the host serves: through the public API that is the run's PersistenceHooks, one function per name
@@ -462,12 +524,35 @@ func typedAgentRequest(members map[string]any) (types.AgentRunRequest, error) {
 	return request, nil
 }
 
+// held reports whether the typed request kept every member of `given` where it was, at any depth: an unknown key is dropped, or
+// moved into the type's `extra`. A value the request leaves unset (null, false, zero, empty) is no loss.
+func held(given, sent any) bool {
+	switch value := given.(type) {
+	case map[string]any:
+		object, _ := sent.(map[string]any)
+		for key, member := range value {
+			if !held(member, object[key]) {
+				return false
+			}
+		}
+		return true
+	case []any:
+		list, _ := sent.([]any)
+		for index, member := range value {
+			if index >= len(list) || !held(member, list[index]) {
+				return false
+			}
+		}
+		return true
+	}
+	return sent != nil || given == nil || given == false || fmt.Sprint(given) == "0" || given == ""
+}
+
 // entryOnlyCalls run the operations served only through the handler-taking entry point (no typed call), with no host handler.
 var entryOnlyCalls = map[string]func(map[string]any) (any, error){
 	"a2a.message.send": func(m map[string]any) (any, error) {
 		return entryOnly[types.A2aMessageSendResponse]("a2a.message.send", m)
 	},
-	"acp.serve_rpc": func(m map[string]any) (any, error) { return entryOnly[types.AcpServeRpcResponse]("acp.serve_rpc", m) },
 	"mcp.server.handle": func(m map[string]any) (any, error) {
 		return entryOnly[types.McpServerHandleResponse]("mcp.server.handle", m)
 	},
@@ -476,8 +561,12 @@ var entryOnlyCalls = map[string]func(map[string]any) (any, error){
 	},
 }
 
-func entryOnly[R any](op string, members map[string]any) (R, error) {
-	return core.RunEntryAs[R](nil, "ish_ffi_call_with_completion_handlers", map[string]any{"operation": op, "payload": members}, nil, nil, false, 0)
+func entryOnly[R any](op string, members map[string]any) (any, error) {
+	answer, err := core.RunEntryAs[core.Raw](nil, "ish_ffi_call_with_completion_handlers", map[string]any{"operation": op, "payload": members}, nil, nil, false, 0)
+	if err != nil || len(answer) == 0 {
+		return nil, err
+	}
+	return answered[R](op, answer), nil
 }
 
 // deref is the value an optional member holds (the zero value when it is unset).
@@ -510,6 +599,86 @@ func opt[T comparable](value T) *T {
 }
 
 // rawCall runs the operation with the payload as given and answers Rust's answer as JSON values, every member kept.
+// asWritten sends a payload the typed request cannot hold as Python's runner sends it: a run is layered by Rust
+// (`agent.request.layer`), composed with the descriptors it holds (`agent.request.compose`) and run through the completion
+// entry point.
+func asWritten(op string, payload any, written json.RawMessage) (any, error) {
+	if op != "agent.run" {
+		return rawCall(op, payload)
+	}
+	given, isObject := payload.(map[string]any)
+	if !isObject {
+		return nil, refusedAsRequest(payload)
+	}
+	members := cloneMap(given)
+	if expressible(given) {
+		members = runMembers(given)
+	}
+	prompt, stated := members["user_prompt"]
+	if !stated {
+		prompt = ""
+	}
+	delete(members, "user_prompt")
+	_, inText := writtenKeys(written)
+	run := []any{}
+	for _, list := range [][2]string{{"tools", "tool"}, {"workflows", "workflow"}} {
+		held, err := descriptors(members[list[0]], inText[list[0]])
+		if err != nil {
+			return nil, err
+		}
+		primitives := []any{}
+		for _, descriptor := range held {
+			primitive := map[string]any{"kind": list[1], "has_executor": false}
+			if descriptor != nil {
+				primitive["descriptor"] = descriptor
+			}
+			if name := asMap(descriptor)["name"]; name != nil {
+				primitive["name"] = name
+			}
+			primitives = append(primitives, primitive)
+		}
+		delete(members, list[0])
+		if len(primitives) > 0 {
+			run = append(run, map[string]any{"member": list[0], "primitives": primitives})
+		}
+	}
+	layered, err := core.Layer(map[string]any{}, inOrder(members, written), map[string]any{"user_prompt": prompt})
+	if err != nil {
+		return nil, err
+	}
+	composed, err := core.Call[struct {
+		Request json.RawMessage `json:"request"`
+	}]("agent.request.compose", map[string]any{"request": layered, "host": map[string]any{"layers": []any{
+		map[string]any{"members": []any{}}, map[string]any{"members": run}}}})
+	if err != nil {
+		return nil, err
+	}
+	response, err := core.RunEntryAs[types.AgentRunResponse](nil, "ish_ffi_agent_run_completion_v2", composed.Request, nil, map[string]core.Route{
+		"__ish_host_subagent":    core.SelectedHosted(map[string]core.Route{}, "subagent_name", "subagent"),
+		"__ish_host_persistence": core.SelectedHosted(map[string]core.Route{}, "hook", "host_persistence"),
+	}, false, 0)
+	return decodeRunResponse(&response, err)
+}
+
+// refusedAsRequest is Rust's reading of a run's payload that is no object as the request's members, as Python's runner reads it.
+func refusedAsRequest(payload any) error {
+	raw, err := json.Marshal(map[string]any{"type": map[string]any{"k": "map", "of": map[string]any{"k": "json"}}, "value": payload})
+	if err != nil {
+		return err
+	}
+	_, err = core.UnionAnswer("WireDecode", raw)
+	if coded, ok := a_asCoded(err); ok {
+		return uncatalogued{coded}
+	}
+	return err
+}
+
+// uncatalogued is an SDK error the runners report as the base IshError: the error code catalogue, which Python's runner
+// reads the type from, gives its code none.
+type uncatalogued struct{ a_coded }
+
+func (uncatalogued) Type() string { return "" }
+
 func rawCall(op string, payload any) (any, error) {
 	answer, err := core.Call[core.Raw](op, payload)
 	if err != nil {
@@ -523,4 +692,12 @@ func rawCall(op string, payload any) (any, error) {
 		return nil, err
 	}
 	return data, nil
+}
+
+// must is the value of a call that cannot fail here.
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return value
 }

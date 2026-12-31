@@ -9,6 +9,7 @@ requiring registry credentials or uploading packages.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import pathlib
@@ -20,6 +21,23 @@ import urllib.request
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+
+def published_dependencies(package: dict, workspace: set[str]) -> set[str]:
+    """The workspace crates the published manifest of `package` names.
+
+    Cargo leaves a dev-dependency without a version out of the published manifest, so it neither orders the
+    crates nor has to be publishable (a crate that turns on its own test-only feature for its tests names itself so).
+    A dev-dependency with a version stays in the manifest, and `cargo publish` must find it on crates.io. The publish
+    order and the package check (check_rust_packages.py) both use this rule.
+    """
+    return {
+        dependency["name"]
+        for dependency in package["dependencies"]
+        if dependency.get("path")
+        and dependency["name"] in workspace
+        and not (dependency.get("kind") == "dev" and dependency["req"] == "*")
+    }
 
 
 def workspace_packages() -> tuple[dict[str, dict], dict[str, set[str]]]:
@@ -38,11 +56,7 @@ def workspace_packages() -> tuple[dict[str, dict], dict[str, set[str]]]:
         if package["id"] in workspace_ids and package.get("publish") != []
     }
     dependencies = {
-        name: {
-            dependency["name"]
-            for dependency in package["dependencies"]
-            if dependency.get("path") and dependency["name"] in packages
-        }
+        name: published_dependencies(package, set(packages))
         for name, package in packages.items()
     }
 
@@ -78,7 +92,8 @@ def version_on_registry(name: str, version: str) -> bool:
                 return False
             if error.code not in (429, 500, 502, 503, 504) or attempt == 4:
                 raise RuntimeError(f"crates.io lookup failed for {name} {version}: {error}") from error
-        except (TimeoutError, urllib.error.URLError) as error:
+        # No answer, or half of one (a timeout, a reset connection, a body cut short): ask again.
+        except (OSError, http.client.HTTPException, ValueError) as error:
             if attempt == 4:
                 raise RuntimeError(f"crates.io lookup failed for {name} {version}: {error}") from error
         time.sleep(2 * (attempt + 1))
@@ -149,8 +164,11 @@ def main() -> int:
             if attempt == 5:
                 return result.returncode
             # crates.io index propagation can lag the successful upload of an
-            # internal dependency. Recheck before retrying the next package.
+            # internal dependency. An upload whose answer was lost is already
+            # there, and every further attempt would be refused.
             time.sleep(15 * (attempt + 1))
+            if version_on_registry(name, version):
+                break
         print(f"PUBLISHED {name} {version}", flush=True)
 
     print(f"Published or confirmed all {len(order)} workspace crate versions.")

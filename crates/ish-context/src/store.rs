@@ -1,6 +1,6 @@
 use crate::document::DocumentIndex;
 use crate::types::ChatMessage;
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -8,6 +8,21 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const MAX_KEY_PAYLOAD_BYTES: usize = 10 * 1024 * 1024; // 10MB ceiling
+/// The most lines a grep returns on each side of a match.
+pub const MAX_GREP_CONTEXT_LINES: usize = 100;
+/// The most matches one grep returns.
+pub const MAX_GREP_MATCHES: usize = 1_000;
+/// The most bytes (of the lines as JSON, every copy counted) one [`ContextStore::grep`] returns.
+pub const MAX_GREP_RESULT_BYTES: usize = 4 * 1024 * 1024;
+/// The most bytes (of the lines as JSON) the grep of a tool call returns.
+pub const MAX_GREP_TOOL_BYTES: usize = 64 * 1024;
+/// What a match and a line add to a result besides the line's own text.
+const GREP_MATCH_BYTES: usize = 128;
+const GREP_LINE_BYTES: usize = 10;
+/// The most keys a tool call may make the store hold.
+pub const MAX_MODEL_KEYS: usize = 1_000;
+/// The most bytes (keys, descriptions and values) tool calls may make the store hold.
+pub const MAX_MODEL_TOTAL_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone, thiserror::Error, PartialEq)]
 pub enum ContextError {
@@ -23,7 +38,7 @@ pub enum ContextError {
         tail_preview: String,
     },
     #[error(
-        "Payload for key '{key}' exceeds 10MB ceiling (size: {size} bytes, limit: {limit} bytes)"
+        "Payload for key '{key}' exceeds 10MB ceiling (size: {size} bytes, limit: {limit} bytes). Write less to this key: split the content over several keys."
     )]
     PayloadTooLarge {
         key: String,
@@ -51,6 +66,10 @@ pub enum ContextError {
     InvalidJson(String),
     #[error("expected_rev must be a non-negative integer")]
     InvalidRevision,
+    #[error("The context store is full: {0}. Delete a key or make one shorter first.")]
+    StoreFull(String),
+    #[error("The grep result of key '{key}' is over {limit} bytes and is not returned. Narrow the search: use a more specific pattern, fewer context_lines or a smaller max_matches. A line that is itself too long is read in parts by byte offset.")]
+    GrepTooLarge { key: String, limit: usize },
 }
 
 fn expected_revision(args: &Value) -> Result<Option<u64>, ContextError> {
@@ -76,6 +95,33 @@ fn extract_tail_preview(value: &Value) -> String {
     } else {
         lines[lines.len() - 3..].join("\n")
     }
+}
+
+/// The bytes `ch` takes in a JSON string.
+fn json_bytes(ch: char) -> usize {
+    match ch {
+        '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
+        ch if ch < ' ' => 6,
+        ch => ch.len_utf8(),
+    }
+}
+
+/// The part of `line` from a little before byte `at` that takes at most `max_bytes` of JSON.
+fn clip_around(line: &str, at: usize, max_bytes: usize) -> String {
+    let from = line.floor_char_boundary(at.saturating_sub(200));
+    let mut used = 0;
+    let part = line[from..].chars().take_while(|ch| {
+        used += json_bytes(*ch);
+        used <= max_bytes
+    });
+    let before = if from > 0 { "…" } else { "" };
+    format!("{before}{}…[line cut]", part.collect::<String>())
+}
+
+fn grep_cut_note(key: &str) -> String {
+    format!(
+        "[Output cut at {MAX_GREP_TOOL_BYTES} bytes: there is more. Narrow the search with a more specific pattern, fewer context_lines or a smaller max_matches, or read lines of '{key}' with blackboard(action=\"read\", key=\"{key}\", start_line=..., end_line=...).]"
+    )
 }
 
 fn validate_payload_size(key: &str, size: usize) -> Result<(), ContextError> {
@@ -139,6 +185,8 @@ pub struct GrepMatch {
 #[derive(Clone, Default)]
 pub struct ContextStore {
     entries: Arc<RwLock<BTreeMap<String, ContextEntry>>>,
+    /// Held while a tool call's write is measured and made.
+    model_writes: Arc<Mutex<()>>,
     document_indexes: DocumentIndexCache,
     document_limits: crate::document::DocumentLimits,
 }
@@ -166,22 +214,24 @@ impl ContextStore {
     pub fn agent_tool_specs(include_artifact_tools: bool) -> Vec<Value> {
         let mut tools = vec![
             json!({"name":"blackboard","description":Self::blackboard_tool_description(),"parameters":Self::blackboard_tool_schema(),"result_text_field":"output","read_only":false,"mutates":true,"parallel_safe":false}),
-            json!({"name":"write_context","description":"Write shared state to blackboard.","parameters":{"type":"object","properties":{"key":{"type":"string"},"value":{"type":"string"},"description":{"type":"string"}},"required":["key","value"]},"result_text_field":"output","read_only":false,"mutates":true,"parallel_safe":false}),
+            json!({"name":"write_context","description":"Write shared state to blackboard.","parameters":{"type":"object","properties":{"key":{"type":"string"},"value":{"type":"string"},"description":{"type":"string"},"expected_rev":{"type":"integer","minimum":0,"description":"Write only when the entry still has this revision."}},"required":["key","value"]},"result_text_field":"output","read_only":false,"mutates":true,"parallel_safe":false}),
             json!({"name":"read_context","description":"Read a shared context value.","parameters":{"type":"object","properties":{"key":{"type":"string"}},"required":["key"]},"result_text_field":"output","read_only":true,"mutates":false,"parallel_safe":true}),
-            json!({"name":"list_context","description":"List shared context keys with previews.","parameters":{"type":"object"},"result_text_field":"output","read_only":true,"mutates":false,"parallel_safe":true}),
-            json!({"name":"grep_context","description":"Search a context entry using a regular expression.","parameters":{"type":"object","properties":{"key":{"type":"string"},"pattern":{"type":"string"},"context_lines":{"type":"integer","minimum":0}},"required":["key","pattern"]},"result_text_field":"output","read_only":true,"mutates":false,"parallel_safe":true}),
+            json!({"name":"list_context","description":"List shared context keys with previews.","parameters":{"type":"object","properties":{}},"result_text_field":"output","read_only":true,"mutates":false,"parallel_safe":true}),
+            json!({"name":"grep_context","description":"Search a context entry using a regular expression.","parameters":{"type":"object","properties":{"key":{"type":"string"},"pattern":{"type":"string"},"context_lines":{"type":"integer","minimum":0,"maximum":MAX_GREP_CONTEXT_LINES}},"required":["key","pattern"]},"result_text_field":"output","read_only":true,"mutates":false,"parallel_safe":true}),
             json!({"name":"read_context_slice","description":"Read a line range from a context entry.","parameters":{"type":"object","properties":{"key":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}},"required":["key","start_line","end_line"]},"result_text_field":"output","read_only":true,"mutates":false,"parallel_safe":true}),
         ];
         if include_artifact_tools {
             tools.extend([
                 json!({"name":"write_artifact","description":"Write a file under the context storage root.","parameters":{"type":"object","properties":{"filename":{"type":"string"},"content":{"type":"string"}},"required":["filename","content"]},"read_only":false,"mutates":true,"parallel_safe":false}),
                 json!({"name":"read_artifact","description":"Read a file under the context storage root.","parameters":{"type":"object","properties":{"filename":{"type":"string"}},"required":["filename"]},"read_only":true,"mutates":false,"parallel_safe":true}),
-                json!({"name":"list_artifacts","description":"List files under the context storage root.","parameters":{"type":"object"},"read_only":true,"mutates":false,"parallel_safe":true}),
+                json!({"name":"list_artifacts","description":"List files under the context storage root.","parameters":{"type":"object","properties":{}},"read_only":true,"mutates":false,"parallel_safe":true}),
             ]);
         }
         tools
     }
 
+    /// Store `value` under `key` and return its revision. A value over
+    /// [`MAX_KEY_PAYLOAD_BYTES`] is refused with [`ContextError::PayloadTooLarge`].
     pub fn set(
         &self,
         key: &str,
@@ -189,9 +239,8 @@ impl ContextStore {
         author: &str,
         description: &str,
         timestamp: Option<f64>,
-    ) -> u64 {
+    ) -> Result<u64, ContextError> {
         self.set_with_occ(key, value, author, description, timestamp, None)
-            .expect("set without expected_rev should always succeed")
     }
 
     pub fn set_with_occ(
@@ -252,6 +301,81 @@ impl ContextStore {
             },
         );
         Ok(revision)
+    }
+
+    /// Make a tool call's write of `added` bytes to `key` (beside what is there, or in its place),
+    /// unless it would make the store hold more than a model may make it hold. A write that does
+    /// not make the store larger is always made.
+    fn model_write<T>(
+        &self,
+        key: &str,
+        added: usize,
+        beside: bool,
+        write: impl FnOnce() -> Result<T, ContextError>,
+    ) -> Result<T, ContextError> {
+        let _writes = self.model_writes.lock();
+        let (mut keys, mut total, mut held) = (0, 0usize, None);
+        for (name, entry) in self.entries.read().iter() {
+            let value = match &entry.value {
+                Value::String(text) => text.len(),
+                other => serde_json::to_string(other).map_or(0, |text| text.len()),
+            };
+            let size = name.len() + entry.description.len() + value;
+            keys += 1;
+            total = total.saturating_add(size);
+            if name == key {
+                held = Some(size);
+            }
+        }
+        if held.is_none() && keys >= MAX_MODEL_KEYS {
+            return Err(ContextError::StoreFull(format!(
+                "a tool call may not add a key past {MAX_MODEL_KEYS}"
+            )));
+        }
+        let old = held.unwrap_or(0);
+        let new = key
+            .len()
+            .saturating_add(added)
+            .saturating_add(if beside { old } else { 0 });
+        let projected = (total - old).saturating_add(new);
+        if added > 0 && projected > total && projected > MAX_MODEL_TOTAL_BYTES {
+            return Err(ContextError::StoreFull(format!(
+                "tool calls may not make it hold more than {MAX_MODEL_TOTAL_BYTES} bytes"
+            )));
+        }
+        write()
+    }
+
+    /// Add `note` to the `evidence_notes` list, keeping the newest 40. The list is read and written
+    /// under one lock, so notes added at the same time are all kept.
+    fn add_evidence_note(&self, note: Value, author: &str) -> Result<(), ContextError> {
+        const KEY: &str = "evidence_notes";
+        let mut entries = self.entries.write();
+        let existing = entries.get(KEY);
+        let revision = existing.map_or(1, |entry| entry.revision + 1);
+        let mut notes = match existing.map(|entry| &entry.value) {
+            Some(Value::Array(notes)) => notes.clone(),
+            Some(other) => vec![Value::String(other.to_string())],
+            None => Vec::new(),
+        };
+        notes.push(note);
+        if notes.len() > 40 {
+            notes.drain(..notes.len() - 40);
+        }
+        let value = Value::Array(notes);
+        validate_payload_size(KEY, value.to_string().len())?;
+        entries.insert(
+            KEY.to_string(),
+            ContextEntry {
+                key: KEY.to_string(),
+                value,
+                author: author.to_string(),
+                description: "Evidence notes with source provenance".to_string(),
+                timestamp: now_seconds(),
+                revision,
+            },
+        );
+        Ok(())
     }
 
     /// Append lines to the bottom of an existing entry.
@@ -749,8 +873,8 @@ impl ContextStore {
                 "limit": {"type": "integer", "minimum": 1, "maximum": 12},
                 "limit_each": {"type": "integer", "minimum": 1, "maximum": 3},
                 "pattern": {"type": "string", "description": "Literal or regular-expression pattern for grep."},
-                "context_lines": {"type": "integer", "minimum": 0},
-                "max_matches": {"type": "integer", "minimum": 1},
+                "context_lines": {"type": "integer", "minimum": 0, "maximum": MAX_GREP_CONTEXT_LINES},
+                "max_matches": {"type": "integer", "minimum": 1, "maximum": MAX_GREP_MATCHES},
                 "start_line": {"type": "integer", "minimum": 1},
                 "end_line": {"type": "integer", "minimum": 1},
                 "path": {"type": "string", "description": "JSON/YAML projection or patch path."},
@@ -784,16 +908,20 @@ impl ContextStore {
                     Ok(revision) => revision,
                     Err(error) => return format!("Error: {error}"),
                 };
-                match self.set_with_occ(
-                    key,
-                    Value::String(value.to_string()),
-                    agent_name,
-                    args.get("description")
-                        .and_then(Value::as_str)
-                        .unwrap_or(""),
-                    None,
-                    expected_rev,
-                ) {
+                let description = args
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                match self.model_write(key, description.len() + value.len(), false, || {
+                    self.set_with_occ(
+                        key,
+                        Value::String(value.to_string()),
+                        agent_name,
+                        description,
+                        None,
+                        expected_rev,
+                    )
+                }) {
                     Ok(_) => format!("Successfully saved '{key}' to shared context."),
                     Err(error) => format!("Error: {error}"),
                 }
@@ -834,20 +962,24 @@ impl ContextStore {
             }
             "grep_context" => {
                 let pattern = args.get("pattern").and_then(Value::as_str).unwrap_or("");
-                let context_lines = args
-                    .get("context_lines")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(2) as usize;
-                match self.grep(key, pattern, context_lines, 20) {
+                // Only the matching lines are shown, so no context is collected.
+                match self.scan_grep(key, pattern, 0, 20, MAX_GREP_TOOL_BYTES, true) {
                     Err(error) => format!("Error executing grep: {error}"),
-                    Ok(matches) if matches.is_empty() => {
+                    Ok((matches, _)) if matches.is_empty() => {
                         format!("No matches found for pattern '{pattern}' in key '{key}'.")
                     }
-                    Ok(matches) => matches
-                        .into_iter()
-                        .map(|item| format!("L{}: {}", item.line_number, item.line_text))
-                        .collect::<Vec<_>>()
-                        .join("\n"),
+                    Ok((matches, cut)) => {
+                        let mut output = matches
+                            .into_iter()
+                            .map(|item| format!("L{}: {}", item.line_number, item.line_text))
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        if cut {
+                            output.push('\n');
+                            output.push_str(&grep_cut_note(key));
+                        }
+                        output
+                    }
                 }
             }
             "read_context_slice" => {
@@ -881,7 +1013,7 @@ impl ContextStore {
             .and_then(Value::as_str)
             .filter(|value| !value.trim().is_empty())
             .or_else(|| args.get("default_key").and_then(Value::as_str))
-            .unwrap_or("longbench_document")
+            .unwrap_or("document")
             .trim();
         let query = args.get("query").and_then(Value::as_str).unwrap_or("");
         let content = args.get("content").and_then(Value::as_str);
@@ -920,7 +1052,7 @@ impl ContextStore {
                 }
                 "compare" => {
                     let queries = args.get("queries").and_then(Value::as_array).into_iter().flatten().take(8)
-                        .map(|item| (item.get("label").and_then(Value::as_str).unwrap_or("query").to_string(), item.get("query").and_then(Value::as_str).unwrap_or("").to_string()))
+                        .map(|item| (item.get("label").and_then(Value::as_str).filter(|label| !label.is_empty()).unwrap_or("query").to_string(), item.get("query").and_then(Value::as_str).unwrap_or("").to_string()))
                         .collect::<Vec<_>>();
                     if queries.is_empty() { return Ok("Provide labeled queries to compare.".into()); }
                     self.document_compare(key, &queries, args.get("limit_each").and_then(Value::as_u64).unwrap_or(1) as usize)
@@ -928,10 +1060,11 @@ impl ContextStore {
                 "grep" => {
                     let pattern = args.get("pattern").and_then(Value::as_str).unwrap_or("");
                     if pattern.is_empty() { return Ok("Provide a grep pattern.".into()); }
-                    let matches = self.grep(key, pattern, args.get("context_lines").and_then(Value::as_u64).unwrap_or(2) as usize, args.get("max_matches").and_then(Value::as_u64).unwrap_or(20) as usize)
-                        .map_err(|error| ContextError::Regex(error.to_string()))?;
-                    if matches.is_empty() { Ok("No matches found.".into()) }
-                    else { serde_json::to_string_pretty(&matches).map_err(|error| ContextError::InvalidEncoding(error.to_string())) }
+                    let (matches, cut) = self.scan_grep(key, pattern, args.get("context_lines").and_then(Value::as_u64).unwrap_or(2) as usize, args.get("max_matches").and_then(Value::as_u64).unwrap_or(20) as usize, MAX_GREP_TOOL_BYTES, true)?;
+                    if matches.is_empty() { return Ok("No matches found.".into()); }
+                    let mut output = serde_json::to_string_pretty(&matches).map_err(|error| ContextError::InvalidEncoding(error.to_string()))?;
+                    if cut { output.push('\n'); output.push_str(&grep_cut_note(key)); }
+                    Ok(output)
                 }
                 "read" | "full_read" => self.document_read(key,
                     args.get("start_line").and_then(Value::as_u64).unwrap_or(1) as usize,
@@ -949,23 +1082,25 @@ impl ContextStore {
                 }
                 "write" => {
                     let Some(value) = content else { return Ok("Provide content for write action.".into()); };
-                    let revision = self.set_with_occ(key, Value::String(value.to_string()), agent_name, "", None, expected_rev)?;
+                    let revision = self.model_write(key, value.len(), false, || self.set_with_occ(key, Value::String(value.to_string()), agent_name, "", None, expected_rev))?;
                     Ok(format!("Successfully wrote key '{key}' [rev {revision}]."))
                 }
                 "append" => {
                     let Some(value) = content else { return Ok("Provide content for append action.".into()); };
-                    let revision = self.append(key, value, agent_name, expected_rev)?;
+                    let revision = self.model_write(key, value.len().saturating_add(1), true, || self.append(key, value, agent_name, expected_rev))?;
                     Ok(format!("Successfully appended to key '{key}' [rev {revision}]."))
                 }
                 "replace_lines" => {
                     let (Some(start), Some(end)) = (args.get("start_line").and_then(Value::as_u64), args.get("end_line").and_then(Value::as_u64))
                         else { return Ok("Provide start_line and end_line for replace_lines.".into()); };
-                    let revision = self.replace_lines(key, start as usize, end as usize, content.unwrap_or(""), agent_name, expected_rev)?;
+                    let text = content.unwrap_or("");
+                    let revision = self.model_write(key, text.len(), true, || self.replace_lines(key, start as usize, end as usize, text, agent_name, expected_rev))?;
                     Ok(format!("Successfully replaced lines {start}-{end} in key '{key}' [rev {revision}]."))
                 }
                 "patch" => {
                     if path.is_empty() || content.is_none() { return Ok("Provide path and JSON content for patch action.".into()); }
-                    let revision = self.patch_json(key, path, content.unwrap(), agent_name, expected_rev)?;
+                    let text = content.unwrap_or_default();
+                    let revision = self.model_write(key, path.len().saturating_add(text.len()), true, || self.patch_json(key, path, text, agent_name, expected_rev))?;
                     Ok(format!("Successfully patched path '{path}' in key '{key}' [rev {revision}]."))
                 }
                 "delete" => {
@@ -975,12 +1110,8 @@ impl ContextStore {
                 "remember" => {
                     let note = args.get("note").and_then(Value::as_str).unwrap_or("").trim();
                     if note.is_empty() { return Ok("Provide a concise evidence note with a source location.".into()); }
-                    let mut records = self.get("evidence_notes").map(|entry| entry.value).unwrap_or_else(|| Value::Array(Vec::new()));
-                    if !records.is_array() { records = Value::Array(vec![Value::String(records.to_string())]); }
-                    let entries = records.as_array_mut().expect("array normalized");
-                    entries.push(json!({"note": note.chars().take(1200).collect::<String>(), "source_key": key}));
-                    if entries.len() > 40 { entries.drain(..entries.len() - 40); }
-                    self.set("evidence_notes", records, agent_name, "Evidence notes with source provenance", None);
+                    let record = json!({"note": note.chars().take(1200).collect::<String>(), "source_key": key});
+                    self.model_write("evidence_notes", record.to_string().len(), true, || self.add_evidence_note(record, agent_name))?;
                     Ok("Saved evidence note; source remains available.".into())
                 }
                 "evidence" => {
@@ -1021,7 +1152,7 @@ impl ContextStore {
         }
         // UTF-8 safe boundary clamping
         let safe_start = text.floor_char_boundary(offset);
-        let raw_end = (offset + limit).min(total_bytes);
+        let raw_end = offset.saturating_add(limit).min(total_bytes);
         let safe_end = text.floor_char_boundary(raw_end);
         let content = text[safe_start..safe_end].to_string();
         Some(ContextSlice {
@@ -1035,48 +1166,96 @@ impl ContextStore {
         })
     }
 
-    /// Fast in-memory regex scanner over blackboard entry with context lines.
+    /// Fast in-memory regex scanner over blackboard entry with context lines. A result over
+    /// [`MAX_GREP_RESULT_BYTES`] is refused with [`ContextError::GrepTooLarge`].
     pub fn grep(
         &self,
         key: &str,
         pattern: &str,
         context_lines: usize,
         max_matches: usize,
-    ) -> Result<Vec<GrepMatch>, regex::Error> {
-        let regex = regex::Regex::new(pattern)?;
-        let entry =
-            self.entries.read().get(key).cloned().ok_or_else(|| {
-                regex::Error::Syntax("Key not found in context store".to_string())
-            })?;
-        let text = match &entry.value {
-            Value::String(s) => s.clone(),
+    ) -> Result<Vec<GrepMatch>, ContextError> {
+        let limit = MAX_GREP_RESULT_BYTES;
+        match self.scan_grep(key, pattern, context_lines, max_matches, limit, false)? {
+            (matches, false) => Ok(matches),
+            (_, true) => Err(ContextError::GrepTooLarge {
+                key: key.to_string(),
+                limit,
+            }),
+        }
+    }
+
+    /// The matches that fit in `max_bytes`, and whether something was left out for that reason.
+    /// With `share`, a line is given once: the context of a match starts after the lines already
+    /// given and stops before the next match, and a first match that is too long is clipped.
+    fn scan_grep(
+        &self,
+        key: &str,
+        pattern: &str,
+        context_lines: usize,
+        max_matches: usize,
+        max_bytes: usize,
+        share: bool,
+    ) -> Result<(Vec<GrepMatch>, bool), ContextError> {
+        let regex =
+            regex::Regex::new(pattern).map_err(|error| ContextError::Regex(error.to_string()))?;
+        let entry = self
+            .get(key)
+            .ok_or_else(|| ContextError::NotFound(key.to_string()))?;
+        let text = match entry.value {
+            Value::String(s) => s,
             other => other.to_string(),
         };
         let lines: Vec<&str> = text.lines().collect();
         let mut matches = Vec::new();
+        let context_lines = context_lines.min(MAX_GREP_CONTEXT_LINES);
+        let max_matches = max_matches.min(MAX_GREP_MATCHES);
+        let cost = |line: &&str| GREP_LINE_BYTES + line.chars().map(json_bytes).sum::<usize>();
+        let (mut used, mut shown) = (0usize, 0usize);
 
         for (idx, line) in lines.iter().enumerate() {
-            if regex.is_match(line) {
-                let start_ctx = idx.saturating_sub(context_lines);
-                let end_ctx = (idx + context_lines + 1).min(lines.len());
-                matches.push(GrepMatch {
-                    line_number: idx + 1,
-                    line_text: line.to_string(),
-                    context_before: lines[start_ctx..idx]
+            if matches.len() >= max_matches {
+                break;
+            }
+            if !regex.is_match(line) {
+                continue;
+            }
+            let mut start = idx.saturating_sub(context_lines);
+            let mut end = (idx + context_lines + 1).min(lines.len());
+            if share {
+                start = start.max(shown).min(idx);
+                // the next match gives its own line, unless this is the last one asked for
+                if matches.len() + 1 < max_matches {
+                    end = lines[idx + 1..end]
                         .iter()
-                        .map(|s| s.to_string())
-                        .collect(),
-                    context_after: lines[idx + 1..end_ctx]
-                        .iter()
-                        .map(|s| s.to_string())
-                        .collect(),
-                });
-                if matches.len() >= max_matches {
-                    break;
+                        .position(|next| regex.is_match(next))
+                        .map_or(end, |at| idx + 1 + at);
                 }
             }
+            let size = GREP_MATCH_BYTES + lines[start..end].iter().map(cost).sum::<usize>();
+            if size > max_bytes - used {
+                if share && matches.is_empty() {
+                    let at = regex.find(line).map_or(0, |found| found.start());
+                    matches.push(GrepMatch {
+                        line_number: idx + 1,
+                        line_text: clip_around(line, at, max_bytes),
+                        context_before: Vec::new(),
+                        context_after: Vec::new(),
+                    });
+                }
+                return Ok((matches, true));
+            }
+            used += size;
+            shown = end;
+            let owned = |part: &[&str]| part.iter().map(|s| s.to_string()).collect();
+            matches.push(GrepMatch {
+                line_number: idx + 1,
+                line_text: line.to_string(),
+                context_before: owned(&lines[start..idx]),
+                context_after: owned(&lines[idx + 1..end]),
+            });
         }
-        Ok(matches)
+        Ok((matches, false))
     }
 
     pub fn system_prompt_block(&self) -> String {
@@ -1865,7 +2044,7 @@ mod tests {
         assert_eq!(archive.start_index, 2);
         assert_eq!(archive.end_index, 6);
         assert_eq!(archive.messages, original[2..6]);
-        let anchor = compacted.messages[2].content.as_deref().unwrap();
+        let anchor = compacted.messages[2].text();
         assert!(anchor.contains(&archive.archive_id));
         assert!(anchor.contains("4 messages archived"));
     }
@@ -1893,9 +2072,7 @@ mod tests {
         let compacted = compact_messages(history(8), 5, 2, 2);
         assert_eq!(compacted.len(), 5);
         assert!(compacted[2]
-            .content
-            .as_deref()
-            .unwrap()
+            .text()
             .starts_with("[Context Compaction: 4 messages archived as "));
     }
 
@@ -1907,13 +2084,15 @@ mod tests {
             .map(|i| format!("line {i}"))
             .collect::<Vec<_>>()
             .join("\n");
-        store.set(
-            "short.txt",
-            Value::String(short_content),
-            "agent",
-            "desc",
-            None,
-        );
+        store
+            .set(
+                "short.txt",
+                Value::String(short_content),
+                "agent",
+                "desc",
+                None,
+            )
+            .unwrap();
 
         // Rule 1: Threshold gating (< 300 lines) returns full content
         let slice = store.read_line_range("short.txt", 3, 5).unwrap();
@@ -1927,13 +2106,15 @@ mod tests {
             .map(|i| format!("line {i}"))
             .collect::<Vec<_>>()
             .join("\n");
-        store.set(
-            "long.txt",
-            Value::String(long_content),
-            "agent",
-            "desc",
-            None,
-        );
+        store
+            .set(
+                "long.txt",
+                Value::String(long_content),
+                "agent",
+                "desc",
+                None,
+            )
+            .unwrap();
 
         let slice = store.read_line_range("long.txt", 50, 60).unwrap();
         assert_eq!(slice.start_line, 50);
@@ -1953,13 +2134,15 @@ mod tests {
     fn test_context_store_byte_slicing_and_utf8_safety() {
         let store = ContextStore::new();
         let content = "Hello 🦀 Rust World 🚀!";
-        store.set(
-            "utf8.txt",
-            Value::String(content.to_string()),
-            "agent",
-            "desc",
-            None,
-        );
+        store
+            .set(
+                "utf8.txt",
+                Value::String(content.to_string()),
+                "agent",
+                "desc",
+                None,
+            )
+            .unwrap();
 
         let slice = store.read_byte_slice("utf8.txt", 0, 5).unwrap();
         assert_eq!(slice.content, "Hello");
@@ -1983,13 +2166,15 @@ mod tests {
 2026-11-07 10:00:02 ERROR DB connection timeout
 2026-11-07 10:00:03 WARN Retrying DB connection
 2026-11-07 10:00:04 INFO DB connected"#;
-        store.set(
-            "server.log",
-            Value::String(log.to_string()),
-            "agent",
-            "logs",
-            None,
-        );
+        store
+            .set(
+                "server.log",
+                Value::String(log.to_string()),
+                "agent",
+                "logs",
+                None,
+            )
+            .unwrap();
 
         let matches = store.grep("server.log", "ERROR", 1, 10).unwrap();
         assert_eq!(matches.len(), 1);
@@ -2016,12 +2201,16 @@ mod tests {
         let store = ContextStore::new();
 
         // Initial set has revision 1
-        let rev1 = store.set("doc", Value::String("v1".into()), "agent_a", "test", None);
+        let rev1 = store
+            .set("doc", Value::String("v1".into()), "agent_a", "test", None)
+            .unwrap();
         assert_eq!(rev1, 1);
         assert_eq!(store.get("doc").unwrap().revision, 1);
 
         // Second set without OCC increments to 2
-        let rev2 = store.set("doc", Value::String("v2".into()), "agent_b", "test", None);
+        let rev2 = store
+            .set("doc", Value::String("v2".into()), "agent_b", "test", None)
+            .unwrap();
         assert_eq!(rev2, 2);
         assert_eq!(store.get("doc").unwrap().revision, 2);
 
@@ -2070,13 +2259,15 @@ mod tests {
     #[test]
     fn test_context_store_append_and_occ() {
         let store = ContextStore::new();
-        store.set(
-            "log",
-            Value::String("first line".into()),
-            "agent_a",
-            "log",
-            None,
-        );
+        store
+            .set(
+                "log",
+                Value::String("first line".into()),
+                "agent_a",
+                "log",
+                None,
+            )
+            .unwrap();
 
         let rev = store
             .append("log", "second line", "agent_b", Some(1))
@@ -2106,7 +2297,9 @@ mod tests {
     fn test_context_store_replace_lines_and_blank_handling() {
         let store = ContextStore::new();
         let content = "line 1\nline 2\nline 3\nline 4";
-        store.set("doc", Value::String(content.into()), "author1", "doc", None);
+        store
+            .set("doc", Value::String(content.into()), "author1", "doc", None)
+            .unwrap();
 
         // Replace lines 2..=3 with single line
         let rev = store
@@ -2141,7 +2334,9 @@ mod tests {
     #[test]
     fn test_delete_with_occ() {
         let store = ContextStore::new();
-        store.set("key1", Value::String("val".into()), "agent_a", "desc", None);
+        store
+            .set("key1", Value::String("val".into()), "agent_a", "desc", None)
+            .unwrap();
 
         // Delete with wrong revision fails
         let conflict = store.delete_with_occ("key1", "agent_b", Some(99));
@@ -2174,7 +2369,9 @@ mod tests {
         assert!(matches!(err, Err(ContextError::PayloadTooLarge { .. })));
 
         // Append ceiling check
-        store.set("key", Value::String("small".into()), "agent_a", "", None);
+        store
+            .set("key", Value::String("small".into()), "agent_a", "", None)
+            .unwrap();
         let append_err = store.append("key", &huge_str, "agent_b", None);
         assert!(matches!(
             append_err,
@@ -2211,7 +2408,9 @@ Duplicate heading for secondary subsystem.
 How to deploy.
 "#;
         let store = ContextStore::new();
-        store.set("spec.md", Value::String(doc.into()), "author", "doc", None);
+        store
+            .set("spec.md", Value::String(doc.into()), "author", "doc", None)
+            .unwrap();
 
         // Outline listing should find only real headings
         let outline = store.list_sections("spec.md").unwrap();
@@ -2261,13 +2460,15 @@ How to deploy.
   }
 }"#;
         let store = ContextStore::new();
-        store.set(
-            "config.json",
-            Value::String(json_text.into()),
-            "admin",
-            "config",
-            None,
-        );
+        store
+            .set(
+                "config.json",
+                Value::String(json_text.into()),
+                "admin",
+                "config",
+                None,
+            )
+            .unwrap();
 
         // Normalized paths: dot notation, bracket notation, RFC 6901
         let p1 = store.project_json("config.json", "users.0.name").unwrap();
@@ -2313,13 +2514,15 @@ How to deploy.
     #[test]
     fn formatted_context_operations_are_shared_and_preserve_bounded_output() {
         let store = ContextStore::new();
-        store.set(
-            "doc",
-            Value::String("alpha\nbeta 42\ngamma".into()),
-            "test",
-            "",
-            None,
-        );
+        store
+            .set(
+                "doc",
+                Value::String("alpha\nbeta 42\ngamma".into()),
+                "test",
+                "",
+                None,
+            )
+            .unwrap();
         let slice = store.read_formatted_slice("doc", 2, Some(2)).unwrap();
         assert!(slice.contains("Lines 2-2 of 3 | rev 1"));
         assert!(slice.contains("2 | beta 42"));
@@ -2338,9 +2541,28 @@ How to deploy.
     }
 
     #[test]
+    fn a_query_with_an_empty_label_is_named_like_one_without_a_label() {
+        let store = ContextStore::new();
+        store
+            .set("doc", Value::String("alpha\nbeta".into()), "test", "", None)
+            .unwrap();
+        let compare = |query: Value| {
+            store.blackboard_action(
+                &json!({"action": "compare", "key": "doc", "queries": [query]}),
+                "agent",
+            )
+        };
+        let unnamed = compare(json!({"query": "alpha"}));
+        assert!(unnamed.contains("query:"), "{unnamed}");
+        assert_eq!(compare(json!({"label": "", "query": "alpha"})), unnamed);
+    }
+
+    #[test]
     fn blackboard_action_owns_default_key_and_empty_search_tolerance() {
         let store = ContextStore::new();
-        store.set("doc", Value::String("alpha\nbeta".into()), "test", "", None);
+        store
+            .set("doc", Value::String("alpha\nbeta".into()), "test", "", None)
+            .unwrap();
 
         let inspect =
             store.blackboard_action(&json!({"action":"inspect", "default_key":"doc"}), "agent");
@@ -2360,5 +2582,267 @@ How to deploy.
             "agent",
         );
         assert!(tolerant_search.contains("alpha"));
+    }
+
+    #[test]
+    fn notes_remembered_at_the_same_time_are_all_kept() {
+        const WRITERS: usize = 8;
+        const NOTES: usize = 5;
+        // Many rounds, so that two writers meet in at least one.
+        for _ in 0..200 {
+            let store = ContextStore::new();
+            let barrier = std::sync::Barrier::new(WRITERS);
+            std::thread::scope(|scope| {
+                for writer in 0..WRITERS {
+                    let (store, barrier) = (&store, &barrier);
+                    scope.spawn(move || {
+                        barrier.wait();
+                        for note in 0..NOTES {
+                            let args =
+                                json!({"action": "remember", "note": format!("{writer}:{note}")});
+                            store.blackboard_action(&args, "agent");
+                        }
+                    });
+                }
+            });
+            let notes = store.get("evidence_notes").unwrap().value;
+            assert_eq!(notes.as_array().unwrap().len(), WRITERS * NOTES);
+        }
+    }
+
+    #[test]
+    fn grep_of_a_missing_key_says_the_key_is_missing() {
+        let store = ContextStore::new();
+        assert_eq!(
+            store.grep("absent", "x", 0, 1).unwrap_err().to_string(),
+            "Key 'absent' not found in context store"
+        );
+    }
+
+    #[test]
+    fn tool_calls_may_add_keys_only_up_to_the_limit() {
+        let store = ContextStore::new();
+        for n in 0..MAX_MODEL_KEYS {
+            store
+                .set(&format!("k{n}"), json!("v"), "a", "", None)
+                .unwrap();
+        }
+        for refused in [
+            store.context_tool_action("write_context", &json!({"key":"new","value":"v"}), "a"),
+            store.blackboard_action(&json!({"action":"write","key":"new","content":"v"}), "a"),
+            store.blackboard_action(&json!({"action":"remember","note":"n"}), "a"),
+        ] {
+            assert!(refused.contains("context store is full"), "{refused}");
+        }
+        assert_eq!(store.export_entries().len(), MAX_MODEL_KEYS);
+        let replaced =
+            store.blackboard_action(&json!({"action":"write","key":"k0","content":"w"}), "a");
+        assert!(replaced.starts_with("Successfully"), "{replaced}");
+    }
+
+    #[test]
+    fn tool_calls_may_fill_the_store_only_up_to_the_byte_limit() {
+        let store = ContextStore::new();
+        let big = "x".repeat(MAX_KEY_PAYLOAD_BYTES);
+        for n in 0..6 {
+            store
+                .set(&format!("k{n}"), json!(big), "a", "", None)
+                .unwrap();
+        }
+        // 60 MiB are held: one more of 10 MiB is over, a small one is not.
+        for refused in [
+            store.context_tool_action("write_context", &json!({"key":"new","value":big}), "a"),
+            store.blackboard_action(&json!({"action":"write","key":"new","content":big}), "a"),
+        ] {
+            assert!(refused.contains("context store is full"), "{refused}");
+        }
+        store
+            .set(
+                "rest",
+                json!("x".repeat(4 * 1024 * 1024 - 64)),
+                "a",
+                "",
+                None,
+            )
+            .unwrap();
+        let text = "y".repeat(100);
+        for refused in [
+            store.blackboard_action(&json!({"action":"append","key":"k0","content":text}), "a"),
+            store.blackboard_action(
+                &json!({"action":"replace_lines","key":"k0","start_line":1,"end_line":1,"content":big}),
+                "a",
+            ),
+        ] {
+            assert!(refused.contains("context store is full"), "{refused}");
+        }
+        // Making a value shorter, and deleting a key, are not refused.
+        for done in [
+            store.blackboard_action(&json!({"action":"write","key":"k0","content":"short"}), "a"),
+            store.blackboard_action(&json!({"action":"delete","key":"k1"}), "a"),
+        ] {
+            assert!(done.starts_with("Successfully"), "{done}");
+        }
+    }
+
+    #[test]
+    fn the_largest_and_smallest_numbers_of_a_call_are_answered() {
+        let store = ContextStore::new();
+        store
+            .set("k", json!("one\ntwo\nthree"), "a", "", None)
+            .unwrap();
+        store
+            .set("md", json!("# A\ntext\n## B\nmore"), "a", "", None)
+            .unwrap();
+        for count in [0, 1, usize::MAX - 1, usize::MAX] {
+            store.grep("k", ".", count, count).unwrap();
+            for offset in [0, 1, usize::MAX] {
+                store.read_byte_slice("k", offset, count);
+            }
+            store.read_line_range("k", count, count);
+            let _ = store.read_formatted_slice("k", count, Some(count));
+            store.search_formatted("k", "o", false, count).unwrap();
+            let _ = store.read_section("md", "A", Some(count), Some(count));
+        }
+        assert_eq!(
+            store.read_byte_slice("k", 1, usize::MAX).unwrap().content,
+            "ne\ntwo\nthree"
+        );
+        let grep = &store.grep("k", "one", usize::MAX, 1).unwrap()[0];
+        assert_eq!(grep.context_after, ["two", "three"]);
+
+        for count in [0, u64::MAX] {
+            store.context_tool_action(
+                "grep_context",
+                &json!({"key": "k", "pattern": ".", "context_lines": count}),
+                "a",
+            );
+            store.context_tool_action(
+                "read_context_slice",
+                &json!({"key": "k", "start_line": count, "end_line": count}),
+                "a",
+            );
+            for action in [
+                "grep",
+                "search",
+                "compare",
+                "read",
+                "section",
+                "replace_lines",
+            ] {
+                store.blackboard_action(
+                    &json!({"action": action, "key": "md", "pattern": ".", "query": "text",
+                        "queries": [{"label": "q", "query": "text"}], "heading": "A",
+                        "content": "x", "context_lines": count, "max_matches": count,
+                        "limit": count, "limit_each": count, "start_line": count,
+                        "end_line": count, "max_depth": count, "index": count}),
+                    "a",
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_grep_returns_a_bounded_number_of_matches_and_context_lines() {
+        let store = ContextStore::new();
+        store
+            .set(
+                "k",
+                json!("x\n".repeat(MAX_GREP_MATCHES + 200)),
+                "a",
+                "",
+                None,
+            )
+            .unwrap();
+        let matches = store.grep("k", "x", usize::MAX, usize::MAX).unwrap();
+        assert_eq!(matches.len(), MAX_GREP_MATCHES);
+        let middle = &matches[500];
+        assert_eq!(middle.context_before.len(), MAX_GREP_CONTEXT_LINES);
+        assert_eq!(middle.context_after.len(), MAX_GREP_CONTEXT_LINES);
+    }
+
+    #[test]
+    fn a_grep_of_long_lines_is_bounded_in_bytes() {
+        let store = ContextStore::new();
+        let lines = vec!["x".repeat(10_000); 1_000].join("\n");
+        store.set("k", json!(lines), "a", "", None).unwrap();
+
+        let error = store.grep("k", ".", 100, MAX_GREP_MATCHES).unwrap_err();
+        assert!(
+            matches!(error, ContextError::GrepTooLarge { .. }),
+            "{error}"
+        );
+        assert!(error.to_string().contains("context_lines"), "{error}");
+        assert_eq!(store.grep("k", ".", 0, 10).unwrap().len(), 10);
+
+        for output in [
+            store.blackboard_action(
+                &json!({"action":"grep","key":"k","pattern":".","context_lines":100,"max_matches":1000}),
+                "a",
+            ),
+            store.context_tool_action("grep_context", &json!({"key":"k","pattern":"."}), "a"),
+        ] {
+            assert!(output.len() < MAX_GREP_TOOL_BYTES + 1_000, "{}", output.len());
+            assert!(output.contains("Output cut at"), "{output:.200}");
+            assert!(output.contains("Narrow the search"), "{output:.200}");
+        }
+    }
+
+    #[test]
+    fn a_grep_tool_call_clips_one_long_line_around_the_match() {
+        let store = ContextStore::new();
+        let line = format!(
+            "{}needle{}",
+            "a".repeat(1_000_000),
+            "\u{1}".repeat(1_000_000)
+        );
+        store.set("k", json!(line), "a", "", None).unwrap();
+        for output in [
+            store.blackboard_action(&json!({"action":"grep","key":"k","pattern":"needle"}), "a"),
+            store.context_tool_action("grep_context", &json!({"key":"k","pattern":"needle"}), "a"),
+        ] {
+            assert!(
+                output.len() < MAX_GREP_TOOL_BYTES + 1_000,
+                "{}",
+                output.len()
+            );
+            assert!(output.contains("needle"), "{output:.300}");
+            assert!(output.contains("Output cut at"), "{output:.300}");
+        }
+    }
+
+    #[test]
+    fn a_grep_tool_call_gives_each_line_once() {
+        let store = ContextStore::new();
+        store
+            .set("k", json!("a\nhit one\nb\nhit two\nc"), "a", "", None)
+            .unwrap();
+        let output = store.blackboard_action(
+            &json!({"action":"grep","key":"k","pattern":"hit","context_lines":2}),
+            "a",
+        );
+        let found: Vec<GrepMatch> = serde_json::from_str(&output).unwrap();
+        assert_eq!(found[0].context_before, ["a"]);
+        assert_eq!(found[0].context_after, ["b"]);
+        assert!(found[1].context_before.is_empty(), "{output}");
+        assert_eq!(found[1].context_after, ["c"]);
+        // the store's own grep gives each match its whole window
+        let whole = store.grep("k", "hit", 2, 20).unwrap();
+        assert_eq!(whole[1].context_before, ["hit one", "b"]);
+    }
+
+    #[test]
+    fn setting_a_value_over_the_ceiling_is_an_error_and_changes_nothing() {
+        let store = ContextStore::new();
+        store.set("k", json!("kept"), "a", "", None).unwrap();
+        let over = json!("x".repeat(MAX_KEY_PAYLOAD_BYTES + 1));
+        assert_eq!(
+            store.set("k", over, "a", "", None),
+            Err(ContextError::PayloadTooLarge {
+                key: "k".to_string(),
+                size: MAX_KEY_PAYLOAD_BYTES + 1,
+                limit: MAX_KEY_PAYLOAD_BYTES,
+            })
+        );
+        assert_eq!(store.get("k").unwrap().value, json!("kept"));
     }
 }

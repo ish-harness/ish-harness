@@ -118,7 +118,7 @@ internal static partial class Runner
         return dir;
     }
 
-    /// <summary>The protocol probes every SDK runs through its McpServer, A2ARouter and ACPServer. The MCP probes of the facade surface.</summary>
+    /// <summary>The protocol probes every SDK runs through its McpServer and A2ARouter. The MCP probes of the facade surface.</summary>
     public static JsonObject ProtocolHostProbes()
     {
         try
@@ -317,11 +317,11 @@ internal static partial class Runner
             state.Events.Add(@event);
         }
         var ctx = Js.Clone(Js.At(req, "context"));
-        if (state.Kind == "model_lifecycle" && @event == "before_model")
+        if (state.Kind == "model_lifecycle" && @event == "before_model" && Js.At(req, "chunk") is null)
         {
             if (Js.At(ctx, "input_payload") is JsonArray arr)
             {
-                arr.Add(Js.Obj(("role", "system"), ("content", "conformance-before-model")));
+                arr.Add(Js.Obj(("role", "system"), ("content", Js.Arr(Js.Obj(("type", "text"), ("text", "conformance-before-model"))))));
             }
             return ctx;
         }
@@ -497,12 +497,6 @@ internal static partial class Runner
                     var q = Js.Str(Js.At(args, "query")) ?? "";
                     lock (state.Gate) state.ToolArguments.Add(JsonValue.Create(q));
                     return "Not found";
-                }
-            case "large_output":
-                {
-                    var value = Js.Str(Js.At(args, "value")) ?? "";
-                    lock (state.Gate) state.ToolArguments.Add(JsonValue.Create(value));
-                    return $"large-output:{new string('x', 128)}";
                 }
             case "zip_pairs" or "cartesian_pairs" or "invalid_pairs":
                 {
@@ -682,9 +676,6 @@ internal static partial class Runner
             "tool_errors",
             "max_depth",
             "pass_by_reference",
-            "auto_virtualize",
-            "virtualize_threshold",
-            "context_offload",
             "initial_source_data",
             "inherited_source_data",
             "max_total_tokens",
@@ -694,10 +685,6 @@ internal static partial class Runner
             "structured_output_schema",
             "structured_output_retries",
             "max_artifact_retries",
-            "context_compaction",
-            "compaction_turn_threshold",
-            "tombstone_observations",
-            "tombstone_threshold",
             "enable_circuit_breaker",
             "resolve_source_data_in_rust",
             "skip_rust_deref",
@@ -713,7 +700,7 @@ internal static partial class Runner
         })
         {
             // Rust's typed request omits these two members when they are false.
-            if (Js.At(testCase, key) is { } val && !(key is "context_compaction" or "skip_rust_deref" && val is JsonValue flag && flag.TryGetValue<bool>(out var on) && !on))
+            if (Js.At(testCase, key) is { } val && !(key is "skip_rust_deref" && val is JsonValue flag && flag.TryGetValue<bool>(out var on) && !on))
             {
                 req[key] = Js.Clone(val);
             }
@@ -877,6 +864,23 @@ internal static partial class Runner
         return (fleet, Js.Obj(("handle", fleet.HandleId())));
     }
 
+    /// <summary>A note in Rust's ABI trace around the tries of a `poll_seconds` step: how many there are depends on the machine's speed
+    /// (operation_exercise.py counts them as one call).</summary>
+    private static void MarkPoll(string mark, JsonObject note)
+    {
+        if (Environment.GetEnvironmentVariable("ISH_ABI_TRACE_FILE") is { Length: > 0 } path) File.AppendAllText(path, $"{mark}\t{note.ToJsonString()}\n");
+    }
+
+    /// <summary>Sends a payload the typed request cannot hold as Python's runner sends it: a run is layered by Rust
+    /// (`agent.request.layer`), composed with the descriptors it holds (`agent.request.compose`) and run through the completion
+    /// entry point.</summary>
+    private static JsonNode? AsWritten(string operation, JsonNode? payload)
+    {
+        if (operation != "agent.run") return Host.InvokeRaw(operation, payload);
+        try { return Bridge.RunAsWritten(payload); }
+        catch (IshException error) { throw InvokeError.From(error); }
+    }
+
     /// <summary>Calls each operation_sequence step through the ABI and records its answer. `expect_error`
     /// true records the error message; a string records `error_contains` when the message contains
     /// it. `fields` records only those dotted paths; `record: false` keeps a step for later `$ref`s. An
@@ -906,6 +910,52 @@ internal static partial class Runner
                 }
                 continue;
             }
+            if (Js.At(step, "mock_signal") is { } signal)
+            {
+                // `mock_signal`: tells the mock that this point was reached (a scripted answer with `wait_for_signal` waits for it); nothing is recorded.
+                UsageProbes.MockSignal(Js.Str(signal) ?? signal.ToString());
+                results[key] = new JsonObject();
+                continue;
+            }
+            if (Js.At(step, "socket_exchange") is { } exchangeSpec)
+            {
+                // `socket_exchange`: {port, request, held}: `held` idle connections are opened first, then the raw request is sent on a new one and the answer read until the server closes it.
+                // A `request` that is a list is its parts joined (so a part can be a `$ref`); a `body`, a list of parts too, follows it after its Content-Length and the empty line. With `contains`, the answer is which of those texts the response holds.
+                var spec = SequenceRef(exchangeSpec, results, testCase);
+                var port = Js.U64(Js.At(spec, "port")) ?? 0UL;
+                var held = HeldConnections(port, Js.At(spec, "held"));
+                JsonNode answer;
+                try
+                {
+                    var request = Js.AsArray(Js.At(spec, "request")) is { } parts
+                        ? string.Concat(parts.Select(part => Js.Str(part) ?? ""))
+                        : Js.Str(Js.At(spec, "request")) ?? "";
+                    // `fill`: what an earlier step answered (a session id), put where the request names it.
+                    if (Js.At(spec, "fill") is JsonObject fills)
+                    {
+                        foreach (var fill in fills)
+                        {
+                            request = request.Replace(fill.Key, Js.Str(fill.Value) ?? "");
+                        }
+                    }
+                    if (Js.AsArray(Js.At(spec, "body")) is { } bodyParts)
+                    {
+                        var body = string.Concat(bodyParts.Select(part => Js.Str(part) ?? ""));
+                        request += $"Content-Length: {Latin1(body).Length}\r\n\r\n{body}";
+                    }
+                    var response = SocketExchange(port, Latin1(request));
+                    answer = Js.AsArray(Js.At(spec, "contains")) is { } wanted
+                        ? Js.Obj(("contains", new JsonArray(wanted.Where(text => response.Contains(Js.Str(text) ?? "", StringComparison.Ordinal)).Select(text => Js.Clone(text)).ToArray())))
+                        : Js.Obj(("response", response));
+                }
+                finally
+                {
+                    foreach (var connection in held) connection.Dispose();
+                }
+                results[key] = Js.Clone(answer);
+                if (Js.Bool(Js.At(step, "record")) != false) recorded[key] = Js.Clone(answer);
+                continue;
+            }
             if (HandlerSteps.Run(step) is { } custom)
             {
                 if (Js.Bool(Js.At(step, "record")) != false)
@@ -925,19 +975,43 @@ internal static partial class Runner
             var payload = SequenceRef(payloadSource, results, testCase);
             var expectRaw = Js.At(step, "expect_error");
             var expect = expectRaw is not null && Js.Bool(expectRaw) != false ? expectRaw : null;
+            // A run the typed request does not surely hold goes as written, as in Python's runner.
+            var isRun = operation == "agent.run" && Js.Bool(Js.At(step, "raw")) != true;
+            var untyped = isRun && !AsRun.Held(payload);
+            var typed = isRun && payload is JsonObject given ? AsRun.Members(given) : payload;
             JsonNode? value;
             JsonNode? invoked = null;
             InvokeError? invokeError = null;
-            try
+            // `poll_seconds`: an outcome that does not match the step's expectation yet is tried again every 20 ms until that many seconds have passed.
+            var pollSeconds = Js.At(step, "poll_seconds") is JsonValue pollNode && pollNode.TryGetValue<double>(out var pollValue) ? pollValue : 0.0;
+            var deadline = System.Diagnostics.Stopwatch.StartNew();
+            if (pollSeconds > 0) MarkPoll("~poll", Js.Obj(("step", key)));
+            while (true)
             {
-                invoked = Js.At(step, "raw") is { } rawFlag && Js.Bool(rawFlag) == true
-                    ? Host.InvokeRaw(operation, payload)
-                    : Host.Invoke(operation, payload);
+                invoked = null;
+                invokeError = null;
+                try
+                {
+                    invoked = untyped ? AsWritten(operation, payload)
+                        : Js.At(step, "raw") is { } rawFlag && Js.Bool(rawFlag) == true
+                        ? Host.InvokeRaw(operation, payload)
+                        : Host.Invoke(operation, typed, expect is not null);
+                }
+                catch (InvokeError error)
+                {
+                    invokeError = error;
+                }
+                // The typed request cannot hold a value a case is about: Rust is asked with the payload as written.
+                if ((isRun || expect is not null || Js.At(step, "as_written_if_unholdable") is not null) && invokeError is { Unholdable: true })
+                {
+                    invokeError = null;
+                    try { invoked = AsWritten(operation, payload); }
+                    catch (InvokeError error) { invokeError = error; }
+                }
+                if ((invokeError is null) == (expect is null) || deadline.Elapsed.TotalSeconds >= pollSeconds) break;
+                Thread.Sleep(20);
             }
-            catch (InvokeError error)
-            {
-                invokeError = error;
-            }
+            if (pollSeconds > 0) MarkPoll("~polled", Js.Obj(("answered", (invokeError is null) == (expect is null)), ("step", key)));
             if (invokeError is null && expect is null)
             {
                 value = invoked;
@@ -964,6 +1038,11 @@ internal static partial class Runner
                 }
                 shown["code"] = error.Code is null ? null : JsonValue.Create(error.Code);
                 shown["error_type"] = JsonValue.Create(UErrors.ErrorType(error.Code));
+                // `fields` of a failed step names members of the error's details, as `details.<path>`.
+                foreach (var field in Js.AsArray(Js.At(step, "fields")) ?? new JsonArray())
+                {
+                    if (Js.Str(field) is { } name && SequenceField(Js.Obj(("details", Js.Clone(error.Details))), name) is { } found) shown[name] = found;
+                }
                 value = shown;
             }
             if (Js.Bool(Js.At(step, "record")) != false)

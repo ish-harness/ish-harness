@@ -23,13 +23,15 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from ish import A2aRouter, AcpServer, Agent, McpServer
+from ish import A2aRouter, Agent, McpServer
 from ish import types as T
 from ish.errors import IshError
+from python_session_entries import run_session_entries
 from python_host import *
 from python_agent_host import *
 from python_surfaces import *
 from python_probes import *
+from python_sessions import session_functions
 
 
 def run_case():
@@ -73,6 +75,8 @@ def run_case():
     else:
         case_json = env_str("ISH_CONFORMANCE_CASE_JSON")
     test_case = json.loads(case_json)
+    if test_case.get("kind") == "session_entries":  # it answers run.py on standard output itself
+        return run_session_entries(test_case)
     # no_client: its scenario is the first calls of the process (nothing opened, passed or closed before it).
     simple_before_base_run(test_case)
     kind = _str(test_case.get("kind"))
@@ -128,6 +132,18 @@ def run_case():
             "abi": invoke("abi.schema", {}),
         }
 
+    if kind == "session_functions":
+        return {
+            "content": None,
+            "stream_summary": None,
+            "error": False,
+            "events": [],
+            "tool_arguments": [],
+            "tool_calls": 0,
+            "session_functions_results": session_functions(test_case),
+            "abi": invoke("abi.schema", {}),
+        }
+
     if kind == "http_server_host_decisions":
         # Rust owns the HTTP server decisions hosts used to make: bind defaults and the stable
         # error codes. The socket facts are the http_server_socket case.
@@ -164,31 +180,6 @@ def run_case():
             "http_server_policy_results": results,
             "abi": abi,
         }
-
-    # Build history
-    if kind in ("context_compaction", "context_compaction_boundary", "context_compaction_window"):
-        h = [
-            {"role": "system", "content": "System instruction anchor"},
-            {"role": "user", "content": "Turn 1: Root objective"},
-        ]
-        if kind in ("context_compaction", "context_compaction_window"):
-            turns = _u64(test_case.get("history_turns")) or 0
-            for idx in range(turns):
-                h.append({"role": "assistant", "content": f"Step {idx} completed"})
-                h.append({"role": "tool", "name": "read_doc", "content": f"Document snippet {idx}"})
-            h.append({"role": "user", "content": "Turn 22: What is the current summary?"})
-        else:
-            h.append({"role": "assistant", "content": "Prior step"})
-            h.append({"role": "tool", "name": "read_doc", "content": "Prior observation"})
-        history = h
-    else:
-        history = None
-    if kind in ("observation_tombstone", "nano_preset"):
-        history = [
-            {"role": "tool", "name": "heavy_query", "content": "old-result:" + "x" * 120},
-            {"role": "assistant", "content": "Next query"},
-            {"role": "tool", "name": "heavy_query", "content": "latest-result:" + "y" * 120},
-        ]
 
     # Build model object
     is_host_model = kind == "host_model_callback"
@@ -370,10 +361,6 @@ def run_case():
         if reference != test_case.get("blob_reference") or not isinstance(test_case.get("blob_reference"), str):
             raise InvokeError(f"blob table reference mismatch: {reference}")
         blob_table_handle = h
-    elif kind == "auto_virtualize_large_tool_output":
-        h = _handle_of(invoke("data.blob.create", {}))
-        owned_handles.append(h)
-        blob_table_handle = h
 
     # Tools list
     configured_tools = []
@@ -427,12 +414,6 @@ def run_case():
             "name": "flaky_query",
             "description": "Look up a record.",
             "schema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
-        })
-    if kind in ("auto_virtualize_large_tool_output", "context_offload_tool_output"):
-        configured_tools.append({
-            "name": "large_output",
-            "description": "Return a long record body.",
-            "schema": {"type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"]},
         })
     if kind in ("tool_array_strategies", "tool_array_zip_unequal", "tool_array_empty"):
         strategies = ["zip", "cartesian_product"] if kind == "tool_array_strategies" else ["zip"]
@@ -608,8 +589,6 @@ def run_case():
     agent_req["user_prompt"] = _str(test_case.get("user_prompt"), "Return the expected response.")
     if configured_tools:
         agent_req["tools"] = configured_tools
-    if history is not None:
-        agent_req["history"] = list(history)
     if kind == "speculative_prefetch":
         agent_req["speculative_draft_model"] = {
             "provider": "openai_chat",
@@ -1391,7 +1370,7 @@ def run_case():
     sandbox_web_results = None
     if test_case.get("sandbox_web") is True:
         sb_h = c2_str(c2_get(invoke("sandbox.create", {"root_dir": "."}), "handle"))
-        fs_tools = c2_arr(c2_get(invoke("sandbox.tools", {}), "tools"))
+        fs_tools = c2_arr(c2_get(invoke("sandbox.tools", {"tool_toggles": {"ls": True, "delete": True, "grep": True, "glob": True}}), "tools"))
         web_tools = c2_arr(c2_get(invoke("web.tools", {}), "tools"))
         file_url_err = c2_get(invoke(
             "web.fetch_page",
@@ -1499,7 +1478,7 @@ def run_case():
         ), "output"))
         grep_res = c2_str(c2_get(invoke(
             "sandbox.grep",
-            {"handle": b_h, "query": "gamma", "path": "operations/docs", "case_sensitive": True},
+            {"handle": b_h, "pattern": "gamma", "path": "operations/docs", "case_sensitive": True},
         ), "output"))
         proc_res = invoke(
             "sandbox.process.execute",
@@ -1639,24 +1618,6 @@ def run_case():
         a2a_single_cap = len(lim_hist) == 1 and c2_get(lim_hist[0], "payload", "task") == "second"
         limited.close()
 
-        acp = AcpServer()
-
-        def acp_serve(line):
-            turn = [python_host.tool("agent_prompt", tool_handler(lambda _name, args: f"handled: {c2_str(c2_get(args, 'prompt'))}"))]
-            return to_json(acp.serve_rpc(c2_dumps(line), turn))
-
-        acp_serve({"jsonrpc": "2.0", "id": 3, "method": "initialize"})
-        acp_created = acp_serve({"jsonrpc": "2.0", "id": 4, "method": "session/create"})
-        sid = c2_str(c2_get(acp_created, "result", "sessionId"))
-        acp_prompted = acp_serve({"jsonrpc": "2.0", "id": 5, "method": "session/prompt", "params": {"sessionId": sid, "prompt": "check build"}})
-        acp_answer = c2_get(acp_prompted, "result", "response")
-        acp_turn_result = {
-            "keys": sorted(c2_get(acp_prompted, "result")) if isinstance(c2_get(acp_prompted, "result"), dict) else [],
-            "session_id_echoed": c2_get(acp_prompted, "result", "sessionId") == sid,
-        }
-        acp_status = acp.session_status(sid)
-        acp.close()
-
         for et, d in [("thought", "Analyzing"), ("token", "ok")]:
             invoke("agui.event.validate", {"event_type": et, "data": d, "timestamp": now_secs()})
 
@@ -1737,9 +1698,6 @@ def run_case():
             "a2a_history_count": a2a_hist_len,
             "a2a_unknown_recipient_rejected": a2a_unknown_recipient_rejected,
             "a2a_single_capacity_override_enforced": a2a_single_cap,
-            "acp_answer": acp_answer,
-            "acp_turn_result": acp_turn_result,
-            "acp_status": acp_status,
             "agui_events": [["thought", "Analyzing"], ["token", "ok"]],
             "mcp_transport": {
                 "generic_request_pong": c2_get(st_pong, "pong") is True,
@@ -1798,20 +1756,6 @@ def run_case():
             "mcp.client.request",
             {"id": "x", "method": "tools/list", "params": {}, "protocol_version": "2026-07-28", "client_name": "case-client", "client_version": "2"},
         )
-        acp_h = c2_str(c2_get(invoke("acp.create", {}), "handle"))
-        acp_c = invoke(
-            "acp.handle_rpc",
-            {"handle": acp_h, "request": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/create\"}"},
-        )
-        sid = c2_str(c2_get(acp_c, "session_id"))
-        ready = c2_get(invoke("acp.session_status", {"handle": acp_h, "session_id": sid}), "status")
-        invoke(
-            "acp.handle_rpc",
-            {"handle": acp_h, "request": c2_dumps({"jsonrpc": "2.0", "id": 2, "method": "session/cancel", "params": {"sessionId": sid}})},
-        )
-        cancelled = c2_get(invoke("acp.session_status", {"handle": acp_h, "session_id": sid}), "status")
-        invalid_acp = c2_get(invoke("acp.handle_rpc", {"handle": acp_h, "request": "{}"}), "response")
-
         a2a_h = c2_str(c2_get(invoke("a2a.create", {"max_messages": 2}), "handle"))
         for v in ["first", "second", "third"]:
             msg = c2_get(invoke(
@@ -1854,8 +1798,6 @@ def run_case():
             "mcp_default_version": c2_get(mcp_def, "params", "_meta", "io.modelcontextprotocol/protocolVersion"),
             "mcp_override_client": c2_get(mcp_ovr, "params", "_meta", "io.modelcontextprotocol/clientInfo", "name"),
             "mcp_id_mismatch_rejected": c2_is_err("mcp.client.result", {"response": {"jsonrpc": "2.0", "id": 2, "result": {}}, "expected_id": 1}),
-            "acp_statuses": [ready, cancelled],
-            "acp_invalid_request_code": c2_get(invalid_acp, "error", "code"),
             "a2a_retained_payload_order": retained_vals,
             "a2a_correlation_count": len(a2a_hist),
             "agui_sse": agui_sse,
@@ -1865,7 +1807,6 @@ def run_case():
             "json_roundtrip_nested": c2_get(unicode_req, "params", "nested", "ok") is True,
         }
         invoke("handle.close", {"handle": a2a_h})
-        invoke("handle.close", {"handle": acp_h})
         invoke("handle.close", {"handle": mb_h})
         invoke("handle.close", {"handle": ev_h})
 
@@ -2005,12 +1946,6 @@ def run_case():
             },
         ), "handle"))
         def_dp_h = c2_str(c2_get(invoke("data_policy.create", {}), "handle"))
-        dec = invoke(
-            "permissions.check_file_tool",
-            {"handle": perm_h, "tool_name": "read", "path": "/safe/config"},
-        )
-        # Note: check permissions.check vs check_file_tool!
-        _ = dec
         perm_def_allow = c2_get(invoke(
             "permissions.check",
             {"handle": def_p, "operation": "read", "path": "/unmatched"},
@@ -2335,15 +2270,15 @@ def run_case():
 
         p_read = (invoke(
             "permissions.check_file_tool",
-            {"handle": perm_h, "tool_name": "read_file", "path": "secret/api-key"},
+            {"handle": perm_h, "tool_name": "read", "path": "secret/api-key"},
         ).get("decision") or {}).get("allowed")
         p_exp = invoke(
             "permissions.check_file_tool",
-            {"handle": perm_h, "tool_name": "read_file", "path": "secret/api-key"},
+            {"handle": perm_h, "tool_name": "read", "path": "secret/api-key"},
         ).get("decision")
         p_write = (invoke(
             "permissions.check_file_tool",
-            {"handle": perm_h, "tool_name": "write_file", "path": "secret/config"},
+            {"handle": perm_h, "tool_name": "write", "path": "secret/config"},
         ).get("decision") or {}).get("allowed")
         p_unk = (invoke(
             "permissions.check_file_tool",
@@ -2616,6 +2551,10 @@ def run_case():
                 evidence["workflow_approval_replay"] = approval_evidence
             portable_helper_results = evidence
             invoke("handle.close", {"handle": persistence_handle})
+            try:
+                graph_store.close()
+            except Exception:
+                pass  # the handle is already closed
         invoke("handle.close", {"handle": bm_h})
         invoke("handle.close", {"handle": perm_h})
         temp_guards.append(TempDirGuard(off_dir))
@@ -2944,6 +2883,7 @@ def run_case():
         "metrics_interceptor_facade",
         "otel_interceptor_facade",
         "otel_exporter_telemetry",
+        "otel_exporter_memory_limit",
         "mcp_client_facade",
         "mcp_tool_set_facade",
         "model_providers_facade",
@@ -2956,7 +2896,7 @@ def run_case():
             history = invoke(
                 "approval.resume.history",
                 {
-                    "history": [{"role": "assistant", "content": "seed"}],
+                    "history": [{"role": "assistant", "content": [{"type": "text", "text": "seed"}]}],
                     "warning": "[ENVIRONMENT DRIFT WARNING: 1 files modified.]",
                     "actions": [
                         {"id": "call_success", "name": "write", "arguments": {}},
@@ -3100,6 +3040,10 @@ def run_case():
         )
         replay = invoke("workflow.callback_step.prepare", _c3_request)
         invoke("handle.close", {"handle": _c3_handle})
+        try:
+            adapter_store.close()
+        except Exception:
+            pass  # the handle is already closed
         workflow_results = {"first": finished.get("output"), "replay": replay.get("output"), "callback_count": 1}
     if kind == "workflow_callback_step_lifecycle":
         _c3_handle = _c3_str(invoke("persistence.create", {"mode": "memory"}).get("handle"))
@@ -3501,8 +3445,8 @@ def run_case():
             "eval.suite",
             {
                 "cases": [
-                    {"id": "first", "input": "one"},
-                    {"id": "second", "input": "two"},
+                    {"id": "first", "input": "one", "expected": {"expected_output_contains": "1"}},
+                    {"id": "second", "input": "two", "expected": {"expected_output_contains": "2"}},
                 ],
                 "captures": [
                     {"id": "second", "observed": {"content": "2", "history": [], "duration_ms": 2}},
@@ -4035,6 +3979,12 @@ def run_case():
             invoke("handle.close", {"handle": h})
         except InvokeError:
             pass
+    # The stores a host connector backs leave scope here (the other SDKs close them as their facade objects die).
+    for store in connector_stores:
+        try:
+            store.close()
+        except Exception:
+            pass  # the handle is already closed
 
     return {
         "content": final_content,
@@ -4054,6 +4004,8 @@ def run_case():
         "host_tool_approval_results": u_error_results if kind == "host_tool_approval" else None,
         "stream_pull_results": u_error_results if kind == "stream_pull" else None,
         "cancel_code_results": u_error_results if kind == "cancel_code" else None,
+        "queued_tool_after_cancel_results": u_error_results if kind == "queued_tool_after_cancel" else None,
+        "tool_timeout_code_results": u_error_results if kind == "tool_timeout_code" else None,
         "host_failure_codes_results": u_error_results if kind == "host_failure_codes" else None,
         "workflow_pending_raise_results": u_error_results if kind == "workflow_pending_raise" else None,
         "event_bus_wait_results": u_error_results if kind == "event_bus_wait" else None,
@@ -4071,6 +4023,7 @@ def run_case():
         "agent_stream_forms_results": leftover_result("agent_stream_forms"),
         "agent_policy_forms_results": leftover_result("agent_policy_forms"),
         "host_handler_forms_results": leftover_result("host_handler_forms"),
+        "refused_handler_notice_results": leftover_result("refused_handler_notice"),
         "callable_requirements_results": leftover_result("callable_requirements"),
         "host_argument_checks_results": leftover_result("host_argument_checks"),
         "required_member_missing_results": leftover_result("required_member_missing"),
@@ -4126,7 +4079,8 @@ def main():
     except Exception as err:  # Rust: Err(err) -> the message on stderr, exit 1
         print(f"Python conformance runner failed: {getattr(err, 'message', None) or err}", file=sys.stderr)
         sys.exit(1)
-    print(json.dumps(out, separators=(",", ":")))
+    if out is not None:
+        print(json.dumps(out, separators=(",", ":")))
 
 
 if __name__ == "__main__":

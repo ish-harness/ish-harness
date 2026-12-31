@@ -73,55 +73,257 @@ def python(description: dict) -> str:
 
 
 def typescript(description: dict) -> str:
-    """Every public class that can be built without arguments constructs, lazily, without touching the native library."""
-    names = [n for n, c in description["classes"].items()
-             if c["constructible"] and not c["internal"] and c["top_level"] and c["kind"] in ("handle", "value")
-             and not any(m.get("positional") for m in c.get("members", []))]
+    """Every public handle class that can be built without arguments is created eagerly: its constructor runs the creator operation (checked through
+    the core's ABI trace, not by timing), closing is idempotent and a call after close fails with `handle_closed`; without a native library the
+    construction itself fails."""
+    cases = {n: c["creator"]["op"] for n, c in description["classes"].items()
+             if c["constructible"] and not c["internal"] and c["top_level"] and c["kind"] == "handle" and c.get("close")
+             and (c.get("creator") or {}).get("kind") == "operation" and not any(m.get("positional") for m in c.get("members", []))
+             and not (c.get("creator") or {}).get("needs_input")}
+    needing = sorted((n, c["creator"]["op"]) for n, c in description["classes"].items()
+                     if c["constructible"] and not c["internal"] and c["top_level"] and c["kind"] == "handle" and c.get("close")
+                     and (c.get("creator") or {}).get("kind") == "operation" and not any(m.get("positional") for m in c.get("members", []))
+                     and (c.get("creator") or {}).get("needs_input"))
     return (f"// {BANNER}\n"
-            "// Every public class built without arguments constructs: an object is a value with a lazy handle, so construction never fails.\n"
-            'import assert from "node:assert/strict";\nimport { test } from "node:test";\nimport * as ish from "../dist/index.js";\n\n'
-            f"const classes = {json.dumps(sorted(names))};\n\n"
-            "for (const name of classes) {\n"
-            "  test(`${name} constructs without the native library`, () => {\n"
-            "    const object = new ish[name]();\n"
-            "    assert.ok(object instanceof ish[name], `${name} is not an instance of its class`);\n"
-            "  });\n"
-            "}\n")
+            "// A handle class is created in its constructor: the creator operation runs there and not at the first call, construction throws Rust's error,\n"
+            "// close is idempotent and a call on a closed handle fails with handle_closed.\n"
+            'import assert from "node:assert/strict";\nimport { spawnSync } from "node:child_process";\nimport { existsSync, mkdtempSync } from "node:fs";\n'
+            'import { tmpdir } from "node:os";\nimport { join } from "node:path";\nimport { test } from "node:test";\n\n'
+            f"const classes = {json.dumps(dict(sorted(cases.items())))};\n"
+            f"const needsInput = {json.dumps(dict(needing))};\n"
+            "const library = process.env.ISH_NATIVE_LIBRARY;\nconst live = library !== undefined && existsSync(library);\n"
+            'const index = new URL("../dist/index.js", import.meta.url).href;\nconst runtime = new URL("../dist/runtime.js", import.meta.url).href;\n\n'
+            "function run(program, env) {\n"
+            '  const done = spawnSync(process.execPath, ["--input-type=module", "-e", program], { env: { ...process.env, ...env }, encoding: "utf8" });\n'
+            "  assert.equal(done.status, 0, done.stderr);\n  return JSON.parse(done.stdout);\n}\n\n"
+            "for (const [name, creator] of Object.entries(classes)) {\n"
+            "  test(`${name} fails at construction without the native library`, () => {\n"
+            '    const missing = join(mkdtempSync(join(tmpdir(), "ish-eager-")), "missing", "libish_core.test");\n'
+            "    const answer = run(`import * as ish from ${JSON.stringify(index)};\n"
+            "      let code = null; try { new ish[${JSON.stringify(name)}](); } catch (error) { code = error.code; }\n"
+            "      console.log(JSON.stringify({ code }));`, { ISH_NATIVE_LIBRARY: missing });\n"
+            '    assert.equal(answer.code, "library_not_found");\n  });\n\n'
+            "  test(`${name} runs its creator in the constructor, closes twice and refuses a call after close`, { skip: !live }, () => {\n"
+            '    const trace = join(mkdtempSync(join(tmpdir(), "ish-eager-")), "abi.txt");\n'
+            "    const answer = run(`import * as ish from ${JSON.stringify(index)};\n"
+            "      import { HANDLE } from ${JSON.stringify(runtime)};\n"
+            '      import { readFileSync } from "node:fs";\n'
+            "      const prefix = ${JSON.stringify(creator)} + String.fromCharCode(9);\n"
+            "      const created = () => readFileSync(${JSON.stringify(trace)}, \"utf8\").split(String.fromCharCode(10)).filter((line) => line.startsWith(prefix)).length;\n"
+            "      const object = new ish[${JSON.stringify(name)}]();\n"
+            "      const afterConstruction = created();\n"
+            "      object[HANDLE]();\n"
+            "      const afterFirstUse = created();\n"
+            "      object.close(); object.close();\n"
+            "      let code = null; try { object[HANDLE](); } catch (error) { code = error.code; }\n"
+            "      console.log(JSON.stringify({ afterConstruction, afterFirstUse, afterClose: created(), code }));`, { ISH_ABI_TRACE_FILE: trace });\n"
+            "    assert.deepEqual(answer, { afterConstruction: 1, afterFirstUse: 1, afterClose: 1, code: \"handle_closed\" });\n  });\n}\n\n"
+            "// A class whose creator needs input (an any-of group of the request) refuses construction from nothing with Rust's invalid_argument.\n"
+            "for (const [name, creator] of Object.entries(needsInput)) {\n"
+            "  test(`${name} refuses construction without arguments with invalid_argument`, { skip: !live }, () => {\n"
+            "    const answer = run(`import * as ish from ${JSON.stringify(index)};\n"
+            "      let code = null, message = null; try { new ish[${JSON.stringify(name)}](); } catch (error) { code = error.code; message = error.message; }\n"
+            "      console.log(JSON.stringify({ code, message }));`, {});\n"
+            '    assert.equal(answer.code, "invalid_argument");\n'
+            "    assert.ok(answer.message.includes(`${creator} requires`), answer.message);\n  });\n}\n")
 
 
 def go(description: dict) -> str:
-    """0.2.0 has no client to construct a class over: every public class is a value built from its members, and a handle class makes its handle
-    on first use. One case per public class: the zero value builds with no call into Rust, and a handle class that never made its handle closes
-    as a no-op, twice (the closest property to the old facade test's "absent for a handle that was not created")."""
-    entries = []
+    """Value classes and static classes build as values with no call into Rust. A handle class is created eagerly by `ish.NewType(...)`: the creator
+    operation runs in the constructor and not at the first call (checked through the core's ABI trace, in a child process because the trace file is read
+    once), construction fails with Rust's error, close is idempotent and a call on a closed handle fails with `handle_closed`. Handles that take
+    required members are built by the conformance suite; the cases here are the ones a constructor builds from nothing."""
+    values, eager, refusing = [], [], []
     for c in description["classes"].values():
         n = c["name"]
         if c.get("internal") or n in ("AsyncTool", "AsyncSubagent", "AgentStream"):
             continue
         if c["kind"] == "static":
-            subject = f"ish.{n}"
+            values.append(f'\t\t{{"{n}", func() any {{ return ish.{n} }}}},\n')
         elif c["kind"] == "value" and (c.get("creator") or {}).get("kind") != "borrowed":
-            subject = f"ish.{n}{{}}"
-        else:
-            subject = f"&ish.{n}{{}}"
-        closes = "true" if c["kind"] == "handle" and c.get("close") else "false"
-        entries.append(f'\t\t{{"{n}", {closes}, func() any {{ return {subject} }}}},\n')
-    return (f"// {BANNER}\n\n"
-            "package tests\n\n"
-            'import (\n\t"testing"\n\n\t"github.com/ish-harness/ish-harness/sdks/go/ish"\n)\n\n'
-            "// Every public class the SDK description defines builds as a value from its members alone, with no call into Rust; a handle class makes\n"
-            "// its handle on first use, so closing one that never made it does nothing, however often.\n"
-            "func TestEveryClassBuildsAsAValue(t *testing.T) {\n"
-            "\tcases := []struct {\n\t\tname   string\n\t\tcloses bool\n\t\tbuild  func() any\n\t}{\n" + "".join(entries) + "\t}\n"
-            "\tfor _, c := range cases {\n"
-            "\t\tt.Run(c.name, func(t *testing.T) {\n"
-            "\t\t\tobject := c.build()\n"
-            "\t\t\tif object == nil {\n\t\t\t\tt.Fatalf(\"%s did not build\", c.name)\n\t\t\t}\n"
-            "\t\t\tif !c.closes {\n\t\t\t\treturn\n\t\t\t}\n"
-            "\t\t\tcloser, ok := object.(interface{ Close() error })\n"
-            "\t\t\tif !ok {\n\t\t\t\tt.Fatalf(\"%s has no Close\", c.name)\n\t\t\t}\n"
-            "\t\t\tfor range 2 {\n\t\t\t\tif err := closer.Close(); err != nil {\n\t\t\t\t\tt.Fatalf(\"%s: closing a handle that was never made = %v, want nil\", c.name, err)\n\t\t\t\t}\n\t\t\t}\n"
-            "\t\t})\n\t}\n}\n")
+            values.append(f'\t\t{{"{n}", func() any {{ return ish.{n}{{}} }}}},\n')
+        elif (c["kind"] == "handle" and c.get("constructible") and c.get("close") and c.get("handle_kind")
+              and (c.get("creator") or {}).get("kind") == "operation" and not any(m.get("positional") for m in c.get("members", []))
+              and (c.get("creator") or {}).get("needs_input")):
+            has_options = any(not m.get("positional") for m in c.get("members", []))
+            options = ("ish." + n + ("OptionsInit" if n + "Options" in description["types"] else "Options") + "{}") if has_options else ""
+            refusing.append(f'\t\t"{n}": {{"{c["creator"]["op"]}", func() error {{\n\t\t\tobject, err := ish.New{n}({options})\n'
+                            f"\t\t\tif err == nil {{\n\t\t\t\t_ = object.Close()\n\t\t\t}}\n\t\t\treturn err\n\t\t}}}},\n")
+        elif (c["kind"] == "handle" and c.get("constructible") and c.get("close") and c.get("handle_kind")
+              and (c.get("creator") or {}).get("kind") == "operation" and not any(m.get("positional") for m in c.get("members", []))
+              and not (c.get("creator") or {}).get("needs_input")):
+            has_options = any(not m.get("positional") for m in c.get("members", []))
+            options = ("ish." + n + ("OptionsInit" if n + "Options" in description["types"] else "Options") + "{}") if has_options else ""
+            eager.append(f'\t\t"{n}": {{"{c["creator"]["op"]}", func() (interface{{ Close() error }}, func() (string, error), error) {{\n'
+                         f"\t\t\tobject, err := ish.New{n}({options})\n\t\t\tif err != nil {{\n\t\t\t\treturn nil, nil, err\n\t\t\t}}\n"
+                         f"\t\t\treturn object, func() (string, error) {{ return core.HandleOf(object) }}, nil\n\t\t}}}},\n")
+    text = r'''// BANNER
+
+package tests
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
+	"github.com/ish-harness/ish-harness/sdks/go/ish"
+)
+
+// Every value class and static class builds with no call into Rust.
+func TestEveryValueClassBuilds(t *testing.T) {
+	cases := []struct {
+		name  string
+		build func() any
+	}{
+@VALUES@	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.build() == nil {
+				t.Fatalf("%s did not build", c.name)
+			}
+		})
+	}
+}
+
+type eagerCase struct {
+	creator string
+	build   func() (interface{ Close() error }, func() (string, error), error)
+}
+
+// eagerCases are the handle classes a constructor builds from nothing, by the operation that creates each.
+var eagerCases = map[string]eagerCase{
+@EAGER@}
+
+// refusedCases are the handle classes whose creator needs input (an any-of group of the request): built from nothing, Rust refuses.
+var refusedCases = map[string]struct {
+	creator string
+	build   func() error
+}{
+@REFUSED@}
+
+// A class that needs input refuses construction from nothing with Rust's invalid_argument.
+func TestHandleClassesThatNeedInputRefuseConstructionWithoutArguments(t *testing.T) {
+	if library := os.Getenv("ISH_NATIVE_LIBRARY"); library == "" {
+		t.Skip("needs the native library (ISH_NATIVE_LIBRARY)")
+	} else if _, err := os.Stat(library); err != nil {
+		t.Skip("needs the native library (ISH_NATIVE_LIBRARY)")
+	}
+	for name, c := range refusedCases {
+		t.Run(name, func(t *testing.T) {
+			err := c.build()
+			var typed interface{ Code() *string }
+			if err == nil || !errors.As(err, &typed) || typed.Code() == nil || *typed.Code() != "invalid_argument" {
+				t.Fatalf("%s: want invalid_argument, got %v", name, err)
+			}
+			if !strings.Contains(err.Error(), c.creator+" requires") {
+				t.Fatalf("%s: the message is not Rust's: %v", name, err)
+			}
+		})
+	}
+}
+
+// TestEagerChild is the body of the child process the eager tests start: it builds the class named by ISH_EAGER_CHILD and prints one JSON line.
+func TestEagerChild(t *testing.T) {
+	name := os.Getenv("ISH_EAGER_CHILD")
+	if name == "" {
+		t.Skip("run by the eager tests")
+	}
+	code := ""
+	object, handle, err := eagerCases[name].build()
+	var typed interface{ Code() *string }
+	if err != nil && errors.As(err, &typed) && typed.Code() != nil {
+		code = *typed.Code()
+	}
+	out := map[string]any{"constructed": err == nil, "code": code}
+	if err == nil {
+		out["created"] = eagerTraceCount(eagerCases[name].creator)
+		if _, err := handle(); err != nil {
+			t.Fatal(err)
+		}
+		out["afterFirstUse"] = eagerTraceCount(eagerCases[name].creator)
+		out["close"] = object.Close()
+		out["closeAgain"] = object.Close()
+		out["afterClose"] = eagerTraceCount(eagerCases[name].creator)
+		if _, err := handle(); err != nil && errors.As(err, &typed) && typed.Code() != nil {
+			out["callAfterClose"] = *typed.Code()
+		}
+	}
+	line, _ := json.Marshal(out)
+	os.Stdout.WriteString("EAGER:" + string(line) + "\n")
+}
+
+func eagerTraceCount(creator string) int {
+	data, err := os.ReadFile(os.Getenv("ISH_ABI_TRACE_FILE"))
+	if err != nil {
+		return 0
+	}
+	count := 0
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(line, creator+"\t") {
+			count++
+		}
+	}
+	return count
+}
+
+func eagerRun(t *testing.T, name string, env ...string) map[string]any {
+	t.Helper()
+	command := exec.Command(os.Args[0], "-test.run=^TestEagerChild$", "-test.v")
+	command.Env = append(os.Environ(), append([]string{"ISH_EAGER_CHILD=" + name}, env...)...)
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s: %v\n%s", name, err, output)
+	}
+	for _, line := range strings.Split(string(output), "\n") {
+		if rest, ok := strings.CutPrefix(line, "EAGER:"); ok {
+			var answer map[string]any
+			if err := json.Unmarshal([]byte(rest), &answer); err != nil {
+				t.Fatal(err)
+			}
+			return answer
+		}
+	}
+	t.Fatalf("%s: the child printed no answer:\n%s", name, output)
+	return nil
+}
+
+// Construction fails with Rust's loader error when there is no native library: nothing is created lazily.
+func TestHandleClassesFailAtConstructionWithoutTheNativeLibrary(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing", "libish_core.test")
+	for name := range eagerCases {
+		t.Run(name, func(t *testing.T) {
+			answer := eagerRun(t, name, "ISH_NATIVE_LIBRARY="+missing)
+			if answer["constructed"] != false || answer["code"] != "library_not_found" {
+				t.Fatalf("%s built without a library: %v", name, answer)
+			}
+		})
+	}
+}
+
+// The creator runs in the constructor (once), the first call runs no create, close is idempotent and a call after close is handle_closed.
+func TestHandleClassesRunTheirCreatorInTheConstructor(t *testing.T) {
+	if library := os.Getenv("ISH_NATIVE_LIBRARY"); library == "" {
+		t.Skip("needs the native library (ISH_NATIVE_LIBRARY)")
+	} else if _, err := os.Stat(library); err != nil {
+		t.Skip("needs the native library (ISH_NATIVE_LIBRARY)")
+	}
+	for name := range eagerCases {
+		t.Run(name, func(t *testing.T) {
+			answer := eagerRun(t, name, "ISH_ABI_TRACE_FILE="+filepath.Join(t.TempDir(), "abi.txt"))
+			if answer["constructed"] != true || answer["created"] != 1.0 || answer["afterFirstUse"] != 1.0 || answer["afterClose"] != 1.0 ||
+				answer["close"] != nil || answer["closeAgain"] != nil || answer["callAfterClose"] != "handle_closed" {
+				t.Fatalf("%s: %v", name, answer)
+			}
+		})
+	}
+}
+'''
+    return (text.replace("// BANNER", "// " + BANNER).replace("@VALUES@", "".join(values)).replace("@EAGER@", "".join(eager)).replace("@REFUSED@", "".join(refusing)))
 
 
 def csharp(description: dict) -> str:
@@ -147,8 +349,8 @@ def csharp(description: dict) -> str:
 
 
 def rust(emitter, description: dict) -> str:
-    """One test per public class: build it from placeholder arguments (no Rust call is made: rule 19), clone it and release it."""
-    from rust_util import FUNCTIONS
+    """One test per value class: build it from placeholder arguments (no Rust call is made: rule 19), clone it. Handle classes are created at
+    construction (they call Rust): `rust_handles` covers them."""
 
     def placeholder(p: dict, depth: int = 0) -> str:
         kind = p["kind"]
@@ -158,8 +360,7 @@ def rust(emitter, description: dict) -> str:
             return {"tool": "|_: serde_json::Map<String, serde_json::Value>, _: Cancellation| Ok(serde_json::Value::Null)"}.get(p["signature"], "Default::default()")
         handle = p.get("handle")
         if handle:
-            sub = description["classes"][handle["class"]]
-            return f"{construct(sub, depth + 1)}" if not handle.get("list") else f"Vec::<{handle['class']}>::new()"
+            return f"Vec::<{handle['class']}>::new()" if handle.get("list") else f"{handle['class']}::default()"
         t = p["type"]
         k = t["k"]
         if k == "string":
@@ -170,9 +371,7 @@ def rust(emitter, description: dict) -> str:
             return f"std::collections::BTreeMap::<String, {emitter.rty(t['of'])}>::new()"
         return f"{emitter.rty(t)}::default()"
 
-    def construct(c: dict, depth: int = 0) -> str:
-        if depth > 3:
-            raise SystemExit(f"{c['name']}: placeholder construction is too deep")
+    def construct(c: dict) -> str:
         args = []
         for m in c.get("members", []):
             if not m.get("positional"):
@@ -180,19 +379,66 @@ def rust(emitter, description: dict) -> str:
             host = m.get("host") or {}
             q = {"kind": host["kind"], "item": host.get("item"), **m} if host.get("kind") in ("tools", "subagents") else \
                 {"kind": "function", "signature": host["signature"], **m} if host.get("kind") == "function" else {"kind": "member", **m}
-            args.append(placeholder(q, depth))
+            args.append(placeholder(q))
         return f"{c['name']}::new({', '.join(args)})"
 
     tests = []
     for c in description["classes"].values():
-        if c.get("internal") or c["kind"] in ("static", "stream") or c["name"] in ("Agent",) or c.get("extends"):
+        if c.get("internal") or c["kind"] != "value" or c["name"] in ("Agent",) or c.get("extends"):
             continue
-        close = "    object.close().unwrap();\n" if c["kind"] == "handle" and c.get("close") else ""
         tests.append(f"#[test]\nfn {snake(c['name'])}_constructs_without_calling_rust() {{\n"
-                     f"    let object = {construct(c)};\n    let copy = object.clone();\n    let _: &{c['name']} = &copy;\n{close}}}\n")
+                     f"    let object = {construct(c)};\n    let copy = object.clone();\n    let _: &{c['name']} = &copy;\n}}\n")
     return (f"// {BANNER}\n"
-            "//! Every class the SDK description defines constructs from its positional members alone: no call crosses into Rust.\n\n"
+            "//! Every value class the SDK description defines constructs from its positional members alone: no call crosses into Rust.\n\n"
             "use ish_harness::*;\n\n" + "\n".join(tests))
+
+
+def rust_handles(emitter, description: dict) -> str:
+    """Every handle class a caller constructs and that needs no required member: its constructor runs the creator operation (checked through the
+    core's ABI trace, `ISH_ABI_TRACE_FILE`, not by timing), closing is idempotent and a call after close fails with `handle_closed` without
+    creating the handle again. The core reads the trace variable once, so this binary has the one test."""
+    from rust_util import ident
+
+    blocks = []
+    for c in description["classes"].values():
+        n = c["name"]
+        creator = c.get("creator") or {}
+        if (c.get("internal") or c["kind"] != "handle" or not c.get("constructible") or not c.get("close") or not c.get("handle_kind")
+                or creator.get("kind") != "operation" or any(m.get("positional") for m in c.get("members", []))):
+            continue
+        opts = f"{emitter.options_name(c)}::new()" if emitter.optional_members(c) else ""
+        call = next((m for m in c.get("methods", []) if not m.get("static") and not m["params"] and m["call"]["kind"] in ("operation", "self_request")
+                     and m["call"].get("handle_field") and (m["request"] is None or emitter.has_key(m["request"], m["call"]["handle_field"]))
+                     and (m["short_form"] or m["request"] is None)), None)
+        after = (f"    let refused = object.{ident(call['name'])}().expect_err(\"{n}: a call after close fails\");\n"
+                 f"    assert_eq!(refused.code(), Some(\"handle_closed\"), \"{n}: a closed handle is not used again\");\n"
+                 f"    assert_eq!(created({json.dumps(creator['op'])}), before + 1, \"{n}: a closed handle is never created again\");\n") if call else ""
+        if creator.get("needs_input"):
+            # a class whose creator needs input (an any-of group of the request): with none, Rust refuses at construction
+            blocks.append(f"    {{\n    let refused = {n}::new({opts}).expect_err(\"{n}: needs input\");\n"
+                          f"    assert_eq!(refused.code(), Some(\"invalid_argument\"), \"{n}: refused at construction\");\n"
+                          f"    assert!(refused.message().contains({json.dumps(creator['op'] + ' requires')}), \"{{}}\", refused.message());\n    }}\n")
+            continue
+        blocks.append(f"    {{\n    let before = created({json.dumps(creator['op'])});\n    let object = {n}::new({opts}).expect(\"{n}: constructs\");\n"
+                      f"    assert_eq!(created({json.dumps(creator['op'])}), before + 1, \"{n}: the creator runs at construction\");\n"
+                      f"    object.close().expect(\"{n}: close\");\n    object.close().expect(\"{n}: close twice\");\n{after}    }}\n")
+    return (f"// {BANNER}\n"
+            "//! A handle class is created when it is constructed: the creator operation runs there, closing is idempotent, a call after close fails with\n"
+            "//! `handle_closed` and never creates the handle again.\n\n"
+            "use ish_harness::*;\n\n"
+            "fn created(operation: &str) -> usize {\n"
+            "    let trace = std::env::var(\"ISH_ABI_TRACE_FILE\").expect(\"the trace file\");\n"
+            "    std::fs::read_to_string(trace).unwrap_or_default().lines().filter(|line| line.starts_with(&format!(\"{operation}\\t\"))).count()\n}\n\n"
+            "#[test]\nfn a_handle_is_created_at_construction() {\n"
+            "    // the core reads the variable once, at its first call: this binary has this one test\n"
+            "    let trace = std::env::temp_dir().join(format!(\"ish-handles-{}.trace\", std::process::id()));\n"
+            "    let _ = std::fs::remove_file(&trace);\n"
+            "    unsafe { std::env::set_var(\"ISH_ABI_TRACE_FILE\", &trace) };\n"
+            + "".join(blocks)
+            + ("    // an invalid configuration fails at construction, with the error Rust answers\n"
+               "    let refused = DocumentIndex::new(\"\", DocumentIndexOptions::new()).expect_err(\"an empty source is refused at construction\");\n"
+               "    assert!(refused.message().contains(\"source\"), \"{}\", refused.message());\n" if "DocumentIndex" in description["classes"] else "")
+            + "}\n")
 
 
 # ---- every variant of every union decodes to itself ----
@@ -244,18 +490,6 @@ def union_cases(description: dict) -> list[tuple[str, str, str]]:
     return rows
 
 
-def python_unions(description: dict) -> str:
-    rows = "".join(f"    ({n!r}, {v!r}, {text!r}),\n" for n, v, text in union_cases(description))
-    return (f"# {BANNER}\n"
-            '"""Every variant of every union decodes to its own variant, whatever order the variants are tried in."""\n\n'
-            "import json\n\nimport pytest\n\nimport ish\nfrom ish._kernel import decode\n\n"
-            "CASES = [\n" + rows + "]\n\n\n"
-            '@pytest.mark.parametrize(("union", "variant", "text"), CASES)\n'
-            "def test_a_variant_decodes_to_itself(union, variant, text):\n"
-            "    value = decode(getattr(ish, union), json.loads(text))\n"
-            "    assert type(value) is getattr(ish, variant)\n")
-
-
 def go_unions(description: dict) -> str:
     import json
     rows = "".join(f"\t\t{{{json.dumps(n)}, {json.dumps(v)}, {json.dumps(text)}, func(raw []byte) (any, error) {{ return decode{n}(raw) }}, func(value any) bool {{ _, ok := value.({v}); return ok }}}},\n"
@@ -271,16 +505,39 @@ def go_unions(description: dict) -> str:
             "\t\t\tif !c.is(value) {\n\t\t\t\tt.Fatalf(\"%s decoded as %T, want %s\", c.union, value, c.variant)\n\t\t\t}\n\t\t})\n\t}\n}\n")
 
 
-def csharp_unions(description: dict) -> str:
+def rust_roundtrip(description: dict) -> str:
+    """The message and job types of the operation schemas decode and encode unchanged: an absent optional member stays absent and the typed
+    `ModelUsage` counts, `ChatMessage.content` parts, `ToolToggles`, `Warning` and `Job` come back as they went in."""
     import json
-    tests = "".join(f"    [Test]\n    public static void {n}{v}DecodesToItself()\n    {{\n"
-                    f"        var value = JsonSerializer.Deserialize<{n}>({json.dumps(text)});\n"
-                    f"        Check.That(value is {v}, \"{n} decoded as \" + value?.GetType().Name + \", want {v}\");\n    }}\n\n"
-                    for n, v, text in union_cases(description))
-    return (f"// {BANNER}\n\n"
-            "using System.Text.Json;\n\nnamespace Ish.Harness.Tests;\n\n"
-            "/// <summary>Every variant of every union decodes to its own variant, whatever order the variants are tried in.</summary>\n"
-            "public static class GeneratedUnionTests\n{\n" + tests.rstrip() + "\n}\n")
+    types = description["types"]
+    for name in ("ContentPart", "ToolToggles", "Warning", "StopReason", "Job", "JobState", "ModelUsage", "ChatMessage"):
+        if name not in types:
+            raise SystemExit(f"{name} is not a type of the description")
+    cases = [
+        ("ModelUsage", {"prompt_tokens": 1, "completion_tokens": 2, "total_tokens": 3}),
+        ("ModelUsage", {"prompt_tokens": 1, "cached_prompt_tokens": 4, "cache_write_tokens": 5, "completion_tokens": 2, "reasoning_tokens": 6, "total_tokens": 3,
+                        "latency_ms": 1.5, "provider": "p", "model": "m"}),
+        ("ChatMessage", {"role": "assistant"}),
+        ("ChatMessage", {"role": "user", "content": [{"type": "text", "text": "hello"}, {"type": "image", "media_type": "image/png", "data": "AA=="},
+                                                       {"type": "reasoning"}]}),
+        ("ToolToggles", {}),
+        ("ToolToggles", {"ls": True, "grep": False}),
+        ("Warning", {"code": "c", "message": "m"}),
+        ("Job", {"id": "j", "call_id": "c", "pid": 7, "command": "sleep 1", "started_at": 1, "state": "running", "tracking": "process_group", "unattributed": False}),
+        ("Job", {"id": "j", "call_id": "c", "pid": 7, "command": "sleep 1", "started_at": 1, "state": "exited", "exit_code": 0, "tracking": "subreaper", "unattributed": False}),
+        ("StopReason", "end_turn"),
+        ("JobState", "exited"),
+    ]
+    tests = []
+    for index, (name, value) in enumerate(cases):
+        text = json.dumps(json.dumps(value, separators=(",", ":")))
+        tests.append(f"#[test]\nfn {snake(name)}_{index}_decodes_and_encodes_unchanged() {{\n"
+                     f"    let text = {text};\n    let decoded: {name} = serde_json::from_str(text).unwrap();\n"
+                     f"    let again = serde_json::to_value(&decoded).unwrap();\n"
+                     f"    assert_eq!(again, serde_json::from_str::<serde_json::Value>(text).unwrap(), \"{name}\");\n}}\n")
+    return (f"// {BANNER}\n"
+            "//! The types of the operation schemas decode and encode unchanged.\n\n"
+            "use ish_harness::types::*;\n\n" + "\n".join(tests))
 
 
 def rust_unions(description: dict) -> str:
@@ -327,56 +584,38 @@ def go_numbers() -> str:
 # Two flows, the same in every SDK: the tool descriptors tool.from_descriptors returns go back into tool.from_descriptors, and the
 # graph workflow.graph.build returns goes into workflow.graph.validate. Each is one type in every SDK, so no JSON round trip stands between.
 
-def python_values() -> str:
-    return (f"# {BANNER}\n"
-            '"""A value one call returns is a value another call takes, with no conversion."""\n\n'
-            "import pytest\n\nimport ish\n\n\n"
-            "@pytest.fixture\ndef client():\n    opened = ish.IshClient.open(ish.ClientOptions())\n    yield opened\n    opened.close()\n\n\n"
-            "def test_returned_tool_descriptors_are_request_descriptors(client):\n"
-            "    first = client.tool_from_descriptors(ish.ToolFromDescriptorsRequest(descriptors=[ish.ToolDescriptor(name=\"t\", description=\"d\", parameters={})]))\n"
-            "    assert all(isinstance(tool, ish.ToolDescriptor) for tool in first.tools)\n"
-            "    again = client.tool_from_descriptors(ish.ToolFromDescriptorsRequest(descriptors=first.tools))\n"
-            "    assert [tool.name for tool in again.tools] == [\"t\"]\n\n\n"
-            "def test_a_built_graph_is_a_request_graph(client):\n"
-            "    handle = client.workflow_graph_create(ish.WorkflowGraphCreateRequest(entry=\"a\")).handle\n"
-            "    client.workflow_graph_add_node(ish.WorkflowGraphAddNodeRequest(handle=handle, node=ish.GraphNode(id=\"a\", handler=\"h\")))\n"
-            "    client.workflow_graph_add_edge(ish.WorkflowGraphAddEdgeRequest(handle=handle, from_=\"a\", to=\"END\"))\n"
-            "    built = client.workflow_graph_build(ish.WorkflowGraphBuildRequest(handle=handle))\n"
-            "    assert isinstance(built.graph, ish.WorkflowGraph)\n"
-            "    checked = client.workflow_graph_validate(ish.WorkflowGraphValidateRequest(graph=built.graph, registered_handlers=built.handlers))\n"
-            "    assert checked.valid\n\n\n"
-            "def test_a_handler_returns_typed_values(client):\n"
-            "    seen = []\n\n"
-            "    def model(request, chunks, cancellation):\n"
-            "        results = [m.content for m in request.messages or [] if m.role == \"tool\"]\n"
-            "        if not results:\n"
-            "            return ish.ModelResponse(tool_calls=[ish.ToolCall(id=\"1\", name=\"event\", arguments={}), ish.ToolCall(id=\"2\", name=\"record\", arguments={})])\n"
-            "        seen.extend(results)\n"
-            "        return ish.ModelResponse(content=\"done\")\n\n"
-            "    def tool(name, value):\n"
-            "        descriptor = ish.ToolDescriptor(name=name, description=name, parameters={})\n"
-            "        return ish.HostTool(descriptor=descriptor, handler=ish.ToolHandler.blocking(lambda _name, _arguments, _cancel: value))\n\n"
-            "    handlers = ish.AgentHandlers(\n"
-            "        tools=[tool(\"event\", ish.StreamEvent(event_type=\"token\", data={\"text\": \"hi\"})), tool(\"record\", ish.StorageRecord(revision=3))],\n"
-            "        model=ish.ModelHandler.blocking(model),\n    )\n"
-            "    assert client.agent_run(ish.AgentRunRequest(user_prompt=\"go\"), handlers).content == \"done\"\n"
-            "    assert any(\"event_type\" in str(result) and \"token\" in str(result) for result in seen), seen\n"
-            "    assert any(\"revision\" in str(result) for result in seen), seen\n\n\n"
-            "def test_a_whole_float_round_trips_as_a_float(client):\n"
-            "    handle = client.context_create(ish.ContextCreateRequest()).handle\n"
-            "    client.context_set(ish.ContextSetRequest(handle=handle, key=\"k\", value=150.0))\n"
-            "    value = client.context_get(ish.ContextGetRequest(handle=handle, key=\"k\")).entry.value\n"
-            "    assert isinstance(value, float) and value == 150.0, value\n")
+TYPESCRIPT_MODEL_CONFIG = """
+test("a ModelConfig is made of the members given", () => {
+  const members = { name: "m", timeout: 5, api_key: "tok-never-printed", extra: { future: 1 } };
+  const config = new ish.ModelConfig(members);
+  assert.deepEqual({ ...config }, members);
+  assert.equal(encode(config), encode(members));
+  assert.deepEqual({ ...ish.ModelConfig.fromName("m") }, { name: "m" });
+  assert.deepEqual({ ...new ish.ModelConfig(config) }, members);
+  assert.deepEqual({ ...new ish.ModelConfig() }, {});
+  const text = inspect(config);
+  assert.ok(text.startsWith("ModelConfig") && text.includes("<redacted>") && !text.includes("tok-never-printed"), text);
+});
+
+test("a ModelConfig of no members and one with an unknown member are Rust's invalid_argument", () => {
+  const refused = (value, message) => assert.throws(() => new ish.ModelConfig(value), (error) => error.code === "invalid_argument" && message.test(error.message));
+  refused("x", /^ModelConfig must be an object, not string$/);
+  refused(["x"], /not array$/);
+  refused(new Map([["name", "m"]]), /not other$/);
+  refused({ name: "m", tiemout: 5 }, /^unknown option 'tiemout'; options are \\[.*timeout/);
+});
+"""
 
 
 def typescript_values() -> str:
     return (f"// {BANNER}\n"
             "// A value one call returns is a value another call takes, with no conversion.\n"
-            'import assert from "node:assert/strict";\nimport { test } from "node:test";\nimport * as ish from "../dist/index.js";\n\n'
+            'import assert from "node:assert/strict";\nimport { test } from "node:test";\nimport { inspect } from "node:util";\nimport * as ish from "../dist/index.js";\n'
+            'import { encode } from "../dist/runtime.js";\n\n'
             'test("a Tool is a value: its fields are what it was built with", () => {\n'
             '  const tool = new ish.Tool("t", "d", { type: "object" }, (args) => args);\n'
             '  assert.deepEqual([tool.name, tool.description], ["t", "d"]);\n'
-            '  assert.deepEqual(new ish.AsyncTool("t", "d", {}, async (args) => args).parameters, {});\n});\n')
+            '  assert.deepEqual(new ish.AsyncTool("t", "d", {}, async (args) => args).parameters, {});\n});\n' + TYPESCRIPT_MODEL_CONFIG)
 
 
 def go_values() -> str:
@@ -385,10 +624,13 @@ def go_values() -> str:
     into the next run's options; each is one type, so no JSON round trip stands between."""
     return (f"// {BANNER}\n\n"
             "package tests\n\nimport (\n\t\"strings\"\n\t\"testing\"\n\n\t\"github.com/ish-harness/ish-harness/sdks/go/ish\"\n\t\"github.com/ish-harness/ish-harness/sdks/go/ish/types\"\n)\n\n"
+            "// messageText is the text of a message: its text parts joined.\n"
+            "func messageText(message types.ChatMessage) string {\n\tvar text []string\n\tif message.Content != nil {\n\t\tfor _, part := range *message.Content {\n"
+            "\t\t\tif part, ok := part.(types.TextPart); ok {\n\t\t\t\ttext = append(text, part.Text)\n\t\t\t}\n\t\t}\n\t}\n\treturn strings.Join(text, \"\")\n}\n\n"
             "// A value one call returns is a value another call takes, with no conversion.\n"
             "func TestReturnedValuesAreRequestValues(t *testing.T) {\n"
-            "\tgraph := &ish.Graph{Entry: new(\"a\")}\n\tdefer graph.Close()\n"
-            "\t_, err := graph.AddNode(\"a\", func(map[string]any, *ish.Cancellation) (any, error) { return map[string]any{}, nil })\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n"
+            "\tgraph, err := ish.NewGraph(ish.GraphOptions{Entry: new(\"a\")})\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tdefer graph.Close()\n"
+            "\t_, err = graph.AddNode(\"a\", func(map[string]any, *ish.Cancellation) (any, error) { return map[string]any{}, nil })\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n"
             "\tif _, err := graph.AddEdge(\"a\", \"END\"); err != nil {\n\t\tt.Fatal(err)\n\t}\n"
             "\tchecked, err := graph.Validate()\n"
             "\tif err != nil || !checked.Valid {\n\t\tt.Fatalf(\"validate = %#v, %v\", checked, err)\n\t}\n"
@@ -398,14 +640,14 @@ def go_values() -> str:
             "\tfirst, err := agent.Run(\"remember this\")\n\tif err != nil || len(first.History) == 0 {\n\t\tt.Fatalf(\"first run = %#v, %v\", first, err)\n\t}\n"
             "\tsecond, err := agent.RunWith(\"and this\", types.AgentRunRequest{History: first.History})\n"
             "\tif err != nil || second.Content != \"done\" {\n\t\tt.Fatalf(\"second run = %#v, %v\", second, err)\n\t}\n"
-            "\tvar contents []string\n\tfor _, message := range seen {\n\t\tif message.Content != nil {\n\t\t\tcontents = append(contents, *message.Content)\n\t\t}\n\t}\n"
+            "\tvar contents []string\n\tfor _, message := range seen {\n\t\tcontents = append(contents, messageText(message))\n\t}\n"
             "\tif joined := strings.Join(contents, \"\\n\"); !strings.Contains(joined, \"remember this\") || !strings.Contains(joined, \"and this\") {\n\t\tt.Fatalf(\"the second run's model saw %q\", joined)\n\t}\n}\n\n"
             "// A handler returns an SDK value (a StreamEvent, a StorageRecord) as it is.\n"
             "func TestAHandlerReturnsTypedValues(t *testing.T) {\n"
             "\tvar seen []string\n"
             "\tmodel := func(request types.HostModelRequest, _ *ish.ModelChunks) (types.ModelResponse, error) {\n"
             "\t\tvar results []string\n"
-            "\t\tfor _, message := range request.Messages {\n\t\t\tif message.Role == \"tool\" && message.Content != nil {\n\t\t\t\tresults = append(results, *message.Content)\n\t\t\t}\n\t\t}\n"
+            "\t\tfor _, message := range request.Messages {\n\t\t\tif message.Role == \"tool\" {\n\t\t\t\tresults = append(results, messageText(message))\n\t\t\t}\n\t\t}\n"
             "\t\tif len(results) == 0 {\n"
             "\t\t\treturn types.ModelResponse{ToolCalls: &[]types.ToolCall{{ID: \"1\", Name: \"event\", Arguments: map[string]any{}}, {ID: \"2\", Name: \"record\", Arguments: map[string]any{}}}}, nil\n\t\t}\n"
             "\t\tseen = results\n\t\treturn types.ModelResponse{Content: new(\"done\")}, nil\n\t}\n"
@@ -417,56 +659,10 @@ def go_values() -> str:
             "\tif !strings.Contains(joined, \"event_type\") || !strings.Contains(joined, \"token\") || !strings.Contains(joined, \"revision\") {\n\t\tt.Fatalf(\"tool results = %q\", joined)\n\t}\n}\n\n"
             "// A whole float (150.0) is a float for Rust and comes back a float, not an integer.\n"
             "func TestAWholeFloatRoundTripsAsAFloat(t *testing.T) {\n"
-            "\tcontext := &ish.Context{}\n\tdefer context.Close()\n"
+            "\tcontext, err := ish.NewContext(ish.ContextOptions{})\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n\tdefer context.Close()\n"
             "\tif _, err := context.Set(\"k\", 150.0); err != nil {\n\t\tt.Fatal(err)\n\t}\n"
             "\tgot, err := context.Get(\"k\")\n\tif err != nil || got == nil {\n\t\tt.Fatalf(\"get = %#v, %v\", got, err)\n\t}\n"
             "\tif value, ok := got.Value.(float64); !ok || value != 150.0 {\n\t\tt.Fatalf(\"value = %#v, want float64 150\", got.Value)\n\t}\n}\n")
-
-
-def csharp_values() -> str:
-    return (f"// {BANNER}\n\n"
-            "namespace Ish.Harness.Tests;\n\n"
-            "/// <summary>A value one call returns is a value another call takes, with no conversion.</summary>\n"
-            "public static class GeneratedValueTests\n{\n"
-            "    [Test]\n    public static void ReturnedToolDescriptorsAreRequestDescriptors()\n    {\n"
-            "        using var client = IshClient.Open(new ClientOptions());\n"
-            "        var first = client.ToolFromDescriptors(new ToolFromDescriptorsRequest { Descriptors = [new ToolDescriptor { Name = \"t\", Description = \"d\", Parameters = System.Text.Json.JsonDocument.Parse(\"{}\").RootElement }] });\n"
-            "        var again = client.ToolFromDescriptors(new ToolFromDescriptorsRequest { Descriptors = first.Tools });\n"
-            "        Check.Equal(\"t\", again.Tools[0].Name, \"descriptor name\");\n    }\n\n"
-            "    [Test]\n    public static void ABuiltGraphIsARequestGraph()\n    {\n"
-            "        using var client = IshClient.Open(new ClientOptions());\n"
-            "        var created = client.WorkflowGraphCreate(new WorkflowGraphCreateRequest { Entry = \"a\" });\n"
-            "        client.WorkflowGraphAddNode(new WorkflowGraphAddNodeRequest { Handle = created.Handle, Node = new GraphNode { Id = \"a\", Handler = \"h\" } });\n"
-            "        client.WorkflowGraphAddEdge(new WorkflowGraphAddEdgeRequest { Handle = created.Handle, From = \"a\", To = \"END\" });\n"
-            "        var built = client.WorkflowGraphBuild(new WorkflowGraphBuildRequest { Handle = created.Handle });\n"
-            "        var checkedGraph = client.WorkflowGraphValidate(new WorkflowGraphValidateRequest { Graph = built.Graph, RegisteredHandlers = built.Handlers });\n"
-            "        Check.That(checkedGraph.Valid == true, \"the built graph validates\");\n    }\n\n"
-            "    [Test]\n    public static void WholeFloatsKeepTheirFractionPart()\n    {\n"
-            "        var text = Codec.Encode(new Dictionary<string, object> { [\"whole\"] = 150.0, [\"fraction\"] = 1.5, [\"integer\"] = 150L, [\"list\"] = new object[] { -2.0 } });\n"
-            "        Check.Equal(\"{\\\"whole\\\":150.0,\\\"fraction\\\":1.5,\\\"integer\\\":150,\\\"list\\\":[-2.0]}\", text, \"encoded numbers\");\n    }\n"
-            "\n    [Test]\n    public static void AWholeFloatRoundTripsAsAFloat()\n    {\n"
-            "        using var client = IshClient.Open(new ClientOptions());\n"
-            "        var created = client.ContextCreate(new ContextCreateRequest());\n"
-            "        client.ContextSet(new ContextSetRequest { Handle = created.Handle, Key = \"k\", Value = System.Text.Json.JsonDocument.Parse(\"150.0\").RootElement });\n"
-            "        var value = client.ContextGet(new ContextGetRequest { Handle = created.Handle, Key = \"k\" }).Entry!.Value!.Value;\n"
-            "        Check.Equal(\"150.0\", value.GetRawText(), \"the whole float comes back a float\");\n    }\n"
-            "\n    [Test]\n    public static void AHandlerReturnsTypedValues()\n    {\n"
-            "        using var client = IshClient.Open(new ClientOptions());\n"
-            "        var seen = new List<string>();\n"
-            "        var model = ModelHandler.Blocking((request, _, _) =>\n        {\n"
-            "            var results = (request.Messages ?? []).Where(message => message.Role == \"tool\").Select(message => message.Content ?? \"\").ToList();\n"
-            "            if (results.Count == 0)\n            {\n"
-            "                return new ModelResponse { ToolCalls = [new ToolCall { Id = \"1\", Name = \"event\", Arguments = System.Text.Json.JsonSerializer.SerializeToElement(new { }) }, new ToolCall { Id = \"2\", Name = \"record\", Arguments = System.Text.Json.JsonSerializer.SerializeToElement(new { }) }] };\n            }\n"
-            "            seen.AddRange(results);\n            return new ModelResponse { Content = \"done\" };\n        });\n"
-            "        HostTool Tool(string name, object value) => new()\n        {\n"
-            "            Descriptor = new ToolDescriptor { Name = name, Description = name, Parameters = System.Text.Json.JsonDocument.Parse(\"{}\").RootElement },\n"
-            "            Handler = ToolHandler.Blocking((_, _, _) => System.Text.Json.JsonSerializer.SerializeToElement(value)),\n        };\n"
-            "        var typedEvent = new StreamEvent { EventType = \"token\", Data = System.Text.Json.JsonSerializer.SerializeToElement(new { text = \"hi\" }) };\n"
-            "        var handlers = new AgentHandlers { Tools = [Tool(\"event\", typedEvent), Tool(\"record\", new StorageRecord { Revision = 3 })], Model = model };\n"
-            "        var response = client.AgentRun(new AgentRunRequest { UserPrompt = \"go\" }, handlers);\n"
-            "        Check.Equal(\"done\", response.Content, \"content\");\n"
-            "        Check.That(seen.Any(result => result.Contains(\"event_type\") && result.Contains(\"token\")), string.Join(\"|\", seen));\n"
-            "        Check.That(seen.Any(result => result.Contains(\"revision\")), string.Join(\"|\", seen));\n    }\n}\n")
 
 
 def rust_values() -> str:
@@ -474,7 +670,7 @@ def rust_values() -> str:
             "//! A value one call returns is a value another call takes, with no conversion.\n\n"
             "use ish_harness::types::*;\n\n"
             "#[test]\nfn a_value_is_taken_by_reference_as_well_as_by_value() {\n"
-            "    let descriptor = ChatMessage::new().role(\"user\").content(\"hi\");\n"
+            "    let descriptor = ChatMessage::new().role(\"user\").content([TextPart::new().text(\"hi\")]);\n"
             "    let again = ChatMessage::from(&descriptor);\n"
             "    assert_eq!(again, descriptor);\n"
             "    let request = AgentRunRequest::new().history([&descriptor, &again]);\n"
@@ -499,7 +695,5 @@ def rust_values() -> str:
             "\n#[test]\nfn a_bytes_argument_goes_over_the_wire_as_base64() {\n"
             "    // a valid WASI module with an empty `_start`: Rust runs it; a byte array on the wire would be refused as a sequence\n"
             "    let module: Vec<u8> = vec![0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 7, 10, 1, 6, 95, 115, 116, 97, 114, 116, 0, 0, 10, 4, 1, 2, 0, 11];\n"
-            "    let answer = ish_harness::Sandbox::new().run_wasi_module(module);\n"
+            "    let answer = ish_harness::Sandbox::new(ish_harness::SandboxOptions::new())\n        .unwrap()\n        .run_wasi_module(module);\n"
             "    assert!(answer.is_ok(), \"{answer:?}\");\n}\n")
-
-

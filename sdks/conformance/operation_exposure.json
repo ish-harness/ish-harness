@@ -2,12 +2,12 @@
   "version": 1,
   "description": "Classifies Rust ABI operations that no SDK wrapper names. Checked by check_operation_coverage.py. Entries with reason 'baseline' were grandfathered on 2026-12-07 and are unverified debt: each must either gain a wrapper (then delete the entry) or get a real reason. Do not add new baseline entries; new operations need an SDK wrapper in every SDK or a reasoned entry reviewed by CODEOWNERS.",
   "rust_internal": {
-    "approval.snapshot.prepare": "abi_only: standalone Rust ABI helper that no SDK and no Rust caller uses, so no SDK can add behaviour through it; verified by the Rust tests and conformance only. pure snapshot builder (ffi.rs:4215) with no Rust or SDK caller; runners build pending_approval snapshots themselves.",
-    "context.format_host_entries": "internal: Rust agent request builder invokes it to build the context block (ffi/agent_request.rs:257,303,317)",
-    "otel.export_payload": "internal: Rust OTel lifecycle exporter invokes it (ffi/lifecycle.rs:187)",
-    "otel.lifecycle_span": "internal: Rust lifecycle recorder invokes it (ffi/lifecycle.rs:164)",
-    "otel.resolve_exporter": "internal: Rust OTLP exporter setup calls it (ffi.rs:3627); SDKs only pass exporter config",
-    "statistics.percentiles": "abi_only: standalone Rust ABI helper that no SDK and no Rust caller uses, so no SDK can add behaviour through it; verified by the Rust tests and conformance only. stateless helper (ffi.rs:3507) with no Rust or SDK caller; SDK percentiles come from persistence."
+    "approval.snapshot.prepare": "abi_only: standalone Rust ABI helper that no SDK and no Rust caller uses, so no SDK can add behaviour through it; verified by the Rust tests and conformance only. pure snapshot builder (its arm of `ish_invoke_json_unmutated` in ffi.rs) with no Rust or SDK caller; runners build pending_approval snapshots themselves.",
+    "context.format_host_entries": "internal: Rust agent request builder invokes it to build the context block (`plan_agent_request` in ffi/agent_request.rs)",
+    "otel.export_payload": "internal: Rust OTel lifecycle exporter invokes it (`record_otel_lifecycle` in ffi/lifecycle.rs)",
+    "otel.lifecycle_span": "internal: Rust lifecycle recorder invokes it (`record_otel_lifecycle` in ffi/lifecycle.rs)",
+    "otel.resolve_exporter": "internal: Rust OTLP exporter setup calls it (the `otel.exporter.create` operation of `ish_invoke_json_unmutated` in ffi.rs); SDKs only pass exporter config",
+    "statistics.percentiles": "abi_only: standalone Rust ABI helper that no SDK and no Rust caller uses, so no SDK can add behaviour through it; verified by the Rust tests and conformance only. stateless helper (its arm of `ish_invoke_json_unmutated` in ffi.rs) with no Rust or SDK caller; SDK percentiles come from persistence."
   },
   "exceptions": {
     "python": {},

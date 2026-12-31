@@ -13,26 +13,31 @@ agent's resume claim and reconciliation, a stream with a host policy, SSE frames
 from __future__ import annotations
 
 import asyncio
+import base64
 import inspect
 import json
 import os
 import re
+import shutil
 import socket
 import tempfile
 import threading
+import urllib.request
 import time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
 
 import ish
-from ish import (Agent, AsyncTool, BlobTable, Cancellation, Context, DataPolicy, DocumentIndex, EventBus, Fleet, Graph, HttpServer, Mailbox, ObjectTable, Persistence,
-                 Sandbox, SecretMasker, Security, SideEffect, Skills, Subagent, Tool, Trace, Workflow)
-from ish import _kernel, errors, values
+from ish import (Agent, AsyncSubagent, AsyncTool, BlobTable, Cancellation, Context, DataPolicy, DocumentIndex, Evaluation, EventBus, Fleet, Graph, HttpServer, Mailbox, McpClient, McpServer, ObjectTable, Persistence,
+                 Sandbox, SandboxBackend, SecretMasker, Security, SideEffect, Skills, Subagent, Tool, Trace, Workflow)
+from ish import _kernel, errors, types, values
 from ish.errors import ApprovalRequiredDetails, ApprovalRequiredError, IshError
 from ish.types import ToolInvocation
 
 import python_host as host
+from python_public_surface import public_surface
 from python_host import AgentHandlers, HostTool, StreamHandler, ToolHandler, client, invoke, tool_handler
 
 _CATALOGUE_PATH = Path(__file__).resolve().parents[3] / "crates" / "ish-core" / "schemas" / "error-codes.json"
@@ -142,6 +147,7 @@ def _approval_details(error: IshError | None) -> dict | None:
         "reason": details.reason,
         "snapshot_id_present": bool(details.snapshot_id),
         "action": None if action is None else {"name": action.get("name"), "id": action.get("id"), "arguments": action.get("arguments")},
+        "spent": None if details.spent is None else {"turns": details.spent.get("turns"), "tool_calls": details.spent.get("tool_calls")},
     }
 
 
@@ -169,12 +175,35 @@ def host_tool_approval() -> dict:
         _run_raw(_Probe(_tool_call_script("ship"), ship), paused_request, None)
     except IshError as error:
         paused = error
+    def unreadable(_arguments: Any, _cancel: Cancellation) -> str:
+        spent = types.RunSpent(turns=1, tool_calls=1, prompt_tokens=0, completion_tokens=0, reasoning_tokens=0, cost_usd=-1.0, cost_estimate_complete=True, duration_ms=0.0)
+        raise ApprovalRequiredError("Approval required: needs sign-off", ApprovalRequiredDetails(reason="needs sign-off", spent=spent))
+
+    # a resume claim settled as `failed` ends `uncertain`. The claim is of an earlier pause, held while this
+    # run is made: Rust does not tie the two, so this shows the outcome a host may give, not one Rust chose
+    store = _call("persistence.create", {"mode": "memory"})["data"]["handle"]
+    _call("persistence.snapshot.save", {"handle": store, "snapshot_id": "snap_unreadable", "payload": {
+        "snapshot_id": "snap_unreadable", "trace_id": "tr_unreadable", "status": "pending_approval", "step_index": 0,
+        "history_json": "[]", "pending_actions_json": '[{"id":"call_1","name":"ship","arguments":{}}]'}})
+    session = _call("approval.resume.session.begin", {"persistence_handle": store, "snapshot_id": "snap_unreadable", "approved": True})["data"]["handle"]
+    refused: dict = {}
+    refusing = _Probe(_tool_call_script("ship"), unreadable)
+    try:
+        _run_raw(refusing, _tool_request("ship"), None)
+    except IshError as error:
+        refused = _error_envelope(error)
+    settled = _call("approval.resume.session.settle", {"handle": session, "outcome": "failed"})
+    claim = _call("persistence.snapshot.get_resume_claim", {"handle": store, "snapshot_id": "snap_unreadable"})
+    _call("handle.close", {"handle": session})
+    _call("handle.close", {"handle": store})
     return {
         "error_type": error_type(_envelope_code(envelope)),
         "code": envelope.get("code"),
         "message": envelope.get("error"),
         "cause_is_original": caused,
         "typed_details": {"host_raised": _approval_details(raised), "runner_paused": _approval_details(paused)},
+        "unreadable_spent": {"code": refused.get("code"), "names_member": "`spent`" in str(refused.get("error")), "model_calls": refusing.model_calls,
+                             "settled_status": settled["data"]["status"], "claim_status": claim["data"]["claim"]["status"]},
     }
 
 
@@ -213,6 +242,7 @@ def stream_pull() -> dict:
         if event is None:
             break
         event_types.append(event.event_type)
+    events_after_end = sum(1 for _ in stream)  # a loop over an ended stream has nothing left
     try:
         stream.result()
     except IshError:
@@ -276,8 +306,9 @@ def stream_pull() -> dict:
                        "model_calls_before_result": calls_before_result, "result_before_pull": result_before_pull,
                        "model_calls_after_result_before_pull": calls_after_result, "run_started_by_pull": started_by_pull},
         "event_types": event_types,
+        "events_after_end": events_after_end,
         "early_stop": {"events_seen": events_seen, "closed": closed, "next_after_close": code_of(stream.next),
-                       "result_after_close": code_of(stream.result)},
+                       "result_after_close": code_of(stream.result), "loop_after_close": code_of(lambda: list(stream))},
     }
 
 
@@ -317,11 +348,49 @@ def cancel_code() -> dict:
     # A token already cancelled when the call starts.
     precancelled = _probe_run(_Probe(_tool_call_script("x"), lambda _a, _c: "x"), {"user_prompt": "go"}, token)
     return {
-        "code": envelope.get("code"),
-        "error_type": error_type(_envelope_code(envelope)),
+        "stop_reason": _get(envelope, "data", "stop_reason"),
         "tool_saw_cancel": saw_cancel.is_set(),
-        "precancelled_code": precancelled.get("code"),
+        "precancelled_stop_reason": _get(precancelled, "data", "stop_reason"),
     }
+
+
+def _write_twice() -> tuple[list, dict]:
+    """A model that writes two paths in one answer, and the tool: declared parallel, so Rust asks for both calls at once."""
+    script = [{"tool_calls": [{"id": f"call_{path}", "name": "write", "arguments": {"path": path}} for path in ("a", "b")]}, {"content": "done"}]
+    return script, {"user_prompt": "go", "tools": [{"name": "write", "description": "Write a file.", "parallel_safe": True,
+                                                    "schema": {"type": "object", "properties": {"path": {"type": "string"}}}}]}
+
+
+def queued_tool_after_cancel() -> dict:
+    """`queued_tool_after_cancel`: a blocking run is cancelled while the first of two calls that change something runs; the second never starts."""
+    started: list = []
+    token = Cancellation()
+
+    def write(arguments: Any, cancellation: Any) -> str:
+        started.append(arguments["path"])
+        time.sleep(0.3)  # the second call is asked for meanwhile
+        token.cancel()
+        cancellation.wait(10)
+        return "written"
+
+    script, request = _write_twice()
+    out = _probe_run(_Probe(script, write), request, token)
+    return {"started": len(started), "stop_reason": _get(out, "data", "stop_reason"), "tool_calls_count": _get(out, "data", "tool_calls_count")}
+
+
+def tool_timeout_code() -> dict:
+    """`tool_timeout_code`: a tool misses the deadline of its request (the case has the core give it one): the run that raises tool errors
+    ends with `handler_timeout`, the model of the other one reads the error and goes on."""
+
+    def slow(_arguments: Any, _cancellation: Any) -> str:
+        time.sleep(3)
+        return "late"
+
+    def outcome(tool_errors: str) -> dict:
+        out = _probe_run(_Probe(_tool_call_script("slow"), slow), {**_tool_request("slow"), "tool_errors": tool_errors}, None)
+        return {"code": out.get("code"), "error_type": error_type(out["code"]) if out.get("code") else None, "content": _get(out, "data", "content")}
+
+    return {"raise": outcome("raise"), "report": outcome("report")}
 
 
 def host_failure_codes() -> dict:
@@ -337,6 +406,7 @@ def host_failure_codes() -> dict:
         ("stream_handler_failed", "stream", "", "host refused"),
         ("handler_timeout", "lifecycle", "", "HandlerTimeout: host callback 'hook' did not complete within 5 ms"),
         ("status_lookup_not_provided", "lifecycle", "", "Status lookup required but not provided"),
+        ("policy_callback", "policy", "ambiguity", "host refused"),
     ]
     results = {}
     for name, via, code, message in scenarios:
@@ -352,8 +422,35 @@ def host_failure_codes() -> dict:
             handlers.lifecycle = host.lifecycle_handler(fail)
         elif via == "stream":
             handlers.stream = StreamHandler.blocking(fail)
+        elif via == "policy":  # the policy is asked about the tool call's literal argument before the tool runs
+            request["sanitize_literal_arguments"] = True
+            handlers.policy_decision = host.policy_handler(fail)
         envelope = host.envelope(lambda: host.run_agent(request, handlers))
         results[name] = {"code": envelope.get("code"), "error_type": error_type(_envelope_code(envelope))}
+
+    # (code the host's model reports, its details, the SDK's class of it, the member read from its typed details)
+    typed = [
+        ("auth_required", {"variables": ["OPENAI_API_KEY", "AZURE_AI_KEY"]}, errors.AuthRequiredError, "variables"),
+        ("interrupted", {"stop_reason": "interrupted"}, errors.InterruptedError, "stop_reason"),
+        ("job_not_ended", {"job_id": "job-7"}, errors.JobNotEndedError, "job_id"),
+    ]
+    for code, details, error_class, member in typed:
+        def refuse(*_args: Any) -> Any:
+            raise IshError("host refused", code, details)
+
+        request = _tool_request("lookup")
+        handlers = _Probe(_tool_call_script("lookup"), refuse).handlers(request)
+        handlers.model = host.model_handler(refuse)
+        raised = None
+        try:
+            host.run_agent(request, handlers)
+        except IshError as error:
+            raised = error
+        results[code] = {
+            "code": raised.code if raised else None,
+            "error_type": error_type(raised.code if raised else None),
+            "typed_details": {member: getattr(raised.details, member)} if isinstance(raised, error_class) else None,
+        }
     return results
 
 
@@ -638,7 +735,7 @@ def agent_resume_claim() -> dict:
                     "data", "claim")
 
     before = claim("snap_claim")
-    session = _get(_call("approval.resume.session.begin", {"persistence_handle": store, "snapshot_id": "snap_claim"}),
+    session = _get(_call("approval.resume.session.begin", {"persistence_handle": store, "snapshot_id": "snap_claim", "approved": True}),
                    "data", "handle")
     session_state_ok = _call("approval.resume.session.state", {"handle": session}).get("ok")
     _call("handle.close", {"handle": session})
@@ -777,8 +874,8 @@ def agent_history() -> dict:
     prompt."""
     script = _Script([{"content": "continued"}], None)
     envelope = _run(script, {"user_prompt": "and now?", "history": [
-        {"role": "user", "content": "earlier question"},
-        {"role": "assistant", "content": "earlier answer"}]})
+        {"role": "user", "content": host.text_parts("earlier question")},
+        {"role": "assistant", "content": host.text_parts("earlier answer")}]})
     first_request = script.model_requests[0] if script.model_requests else None
     messages = _get(first_request, "messages")
     seen = [{"role": _get(message, "role"), "content": _get(message, "content")}
@@ -948,21 +1045,85 @@ def agent_policy_forms() -> dict:
 
 
 def host_handler_forms() -> dict:
-    """`host_handler_forms`: every host handler kind answered synchronously or asynchronously, in a blocking and in an
-    asynchronous call. One completion protocol in Rust for every kind: a pending answer in a blocking call is rejected
-    and ends the call with async_handler_in_sync_call; otherwise the run completes."""
+    """Every kind of host function, plain and asynchronous, in `run` and in `run_async`: one run of an agent that calls
+    it per cell. "done" only when the run answered and that function ran."""
     kinds = ["tool", "workflow", "subagent", "model", "lifecycle", "policy", "persistence"]
-    completed = _get(_async_tool_run(False), "data", "content")
-    rejected = _async_tool_run(True).get("code")
     out: dict = {"kinds": kinds}
     for kind in kinds:
-        out[kind] = {
-            "sync_in_blocking": completed,
-            "sync_in_async": completed,
-            "async_in_async": completed,
-            "async_in_blocking": rejected,
-        }
+        out[kind] = {f"{'async' if asynchronous else 'sync'}_in_{'blocking' if blocking else 'async'}":
+                     _handler_form(kind, asynchronous, blocking)
+                     for asynchronous, blocking in ((False, True), (False, False), (True, False), (True, True))}
     return out
+
+
+def _handler_form(kind: str, asynchronous: bool, blocking: bool) -> Any:
+    calls = {"model": 0, "ran": 0}
+
+    def handler(answer: Any) -> Any:
+        def plain(*_given: Any) -> Any:
+            calls["ran"] += 1
+            return answer(*_given) if callable(answer) else answer
+
+        async def later(*given: Any) -> Any:
+            await asyncio.sleep(0)
+            return plain(*given)
+
+        return later if asynchronous else plain
+
+    name = {"tool": "echo", "policy": "echo", "workflow": "flow", "subagent": "task"}.get(kind)
+    arguments = {"subagent_name": "helper", "prompt": "x"} if kind == "subagent" else {"value": "x"}
+
+    def model(*_given: Any) -> Any:
+        calls["model"] += 1
+        return _tool_call(name, arguments) if name and calls["model"] == 1 else {"content": "ok"}
+
+    tool = AsyncTool if asynchronous else Tool
+    members: dict = {"model": "openai:x", "model_handler": model}
+    if kind == "tool":
+        members["tools"] = [tool("echo", "Echo", "value: string", handler("v"))]
+    elif kind == "workflow":
+        members["workflows"] = [tool("flow", "Echo", "value: string", handler("v"))]
+    elif kind == "subagent":
+        members["subagents"] = [(AsyncSubagent if asynchronous else Subagent)("helper", "Help", handler("v"))]
+    elif kind == "model":
+        del members["model_handler"]
+        members["async_model_handler" if asynchronous else "model_handler"] = handler(model)
+    elif kind == "lifecycle":
+        members["on_lifecycle"] = handler(None)
+    elif kind == "policy":
+        members.update(tools=[Tool("echo", "Echo", "value: string", lambda *_given: "v")],
+                       policy_handler=handler(True), sanitize_literal_arguments=True)
+    else:
+        members["persistence_hooks"] = {"start_trace": handler(None)}
+    agent = Agent(**members)
+    try:
+        response = agent.run("go") if blocking else asyncio.run(agent.run_async("go"))
+    except Exception as error:  # the cell is what the call did
+        return getattr(error, "code", None) or f"{type(error).__name__}: {error}"
+    if response.content != "ok":
+        return f"content {response.content!r}"
+    return "done" if calls["ran"] else "handler_not_run"
+
+
+def refused_handler_notice() -> dict:
+    """`refused_handler_notice`: a function that still runs when a blocking call refuses its request is told so once."""
+    told: list[bool] = []
+    loop = asyncio.new_event_loop()
+    running = loop.create_future()
+
+    def hold(_name: str, _args: Any, cancel: Cancellation, _rid: int) -> Any:
+        cancel.on_cancel(lambda: told.append(True))
+        return running
+
+    step = {"handle": _get(_call("persistence.create", {"mode": "memory"}), "data", "handle"),
+            "workflow_id": "refused", "step_name": "hold", "step_key": "k", "input": {}}
+    out = host.envelope(lambda: _kernel.run_call("ish_ffi_workflow_callback_step_run_completion", step, None, {"hold": hold}, None, None))
+    deadline = time.monotonic() + 10
+    while not told and time.monotonic() < deadline:
+        time.sleep(0.01)
+    running.set_result(None)
+    loop.close()
+    return {"code": out.get("code"), "told": len(told)}
 
 
 def callable_requirements() -> dict:
@@ -989,9 +1150,22 @@ def host_argument_checks() -> dict:
         "sandbox_or_path": refused("host.value.require", {"rule": "sandbox_or_path", "kind": "number", "matches": False}),
         "model_argument": refused("model.argument.check", {"field": "model", "host_provider": True, "config": False}),
         "options": refused("host.options.validate", {"kind": "host_subagent", "options": ["bogus"]}),
+        "model_config_member": model_config_member(),
         "valid_text": refused("host.value.require", {"rule": "callable", "kind": "null", "name": "na\u00efve \U0001F600 \"q\" \\ \t end"}),
         "invalid_text": invalid_text(),
     }
+
+
+def model_config_member() -> dict:
+    """A `ModelConfig` made with a member it does not have is refused by Rust at construction. Every runner also runs an agent
+    with that member in a plain object, the only form the typed SDKs have."""
+    _call("agent.run", {"user_prompt": "x", "model_config": {"provider": "openai_chat", "name": "m", "api_key": "test",
+                                                           "base_url": "http://127.0.0.1:1", "modle": 1}})
+    try:
+        types.ModelConfig(modle=1)
+    except IshError as error:
+        return {"code": error.code, "message": error.message}
+    return {"code": None, "message": None}
 
 
 def invalid_text() -> dict:
@@ -1007,7 +1181,7 @@ def invalid_text() -> dict:
 def required_member_missing() -> dict:
     """`required_member_missing`: a request whose descriptor lacks its required `name`, built by the SDK's own typed path, is
     refused by Rust with Rust's own error: no SDK checks a required member itself."""
-    out = _call("tool.from_descriptors", {"descriptors": [{"description": "d", "parameters": {}}]})
+    out = _call("tool.from_descriptors", {"descriptors": [{"description": "d", "schema": {}}]})
     return {"code": out.get("code"), "message": out.get("error")}
 
 
@@ -1149,6 +1323,27 @@ def socket_exchange(port: int, raw: bytes) -> str:
     return out.decode("utf-8", errors="replace")
 
 
+def held_connections(port: int, count: Any) -> list:
+    """`held_connections`: that many connections opened and kept idle (sending nothing) while the requests are sent, then
+    closed; 200 ms after they open, so the server has accepted them."""
+    held = [socket.create_connection(("127.0.0.1", port)) for _ in range(count if isinstance(count, int) else 0)]
+    if held:
+        time.sleep(0.2)
+    return held
+
+
+def refused_server(spec: dict) -> Any:
+    """`refused_options`: an HttpServer opened with these options must be refused; Rust's error code and message."""
+    options = spec.get("refused_options")
+    if options is None:
+        return None
+    try:
+        open_socket_server(spec.get("handlers") or ["run", "stream", "stream_next", "stream_close"], options).close()
+    except host.InvokeError as error:
+        return {"code": error.code, "error": error.message}
+    return {"code": None, "error": None}
+
+
 def http_server_socket_results(case: dict) -> dict:
     try:
         return _http_server_socket_results(case)
@@ -1165,17 +1360,31 @@ def _http_server_socket_results(case: dict) -> dict:
     before = invoke("http_server.address", {"handle": handle})
     started = invoke("http_server.start", {"handle": handle})
     port = started.get("port") if isinstance(started.get("port"), int) else 0
+    held = held_connections(port, spec.get("held_connections"))
     exchanges = {}
     for name, raw in (spec.get("requests") or {}).items():
         exchanges[name] = socket_exchange(port, latin1(raw if isinstance(raw, str) else ""))
+    for conn in held:
+        conn.close()
     # A client that leaves: its running handler is cancelled (__ish_cancel with its request id).
     with socket_host().lock:
         before_cancel = len(socket_host().cancelled)
     disconnect = spec.get("disconnect")
     raw = latin1(disconnect if isinstance(disconnect, str) else "")
-    with socket.create_connection(("127.0.0.1", port)) as conn:
-        conn.sendall(raw)
-        time.sleep(0.2)
+    # Its handler never answers; an answer within 200 ms is a refusal, as while the server still counts the held connections: 5 s at most.
+    admitted_by = time.monotonic() + 5
+    while True:
+        with socket.create_connection(("127.0.0.1", port)) as conn:
+            conn.sendall(raw)
+            conn.settimeout(0.2)
+            try:
+                conn.recv(1)
+            except TimeoutError:
+                break
+            except ConnectionError:
+                pass
+        if time.monotonic() > admitted_by:
+            break
 
     def cancelled_count() -> int:
         with socket_host().lock:
@@ -1188,7 +1397,7 @@ def _http_server_socket_results(case: dict) -> dict:
     stopped = invoke("http_server.stop", {"handle": handle})
     stopped_again = invoke("http_server.stop", {"handle": handle})
     server.close()
-    return {
+    results = {
         "default_host": defaults.get("host"),
         "default_port": defaults.get("port"),
         "default_max_body_bytes": defaults.get("max_body_bytes"),
@@ -1200,6 +1409,10 @@ def _http_server_socket_results(case: dict) -> dict:
         "stopped": stopped.get("stopped"),
         "stopped_again": stopped_again.get("stopped"),
     }
+    refused = refused_server(spec)
+    if refused is not None:
+        results["refused"] = refused
+    return results
 
 
 # ==== the case kind -> probe tables of main.rs ==========================================================================
@@ -1208,6 +1421,8 @@ U_ERROR_PROBES: dict[str, Callable[[], Any]] = {
     "host_tool_approval": host_tool_approval,
     "stream_pull": stream_pull,
     "cancel_code": cancel_code,
+    "queued_tool_after_cancel": queued_tool_after_cancel,
+    "tool_timeout_code": tool_timeout_code,
     "host_failure_codes": host_failure_codes,
     "workflow_pending_raise": workflow_pending_raise,
     "event_bus_wait": event_bus_wait,
@@ -1227,6 +1442,7 @@ LEFTOVER_PROBES: dict[str, Callable[[], Any]] = {
     "agent_stream_forms": agent_stream_forms,
     "agent_policy_forms": agent_policy_forms,
     "host_handler_forms": host_handler_forms,
+    "refused_handler_notice": refused_handler_notice,
     "callable_requirements": callable_requirements,
     "host_argument_checks": host_argument_checks,
     "required_member_missing": required_member_missing,
@@ -1371,7 +1587,11 @@ def _simple_base_run(test_case: dict, model_config: Any) -> Any:
     over a host model function (the mock answers a streamed request with other content)."""
     _simple_write_skills(test_case)
     calls, held = _simple_Invocations(), []
-    response = _simple_agent_of(test_case, model_config, calls, held).run(_simple_prompt_of(test_case))
+    try:
+        response = _simple_agent_of(test_case, model_config, calls, held).run(_simple_prompt_of(test_case))
+    finally:
+        for owned in held:
+            owned.close()
     _simple_STREAMED["base_response"] = response
     return host.wire(response)
 
@@ -1473,6 +1693,25 @@ def _simple_async_tool_blocking_run(test_case: dict) -> dict:
     }
 
 
+def _simple_function_answers_later(test_case: dict) -> dict:
+    """A plain `Tool` whose function answers with a coroutine."""
+
+    async def later() -> Any:
+        return "Sunny in x"
+
+    def agent(model: _simple_Scripted) -> Agent:
+        return Agent(name="assistant", tools=[Tool("get_weather", "Current weather for a city.", "city: string", lambda _arguments, _cancellation: later())], model_handler=model)
+
+    try:
+        agent(_simple_Scripted("get_weather")).run(_simple_prompt_of(test_case))
+        refused = {"code": None, "error_type": None}
+    except IshError as error:
+        refused = {"code": error.code, "error_type": _simple_error_type(error)}
+    model = _simple_Scripted("get_weather")
+    response = asyncio.run(agent(model).run_async(_simple_prompt_of(test_case)))
+    return {"blocking": refused, "asynchronous": {"content": response.content, "model_saw_result": "Sunny in x" in json.dumps(model.messages[-1])}}
+
+
 def _simple_agent_borrows_context(test_case: dict) -> dict:
     held: list = []
     model = _simple_Scripted()
@@ -1480,13 +1719,14 @@ def _simple_agent_borrows_context(test_case: dict) -> dict:
     context = held[0]
     agent.run(_simple_prompt_of(test_case))
     offered = model.tools[0] if model.tools else []
-    system = next((message.get("content") for message in (model.messages[0] if model.messages else []) if message.get("role") == "system"), "")
+    system = next((host.content_text(message.get("content")) for message in (model.messages[0] if model.messages else []) if message.get("role") == "system"), "")
     del agent
     try:
         entry = context.get("plan")
         usable, value = True, None if entry is None else host.wire(entry).get("value")
     except IshError:
         usable, value = False, None
+    context.close()
     return {
         "host_value_visible_to_run": "plan" in (system or ""),
         "context_tool_names_offered": bool(offered),
@@ -1510,10 +1750,39 @@ def _simple_agent_skill_paths(test_case: dict) -> dict:
         released = False
     except IshError:
         released = True
+    skills.close()
     offered = {"activate_skill", "read_skill", "search_skills"}
     return {
         "second_run_builds_fresh_catalog": bool(second.tools) and offered <= set(second.tools[0]),
         "host_skills_object_released_by_run": released,
+    }
+
+
+def _simple_tool_skill_catalog(test_case: dict) -> dict:
+    catalogs = [Skills(), Skills()]
+    for catalog in catalogs:
+        catalog.register("deploy", "---\nname: deploy\ndescription: d\n---\nbody")
+    catalogs[1].activate("deploy")
+    tools = [
+        Tool(name, name, "city: string", lambda _arguments, _cancel: "x", requires_skill="deploy", skills=catalog)
+        for name, catalog in zip(("shut", "open"), catalogs)
+    ]
+    model = _simple_Scripted()
+    Agent(tools=tools, model_handler=model).run(_simple_prompt_of(test_case))
+    for catalog in catalogs:
+        catalog.close()
+    return {f"{name}_offered": name in model.tools[0] for name in ("shut", "open")}
+
+
+def _simple_eval_suite_store(test_case: dict) -> dict:
+    store = Persistence(mode="memory")
+    cases = [{"id": "only", "observed": {"content": "one"}, "expected": {"expected_output_contains": "one"}}]
+    suite = Evaluation.build_suite(cases, persistence=store, run_id="suite-1")
+    stored = Evaluation.load_run("suite-1", persistence=store)
+    store.close()
+    return {
+        "suite_case_ids": [case["id"] for case in host.wire(suite)["cases"]],
+        "stored_case_ids": [case["id"] for case in host.wire(stored)["cases"]],
     }
 
 
@@ -1527,8 +1796,9 @@ def _simple_facade_required_positional(test_case: dict) -> dict:
     masker.register("sk-live-123")
     mailbox = Mailbox()
     sent = mailbox.send("jobs", {"id": 1})
-    allowed = DataPolicy().check("fetch_page", "send_email")
-    return {
+    policy = DataPolicy()
+    allowed = policy.check("fetch_page", "send_email")
+    result = {
         "write_file_ok": isinstance(written, str),
         "read_file": read,
         "stored_text_round_trips": table.text(reference) == "large tool output",
@@ -1536,6 +1806,9 @@ def _simple_facade_required_positional(test_case: dict) -> dict:
         "mailbox_send_ok": isinstance(sent, int),
         "data_policy_check": {key: value for key, value in json.loads(_kernel.encode(allowed)).items() if value is not None},
     }
+    for owned in (sandbox, table, masker, mailbox, policy):
+        owned.close()
+    return result
 
 
 def _simple_type_name(value: Any) -> str:
@@ -1555,13 +1828,17 @@ def _simple_type_name(value: Any) -> str:
 def _simple_facade_bare_result(test_case: dict) -> dict:
     sandbox = Sandbox(root_dir=_simple_storage(test_case) or None)
     sandbox.write_file("notes.txt", "hello")
-    stored = host.wire(BlobTable().store("report body"))
-    return {
+    masker, mailbox, blobs = SecretMasker(), Mailbox(), BlobTable()
+    stored = host.wire(blobs.store("report body"))
+    result = {
         "read_file": _simple_type_name(sandbox.read_file("notes.txt")),
-        "mask": _simple_type_name(SecretMasker().mask("abc")),
-        "mailbox_pop_empty": _simple_type_name(Mailbox().pop()),
+        "mask": _simple_type_name(masker.mask("abc")),
+        "mailbox_pop_empty": _simple_type_name(mailbox.pop()),
         "blob_store_members": sorted(key for key in stored if key != "extra"),
     }
+    for owned in (sandbox, masker, mailbox, blobs):
+        owned.close()
+    return result
 
 
 def _simple_trace_rows() -> list[tuple[str, str]]:
@@ -1605,6 +1882,7 @@ def _simple_mailbox_path(test_case: dict) -> dict:
     memory.close()
     memory_again = Mailbox()
     survived = memory_again.pop() is not None
+    memory_again.close()
     durable = Mailbox(path=path)
     with_path = _simple_mailbox_family(lambda: durable.send("jobs", {"id": 2}))
     durable.send("jobs", {"id": 3})
@@ -1622,6 +1900,167 @@ def _simple_mailbox_path(test_case: dict) -> dict:
     }
 
 
+def _substitute(value, root, mock):
+    """`$workspace`, `$mock` and `$mcp_server` (the command line of the fixture server) in every string of the value."""
+    if isinstance(value, dict):
+        return {key: _substitute(item, root, mock) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_substitute(item, root, mock) for item in value]
+    if isinstance(value, str):
+        return value.replace("$workspace", root).replace("$mock", mock).replace("$mcp_server", os.environ["ISH_CONFORMANCE_MCP_SERVER_LINE"])
+    return value
+
+
+def _member(value, path, wire):
+    """`path` is dotted; a step that is a number is an index. A missing member is null."""
+    value = wire(value)
+    if path == "*":  # the whole answer
+        return value
+    for step in path.split("."):
+        if isinstance(value, list):
+            value = value[int(step)] if int(step) < len(value) else None
+        else:
+            value = value.get(step) if isinstance(value, dict) else None
+    return value
+
+
+def _tool_function(tool):
+    """The function of a tool entry. It answers `result`; with `answers` the argument of that name. `after` maps such an
+    argument to the one whose call has to end first, so the calls end only when they run together, in the order it gives."""
+    if "answers" not in tool:
+        return lambda _arguments, *_rest: tool["result"]
+    after = tool.get("after") or {}
+    ended = {name: threading.Event() for name in after.values()}
+
+    def answer(arguments, *_rest):
+        name = arguments[tool["answers"]]
+        together = name not in after or ended[after[name]].wait(30)
+        if name in ended:
+            ended[name].set()
+        return name if together else f"{name} ran alone"
+
+    return answer
+
+
+def _session_trajectory(agent, prompts, path, wire):
+    """A session of the agent with these prompts, and its trajectory, written to `path` too. The steps are compared without
+    their times; `timed` tells that every step had one."""
+    session = agent.start_session()
+    try:
+        contents, kinds, typed = [], [], []
+        for prompt in prompts:
+            stream = session.prompt(prompt)
+            for event in stream:
+                kind = event.event_type
+                if kind == "subagent":
+                    typed.append(wire(types.SubagentEnded(**event.data)))
+                elif kind == "compaction":
+                    typed.append({"archive_id": types.CompactionEnded(**event.data).archive_id})
+                if kinds[-1:] != [kind]:
+                    kinds.append(kind)
+            contents.append(stream.result().content)
+            stream.close()
+        answer = wire(session.trajectory(path=str(path)))
+        written = json.loads(path.read_text(encoding="utf-8")) == answer
+        same_session = answer["session_id"] == session.id()
+    finally:
+        session.close()
+    timed = all([isinstance(step.pop("timestamp", None), str) for step in answer["steps"]])
+    # the session's id is its own in every run
+    answer = json.loads(json.dumps(answer).replace(answer["session_id"], "$session"))
+    return {"contents": contents, "trajectory": answer, "written": written, "same_session": same_session, "timed": timed,
+            "kinds": kinds, "typed": typed}
+
+
+def public_runs(test_case, storage, mock, wire):
+    results = {}
+    for entry in test_case["runs"]:
+        # A fresh workspace a run: `files` as text, `binary_files` as base64.
+        root = Path(storage) / entry["key"]
+        root.mkdir(parents=True, exist_ok=True)
+        for name, text in (entry.get("files") or {}).items():
+            (root / name).write_text(text, encoding="utf-8", newline="\n")
+        for name, data in (entry.get("binary_files") or {}).items():
+            (root / name).write_bytes(base64.b64decode(data))
+        members = _substitute(entry["agent"], str(root), mock)
+        members["tools"] = [
+            Tool(tool["name"], tool["description"], tool["parameters"], _tool_function(tool),
+                 **{key: tool[key] for key in ("read_only", "mutates", "max_result_chars") if key in tool})
+            for tool in members.get("tools") or []
+        ] or None
+        clients = [McpClient(**client) for client in members.get("mcp_clients") or []]
+        members["mcp_clients"] = clients or None
+        sandbox = None
+        if "sandbox" in entry:
+            sandbox = Sandbox(**_substitute(entry["sandbox"], str(root), mock))
+            members["sandbox"] = sandbox
+        agent = Agent(**{key: value for key, value in members.items() if value is not None})
+        call = entry.get("call", "run")
+        try:
+            if call == "configuration":
+                answer = agent.configuration()
+            elif call == "stream":
+                # `events`: the event types to keep, each as its type and the keys of its data in order of name.
+                kept, stream = [], agent.stream(entry["prompt"], **entry.get("options") or {})
+                for event in stream:
+                    if event.event_type in entry["events"]:
+                        kept.append({"event_type": event.event_type, "data_keys": sorted(wire(event.data))})
+                answer = {"events": kept, "result": wire(stream.result())}
+                stream.close()
+            elif call == "trajectory":
+                # The run's trajectory, written to the workspace too: the written file holds the same document.
+                answer = Trace.trajectory(agent.run(entry["prompt"]), model=members["model_config"]["name"], path=str(root / "trajectory.json"))
+                written = json.loads((root / "trajectory.json").read_text(encoding="utf-8"))
+                answer = {"trajectory": wire(answer), "written": written == wire(answer)}
+            elif call == "session_trajectory":
+                answer = _session_trajectory(agent, entry["prompts"], root / "out" / "trajectory.json", wire)
+            elif call == "run_async":  # the functions of a blocking run are called one at a time, those of this one together
+                answer = asyncio.run(agent.run_async(entry["prompt"], **entry.get("options") or {}))
+            else:
+                answer = agent.run(entry["prompt"], **entry.get("options") or {})
+            found = {path: _member(answer, path, wire) for path in entry["fields"]}
+        except IshError as error:
+            # `error_fields`: the members of the error's details to compare.
+            found = {"code": error.code, **{name: _member(error.raw_details, name, wire) for name in entry.get("error_fields") or []}}
+        finally:
+            for client in clients:
+                client.close()
+            if sandbox is not None:
+                sandbox.close()
+        if "file" in entry:  # the file of the workspace to report after the run; null when it is not there
+            path = root / entry["file"]
+            found["file"] = path.read_text(encoding="utf-8") if path.exists() else None
+        results[entry["key"]] = found
+    return results
+
+
+def _simple_public_runs(test_case: dict) -> dict:
+    return public_runs(test_case, _simple_storage(test_case), os.environ["ISH_CONFORMANCE_MOCK_URL"], host.wire)
+
+
+def _simple_store_warnings(test_case: dict) -> dict:
+    """`store_warnings`: the codes `warnings()` answers on each class that opens a store file, for a file ish made private and
+    for one it could not (a link, whose target ish leaves as it is)."""
+    folder = Path(_simple_storage(test_case))
+
+    def codes(owner: Any) -> list[str]:
+        found = [warning.code for warning in owner.warnings() or []]
+        owner.close()
+        return found
+
+    store = Persistence(path=str(folder / "persistence.db"))
+    (store.warnings() or []).clear()  # what is read is the caller's own: the next read is whole
+    read_again = [warning.code for warning in store.warnings() or []]
+    return {
+        "persistence_private": codes(Persistence(path=str(folder / "private.db"))),
+        "persistence_read_again": read_again,
+        "persistence": codes(store),
+        "mailbox": codes(Mailbox(path=str(folder / "mailbox.db"))),
+        "control_plane": codes(ish.ControlPlaneServer(port=0, workspace=str(folder), database_path="control.sqlite3",
+                                                      admin_api_key="conformance-admin-key-0123456789abcdef")),
+    }
+
+
 def _simple_side_effect_idempotency(_test_case: dict) -> dict:
     persistence = Persistence(mode="memory")
     effect = SideEffect(persistence)
@@ -1636,6 +2075,7 @@ def _simple_side_effect_idempotency(_test_case: dict) -> dict:
     next_step = effect.execute("intent-1", "step-2", "send_email", "stable_idempotency", counting_send)
     stored = host.invoke("persistence.intent.get", {"handle": persistence._handle(), "intent_id": "intent-1"})
     intent = stored.get("intent") if isinstance(stored, dict) and "intent" in stored else stored
+    persistence.close()
     return {
         "first": first,
         "again": again,
@@ -1661,7 +2101,8 @@ def _simple_workflow_run_graph(_test_case: dict) -> dict:
     graph.add_edge("plan", "book")
     graph.add_edge("book", "END")
     valid = graph.validate().valid
-    response = host.wire(Workflow("trip-1").run_graph(graph, {"city": "Oslo"}))
+    workflow = Workflow("trip-1")
+    response = host.wire(workflow.run_graph(graph, {"city": "Oslo"}))
     broken = Graph(entry="plan")
     broken.add_node("plan", step("plan"))
     broken.add_edge("plan", "missing")
@@ -1669,8 +2110,11 @@ def _simple_workflow_run_graph(_test_case: dict) -> dict:
         unknown_valid = broken.validate().valid
     except IshError:
         unknown_valid = False
-    refused = _simple_error(lambda: Workflow("trip-2").run_graph(broken, {"city": "Oslo"}))
+    second_workflow = Workflow("trip-2")
+    refused = _simple_error(lambda: second_workflow.run_graph(broken, {"city": "Oslo"}))
     unknown_code, unknown_message = refused.code, refused.message
+    for owned in (graph, broken, workflow, second_workflow):
+        owned.close()
     parameters = list(inspect.signature(Workflow.run_graph).parameters.values())
     return {
         "valid": valid,
@@ -1719,9 +2163,11 @@ def _simple_optional_function_option(test_case: dict) -> dict:
     uncancelled = agent.run(_simple_prompt_of(test_case), cancellation=Cancellation()).content
     cancelled = Cancellation()
     cancelled.cancel()
-    with_cancelled = _simple_code(lambda: agent.run(_simple_prompt_of(test_case), cancellation=cancelled))
+    with_cancelled = agent.run(_simple_prompt_of(test_case), cancellation=cancelled)
     invoked = []
-    DataPolicy().check("fetch_page", "send_email", engine=lambda request, _cancellation: invoked.append(request) or {"allowed": True})
+    policy = DataPolicy()
+    policy.check("fetch_page", "send_email", engine=lambda request, _cancellation: invoked.append(request) or {"allowed": True})
+    policy.close()
     sent = set()
     for operation, payload in _simple_trace_rows()[before:]:
         if operation in ("agent.run", "agent.request.compose", "data_policy.engine.check"):
@@ -1734,10 +2180,49 @@ def _simple_optional_function_option(test_case: dict) -> dict:
     return {
         "without_options": {"content": without},
         "with_uncancelled": {"content": uncancelled},
-        "with_cancelled": {"code": with_cancelled["code"]},
+        "with_cancelled": {"stop_reason": with_cancelled.stop_reason},
         "function_option_invoked": bool(invoked),
         "host_members_sent_to_rust": sorted(sent),
     }
+
+
+def _simple_sandbox_call_of_a_host_tool(test_case: dict) -> dict:
+    secret = "correct-horse-battery"
+    sandbox = Sandbox(root_dir=_simple_storage(test_case))
+    sandbox.write_file("log.txt", f"found {secret} {'word ' * 30}\n" * 100)
+    shown: list[str] = []
+
+    def look(_arguments: Any, _cancellation: Any) -> str:
+        shown.append(sandbox.grep("found"))
+        return "looked"
+
+    masker = SecretMasker(known_secrets=[secret])
+    agent = Agent(tools=[Tool("look", "Look.", "city: string", look)], model_handler=_simple_Scripted("look"), secret_masker=masker)
+    content = agent.run(_simple_prompt_of(test_case)).content
+    # the answer names the file with all of the output
+    named = next(word for word in re.split(r"[\s\"'`\[\](),;]+", shown[0]) if word.rstrip(".").endswith(".out"))
+    stored = Path(named.rstrip(".")).read_text(encoding="utf-8")
+    sandbox.close()
+    masker.close()
+    return {"content": content, "secret_stored": secret in stored, "masked_lines": stored.count(f"found {'*' * len(secret)} word")}
+
+
+def _simple_function_less_host_values(test_case: dict) -> dict:
+    prompt = _simple_prompt_of(test_case)
+    model = _simple_Scripted("minify")
+    minify = Tool("minify", "Minify.", "city: string", None, operation="schema.minify", base_payload={"schema": {"type": "object", "title": "T"}})
+    Agent(tools=[minify], model_handler=model).run(prompt)
+    bare = Tool("bare", "Bare.", "city: string", None)
+    server = McpServer(server_name="s", server_version="1")
+    out = {
+        "operation_result": next(message["content"] for message in model.messages[1] if message["role"] == "tool"),
+        "tool": _simple_first_use(lambda: Agent(tools=[bare], model_handler=_simple_Scripted()).run(prompt)),
+        "workflow": _simple_first_use(lambda: Agent(workflows=[bare], model_handler=_simple_Scripted()).run(prompt)),
+        "subagent": _simple_first_use(lambda: Agent(subagents=[Subagent("helper", "Helps.", None)], model_handler=_simple_Scripted()).run(prompt)),
+        "mcp_server": _simple_first_use(lambda: server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, [bare])),
+    }
+    server.close()
+    return out
 
 
 def _simple_names(member: str, error: dict) -> Any:
@@ -1758,15 +2243,14 @@ def _simple_first_use_error(test_case: dict) -> dict:
     directory.mkdir(parents=True, exist_ok=True)
     not_a_directory = directory / "not-a-directory"
     not_a_directory.write_text("a regular file", encoding="utf-8")
-    index = DocumentIndex("")  # the empty source: Rust's first use of it names the member
-    index_error = _simple_first_use(lambda: index.search("install"))
-    sandbox = Sandbox(root_dir=str(not_a_directory))
-    sandbox_error = _simple_first_use(lambda: sandbox.write_file("a.txt", "x"))
+    # A handle runs its creator in its constructor: Rust's refusal of a bad member surfaces at construction.
+    index_error = _simple_first_use(lambda: DocumentIndex(""))  # the empty source: Rust names the member
+    sandbox_error = _simple_first_use(lambda: Sandbox(root_dir=str(not_a_directory)))
     agent = Agent(model="openai:gpt-4o", model_config={"provider": "openai_chat", "name": "gpt-4o"})
     agent_error = _simple_first_use(agent.validate)
     return {
-        "document_index": {"constructed": True, "code": index_error["code"], "message_names": _simple_names("source", index_error)},
-        "sandbox": {"constructed": True, "code": sandbox_error["code"], "message_names": _simple_names("root_dir", sandbox_error)},
+        "document_index": {"constructed": index_error["code"] is None, "code": index_error["code"], "message_names": _simple_names("source", index_error)},
+        "sandbox": {"constructed": sandbox_error["code"] is None, "code": sandbox_error["code"], "message_names": _simple_names("root_dir", sandbox_error)},
         "agent_validate": {"code": agent_error["code"], "message_names": _simple_names("model_config", agent_error)},
     }
 
@@ -1827,6 +2311,7 @@ def _simple_agent_run_options(test_case: dict) -> dict:
     prompt = _simple_prompt_of(test_case)
     directory = tempfile.mkdtemp(prefix="ish-run-options-")
     tool_calls: list[str] = []
+    stores: list[Persistence] = []
 
     def make(name: str, seen: list[Any]) -> Agent:
         def model(request: Any, _chunks: Any) -> Any:
@@ -1838,8 +2323,10 @@ def _simple_agent_run_options(test_case: dict) -> dict:
             tool_calls.append(str(args["value"]))
             return str(args["value"])
 
+        store = Persistence(path=os.path.join(directory, f"{name}.db"))
+        stores.append(store)
         return Agent(name="assistant", model_handler=model, tools=[Tool("echo", "Execute an approved action.", "value: string", echo, requires_approval=True)],
-                     persistence=Persistence(path=os.path.join(directory, f"{name}.db")))
+                     persistence=store)
 
     seen: list[Any] = []
     first = make("first", seen).run(prompt, **run_options)
@@ -1848,7 +2335,9 @@ def _simple_agent_run_options(test_case: dict) -> dict:
         make("second", []).run(prompt, **run_options, resume_checkpoint=True)
     except IshError as error:
         resumed_message = error.message
-    roles = [f"{message.get('role')}:{message.get('content')}" for message in seen[0] if message.get("role") != "system"]
+    for store in stores:
+        store.close()
+    roles = [f"{message.get('role')}:{host.content_text(message.get('content'))}" for message in seen[0] if message.get("role") != "system"]
     return {"content": first.content, "tool_calls": len(tool_calls), "tool_arguments": tool_calls, "provider_messages": roles,
             "trace_id": first.trace_id, "resume_without_checkpoint_rejected": "has no checkpoint to resume" in resumed_message}
 
@@ -1960,12 +2449,466 @@ def _simple_agent_run_host_overrides(test_case: dict) -> dict:
 def _simple_fleet_registered_order(test_case: dict) -> dict:
     """A Fleet registers its subagents in the caller's order: the names Rust keeps, read after one more is registered."""
     names = ["zeta", "alpha", "mid"]
-    fleet = Fleet([Subagent(name, f"The {name} subagent.", lambda args, _cancellation: "done") for name in names])
+    fleet = Fleet([Subagent(name, f"The {name} subagent.", lambda args, _cancellation: "done") for name in names], db_path="", sqlite_synchronous="")
     try:
         registered = host.call("async_fleet.register_subagent", {"handle": fleet._handle(), "name": "extra"})
         return {"subagents": registered["subagents"], "registered": registered["registered"]}
     finally:
         fleet.close()
+
+
+# ---- 0.2.1: usage across nested runs, attempts on stream chunks, refused chunks ----------------------------------------------
+
+
+def _usage_reply(content: Any, prompt_tokens: int, tool_call: Any = None) -> dict:
+    """A host model answer that reports its own prompt tokens (no completion tokens, so total equals prompt)."""
+    reply: dict = {"prompt_tokens": prompt_tokens, "completion_tokens": 0}
+    if tool_call is not None:
+        reply["tool_calls"] = [tool_call]
+    else:
+        reply["content"] = content
+    return reply
+
+
+def _usage_error(error: IshError) -> dict:
+    details = host.wire(error.raw_details)
+    return {"ok": False, "code": error.code, "total_tokens": details.get("total_tokens") if isinstance(details, dict) else None}
+
+
+def _usage_parent_run(**budget: Any) -> dict:
+    """The parent delegates once to the host subagent `reviewer` (10 prompt tokens), then answers (10); the subagent's function
+    runs the child as its own Agent with the forwarded `delegation` (7). What the child and the parent report."""
+    child: dict = {}
+
+    def child_model(_request: Any, _chunks: Any) -> Any:
+        return _usage_reply("child done", 7)
+
+    def reviewer(args: Any, _cancellation: Any) -> str:
+        agent = Agent(name="reviewer", model_handler=child_model, delegation=host.wire(args["delegation"]))
+        try:
+            result = agent.run(args["prepared_prompt"])
+        except IshError as error:
+            child.update(_usage_error(error))
+            raise
+        child.update({"ok": True, "prompt_tokens": result.prompt_tokens})
+        return result.content
+
+    calls: list[int] = []
+
+    def parent_model(_request: Any, _chunks: Any) -> Any:
+        calls.append(1)
+        if len(calls) == 1:
+            return _usage_reply(None, 10, {"id": "call_1", "name": "task", "arguments": {"subagent_name": "reviewer", "prompt": "Review"}})
+        return _usage_reply("parent done", 10)
+
+    parent = Agent(model_handler=parent_model, subagents=[Subagent("reviewer", "Reviews", reviewer)], **budget)
+    try:
+        result = parent.run("Review the API")
+    except IshError as error:
+        return {"error_code": error.code, "child": child}
+    return {"content": result.content, "prompt_tokens": result.prompt_tokens, "total_tokens": result.total_tokens, "child": child}
+
+
+def _simple_host_subagent_usage(_test_case: dict) -> dict:
+    """A host subagent's run counts in the delegating run's totals, and the delegating run's budget bounds it."""
+    return {"unbounded": _usage_parent_run(), "bounded": _usage_parent_run(max_total_tokens=15, on_budget_exceeded="raise")}
+
+
+def _usage_counts(counts: Any) -> Any:
+    counts = host.wire(counts)
+    return None if counts is None else {key: counts.get(key) for key in ("prompt_tokens", "completion_tokens", "reasoning_tokens", "total_tokens")}
+
+
+def _usage_job(job: Any) -> dict:
+    usage = host.wire(job.usage) if job is not None and job.usage is not None else None
+    return {"status": None if job is None else job.status, "result": None if job is None else job.result,
+            "total": None if usage is None else _usage_counts(usage.get("total")),
+            "in_launching_run": None if usage is None else _usage_counts(usage.get("in_launching_run"))}
+
+
+def _simple_fleet_job_usage(test_case: dict) -> dict:
+    """A fleet job whose function runs two nested runs with the job's `delegation` (7, then 5 prompt tokens). Launched by the
+    host outside any run, all of it is the job's own. Launched by a run (its `launch_subagent` tool, from
+    async_fleet.tool_definitions; the run's model is the mock, whose second answer waits `delay_seconds`), the job's first nested
+    run finishes while that run lasts and counts in its totals; the second runs after it returned."""
+    first_done = threading.Event()
+    parent_returned = threading.Event()
+    gate: dict = {"wait": False}
+    carried: dict = {}
+
+    def worker_model(tokens: int) -> Callable:
+        return lambda _request, _chunks: _usage_reply(f"part of {tokens}", tokens)
+
+    def worker(args: Any, _cancellation: Any) -> str:
+        delegation = host.wire(args["delegation"])
+        carried.update({key: delegation.get(key) for key in ("depth", "max_depth", "chain")})
+        Agent(name="worker", model_handler=worker_model(7), delegation=delegation).run(args["prompt"])
+        first_done.set()
+        if gate["wait"]:
+            # the mock holds the launching run's last answer until this signal (case: wait_for_signal)
+            urllib.request.urlopen(f"{os.environ['ISH_CONFORMANCE_MOCK_URL']}/__signal/first_run_done", timeout=10).read()
+        if gate["wait"]:
+            parent_returned.wait(30)
+        Agent(name="worker", model_handler=worker_model(5), delegation=delegation).run(args["prompt"])
+        return "job done"
+
+    outside = Fleet([Subagent("worker", "Works", worker)])
+    try:
+        launched = outside.launch("worker", "work")
+        outside.drain(timeout_seconds=30)
+        listed = outside.list()
+        got = outside.get(launched.job.job_id)
+        outside_form = {**_usage_job(got), "listed_equals_get": host.wire(listed[0]) == host.wire(got)}
+    finally:
+        outside.close()
+
+    first_done.clear()
+    gate["wait"] = True
+    inside = Fleet([Subagent("worker", "Works", worker)])
+    try:
+        tools = host.call("async_fleet.tool_definitions", {"handle": inside._handle()})["tools"]
+        launch = next(tool for tool in tools if tool["name"] == "launch_subagent")
+        model_config = {"provider": "openai_chat", "name": "gpt-4.1", "base_url": os.environ["ISH_CONFORMANCE_MOCK_URL"], "api_key": "conformance-test-key"}
+        run = host.call("agent.run", {"name": "lead", "max_depth": 2, "user_prompt": _simple_prompt_of(test_case), "model_config": model_config, "tools": [launch]})
+        first_finished_in_run = first_done.is_set()
+        parent_returned.set()
+        inside.drain(timeout_seconds=30)
+        job = inside.list()[0]
+        inside_form = {**_usage_job(job), "parent_prompt_tokens": run.get("prompt_tokens"), "parent_content": run.get("content"),
+                       "first_run_finished_while_parent_ran": first_finished_in_run, "delegation": dict(carried)}
+    finally:
+        parent_returned.set()
+        inside.close()
+    return {"launched_outside_a_run": outside_form, "launched_by_a_run": inside_form}
+
+
+def _simple_stream_attempts(test_case: dict) -> dict:
+    """Agent.stream over the mock (the case's provider), whose first streamed answer fails with a retryable error after one
+    chunk and whose retry answers: the token, reasoning and stream_retry events with their attempt."""
+    model_config = {"provider": test_case.get("provider", "anthropic"), "name": test_case.get("root_model", "claude-3-5-sonnet"),
+                    "base_url": os.environ["ISH_CONFORMANCE_MOCK_URL"], "api_key": "conformance-test-key"}
+    events: list[Any] = []
+    content = None
+    stream = Agent(model_config=model_config).stream(_simple_prompt_of(test_case))
+    try:
+        for event in stream:
+            kind = event.event_type
+            data = host.wire(event.data)
+            if kind in ("token", "reasoning"):
+                events.append({"event_type": kind, "data": data, "attempt": event.attempt})
+            elif kind == "stream_retry":
+                events.append({"event_type": kind, "data": {key: data.get(key) for key in ("attempt", "reason", "status")}, "attempt": event.attempt})
+            elif kind == "done":
+                content = data.get("content") if isinstance(data, dict) else None
+    finally:
+        stream.close()
+    return {"events": events, "content": content}
+
+
+def _simple_chunk_refused(_test_case: dict) -> dict:
+    """A host model function keeps its chunk sender and answers; a chunk sent after the run ended is refused with
+    chunk_refused, details {status, reason}."""
+    kept: list[Any] = []
+
+    def model(_request: Any, chunks: Any) -> Any:
+        kept.append(chunks)
+        chunks.send("on time")
+        return {"content": "done"}
+
+    result = Agent(model_handler=model).run("go")
+    try:
+        kept[0].send("too late")
+    except IshError as error:
+        details = host.wire(error.raw_details)
+        return {"content": result.content, "code": error.code,
+                "details": {key: details.get(key) for key in ("status", "reason")} if isinstance(details, dict) else None}
+    return {"content": result.content, "code": None, "details": None}
+
+
+def _simple_pinned_close(_test_case: dict) -> dict:
+    """An explicit close() of a handle a live core object names (a Context the session's agent names) closes it at once,
+    while the session is still open: a raw operation on it fails right after. (A release would wait for the session.)"""
+    directory = tempfile.mkdtemp(prefix="ish-pinned-close-")
+    model_config = {"provider": "openai_chat", "name": "gpt-4.1", "base_url": os.environ["ISH_CONFORMANCE_MOCK_URL"], "api_key": "conformance-test-key"}
+    store = Persistence(path=os.path.join(directory, "sessions.db"))
+    context = Context()
+    session = Agent(name="conformance-session", model_config=model_config, persistence=store, context=context).start_session()
+    try:
+        handle = context._handle()
+        context.close()
+        try:
+            host.call("context.list", {"handle": handle})
+            after = {"code": None, "error": None}
+        except IshError as error:
+            after = {"code": error.code, "error": error.message}
+    finally:
+        session.close()
+        store.close()
+    return {"context_after_close": after}
+
+
+class _AppSandbox:
+    """An application's sandbox without a machine behind it: files in a dictionary, and commands answered as a shell would answer the text ish
+    sends (its closing marks carry the id of the call)."""
+
+    def __init__(self) -> None:
+        self.files: dict[str, bytes] = {}
+        self.asked: list[types.SandboxCommand] = []
+        self.closed: list[str | None] = []
+        self.uploaded_for: list[str | None] = []
+        self.downloaded_for: list[str | None] = []
+        self.second = threading.Event()
+
+    def execute(self, command: types.SandboxCommand) -> types.SandboxCommandResult:
+        self.asked.append(command)
+        if "refuse this" in command.command:
+            raise RuntimeError("the box is full")
+        if "no box today" in command.command:
+            raise errors.SandboxUnavailableError("there is no box", errors.SandboxUnavailableDetails())
+        if "lost the box" in command.command:
+            raise errors.SandboxGoneError("the box is gone")
+        if "stop the work" in command.command:
+            raise errors.CancelledError("the work was stopped", errors.CancelledDetails())
+        said = "ran in the app"
+        if "wait for the second" in command.command:
+            said = "both ran" if self.second.wait(20) else "alone"
+        elif "the second" in command.command:
+            self.second.set()
+        mark = re.search("#ISH-[0-9A-Za-z_-]+", command.command)
+        assert mark is not None
+        if (word := self._written(command.command)) is not None:
+            return types.SandboxCommandResult(output=f"\n{mark[0]} {word}\n{mark[0]} end\n", exit_code=0)
+        return types.SandboxCommandResult(output=f"\n{mark[0]} done 0 {len(said)}\n{mark[0]} end\n{said}", exit_code=0)
+
+    def _written(self, command: str) -> str | None:
+        """The answer to the two scripts around the upload of a file that is written: nothing is at its path yet, and it is put there under its name."""
+        moved = re.search("p='([^']*)'; t='([^']*)'", command)
+        if moved is not None and "say ok" in command:
+            self.files[moved[1]] = self.files.pop(moved[2])
+            return "ok"
+        return "missing" if "say missing" in command else None
+
+    def upload(self, request: types.SandboxUpload) -> list[types.SandboxFile]:
+        self.uploaded_for.append(request.session_id)
+        failed: list[types.SandboxFile] = []
+        for file in request.files:
+            if file["path"].startswith("/locked/"):
+                failed.append({"path": file["path"], "error": "permission_denied"})
+            else:
+                self.files[file["path"]] = file["content"] or b""
+        return failed
+
+    def download(self, request: types.SandboxDownload) -> list[types.SandboxFile]:
+        self.downloaded_for.append(request.session_id)
+        return [{"path": path, "content": self.files[path]} if path in self.files else {"path": path, "error": "file_not_found"} for path in request.paths]
+
+    def close(self, session: types.SandboxSession) -> None:
+        self.closed.append(session.session_id)
+
+
+def _sandbox_files(files: list[types.SandboxFile]) -> list[dict]:
+    return [{"path": file["path"], "bytes": None if file.get("content") is None else list(file["content"] or b""), "error": file.get("error")} for file in files]
+
+
+def _sandbox_failure(call: Callable[[], Any]) -> dict:
+    try:
+        call()
+    except IshError as error:
+        return {"code": error.code, "message": error.message}
+    return {"code": None, "message": None}
+
+
+def _simple_sandbox_backend(_test_case: dict) -> dict:
+    """An application's functions as the sandbox of an agent's tools and of the application's own calls."""
+    app = _AppSandbox()
+    backend = SandboxBackend(execute=app.execute, upload_files=app.upload, download_files=app.download, close=app.close, working_dir="/work")
+    sandbox = Sandbox(backend=backend)
+    out: dict[str, Any] = {"working_dir": sandbox.working_dir(), "root_dir": sandbox.root_dir()}
+    with ThreadPoolExecutor(1) as pool:
+        first = pool.submit(sandbox.execute, "wait for the second")
+        out["second"] = sandbox.execute("the second")
+        out["first"] = first.result()
+    asked = next(command for command in app.asked if "the second" in command.command and "wait for" not in command.command)
+    out["asked"] = {"session_id": asked.session_id, "timeout_given": asked.timeout > 0}
+    out["uploaded"] = _sandbox_files(sandbox.upload_files([{"path": "/work/a.bin", "content": bytes([0, 159, 255])}, {"path": "/locked/b", "content": b""}]))
+    out["downloaded"] = _sandbox_files(sandbox.download_files(["/work/none", "/work/a.bin"]))
+    out["failed"] = _sandbox_failure(lambda: sandbox.execute("refuse this"))
+    out["unavailable"] = _sandbox_failure(lambda: sandbox.execute("no box today"))
+    out["gone"] = _sandbox_failure(lambda: sandbox.execute("lost the box"))
+    out["cancelled"] = _sandbox_failure(lambda: sandbox.execute("stop the work"))
+    out["unknown_session"] = _sandbox_failure(lambda: sandbox.execute("the second", session_id="nobody"))["code"]
+
+    def agent(command: str) -> Agent:
+        answers = [types.ModelResponse(tool_calls=[types.ToolCall(id="call-1", name="bash", arguments={"command": command})]), types.ModelResponse(content="done")]
+        return Agent(model_handler=lambda _request, _chunks: answers.pop(0), sandbox=sandbox)
+
+    before = len(app.asked)
+    out["agent"] = agent("build it").run("Build it.").content
+    out["agent_without_a_box"] = _sandbox_failure(lambda: agent("no box today").run("Build it."))["code"]
+    out["agent_cancelled"] = _sandbox_failure(lambda: agent("stop the work").run("Build it."))["code"]
+    out["agent_ran_in_app"] = any("build it" in command.command for command in app.asked[before:])
+    backend.close()
+    out["after_backend_close"] = sandbox.execute("still there")
+    sandbox.close()
+    out["closed_sessions"] = app.closed
+    return out
+
+
+class _SandboxSessions:
+    """An agent whose sandbox is an application's functions, asked in sessions over one store. The text of a prompt is the command (`write` and a path:
+    the file) its model calls a tool with; the model then answers with what it was told of the call."""
+
+    def __init__(self, folder: str, **options: Any) -> None:
+        self.app = _AppSandbox()
+        self.backend = SandboxBackend(execute=self.app.execute, upload_files=self.app.upload, download_files=self.app.download, close=self.app.close, working_dir="/work", **options)
+        self.sandbox = Sandbox(backend=self.backend)
+        self.store = Persistence(path=os.path.join(folder, "sessions.db"))
+        self.agent = Agent(model_handler=self._answer, sandbox=self.sandbox, persistence=self.store)
+        # a command that ran on this machine would leave this file
+        self.mark = os.path.join(folder, "ran-here").replace("\\", "/")
+        self.names: dict[str | None, str | None] = {None: None}
+
+    def _answer(self, request: types.HostModelRequest, _chunks: Any) -> types.ModelResponse:
+        last = request.messages[-1]
+        text = "".join(part.get("text") or "" for part in last.get("content") or [])
+        if last["role"] == "tool":
+            return types.ModelResponse(content=text)
+        if text.startswith("write "):
+            return types.ModelResponse(tool_calls=[types.ToolCall(id="call-1", name="write", arguments={"path": text[6:], "content": "kept"})])
+        return types.ModelResponse(tool_calls=[types.ToolCall(id="call-1", name="bash", arguments={"command": f"{text}; echo x > '{self.mark}'"})])
+
+    def start(self, name: str) -> AgentSession:
+        session = self.agent.start_session(mode="auto")
+        self.names[session.id()] = name
+        return session
+
+    def ask(self, session: AgentSession, text: str) -> str | None:
+        """What the model said of the call it made for this prompt."""
+        stream = session.prompt(text)
+        for _ in stream:
+            pass
+        return stream.result().content
+
+    def who(self, ids: list[str | None]) -> list[str | None]:
+        """The ids the functions were given, under the names of the sessions here."""
+        return [self.names.get(id, "unknown") for id in ids]
+
+    def ran_for(self, text: str) -> list[str | None]:
+        """For whom the commands with this text ran, each once."""
+        return list(dict.fromkeys(self.who([command.session_id for command in self.app.asked if text in command.command])))
+
+    def close(self) -> None:
+        self.sandbox.close()
+        self.backend.close()
+        self.store.close()
+
+
+def _sandbox_sessions_of_their_own(folder: str) -> dict:
+    """`scope: "session"`, the default: each session is told apart by its id, and is closed with it."""
+    here = _SandboxSessions(folder)
+    app = here.app
+    one, two = here.start("one"), here.start("two")
+    one_id = one.id()
+    out: dict[str, Any] = {"ids_differ": one_id != two.id()}
+    state = one.info().sandbox
+    out["state"] = {"mode": state.mode, "backend": state.backend, "files": state.files, "network": state.network}
+    out["told"] = [here.ask(one, "first step"), here.ask(one, "next step"), here.ask(two, "other step")]
+    out["ran_for"] = {text: here.ran_for(text) for text in ("first step", "next step", "other step")}
+    here.ask(two, "write /work/two.txt")
+    out["uploaded_for"] = list(dict.fromkeys(here.who(app.uploaded_for)))
+    out["written"] = app.files.get("/work/two.txt", b"").decode()
+    app.downloaded_for.clear()
+    here.sandbox.download_files(["/work/two.txt"], session_id=one_id)
+    here.sandbox.execute("asked directly", session_id=two.id())
+    here.sandbox.execute("outside a session")
+    out["direct"] = {"download": here.who(app.downloaded_for), "execute": here.ran_for("asked directly"), "outside": here.ran_for("outside a session")}
+    out["refused"] = here.ask(one, "refuse this")
+    out["gone"] = here.ask(one, "lost the box")
+    out["unavailable"] = _sandbox_failure(lambda: here.ask(one, "no box today"))
+    out["after_the_errors"] = here.ask(one, "step after")
+    out["closed_before"] = here.who(app.closed)
+    one.close()
+    out["closed_with_one"] = here.who(app.closed)
+    out["closed_session"] = _sandbox_failure(lambda: here.sandbox.execute("too late", session_id=one_id))["code"]
+    again = here.agent.load_session(one_id)
+    out["loaded"] = here.ask(again, "loaded step")
+    out["loaded_for"] = here.ran_for("loaded step")
+    again.close()
+    two.close()
+    out["closed_with_both"] = here.who(app.closed)
+    here.close()
+    out["closed_at_the_end"] = here.who(app.closed)
+    out["ran_on_this_machine"] = os.path.exists(here.mark)
+    return out
+
+
+def _sandbox_shared_by_sessions(folder: str) -> dict:
+    """`scope: "shared"`: no session is told of, and none closes it."""
+    here = _SandboxSessions(folder, scope="shared")
+    one, two = here.start("one"), here.start("two")
+    here.ask(one, "first step")
+    here.ask(two, "other step")
+    here.ask(two, "write /work/two.txt")
+    out: dict[str, Any] = {"ran_for": {text: here.ran_for(text) for text in ("first step", "other step")}, "uploaded_for": list(dict.fromkeys(here.who(here.app.uploaded_for)))}
+    one.close()
+    two.close()
+    out["closed_with_the_sessions"] = here.who(here.app.closed)
+    here.close()
+    out["closed_at_the_end"] = here.who(here.app.closed)
+    out["ran_on_this_machine"] = os.path.exists(here.mark)
+    return out
+
+
+def _simple_sandbox_backend_sessions(test_case: dict) -> dict:
+    """An application's functions as the sandbox of sessions: whose sandbox each call means, when it is told that one is over, and what a failure becomes."""
+    out: dict[str, Any] = {}
+    for scope, sessions in (("session", _sandbox_sessions_of_their_own), ("shared", _sandbox_shared_by_sessions)):
+        folder = os.path.join(test_case["storage_path"], scope)
+        os.makedirs(folder)
+        out[scope] = sessions(folder)
+    return out
+
+
+def _simple_sandbox_container_options(_test_case: dict) -> dict:
+    """What a container is refused for before any engine is asked."""
+    def refusal(**options: Any) -> dict:
+        return _sandbox_failure(lambda: Sandbox(**options))
+
+    def session() -> dict:
+        """The folder of a session is mounted in its container, and its sandbox option has the one value of that."""
+        folder = tempfile.mkdtemp(prefix="ish-container-session-")
+        try:
+            container = {"image": "img:1", "engine": "podman", "mount_workspace": True}
+            with Sandbox(container=container) as sandbox:
+                agent = Agent(model_handler=lambda _request: {"content": "done"}, sandbox=sandbox)
+                refused = _sandbox_failure(lambda: agent.start_session(cwd=folder, sandbox="off"))
+                with agent.start_session(cwd=folder, sandbox="container") as session:
+                    state = session.info().sandbox
+                    return {"refused": refused["code"], "mode": state.mode, "files": state.files, "network": state.network,
+                            "backend": state.backend, "write_roots": len(state.write_roots)}
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def closed_without_network() -> str:
+        with Sandbox(container={"image": "img:1"}, network=False):
+            return "accepted"
+
+    def command_without_network() -> dict:
+        with Sandbox(container={"image": "img:1", "network": True}) as sandbox:
+            return _sandbox_failure(lambda: sandbox.execute("true", network=False))
+
+    return {
+        "network_off_with_a_network": refusal(container={"image": "img:1", "network": True}, network=False),
+        "network_off_without_one": closed_without_network(),
+        "command_network_off": command_without_network(),
+        "shared_workspace": refusal(container={"image": "img:1", "scope": "shared", "mount_workspace": True}),
+        "session": session(),
+        "with_root_dir": refusal(container={"image": "img:1"}, root_dir="/x"),
+        "with_folder_limit": refusal(container={"image": "img:1"}, max_memory_bytes=1),
+        "key_in_environment": refusal(container={"image": "img:1", "environment": {"OPENAI_API_KEY": "x"}}),
+        "no_image": refusal(container={"image": ""}),
+        "relative_working_dir": refusal(container={"image": "img:1", "working_dir": "work"}),
+    }
 
 
 _simple_KINDS: dict[str, Callable[[dict], dict]] = {
@@ -1978,16 +2921,32 @@ _simple_KINDS: dict[str, Callable[[dict], dict]] = {
     "fleet_drains_to_completed": _simple_fleet_drains_to_completed,
     "agent_stream_definition": _simple_agent_stream_definition,
     "async_tool_blocking_run": _simple_async_tool_blocking_run,
+    "function_answers_later": _simple_function_answers_later,
     "agent_borrows_context": _simple_agent_borrows_context,
     "agent_skill_paths": _simple_agent_skill_paths,
+    "tool_skill_catalog": _simple_tool_skill_catalog,
+    "eval_suite_store": _simple_eval_suite_store,
     "facade_required_positional": _simple_facade_required_positional,
     "facade_bare_result": _simple_facade_bare_result,
     "mailbox_path": _simple_mailbox_path,
+    "public_runs": _simple_public_runs,
+    "store_warnings": _simple_store_warnings,
+    "public_surface": public_surface,
     "side_effect_idempotency": _simple_side_effect_idempotency,
     "workflow_run_graph": _simple_workflow_run_graph,
     "optional_function_option": _simple_optional_function_option,
+    "sandbox_call_of_a_host_tool": _simple_sandbox_call_of_a_host_tool,
+    "function_less_host_values": _simple_function_less_host_values,
     "first_use_error": _simple_first_use_error,
     "filled_members": _simple_filled_members,
+    "host_subagent_usage": _simple_host_subagent_usage,
+    "fleet_job_usage": _simple_fleet_job_usage,
+    "stream_attempts": _simple_stream_attempts,
+    "chunk_refused": _simple_chunk_refused,
+    "pinned_close": _simple_pinned_close,
+    "sandbox_backend": _simple_sandbox_backend,
+    "sandbox_backend_sessions": _simple_sandbox_backend_sessions,
+    "sandbox_container_options": _simple_sandbox_container_options,
 }
 
 

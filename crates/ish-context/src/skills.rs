@@ -1,7 +1,10 @@
+use crate::walk::{files_inside, real_inside};
+use ish_data_plane::folder_file::read_in;
 use parking_lot::RwLock;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::ops::ControlFlow;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -107,6 +110,21 @@ impl SkillCatalog {
         );
     }
 
+    /// Adds the skills of `other` whose names this catalogue does not hold.
+    pub fn add_missing(&self, other: &SkillCatalog) {
+        let other = other.inner.read();
+        let mut inner = self.inner.write();
+        for name in &other.order {
+            let Some(skill) = other.skills.get(name) else {
+                continue;
+            };
+            if !inner.skills.contains_key(name) {
+                inner.order.push(name.clone());
+                inner.skills.insert(name.clone(), skill.clone());
+            }
+        }
+    }
+
     pub fn remove(&self, name: &str) -> bool {
         let mut inner = self.inner.write();
         let removed = inner.skills.remove(name).is_some();
@@ -119,16 +137,29 @@ impl SkillCatalog {
 
     /// Loads one skill directory or the immediate skill directories beneath a search path.
     /// Malformed or unreadable entries are reported and do not prevent other skills loading.
+    /// The search path may itself be a link; a link in it that leads out of it is reported and
+    /// not followed. A skill folder that links name more than once is loaded once.
     pub fn add_search_path(&self, search_path: &str) -> (Vec<String>, Vec<(String, String)>) {
+        self.add_search_path_within(search_path, search_path)
+    }
+
+    /// [`Self::add_search_path`] for a search path in a folder, `bound`: links are followed
+    /// anywhere in that folder, and neither the search path, a skill folder nor its `SKILL.md`
+    /// may lead out of it.
+    pub fn add_search_path_within(
+        &self,
+        search_path: &str,
+        bound: &str,
+    ) -> (Vec<String>, Vec<(String, String)>) {
         let root = PathBuf::from(search_path);
-        let candidates = if root.join("SKILL.md").is_file() {
+        let candidates = if root.join("SKILL.md").exists() {
             vec![root]
         } else if root.is_dir() {
             let mut entries = match fs::read_dir(&root) {
                 Ok(entries) => entries
                     .flatten()
                     .map(|entry| entry.path())
-                    .filter(|path| path.is_dir() && path.join("SKILL.md").is_file())
+                    .filter(|path| path.is_dir() && path.join("SKILL.md").exists())
                     .collect::<Vec<_>>(),
                 Err(error) => {
                     return (
@@ -151,9 +182,27 @@ impl SkillCatalog {
 
         let mut loaded = Vec::new();
         let mut diagnostics = Vec::new();
+        let bound_real = ish_data_plane::paths::canonicalize(bound).ok();
+        let inside = |path: &Path| bound_real.as_deref().and_then(|r| real_inside(r, path));
+        // The real folders of the skills: those that are no links go by their own names.
+        let mut seen: HashSet<PathBuf> = candidates
+            .iter()
+            .filter(|path| !path.is_symlink())
+            .filter_map(|path| inside(path))
+            .collect();
         for directory in candidates {
             let manifest = directory.join("SKILL.md");
-            match fs::read_to_string(&manifest) {
+            let (Some(real), Some(_)) = (inside(&directory), inside(&manifest)) else {
+                diagnostics.push((
+                    manifest.to_string_lossy().into_owned(),
+                    format!("Not loaded: it leads out of '{bound}'"),
+                ));
+                continue;
+            };
+            if directory.is_symlink() && !seen.insert(real) {
+                continue;
+            }
+            match read_manifest(Path::new(bound), &manifest) {
                 Ok(raw) => {
                     let (metadata, body) = crate::search::parse_skill_markdown(&raw);
                     let fallback = directory
@@ -174,9 +223,7 @@ impl SkillCatalog {
                     self.register_directory(name, &description, &body, directory.clone());
                     loaded.push(name.to_string());
                 }
-                Err(error) => {
-                    diagnostics.push((manifest.to_string_lossy().into_owned(), error.to_string()))
-                }
+                Err(why) => diagnostics.push((manifest.to_string_lossy().into_owned(), why)),
             }
         }
         (loaded, diagnostics)
@@ -329,32 +376,44 @@ impl SkillCatalog {
     }
 }
 
-fn walk_relative_files(base: &Path, curr: &Path, out: &mut Vec<String>) {
-    let Ok(rd) = fs::read_dir(curr) else { return };
-    for e in rd.flatten() {
-        let p = e.path();
-        let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
-            continue;
-        }
-        if p.is_dir() {
-            walk_relative_files(base, &p, out);
-        } else if p.is_file() {
-            if let Ok(rel) = p.strip_prefix(base) {
-                out.push(rel.to_string_lossy().replace('\\', "/"));
-            }
-        }
+/// The largest `SKILL.md` that is loaded.
+pub const MAX_SKILL_MANIFEST_BYTES: usize = 256 * 1024;
+
+/// The text of a skill's `manifest`, a file of `bound`: a skill folder may come with a cloned repository, so only
+/// a regular file that lies in `bound` is read, without a wait, and only one of a size a skill has.
+fn read_manifest(bound: &Path, manifest: &Path) -> Result<String, String> {
+    let manifest = std::path::absolute(manifest).map_err(|error| error.to_string())?;
+    let (bytes, more) = read_in(bound, &manifest, MAX_SKILL_MANIFEST_BYTES)
+        .map_err(|why| format!("Not loaded: {why}"))?;
+    if more {
+        return Err(format!(
+            "Not loaded: it is larger than {MAX_SKILL_MANIFEST_BYTES} bytes"
+        ));
     }
+    String::from_utf8(bytes).map_err(|_| "Not loaded: it is not UTF-8 text".to_string())
 }
 
+/// The files of `subdir` in the skill folder `skill_dir`, by their names from the skill folder.
+/// Nothing outside the skill folder is listed, whether `subdir` or a link leads there, and a real
+/// folder that links name more than once is listed once ([`files_inside`]).
 pub fn list_skill_subdir_files(skill_dir: &str, subdir: &str) -> Vec<String> {
     let base = Path::new(skill_dir);
     let target = base.join(subdir);
-    if !target.is_dir() {
+    let Ok(real_base) = ish_data_plane::paths::canonicalize(base) else {
         return Vec::new();
-    }
+    };
     let mut out = Vec::new();
-    walk_relative_files(base, &target, &mut out);
+    files_inside(
+        &real_base,
+        &target,
+        |name| name.starts_with('.'),
+        &mut |path| {
+            if let Ok(rel) = path.strip_prefix(base) {
+                out.push(rel.to_string_lossy().replace('\\', "/"));
+            }
+            ControlFlow::Continue(())
+        },
+    );
     out.sort();
     out
 }
@@ -520,6 +579,51 @@ mod tests {
                 .get_catalog_prompt_with_format(0, "compact")
                 .unwrap(),
             "## Available Skills (1 skills cataloged)\nUse `search_skills(query)` or `read_skill(skill_name)`."
+        );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod manifest_tests {
+    use super::{SkillCatalog, MAX_SKILL_MANIFEST_BYTES};
+    use std::fs;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// A skill's manifest that is a pipe, too large or not text is reported and not loaded; the read of a pipe
+    /// fails the test after a minute instead of holding it.
+    #[test]
+    fn a_manifest_is_a_regular_file_of_a_skills_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let skills = dir.path().join("skills");
+        for name in ["pipe", "large", "binary", "fits"] {
+            fs::create_dir_all(skills.join(name)).unwrap();
+        }
+        let status = std::process::Command::new("mkfifo")
+            .arg(skills.join("pipe/SKILL.md"))
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let most = MAX_SKILL_MANIFEST_BYTES;
+        fs::write(skills.join("large/SKILL.md"), "a".repeat(most + 1)).unwrap();
+        fs::write(skills.join("binary/SKILL.md"), [0xff]).unwrap();
+        fs::write(skills.join("fits/SKILL.md"), "a".repeat(most)).unwrap();
+        let (done, result) = mpsc::channel();
+        let path = skills.to_str().unwrap().to_string();
+        std::thread::spawn(move || done.send(SkillCatalog::new().add_search_path(&path)));
+        let (loaded, diagnostics) = result
+            .recv_timeout(Duration::from_secs(60))
+            .expect("no manifest is waited for");
+        assert_eq!(loaded, ["fits"]);
+        let said: Vec<_> = diagnostics.iter().map(|(_, why)| why.as_str()).collect();
+        let large = format!("Not loaded: it is larger than {most} bytes");
+        assert_eq!(
+            said,
+            [
+                "Not loaded: it is not UTF-8 text",
+                &large,
+                "Not loaded: it is not a regular file"
+            ]
         );
     }
 }

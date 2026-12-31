@@ -5,11 +5,15 @@ import { join } from "node:path";
 
 const sdkDirectory = fileURLToPath(new URL("../", import.meta.url));
 const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
-// A failing command throws (its status is the failure), so the script ends with it.
-execFileSync("cargo", ["build", "-p", "ish-core", "--release", "--locked"], {
-  cwd: repositoryRoot,
-  stdio: "inherit",
-});
+// ISH_PREBUILT_LIBRARY names a library built already (CI packages the one tested library, built by scripts/build_native_library.py);
+// without it the library is built here. A failing command throws (its status is the failure), so the script ends with it.
+const prebuilt = process.env.ISH_PREBUILT_LIBRARY?.trim();
+if (!prebuilt) {
+  execFileSync("cargo", ["build", "-p", "ish-core", "--release", "--locked"], {
+    cwd: repositoryRoot,
+    stdio: "inherit",
+  });
+}
 
 // The package-relative path of the bundled copy, from the generator's one platform table (the lookup of src/native.ts reads the same).
 const files = %%FILES%%;
@@ -22,22 +26,23 @@ await mkdir(outputDirectory, { recursive: true });
 const coreDestination = join(outputDirectory, coreName);
 // Replacing in place preserves the old inode and macOS can retain its cached
 // code-signature page hashes. Remove each prior artifact before copying the
-// freshly copied build, which is signed below, so Node validates the new signature.
+// freshly copied build, so Node validates the new file's signature.
 await rm(coreDestination, { force: true });
-await copyFile(join(process.env.CARGO_TARGET_DIR || join(repositoryRoot, "target"), "release", coreName), coreDestination);
-if (process.platform === "darwin") {
+await copyFile(prebuilt || join(process.env.CARGO_TARGET_DIR || join(repositoryRoot, "target"), "release", coreName), coreDestination);
+if (process.platform === "darwin" && prebuilt) {
+  // A prebuilt library is the tested one, and the package must hold it byte for byte (scripts/check_bundled_libraries.py),
+  // as every other SDK's package does. It carries the signature its build gave it: check it, and leave the file as it is.
+  execFileSync("codesign", ["--verify", coreDestination], { cwd: repositoryRoot, stdio: "inherit" });
+} else if (process.platform === "darwin") {
   // Koffi loads the shared runtime through dlopen. Re-sign Rust's linker-signed
   // Mach-O outputs so macOS verifies their executable pages when Node loads them.
   // Sign only the copies shipped with this SDK: target/release/libish_core is
   // shared with the other SDKs and the conformance runner, and a hardened-runtime
   // signature on it gets other hosts (for example a hardened dotnet) killed with
   // "Code Signature Invalid" when the library generates code at runtime.
-  for (const artifactPath of [coreDestination]) {
-    execFileSync(
-      "codesign",
-      ["--force", "--sign", "-", "--options", "runtime", "--timestamp=none", artifactPath],
-      { cwd: repositoryRoot, stdio: "inherit" },
-    );
-  }
+  execFileSync("codesign", ["--force", "--sign", "-", "--options", "runtime", "--timestamp=none", coreDestination], {
+    cwd: repositoryRoot,
+    stdio: "inherit",
+  });
 }
 console.log(`Built ${platformDirectory} TypeScript runtime at ${outputDirectory}`);

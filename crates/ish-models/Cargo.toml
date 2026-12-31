@@ -9,17 +9,33 @@ repository.workspace = true
 description = "LLM wire protocols, OpenAI/Anthropic/Gemini adapters, SSE streaming, failover cascade, and gateway support for ISH."
 readme = "README.md"
 
+[features]
+default = ["native-tls"]
+# The TLS stack of the HTTPS calls (model providers, MCP over HTTP, webhooks): `native-tls` (the platform library) or `rustls-tls`; a build with
+# neither is for tests that make no HTTPS calls. The top of a build chooses; every crate above forwards both.
+native-tls = ["reqwest/native-tls"]
+rustls-tls = ["reqwest/rustls-tls"]
+# `rustls-tls-native-roots` adds the system's root certificates (or those of SSL_CERT_FILE / SSL_CERT_DIR) to the built-in ones of `rustls-tls`.
+rustls-tls-native-roots = ["reqwest/rustls-tls-native-roots"]
+
 [dependencies]
 async-trait.workspace = true
-eventsource-stream.workspace = true
 futures.workspace = true
-ish-data-plane = { version = "0.2.0", path = "../ish-data-plane" }
+httpdate = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+base64.workspace = true
+ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
 parking_lot.workspace = true
 reqwest.workspace = true
+sha2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 uuid.workspace = true
+
+# Reads SSL_CERT_FILE and SSL_CERT_DIR where the platform's TLS library does not; the rustls builds use the same reader.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+rustls-native-certs = "0.8"
 
 [dev-dependencies]
 tempfile = "3.10"

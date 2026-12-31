@@ -1,5 +1,6 @@
 //! Shared JSON Schema transformations used by language bindings.
 
+use crate::tool_backend::{takes_a_secret, takes_text};
 use serde_json::Value;
 
 fn is_python_falsey(value: &Value) -> bool {
@@ -13,11 +14,25 @@ fn is_python_falsey(value: &Value) -> bool {
     }
 }
 
+/// The keywords whose members are named by the schema's author (parameter and definition names).
+const NAMED_SCHEMA_MAPS: [&str; 7] = [
+    "properties",
+    "patternProperties",
+    "$defs",
+    "definitions",
+    "dependentSchemas",
+    "dependentRequired",
+    "dependencies",
+];
+
+/// The keywords whose value is data, not a schema.
+const DATA_KEYWORDS: [&str; 4] = ["default", "enum", "const", "examples"];
+
 /// Remove non-essential schema metadata before sending a tool definition.
 ///
-/// This mirrors the historical Python `minify_json_schema` contract: recurse
-/// through objects and arrays, remove titles and `$schema`, omit empty
-/// descriptions, and omit `additionalProperties: false`.
+/// Recurses through subschemas, removes titles and `$schema`, omits empty descriptions, and omits
+/// `additionalProperties: false`. Names are not keywords: a parameter or definition called `title` or `description` is
+/// kept, and the values of `default`, `enum`, `const` and `examples` are left as they are.
 pub fn minify_json_schema(schema: &Value) -> Value {
     match schema {
         Value::Object(object) => Value::Object(
@@ -29,11 +44,26 @@ pub fn minify_json_schema(schema: &Value) -> Value {
                             && *value == &Value::Bool(false))
                         && !(key.as_str() == "description" && is_python_falsey(value))
                 })
-                .map(|(key, value)| (key.clone(), minify_json_schema(value)))
+                .map(|(key, value)| (key.clone(), minify_member(key, value)))
                 .collect(),
         ),
         Value::Array(items) => Value::Array(items.iter().map(minify_json_schema).collect()),
         _ => schema.clone(),
+    }
+}
+
+fn minify_member(keyword: &str, value: &Value) -> Value {
+    if DATA_KEYWORDS.contains(&keyword) {
+        return value.clone();
+    }
+    match value {
+        Value::Object(named) if NAMED_SCHEMA_MAPS.contains(&keyword) => Value::Object(
+            named
+                .iter()
+                .map(|(name, schema)| (name.clone(), minify_json_schema(schema)))
+                .collect(),
+        ),
+        _ => minify_json_schema(value),
     }
 }
 
@@ -97,10 +127,6 @@ pub fn parameters_from_short_form(text: &str) -> Result<Value, String> {
     Ok(Value::Object(schema))
 }
 
-/// Parameter names that mark a tool argument as a secret input (`x-ish-secret-input`).
-const SECRET_PARAMETER_MARKERS: &[&str] =
-    &["token", "secret", "key", "password", "auth", "credential"];
-
 /// The name, description and parameters schema of a host function tool, from the facts a host
 /// SDK reads off its function (name, docstring and parameters) and the values the caller gave
 /// explicitly, which always win.
@@ -120,8 +146,9 @@ const SECRET_PARAMETER_MARKERS: &[&str] =
 ///
 /// Rules: the name defaults to the function name, else `primitive`; the description to the
 /// docstring, else `<entity_type>: <name>`; `self`, `cls` and `variadic` parameters
-/// are skipped; a parameter whose name contains token, secret,
-/// key, password, auth or credential is marked `x-ish-secret-input`; one without a default is
+/// are skipped; a parameter that takes text is marked `x-ish-secret-input` when its name says that it
+/// takes a secret, by the rule of argument paths (`api_key`, `password`, `ssh_key`, `auth_header`; not
+/// `page_token` or `sort_key`, and not a boolean, number or list); one without a default is
 /// required; a non-null default is the property's `default`; `required` is omitted when empty.
 pub fn schema_from_signature(args: &Value) -> Result<Value, String> {
     let explicit = |name: &str| args.get(name).filter(|value| !value.is_null()).cloned();
@@ -183,11 +210,13 @@ fn signature_schema(parameters: Option<&Value>) -> Result<Value, String> {
         if matches!(name, "self" | "cls") || kind == "variadic" {
             continue;
         }
-        let mut schema = annotation_schema(parameter.get("annotation"));
-        let lower = name.to_lowercase();
-        if SECRET_PARAMETER_MARKERS
-            .iter()
-            .any(|marker| lower.contains(marker))
+        let annotation = parameter.get("annotation");
+        let mut schema = annotation_schema(annotation);
+        // A parameter nobody typed is text in the schema, though it may well be a flag.
+        let typed = annotation.is_some_and(|annotation| {
+            !annotation.is_null() && annotation.get("type").and_then(Value::as_str) != Some("Any")
+        });
+        if takes_text(&Value::Object(schema.clone())) != Some(false) && takes_a_secret(name, typed)
         {
             schema.insert("x-ish-secret-input".to_string(), Value::Bool(true));
         }
@@ -326,13 +355,61 @@ mod tests {
                     ]
                 }
             },
-            "default": {"title": "A value", "description": "kept"}
+            "default": {"title": "A value", "description": ""}
         });
         assert_eq!(
             minify_json_schema(&schema),
             json!({
                 "properties": {"nested": {"anyOf": [{"type":"string"}, {"type":"null"}]}},
-                "default": {"description":"kept"}
+                "default": {"title": "A value", "description": ""}
+            })
+        );
+    }
+
+    #[test]
+    fn minify_keeps_parameter_names_and_data_that_spell_keywords() {
+        let data =
+            json!({"title": "T", "$schema": "s", "description": "", "additionalProperties": false});
+        let named = json!({
+            "title": {"type": "string", "title": "Title"},
+            "$schema": {"type": "string"},
+            "description": {},
+            "additionalProperties": false,
+            "default": {"type": "object", "title": "D"}
+        });
+        let schema = json!({
+            "type": "object",
+            "properties": named,
+            "patternProperties": {"title": {"title": "x"}},
+            "$defs": {"title": {"title": "x"}},
+            "definitions": {"description": {"description": ""}},
+            "dependentRequired": {"title": ["description"]},
+            "required": ["title", "description"],
+            "default": data,
+            "const": data,
+            "enum": [data],
+            "examples": [data]
+        });
+        assert_eq!(
+            minify_json_schema(&schema),
+            json!({
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string"},
+                    "$schema": {"type": "string"},
+                    "description": {},
+                    "additionalProperties": false,
+                    "default": {"type": "object"}
+                },
+                "patternProperties": {"title": {}},
+                "$defs": {"title": {}},
+                "definitions": {"description": {}},
+                "dependentRequired": {"title": ["description"]},
+                "required": ["title", "description"],
+                "default": data,
+                "const": data,
+                "enum": [data],
+                "examples": [data]
             })
         );
     }
@@ -393,6 +470,46 @@ mod tests {
             optional["parameters_schema"],
             json!({"type": "object", "properties": {"x": {"anyOf": [{"type": "integer"}, {"type": "null"}]}}})
         );
+    }
+
+    #[test]
+    fn what_a_parameter_name_ends_in_marks_it_a_secret_input() {
+        let names = [
+            ("api_key", true),
+            ("apiKey", true),
+            ("access_token", true),
+            ("api_keys", true),
+            ("accessToken", true),
+            ("client_secret", true),
+            ("passwd", true),
+            ("keywords", false),
+            ("author", false),
+            ("tokens", false),
+            ("monkey", false),
+            ("max_tokens", false),
+            ("token_count", false),
+            ("max_token", false),
+            ("page_token", false),
+            ("sort_key", false),
+            ("idempotency_key", false),
+            ("primary_key", false),
+        ];
+        let parameters: Vec<Value> = names
+            .iter()
+            .map(|(name, _)| json!({"name": name}))
+            .collect();
+        let schema =
+            schema_from_signature(&json!({"function": {"name": "f", "parameters": parameters}}))
+                .unwrap();
+        for (name, secret) in names {
+            let property = &schema["parameters_schema"]["properties"][name];
+            assert_eq!(property["type"], "string", "{name}");
+            assert_eq!(
+                property.get("x-ish-secret-input"),
+                secret.then_some(&json!(true)),
+                "{name}"
+            );
+        }
     }
 
     #[test]

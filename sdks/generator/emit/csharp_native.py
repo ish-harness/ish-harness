@@ -6,6 +6,7 @@ persistence connector. Their signatures are parsed from the header, not written 
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -16,11 +17,11 @@ from targets import native_library as nl  # noqa: E402
 from csharp_util import BANNER, camel, pascal  # noqa: E402
 
 CORE = [
-    "ish_ffi_abi_version", "ish_ffi_abi_check", "ish_ffi_union_variant", "ish_ffi_envelope_normalize", "ish_ffi_error_details", "ish_ffi_host_error",
-    "ish_ffi_free", "ish_ffi_call", "ish_ffi_callback_complete", "ish_ffi_callback_fail", "ish_ffi_callback_reject_async",
+    "ish_ffi_abi_version", "ish_ffi_abi_check", "ish_ffi_union_variant", "ish_ffi_envelope_normalize", "ish_ffi_error_details", "ish_ffi_wire_depth", "ish_ffi_host_error",
+    "ish_ffi_free", "ish_ffi_call", "ish_ffi_callback_complete", "ish_ffi_callback_fail", "ish_ffi_callback_answers_later", "ish_ffi_callback_on_loop",
     "ish_ffi_callback_chunk", "ish_ffi_cancellation_token_create", "ish_ffi_cancellation_token_cancel_id", "ish_ffi_cancellation_token_release",
     "ish_ffi_cancellation_token_is_cancelled_id", "ish_ffi_cancellation_token_live_count",
-    "ish_ffi_spawn_completion",
+    "ish_ffi_spawn_completion", "ish_ffi_host_quiesce", "ish_ffi_host_stream_wait",
 ]
 SCALARS = {"uint64_t": "ulong", "uint32_t": "uint", "int32_t": "int", "int": "int", "void": "void", "size_t": "nuint"}
 
@@ -109,7 +110,7 @@ def wrapper(name: str, ret: str, ps: list, callbacks: dict) -> str:
 
 def native_cs(description: dict, header_text: str) -> str:
     callbacks, functions = parse_header(header_text)
-    entries = [c["creator"]["completion_entry"] for c in description["classes"].values() if c["creator"]["kind"] == "entry"] + [description["runtime"]["connector"]["entry"]]
+    entries = [c["creator"]["completion_entry"] for c in description["classes"].values() if c["creator"]["kind"] == "entry"] + [description["runtime"]["connector"]["entry"], description["runtime"]["agent"]["sessions"]["entry"]]
     used = CORE + entries
     for name in used:
         if name not in functions:
@@ -125,6 +126,7 @@ def native_cs(description: dict, header_text: str) -> str:
     notify = pointer_type("ish_completion_callback", callbacks)
     arms = "".join(f"        [\"{e}\"] = {pascal(e.removeprefix('ish_ffi_'))},\n" for e in entries)
     abi = description["abi"]
+    trimmed = json.dumps(nl.TRIM)
     return BANNER + f'''#nullable enable
 {nl.comment("//")}
 using System.Runtime.InteropServices;
@@ -140,7 +142,9 @@ internal static unsafe class Library
     public const string Env = "{nl.ENV}";
 
     private static readonly object Gate = new();
-    private static nint _library;
+    internal static nint _library;
+    /// <summary>Set once the library is bound and its ABI checked: until then another thread's first call waits in `Load` (it must never call an unbound entry point).</summary>
+    internal static int Ready;
 {"".join(fields)}
     private static readonly IReadOnlyDictionary<string, string> Files = new Dictionary<string, string>
     {{
@@ -164,36 +168,48 @@ internal static unsafe class Library
     internal static string? BundledRelative(string system, string machine) =>
         Architectures.TryGetValue(machine.ToLowerInvariant(), out var architecture) && Bundled.TryGetValue($"{{system}}-{{architecture}}", out var relative) ? relative : null;
 
-    /// <summary>The trimmed text, or null when it is empty or blank; a NUL byte fails with `nul_byte`.</summary>
+    /// <summary>The characters trimmed from both ends of ISH_NATIVE_LIBRARY, and the only ones: the six ASCII white-space characters
+    /// (`Trim()` alone would also remove a no-break space and others, which the other SDKs keep).</summary>
+    private static readonly char[] Trimmed = {trimmed}.ToCharArray();
+
+    /// <summary>The trimmed text, or null when nothing is left; a NUL byte fails with `nul_byte`.</summary>
     private static string? Present(string? text)
     {{
         if (text is not null && text.Contains('\\0')) HostErrors.Fail("nul_byte", null);
-        return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+        var trimmed = text?.Trim(Trimmed);
+        return string.IsNullOrEmpty(trimmed) ? null : trimmed;
     }}
 
-    private static string MustBeFile(string path) =>
-        new FileInfo(path).Exists ? path : HostErrors.Raise<string>("library_not_found", null, ("path", path));
+    /// <summary>A fully qualified path (on Windows a drive or a share and a root): any other is completed from the current folder or drive.</summary>
+    private static bool IsQualified(string path, bool rooted) =>
+        OperatingSystem.IsWindows() ? Array.Exists(new[] {{ {", ".join(map(json.dumps, nl.WINDOWS_SHARE_STARTS))} }}, path.StartsWith) || Array.Exists(new[] {{ {", ".join(map(json.dumps, nl.WINDOWS_DRIVE_ROOTS))} }}, root => path.IndexOf(root, StringComparison.Ordinal) == 1) : rooted;
 
-    /// <summary>The bundled copy beside the application (null when this platform has none or the file is absent).</summary>
+    private static string MustBeFile(string path) =>
+        IsQualified(path, Path.Combine(".", path) == path) && new FileInfo(path).Exists ? path : HostErrors.Raise<string>("library_not_found", null, ("path", path));
+
+    /// <summary>The bundled copy beside the application (null when this platform has none or the file is absent). The processor is the
+    /// process's (an x64 process on an ARM64 Windows runs the x64 library under emulation), not the operating system's.</summary>
     private static string? BundledCopy()
     {{
-        var relative = BundledRelative(OsKey, RuntimeInformation.OSArchitecture.ToString());
+        var relative = BundledRelative(OsKey, RuntimeInformation.ProcessArchitecture.ToString());
         var path = relative is null ? null : Path.Combine(AppContext.BaseDirectory, relative);
         return path is not null && new FileInfo(path).Exists ? path : null;
     }}
 
-    /// <summary>The library to load: the value of ISH_NATIVE_LIBRARY (an existing file); else the bundled copy; else the platform file name for the system loader.</summary>
+    /// <summary>The library to load, always by its absolute path (never a bare name the system loader would search for): the value of ISH_NATIVE_LIBRARY (an existing file); else the bundled copy; else library_not_found.</summary>
     internal static string Locate(string? configured)
     {{
         var given = Present(configured);
-        return given is not null ? MustBeFile(given) : BundledCopy() ?? FileName;
+        if (given is not null) return MustBeFile(given);
+        return BundledCopy() ?? HostErrors.Raise<string>("library_not_found", null, ("path", FileName));
     }}
 
-    private static nint Open(string path)
+    internal static nint Open(string path)
     {{
         try
         {{
-            return NativeLibrary.Load(path, typeof(Library).Assembly, null);
+            // Windows: the library's own dependencies are searched for in its folder and the system folders only, never the current folder or PATH.
+            return NativeLibrary.Load(path, typeof(Library).Assembly, DllImportSearchPath.SafeDirectories | DllImportSearchPath.UseDllDirectoryForDependencies);
         }}
         catch (Exception error) when (error is DllNotFoundException or BadImageFormatException)
         {{
@@ -218,6 +234,8 @@ internal static unsafe class Library
         {{
             Bind(handle);
             CheckAbi();
+            Volatile.Write(ref Ready, 1);
+            AppDomain.CurrentDomain.ProcessExit += Quiesce;
         }}
         catch
         {{
@@ -226,6 +244,9 @@ internal static unsafe class Library
             throw;
         }}
     }}
+
+    /// <summary>At process exit Rust stops calling into .NET; a run that is still alive ends with an error first, for whoever waits for it.</summary>
+    private static void Quiesce(object? sender, EventArgs exit) => HostQuiesce();
 
     private static void CheckAbi()
     {{
@@ -241,8 +262,8 @@ internal static unsafe class Library
 
     private static void Ensure()
     {{
-        // The library loads on first use: ISH_NATIVE_LIBRARY, else the bundled copy, else the system loader (no client opens it).
-        if (Volatile.Read(ref _library) == 0) Load();
+        // The library loads on first use: ISH_NATIVE_LIBRARY, else the bundled copy (no client opens it).
+        if (Volatile.Read(ref Ready) == 0) Load();
     }}
 
     // Copies a string as UTF-8 and appends the NUL terminator C expects.
@@ -278,6 +299,6 @@ internal static unsafe class Library
 
     /// <summary>Runs one retained-session open entry point by name.</summary>
     public static string? OpenCompletion(string entry, string? payload, {notify} notify, void* userData, uint timeoutMs) =>
-        OpenEntries.TryGetValue(entry, out var open) ? open(payload, notify, userData, timeoutMs) : HostErrors.Raise<string?>("state_unexpected", null, ("subject", "open_entry"), ("state", "unknown"));
+        OpenEntries.TryGetValue(entry, out var open) ? open(payload, notify, userData, timeoutMs) : Ish.Harness.Runtime.Require<string?>("open_entry", "unknown", null);
 }}
 '''

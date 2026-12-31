@@ -6,7 +6,6 @@ import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.ishharness.errors.IshError;
 import io.github.ishharness.internal.Errors;
-import io.github.ishharness.internal.HostErrors;
 import io.github.ishharness.internal.Wire;
 import io.github.ishharness.internal.Kernel;
 import io.github.ishharness.internal.Native;
@@ -31,56 +30,29 @@ final class Ish {
   }
 
   static <R> CompletableFuture<R> async(Supplier<R> work) {
-    return CompletableFuture.supplyAsync(work, WORKERS);
+    return deliver(new CompletableFuture<>(), work);
   }
 
-  /** An asynchronous call under a cancellation (one made here when the caller gave none): cancelling the returned future cancels it, exactly as `Cancellation.cancel()` does. */
+  /** Completes `future` with what `work` gives on a worker. An object made for a cancelled future is closed there: no caller holds it. */
+  private static <R> CompletableFuture<R> deliver(CompletableFuture<R> future, Supplier<R> work) {
+    CompletableFuture.supplyAsync(work, WORKERS).whenComplete((value, error) -> Optional.ofNullable(error).ifPresentOrElse(future::completeExceptionally, () -> {
+      if (!future.complete(value) && value instanceof AutoCloseable made) try (made) { } catch (Exception failed) { Errors.unheard(failed); }
+    }));
+    return future;
+  }
+
+  /** An asynchronous call under a Cancellation of its own, cancelled by `cancel` (when given) and by cancelling the returned future, which never cancels `cancel`: other calls may share it. */
   static <R> CompletableFuture<R> async(Cancellation cancel, Function<Cancellation, R> work) {
-    Cancellation token = cancel == null ? new Cancellation() : cancel;
-    BridgedFuture<R> bridged = new BridgedFuture<>(token);
-    CompletableFuture.supplyAsync(() -> work.apply(token), WORKERS).whenComplete(bridged::finish);
-    return bridged;
-  }
-
-  /** The future of an asynchronous call: cancelling it cancels the call's Cancellation. */
-  private static final class BridgedFuture<R> extends CompletableFuture<R> {
-    private final Cancellation cancellation;
-
-    BridgedFuture(Cancellation cancellation) {
-      this.cancellation = cancellation;
-    }
-
-    void finish(R value, Throwable error) {
-      Optional.ofNullable(error).ifPresentOrElse(this::completeExceptionally, () -> complete(value));
-    }
-
-    @Override
-    public boolean cancel(boolean mayInterruptIfRunning) {
-      cancellation.cancel();
-      return super.cancel(mayInterruptIfRunning);
-    }
-  }
-
-  /** Rust's own error for a state the host found (handle closed, handler not registered, ...), built by `host.state.require`. */
-  static IshError require(String subject, String state, String name) {
-    ObjectNode payload = Wire.object();
-    payload.put("subject", subject);
-    payload.put("state", state);
-    Optional.ofNullable(name).ifPresent(given -> payload.put("name", given));
-    try {
-      Wire.readEnvelope(library().call("host.state.require", Wire.text(payload)));
-    } catch (IshError error) {
-      return error;
-    }
-    Map<String, JsonNode> found = Map.of("subject", Wire.str(subject), "state", Wire.str(state));
-    return HostErrors.raise("state_unexpected", found, null);
-  }
-
-  /** Releases a handle (`handle.close`). */
-  static void closeHandle(String id) {
-    ObjectNode payload = Wire.object();
-    payload.put("handle", id);
-    Wire.readEnvelope(library().call("handle.close", Wire.text(payload)));
+    Cancellation token = cancel == null ? new Cancellation() : new Cancellation(cancel.tokenId()); // Rust's child token: cancelled with `cancel`, not the other way
+    return deliver(new CompletableFuture<>() {
+      /** Cancels the call only when this cancels the future: a future that already completed leaves its Cancellation alone. */
+      @Override
+      public boolean cancel(boolean mayInterruptIfRunning) {
+        boolean cancelled = super.cancel(mayInterruptIfRunning);
+        Optional.of(cancelled).filter(first -> first).ifPresent(first -> token.cancel());
+        return cancelled;
+      }
+    }, () -> work.apply(token));
   }
 
   /** One operation: the request as JSON in, the data of Rust's answer out. */
@@ -93,10 +65,7 @@ final class Ish {
     if (cancel == null) {
       return call(operation, request);
     }
-    ObjectNode payload = Wire.object();
-    payload.put("operation", operation);
-    payload.set("payload", Wire.body(request));
-    return Calls.run("ish_ffi_call", payload, new Session(Map.of(), null, false, List.of()), cancel, 0);
+    return Calls.run("ish_ffi_call", Calls.envelope(operation, Wire.body(request), null), new Session(Map.of(), null, false, List.of()), cancel, 0);
   }
 
   /** Rust's layering of requests (`agent.request.layer`): later layers override members present in them; a null layer is empty. */

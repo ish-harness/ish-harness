@@ -40,5 +40,16 @@ FUNCTIONS = {
     "model": {"args": "HostModelRequest, ModelChunks", "ret": "ModelResponse", "generic": None, "wrap": "model_function", "handler": "ModelHandler"},
     "policy": {"args": "Json", "ret": "R", "generic": "R: Serialize + 'static", "wrap": "policy_function", "handler": "PolicyDecisionHandler"},
     "storage": {"args": "StorageRequest", "ret": "R", "generic": "R: Serialize + 'static", "wrap": "storage_function", "handler": "StorageHandler"},
+    "sandbox_execute": {"args": "SandboxCommand", "ret": "SandboxCommandResult", "generic": None, "wrap": "typed_function", "handler": "ToolHandler"},
+    "sandbox_upload": {"args": "SandboxUpload", "ret": "Vec<SandboxFile>", "generic": None, "wrap": "typed_function", "handler": "ToolHandler"},
+    "sandbox_download": {"args": "SandboxDownload", "ret": "Vec<SandboxFile>", "generic": None, "wrap": "typed_function", "handler": "ToolHandler"},
+    "sandbox_close": {"args": "SandboxSession", "ret": "()", "generic": None, "wrap": "typed_function", "handler": "ToolHandler"},
     "storage_close": {"args": "", "ret": "()", "generic": None, "wrap": "storage_close_function", "handler": "StorageCloseHandler"},
 }
+
+
+def debug_field(name: str, member: dict) -> str:
+    """One member of a hand-made `Debug`: a secret one through `Redacted` (runtime.json debug_text)."""
+    shown = "RedactedPairs" if member.get("pairs") else "Redacted"
+    value = f"crate::runtime::{shown}(&self.{name})" if member.get("secret") else f"self.{name}"
+    return f'            .field("{name}", &{value})\n'

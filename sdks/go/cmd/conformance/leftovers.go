@@ -60,7 +60,7 @@ func agentResumeClaim() any {
 	}
 	before := claim("snap_claim")
 	session := a_get(a_call("approval.resume.session.begin",
-		map[string]any{"persistence_handle": store, "snapshot_id": "snap_claim"}), "data", "handle")
+		map[string]any{"persistence_handle": store, "snapshot_id": "snap_claim", "approved": true}), "data", "handle")
 	sessionStateOk := a_call("approval.resume.session.state", map[string]any{"handle": session})["ok"]
 	a_call("handle.close", map[string]any{"handle": session})
 	during := claim("snap_claim")
@@ -219,8 +219,8 @@ func agentSSE() any {
 func agentHistory() any {
 	s := a_newScript(nil, map[string]any{"content": "continued"})
 	envelope := s.run(map[string]any{"user_prompt": "and now?", "history": []any{
-		map[string]any{"role": "user", "content": "earlier question"},
-		map[string]any{"role": "assistant", "content": "earlier answer"}}})
+		map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "earlier question"}}},
+		map[string]any{"role": "assistant", "content": []any{map[string]any{"type": "text", "text": "earlier answer"}}}}})
 	seen := []any{}
 	for _, m := range asSlice(s.firstModelRequest()["messages"]) {
 		message := asMap(m)
@@ -359,7 +359,7 @@ func leftoverResults(client *IshClient, kind string) map[string]any {
 		"agent_stream_policy": agentStreamPolicy, "agent_sse": agentSSE, "agent_sse_forms": agentSSEForms,
 		"agent_history": agentHistory, "agent_call_forms": agentCallForms, "agent_registration_forms": agentRegistrationForms,
 		"agent_stream_forms": agentStreamForms, "agent_policy_forms": agentPolicyForms,
-		"host_handler_forms": hostHandlerForms, "callable_requirements": callableRequirements,
+		"host_handler_forms": hostHandlerForms, "refused_handler_notice": refusedHandlerNotice, "callable_requirements": callableRequirements,
 		"host_argument_checks": hostArgumentChecks, "required_member_missing": requiredMemberMissing,
 		"host_primitive_without_descriptor": hostPrimitiveWithoutDescriptor,
 		"json_schema_members":               jsonSchemaMembers,

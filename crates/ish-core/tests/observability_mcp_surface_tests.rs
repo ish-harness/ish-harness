@@ -2,6 +2,9 @@
 //! lifecycle observers built and validated in Rust, an exporter's resolved settings, one MCP transport constructor
 //! that picks stdio or HTTP, and one typed operation per MCP transport action.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use serde_json::{json, Value};
 
 fn call(op: &str, payload: Value) -> Value {

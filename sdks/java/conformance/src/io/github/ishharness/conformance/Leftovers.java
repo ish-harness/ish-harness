@@ -16,6 +16,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 /** The Java runner's probes of the leftover agent surface every SDK exposes the same way: the agent-callable
@@ -201,7 +202,7 @@ public final class Leftovers {
       return at(call("persistence.snapshot.get_resume_claim", request), "data", "claim");
     };
     JsonNode before = claim.apply("snap_claim");
-    ObjectNode begin = obj().put("snapshot_id", "snap_claim");
+    ObjectNode begin = obj().put("snapshot_id", "snap_claim").put("approved", true);
     begin.set("persistence_handle", store);
     JsonNode session = at(call("approval.resume.session.begin", begin), "data", "handle");
     ObjectNode closeSession = obj();
@@ -390,8 +391,8 @@ public final class Leftovers {
     Script script = new Script(List.of(content("continued")), null);
     ObjectNode request = obj().put("user_prompt", "and now?");
     ArrayNode history = request.putArray("history");
-    history.addObject().put("role", "user").put("content", "earlier question");
-    history.addObject().put("role", "assistant").put("content", "earlier answer");
+    history.addObject().put("role", "user").putArray("content").addObject().put("type", "text").put("text", "earlier question");
+    history.addObject().put("role", "assistant").putArray("content").addObject().put("type", "text").put("text", "earlier answer");
     ObjectNode envelope = run(script, request);
     JsonNode firstRequest = script.firstModelRequest();
     ArrayNode seen = Host.F.arrayNode();
@@ -608,23 +609,87 @@ public final class Leftovers {
     return out;
   }
 
-  /** `host_handler_forms`: every host handler kind answered synchronously or asynchronously, in a blocking and in an
-   * asynchronous call. One completion protocol for every kind: a pending answer in a blocking call is rejected and ends
-   * the call with async_handler_in_sync_call; otherwise the run completes. */
+  /** `host_handler_forms`: every kind of host function, plain and asynchronous, in run and in runAsync: one run of an
+   * agent that calls it per cell. "done" only when the run answered and that function ran. The asynchronous form of
+   * onLifecycle, policyHandler and persistenceHooks is a function that returns a CompletableFuture. */
   public static JsonNode hostHandlerForms() {
     String[] kinds = {"tool", "workflow", "subagent", "model", "lifecycle", "policy", "persistence"};
-    JsonNode completed = at(asyncToolRun(false), "data", "content");
-    JsonNode rejected = at(asyncToolRun(true), "code");
+    boolean[][] cells = {{false, true}, {false, false}, {true, false}, {true, true}};
     ObjectNode out = obj();
     out.set("kinds", strings(kinds));
     for (String kind : kinds) {
       ObjectNode forms = out.putObject(kind);
-      forms.set("sync_in_blocking", completed);
-      forms.set("sync_in_async", completed);
-      forms.set("async_in_async", completed);
-      forms.set("async_in_blocking", rejected);
+      for (boolean[] cell : cells) {
+        boolean asynchronous = cell[0];
+        boolean blocking = cell[1];
+        forms.put((asynchronous ? "async" : "sync") + "_in_" + (blocking ? "blocking" : "async"),
+            handlerForm(kind, asynchronous, blocking));
+      }
     }
     return out;
+  }
+
+  private static String handlerForm(String kind, boolean asynchronous, boolean blocking) {
+    AtomicInteger ran = new AtomicInteger();
+    AtomicInteger calls = new AtomicInteger();
+    Function<Object, Object> answer = value -> {
+      ran.incrementAndGet();
+      return value;
+    };
+    Function<Object, CompletableFuture<Object>> answerLater = value ->
+        CompletableFuture.supplyAsync(() -> answer.apply(value), CompletableFuture.delayedExecutor(1, TimeUnit.MILLISECONDS));
+    Function<Object, Object> either = value -> asynchronous ? answerLater.apply(value) : answer.apply(value);
+    BiFunction<ObjectNode, Cancellation, Object> plain = (arguments, cancellation) -> answer.apply("v");
+    BiFunction<ObjectNode, Cancellation, CompletableFuture<Object>> later = (arguments, cancellation) -> answerLater.apply("v");
+    String name = switch (kind) {
+      case "tool", "policy" -> "echo";
+      case "workflow" -> "flow";
+      case "subagent" -> "task";
+      default -> null;
+    };
+    BiFunction<HostModelRequest, io.github.ishharness.ModelChunks, ModelResponse> model = (request, chunks) -> {
+      if (calls.incrementAndGet() != 1 || name == null) return new ModelResponse().withContent("ok");
+      ObjectNode arguments = obj();
+      if (kind.equals("subagent")) arguments.put("subagent_name", "helper").put("prompt", "x");
+      else arguments.put("value", "x");
+      return new ModelResponse().withToolCalls(List.of(new ToolCall().withId("call_1").withName(name).withArguments(arguments)));
+    };
+    Function<String, Tool> tool = toolName -> asynchronous
+        ? new AsyncTool(toolName, "Echo", "value: string", later)
+        : new Tool(toolName, "Echo", "value: string", plain);
+
+    Agent agent = new Agent().withModel("openai:x");
+    BiFunction<HostModelRequest, io.github.ishharness.ModelChunks, ModelResponse> counted = (request, chunks) -> {
+      ran.incrementAndGet();
+      return model.apply(request, chunks);
+    };
+    if (!kind.equals("model")) agent = agent.withModelHandler(model);
+    else if (!asynchronous) agent = agent.withModelHandler(counted);
+    else agent = agent.withAsyncModelHandler((request, chunks) ->
+        CompletableFuture.supplyAsync(() -> counted.apply(request, chunks), CompletableFuture.delayedExecutor(1, TimeUnit.MILLISECONDS)));
+    agent = switch (kind) {
+      case "tool" -> agent.withTools(List.of(tool.apply("echo")));
+      case "workflow" -> agent.withWorkflows(List.of(tool.apply("flow")));
+      case "subagent" -> agent.withSubagents(List.of(asynchronous
+          ? new AsyncSubagent("helper", "Help", later)
+          : new Subagent("helper", "Help", plain)));
+      case "lifecycle" -> agent.withOnLifecycle(request -> either.apply(null));
+      case "policy" -> agent.withTools(List.of(new Tool("echo", "Echo", "value: string", (arguments, cancellation) -> "v")))
+          .withSanitizeLiteralArguments(true).withPolicyHandler(request -> either.apply(true));
+      case "persistence" -> agent.withPersistenceHooks(Map.of("start_trace", (arguments, cancellation) -> either.apply(null)));
+      default -> agent;
+    };
+    try {
+      AgentRunResponse response = blocking ? agent.run("go") : agent.runAsync("go").get(30, TimeUnit.SECONDS);
+      if (!"ok".equals(String.valueOf(response.getContent()))) return "content " + response.getContent();
+    } catch (IshError error) {
+      return error.getCode();
+    } catch (ExecutionException error) {
+      return error.getCause() instanceof IshError cause ? cause.getCode() : error.getCause().toString();
+    } catch (Exception error) {
+      return error.toString();
+    }
+    return ran.get() == 0 ? "handler_not_run" : "done";
   }
 
   private static ObjectNode refused(String op, JsonNode payload) {
@@ -633,6 +698,28 @@ public final class Leftovers {
     shown.set("code", at(out, "code"));
     shown.set("message", at(out, "error"));
     return shown;
+  }
+
+  /** `refused_handler_notice`: a function that still runs when a blocking call refuses its request is told so once. A Java function of a
+   * blocking call has no future to return, so this one refuses its own request and runs on. */
+  public static JsonNode refusedHandlerNotice() {
+    AtomicInteger told = new AtomicInteger();
+    CompletableFuture<Void> ended = new CompletableFuture<>();
+    Raw.Route hold = (name, arguments, cancel, id) -> {
+      cancel.onCancel(told::incrementAndGet);
+      Raw.lib().callbackRejectAsync(id);
+      cancel.await(10.0);
+      ended.complete(null);
+      return null;
+    };
+    ObjectNode step = obj();
+    step.set("handle", at(Host.callEnvelope("persistence.create", obj().put("mode", "memory")), "data", "handle"));
+    step.put("workflow_id", "refused").put("step_name", "hold").put("step_key", "k").putObject("input");
+    ObjectNode out = Host.envelope(() -> Raw.run("ish_ffi_workflow_callback_step_run_completion", step, Map.of("hold", hold), null, null, false, 0));
+    ended.join();
+    ObjectNode shown = obj();
+    shown.set("code", at(out, "code"));
+    return shown.put("told", told.get());
   }
 
   /** `callable_requirements`: what Rust answers when the host reports it was given no callable handler or generate
@@ -654,6 +741,20 @@ public final class Leftovers {
     ObjectNode options = obj().put("kind", "host_subagent");
     options.putArray("options").add("bogus");
     out.set("options", refused("host.options.validate", options));
+    // The typed ModelConfig cannot name a member it does not have; withModelConfig takes a plain object too.
+    ObjectNode member = obj().putNull("code").putNull("message");
+    try {
+      new Agent().withModelConfig(Map.of("provider", "openai_chat", "name", "m", "api_key", "test",
+          "base_url", "http://127.0.0.1:1", "modle", 1)).run("x");
+    } catch (IshError error) {
+      member.put("code", error.getCode()).put("message", error.getMessage());
+    }
+    // what Python's and TypeScript's ModelConfig constructor asks Rust about a member it does not have
+    refused("host.value.require", obj().put("rule", "object").put("kind", "object").put("name", "ModelConfig"));
+    ObjectNode unknown = obj().put("kind", "model_config");
+    unknown.putArray("options").add("modle");
+    refused("host.options.validate", unknown);
+    out.set("model_config_member", member);
     out.set("valid_text", refused("host.value.require", obj().put("rule", "callable").put("kind", "null").put("name", "na\u00efve \uD83D\uDE00 \"q\" \\ \t end")));
     out.set("invalid_text", invalidText());
     return out;
@@ -664,7 +765,8 @@ public final class Leftovers {
   private static JsonNode invalidText() {
     ObjectNode shown = obj();
     try {
-      Host.call("host.value.require", Host.toJson(new HostValueRequireRequest().withRule("callable").withKind("null").withName("lone \ud800 surrogate")));
+      // as JSON, not the typed request: its conversion here would refuse the text before the operation is asked
+      Raw.nativeCall("host.value.require", obj().put("rule", "callable").put("kind", "null").put("name", "lone \ud800 surrogate"));
       shown.putNull("code");
       shown.putNull("message");
     } catch (IshError error) {

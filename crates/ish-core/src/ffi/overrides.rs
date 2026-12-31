@@ -37,8 +37,7 @@ pub(crate) fn positive_usize(args: &Value, field: &str) -> Result<Option<usize>,
 pub(crate) fn nonnegative_u64(args: &Value, field: &str) -> Result<Option<u64>, String> {
     match present(args, field) {
         None => Ok(None),
-        Some(value) => value
-            .as_u64()
+        Some(value) => super::request_walk::whole(value)
             .map(Some)
             .ok_or_else(|| invalid_argument(format!("{field} must be a non-negative integer"))),
     }
@@ -54,6 +53,42 @@ pub(crate) fn positive_f64(args: &Value, field: &str) -> Result<Option<f64>, Str
             .map(Some)
             .ok_or_else(|| invalid_argument(format!("{field} must be a positive finite number"))),
     }
+}
+
+/// A named choice: the caller's text when it is one of `accepted`, or `None` when the field is
+/// absent or null. Any other value is refused with the accepted names, never replaced by a default.
+pub(crate) fn choice<'a>(
+    args: &'a Value,
+    field: &str,
+    accepted: &[&str],
+) -> Result<Option<&'a str>, String> {
+    let Some(value) = present(args, field) else {
+        return Ok(None);
+    };
+    match value.as_str() {
+        Some(text) if accepted.contains(&text) => Ok(Some(text)),
+        _ => Err(invalid_argument(format!(
+            "{field} must be one of {}, not {value}",
+            accepted.join(", ")
+        ))),
+    }
+}
+
+/// [`choice`] for a field that takes any letter case and where blank text means unset; the answer
+/// is lower case.
+pub(crate) fn choice_any_case(
+    args: &Value,
+    field: &str,
+    accepted: &[&str],
+) -> Result<Option<String>, String> {
+    let lowered = match present(args, field) {
+        Some(Value::String(text)) if text.trim().is_empty() => return Ok(None),
+        Some(Value::String(text)) => Value::String(text.to_lowercase()),
+        Some(other) => other.clone(),
+        None => return Ok(None),
+    };
+    let lowered = serde_json::json!({ field: lowered });
+    Ok(choice(&lowered, field, accepted)?.map(str::to_owned))
 }
 
 /// A SQLite `synchronous` pragma value (`OFF`, `NORMAL`, `FULL` or `EXTRA`, any case), or `None`
@@ -185,6 +220,53 @@ mod operation_tests {
             ("max_memory_bytes", json!("1")),
         ] {
             refused("sandbox.create", json!({"root_dir": root, field: bad}));
+        }
+    }
+
+    /// Opening a store answers what could not be done to keep its files private: here the database is a
+    /// link, whose target ish leaves as it is.
+    #[test]
+    fn a_store_that_is_not_private_says_so_in_its_open_answer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        for (operation, member) in [
+            ("persistence.create", "path"),
+            ("persistence.resolve", "path"),
+            ("events.mailbox.create", "path"),
+            ("async_jobs.create", "db_path"),
+        ] {
+            let private = invoke(operation, json!({member: path("private.db")}));
+            assert_eq!(private["data"]["warnings"], json!([]), "{private}");
+            close(&private["data"]["handle"]);
+            let in_memory = invoke(operation, json!({}));
+            assert_eq!(in_memory["data"]["warnings"], json!([]), "{in_memory}");
+            close(&in_memory["data"]["handle"]);
+            #[cfg(unix)]
+            {
+                let target = dir.path().join(format!("{operation}.target"));
+                std::fs::write(&target, b"").unwrap();
+                let link = path(&format!("{operation}.link"));
+                std::os::unix::fs::symlink(&target, &link).unwrap();
+                let linked = invoke(operation, json!({member: link}));
+                let warnings = linked["data"]["warnings"].as_array().unwrap();
+                assert_eq!(warnings.len(), 1, "{linked}");
+                assert_eq!(warnings[0]["code"], "store_not_private");
+                assert!(
+                    warnings[0]["message"]
+                        .as_str()
+                        .unwrap()
+                        .contains("not a regular file"),
+                    "{linked}"
+                );
+                if operation == "persistence.create" {
+                    let reused = invoke(
+                        "persistence.resolve",
+                        json!({"handle": linked["data"]["handle"]}),
+                    );
+                    assert_eq!(reused["data"]["warnings"], linked["data"]["warnings"]);
+                }
+                close(&linked["data"]["handle"]);
+            }
         }
     }
 

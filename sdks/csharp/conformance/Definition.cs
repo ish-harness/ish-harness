@@ -80,24 +80,56 @@ internal static class Definition
         });
     }
 
+    /// <summary>The members an agent and a run share that a case writes in both (`agent_definition`, `run_options`); null is one it does not name.</summary>
+    private sealed record Shared
+    {
+        public string? Instructions;
+        public long? MaxTurns;
+        public bool? Sovereign, PassByReference, SanitizeLiteralArguments, ArtifactBarrier, FinishGate, Web;
+        public long? MaxArtifactRetries;
+        public List<string>? KnownSecrets;
+        public Dictionary<string, string>? InitialSourceData;
+        public Ish.Harness.Types.ToolToggles? ToolToggles;
+
+        /// <summary>Takes the member `key` when it is one of these.</summary>
+        public bool Take(string key, JsonNode? value)
+        {
+            switch (key)
+            {
+                case "instructions": Instructions = Js.Str(value); return true;
+                case "max_turns": MaxTurns = value!.GetValue<long>(); return true;
+                case "sovereign": Sovereign = Js.Bool(value); return true;
+                case "pass_by_reference": PassByReference = Js.Bool(value); return true;
+                case "sanitize_literal_arguments": SanitizeLiteralArguments = Js.Bool(value); return true;
+                case "artifact_barrier": ArtifactBarrier = Js.Bool(value); return true;
+                case "finish_gate": FinishGate = Js.Bool(value); return true;
+                case "web": Web = Js.Bool(value); return true;
+                case "max_artifact_retries": MaxArtifactRetries = value!.GetValue<long>(); return true;
+                case "known_secrets": KnownSecrets = ((JsonArray)value!).Select(secret => Js.Str(secret)!).ToList(); return true;
+                case "initial_source_data": InitialSourceData = ((JsonObject)value!).ToDictionary(entry => entry.Key, entry => Js.Str(entry.Value)!); return true;
+                case "tool_toggles": ToolToggles = Host.Typed<Ish.Harness.Types.ToolToggles>(value); return true;
+                default: return false;
+            }
+        }
+    }
+
     /// <summary>The `Agent` of the case's `agent_definition`, built through the public constructor.</summary>
     public static Agent AgentOf(
         JsonNode? testCase, object? modelConfig, Counter calls, List<Context> held,
         Func<HostModelRequest, ModelChunks, ModelResponse>? model = null)
     {
         var definition = DefinitionOf(testCase);
-        string? name = null, instructions = null;
-        long? maxTurns = null;
+        string? name = null;
+        var shared = new Shared();
         List<Tool>? tools = null;
         Context? context = null;
         List<string>? skillPaths = null;
         foreach (var (key, value) in definition)
         {
+            if (shared.Take(key, value)) continue;
             switch (key)
             {
                 case "name": name = Js.Str(value); break;
-                case "instructions": instructions = Js.Str(value); break;
-                case "max_turns": maxTurns = value!.GetValue<long>(); break;
                 case "tools": tools = ((JsonArray)value!).Select(entry => ToolOf(entry!, calls)).ToList(); break;
                 case "skill_paths": skillPaths = ((JsonArray)value!).Select(path => Js.Str(path)!).ToList(); break;
                 case "context":
@@ -113,8 +145,11 @@ internal static class Definition
             }
         }
         return new Agent(
-            name: name, modelConfig: model is null ? modelConfig : null, instructions: instructions, tools: tools, maxTurns: maxTurns,
-            context: context, skillPaths: skillPaths, modelHandler: model);
+            name: name, modelConfig: model is null ? modelConfig : null, instructions: shared.Instructions, tools: tools,
+            maxTurns: shared.MaxTurns, context: context, skillPaths: skillPaths, modelHandler: model, sovereign: shared.Sovereign,
+            passByReference: shared.PassByReference, sanitizeLiteralArguments: shared.SanitizeLiteralArguments, knownSecrets: shared.KnownSecrets,
+            artifactBarrier: shared.ArtifactBarrier, maxArtifactRetries: shared.MaxArtifactRetries, initialSourceData: shared.InitialSourceData,
+            toolToggles: shared.ToolToggles, finishGate: shared.FinishGate, web: shared.Web);
     }
 
     private static void WriteSkills(JsonNode? testCase)
@@ -134,9 +169,10 @@ internal static class Definition
     public static JsonNode? BaseRun(JsonNode? testCase, JsonNode? modelConfig)
     {
         WriteSkills(testCase);
+        var held = new List<Context>();
         try
         {
-            var agent = AgentOf(testCase, Js.Clone(modelConfig), new Counter(), []);
+            var agent = AgentOf(testCase, Js.Clone(modelConfig), new Counter(), held);
             var response = agent.Run(PromptOf(testCase));
             BaseResponse = response;
             return Host.ToJson(response);
@@ -144,6 +180,13 @@ internal static class Definition
         catch (IshException error)
         {
             throw InvokeError.From(error);
+        }
+        finally
+        {
+            foreach (var context in held)
+            {
+                context.Close();
+            }
         }
     }
 
@@ -176,13 +219,26 @@ internal static class Definition
                 "agent_run_host_overrides" => Coverage020.AgentRunHostOverrides(testCase),
                 "fleet_registered_order" => Coverage020.FleetRegisteredOrder(testCase),
                 "fleet_drains_to_completed" => Coverage020.FleetDrain(testCase),
+                "host_subagent_usage" => UsageProbes.HostSubagentUsage(testCase),
+                "fleet_job_usage" => UsageProbes.FleetJobUsage(testCase),
+                "stream_attempts" => UsageProbes.StreamAttempts(testCase),
+                "chunk_refused" => UsageProbes.ChunkRefused(testCase),
+                "pinned_close" => UsageProbes.PinnedClose(testCase),
+                "sandbox_backend" => SandboxProbes.SandboxBackend(testCase),
+                "sandbox_backend_sessions" => SandboxProbes.SandboxBackendSessions(testCase),
+                "sandbox_container_options" => SandboxProbes.SandboxContainerOptions(testCase),
                 "wasi_module_bytes" => Coverage020.Wasi(testCase),
                 "agent_stream_definition" => StreamDefinition(testCase),
                 "async_tool_blocking_run" => AsyncToolBlockingRun(testCase),
+                "function_answers_later" => FunctionAnswersLater(testCase),
                 "agent_borrows_context" => BorrowsContext(testCase),
                 "agent_skill_paths" => SkillPaths(testCase),
+                "tool_skill_catalog" => ToolSkillCatalog(testCase),
+                "eval_suite_store" => EvalSuiteStore(),
                 "stream_result_early" => StreamResultEarly(testCase),
                 "optional_function_option" => OptionalFunctionOption(testCase),
+                "sandbox_call_of_a_host_tool" => SandboxCallOfAHostTool(testCase),
+                "function_less_host_values" => FunctionLessHostValues(testCase),
                 _ => null,
             };
         }
@@ -207,9 +263,16 @@ internal static class Definition
         var publicModel = new Scripted();
         var formModel = new Scripted();
         var agent = AgentOf(testCase, null, new Counter(), [], publicModel.Call);
-        long? maxTurns = runOptions["max_turns"]?.GetValue<long>();
+        var options = new Shared();
+        foreach (var (key, value) in runOptions)
+        {
+            if (!options.Take(key, value)) throw new InvokeError($"the runner does not run with the option '{key}'");
+        }
         var before = TraceRows().Count;
-        var publicResponse = agent.Run(prompt, maxTurns: maxTurns);
+        var publicResponse = agent.Run(prompt, instructions: options.Instructions, maxTurns: options.MaxTurns, sovereign: options.Sovereign,
+            passByReference: options.PassByReference, sanitizeLiteralArguments: options.SanitizeLiteralArguments, knownSecrets: options.KnownSecrets,
+            artifactBarrier: options.ArtifactBarrier, maxArtifactRetries: options.MaxArtifactRetries, initialSourceData: options.InitialSourceData,
+            toolToggles: options.ToolToggles, finishGate: options.FinishGate, web: options.Web);
         var publicRequests = RunRequestsSince(before);
 
         var definition = DefinitionOf(testCase);
@@ -285,6 +348,33 @@ internal static class Definition
             ("asynchronous", Js.Obj(("content", response.Content), ("invoked", asyncCalls.Count > 0))));
     }
 
+    /// <summary>A plain Tool whose function answers with a task.</summary>
+    private static JsonNode FunctionAnswersLater(JsonNode? testCase)
+    {
+        static async Task<string> Later()
+        {
+            await Task.Yield();
+            return "Sunny in x";
+        }
+        static Agent AgentWith(Scripted model) => new(
+            name: "assistant", tools: [new Tool("get_weather", "Current weather for a city.", "city: string", (_, _) => Later())], modelHandler: model.Call);
+        JsonObject refused;
+        try
+        {
+            AgentWith(new Scripted("get_weather")).Run(PromptOf(testCase));
+            refused = Js.Obj(("code", null), ("error_type", null));
+        }
+        catch (IshException error)
+        {
+            refused = Js.Obj(("code", error.Code), ("error_type", ErrorType(error)));
+        }
+        var model = new Scripted("get_weather");
+        var response = AgentWith(model).RunAsync(PromptOf(testCase)).GetAwaiter().GetResult();
+        return Js.Obj(
+            ("blocking", refused),
+            ("asynchronous", Js.Obj(("content", response.Content), ("model_saw_result", model.Messages[^1]!.ToJsonString().Contains("Sunny in x", StringComparison.Ordinal)))));
+    }
+
     private static JsonNode BorrowsContext(JsonNode? testCase)
     {
         var held = new List<Context>();
@@ -296,7 +386,8 @@ internal static class Definition
         var system = model.Messages.Count > 0
             ? (Js.AsArray(model.Messages[0])?.Select(message => message).FirstOrDefault(message => Js.Str(Js.At(message, "role")) == "system"))
             : null;
-        var systemText = Js.Str(Js.At(system, "content")) ?? "";
+        var systemText = string.Concat((Js.AsArray(Js.At(system, "content"))?.ToList() ?? new List<JsonNode?>())
+            .Where(part => Js.Str(Js.At(part, "type")) == "text").Select(part => Js.Str(Js.At(part, "text")) ?? ""));
         var usable = true;
         JsonNode? value = null;
         try
@@ -308,6 +399,7 @@ internal static class Definition
         {
             usable = false;
         }
+        context.Close();
         return Js.Obj(
             ("host_value_visible_to_run", systemText.Contains("plan", StringComparison.Ordinal)),
             ("context_tool_names_offered", offered.Count > 0), ("context_usable_after_run", usable),
@@ -333,10 +425,49 @@ internal static class Definition
         {
             released = true;
         }
+        skills.Close();
         var offered = new[] { "activate_skill", "read_skill", "search_skills" };
         return Js.Obj(
             ("second_run_builds_fresh_catalog", second.Tools.Count > 0 && offered.All(name => second.Tools[0].Contains(name))),
             ("host_skills_object_released_by_run", released));
+    }
+
+    private static JsonNode ToolSkillCatalog(JsonNode? testCase)
+    {
+        var catalogs = new[] { new Skills(), new Skills() };
+        foreach (var catalog in catalogs)
+        {
+            catalog.Register("deploy", "---\nname: deploy\ndescription: d\n---\nbody");
+        }
+        catalogs[1].Activate("deploy");
+        var tools = new[] { "shut", "open" }.Select((name, index) =>
+            new Tool(name, name, "city: string", (_, _) => "x", requiresSkill: "deploy", skills: catalogs[index])).ToArray();
+        var model = new Scripted();
+        new Agent(tools: tools, modelHandler: model.Call).Run(PromptOf(testCase));
+        foreach (var catalog in catalogs)
+        {
+            catalog.Close();
+        }
+        return Js.Obj(("shut_offered", model.Tools[0].Contains("shut")), ("open_offered", model.Tools[0].Contains("open")));
+    }
+
+    private static JsonNode EvalSuiteStore()
+    {
+        using var store = new Persistence(mode: Ish.Harness.Types.WalMode.Memory);
+        var cases = new[]
+        {
+            new Ish.Harness.Types.EvalArtifactCase
+            {
+                Id = "only",
+                Observed = Js.Obj(("content", "one")),
+                Expected = Js.Obj(("expected_output_contains", "one")),
+            },
+        };
+        var suite = Evaluation.BuildSuite(cases, persistence: store, runId: "suite-1");
+        var stored = Evaluation.LoadRun("suite-1", persistence: store);
+        JsonArray Ids(IEnumerable<Ish.Harness.Types.CaseResult>? results) =>
+            new((results ?? []).Select(result => (JsonNode?)JsonValue.Create(result.Id)).ToArray());
+        return Js.Obj(("suite_case_ids", Ids(suite.Cases)), ("stored_case_ids", Ids(stored?.Cases)));
     }
 
     private static JsonNode StreamResultEarly(JsonNode? testCase)
@@ -385,6 +516,53 @@ internal static class Definition
     private static List<string> RunRequestsSince(int from) =>
         TraceRows().Skip(from).Where(row => row.Operation == "agent.run").Select(row => row.Payload).ToList();
 
+    private static JsonNode SandboxCallOfAHostTool(JsonNode? testCase)
+    {
+        const string secret = "correct-horse-battery";
+        var line = "found " + secret + " " + string.Concat(Enumerable.Repeat("word ", 30)) + "\n";
+        using var sandbox = new Sandbox(rootDir: StorageDir());
+        sandbox.WriteFile("log.txt", string.Concat(Enumerable.Repeat(line, 100)));
+        using var masker = new SecretMasker(knownSecrets: [secret]);
+        var shown = "";
+        var look = new Tool("look", "Look.", "city: string", (arguments, cancellation) =>
+        {
+            shown = sandbox.Grep("found");
+            return "looked";
+        });
+        var agent = new Agent(tools: [look], secretMasker: masker) { ModelHandler = new Scripted("look").Call };
+        var content = agent.Run(PromptOf(testCase)).Content;
+        // the answer names the file with all of the output
+        var named = shown.Split([' ', '\t', '\r', '\n', '"', '\'', '`', '[', ']', '(', ')', ',', ';'])
+            .Select(word => word.TrimEnd('.')).First(word => word.EndsWith(".out", StringComparison.Ordinal));
+        var stored = File.ReadAllText(named);
+        var masked = "found " + new string('*', secret.Length) + " word";
+        return Js.Obj(("content", content), ("secret_stored", stored.Contains(secret, StringComparison.Ordinal)),
+            ("masked_lines", stored.Split(masked).Length - 1));
+    }
+
+    private static JsonNode FunctionLessHostValues(JsonNode? testCase)
+    {
+        var prompt = PromptOf(testCase);
+        var model = new Scripted("minify");
+        var minify = new Tool("minify", "Minify.", "city: string", null!, operation: "schema.minify", basePayload: Js.Obj(("schema", Js.Obj(("type", "object"), ("title", "T")))));
+        new Agent(tools: [minify]) { ModelHandler = model.Call }.Run(prompt);
+        var bare = new Tool("bare", "Bare.", "city: string", null!);
+        using var server = new McpServer("s", "1");
+        JsonNode Refused(Action action)
+        {
+            try { action(); }
+            catch (IshException error) { return Js.Obj(("code", error.Code), ("message", error.Message)); }
+            return Js.Obj(("code", null), ("message", null));
+        }
+        var result = model.Messages[1]!.AsArray().First(message => Js.Str(Js.At(message, "role")) == "tool");
+        return Js.Obj(
+            ("operation_result", Js.Clone(Js.At(result, "content"))),
+            ("tool", Refused(() => new Agent(tools: [bare]) { ModelHandler = new Scripted().Call }.Run(prompt))),
+            ("workflow", Refused(() => new Agent(workflows: [bare]) { ModelHandler = new Scripted().Call }.Run(prompt))),
+            ("subagent", Refused(() => new Agent(subagents: [new Subagent("helper", "Helps.", null!)]) { ModelHandler = new Scripted().Call }.Run(prompt))),
+            ("mcp_server", Refused(() => server.Handle(Js.Obj(("jsonrpc", "2.0"), ("id", 1), ("method", "tools/list")), [bare]))));
+    }
+
     private static JsonNode OptionalFunctionOption(JsonNode? testCase)
     {
         var prompt = PromptOf(testCase);
@@ -395,7 +573,7 @@ internal static class Definition
         var uncancelled = agent.Run(prompt, cancellation: cancellation).Content;
         var cancelled = new Cancellation();
         cancelled.Cancel();
-        var withCancelled = Code(() => agent.Run(prompt, cancellation: cancelled));
+        var withCancelled = agent.Run(prompt, cancellation: cancelled);
         var invoked = false;
         using var policy = new DataPolicy();
         policy.Check("fetch_page", "send_email", engine: (request, _) => { invoked = true; return new { allowed = true }; });
@@ -412,7 +590,7 @@ internal static class Definition
         var sent = sentKeys.ToList();
         return Js.Obj(
             ("without_options", Js.Obj(("content", without))), ("with_uncancelled", Js.Obj(("content", uncancelled))),
-            ("with_cancelled", Js.Obj(("code", Js.At(withCancelled, "code")?.DeepClone()))),
+            ("with_cancelled", Js.Obj(("stop_reason", withCancelled.StopReason.Value))),
             ("function_option_invoked", invoked), ("host_members_sent_to_rust", Js.ArrOf(sent.Select(key => (object?)key))));
     }
 }

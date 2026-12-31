@@ -127,7 +127,11 @@ fn declared_methods(options: &Value) -> Result<Option<Vec<&str>>, String> {
 pub(super) fn connector_scan_mode(options: &Value) -> Result<bool, String> {
     let requested = match options.get("scan_mode") {
         None | Some(Value::Null) => None,
-        Some(value) => Some(value.as_bool().ok_or("scan_mode must be a boolean")?),
+        Some(value) => Some(
+            value
+                .as_bool()
+                .ok_or_else(|| crate::ffi::invalid_type("scan_mode must be a boolean"))?,
+        ),
     };
     let Some(methods) = declared_methods(options)? else {
         return Ok(requested == Some(true));

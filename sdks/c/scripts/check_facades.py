@@ -18,7 +18,8 @@ docs/design/simple-agent-api.md 6.7 on the names it can see:
   no acronym in capitals, no builtin or keyword as a method or parameter name (rule 11, 6.9), no role suffix on a class name;
 * parameter order (rules 4, 23): required members first, then required functions or tools, then options with
   cancellation first: no optional function ever precedes `cancellation`;
-* the public top-level namespace has exactly 54 names (the design's 53 plus ModelChunks, the chunk sink of the model-handler functions) (rule 15).
+* the public top-level namespace has exactly `PUBLIC_TOP_LEVEL_COUNT` names, 57: the 54 of 0.2.0, and AgentSession,
+  AgentHttpServer, SessionEventStream and SandboxBackend, less the removed AcpServer (rule 15).
 """
 
 from __future__ import annotations
@@ -41,9 +42,9 @@ ACRONYM = re.compile(r"[A-Z]{3,}")
 KINDS = {"handle", "value", "static", "stream"}
 HANDLE_KIND_KEYS = {"creator", "creator_entry", "close", "owned_prefix", "request_field", "response_field", "class"}
 CLASS_KEYS = {"kind", "internal", "prefixes", "handle_kind", "methods", "internal_methods", "excluded", "uses_handle", "carried", "properties",
-              "internal_properties", "creator_entry", "creator_alternatives", "constructible", "close", "value", "doc"}
+              "internal_properties", "close_properties", "creator_entry", "creator_alternatives", "constructible", "close", "value", "doc"}
 METHOD_KEYS = {"name", "op", "entry", "call", "fixed", "functions", "static", "returns", "ack", "durable_op", "requires_variant",
-               "graph_member", "graph_class", "positional_skip", "callback", "reserved", "handlers", "form", "omit", "stored_functions", "result_member"}
+               "graph_member", "graph_class", "positional_skip", "callback", "reserved", "handlers", "form", "omit", "supplied", "stored_functions", "result_member"}
 FUNCTION_KINDS = {"function", "tools", "subagents", "functions_by_name"}
 CALL_KINDS = {"operation", "handlers", "callback", "connector", "graph_run", "self_request", "agent_run", "agent_stream"}
 # Public names that read as a builtin, a keyword or a reserved word in at least one SDK language.
@@ -65,7 +66,7 @@ FORBIDDEN_VERBS = {"get_": "no get_ prefix (rule 11)", "remove_": "delete is the
                    "log_": "save is the one verb for storing a record", "record_": "save is the one verb for storing a record"}
 EXEMPT_VERB_METHODS = {("EvalRun", "record_case"), ("Metrics", "record_call"), ("Metrics", "record_error"), ("Persistence", "record_diagnostic"),
                        ("Persistence", "record_commit_latency")}
-PUBLIC_TOP_LEVEL_COUNT = 54
+PUBLIC_TOP_LEVEL_COUNT = 57
 EXTRA_TOP_LEVEL = ["Cancellation", "AgentRunResponse", "StreamEvent", "ModelConfig", "ProviderKind", "ModelChunks"]
 VALUE_TOP_LEVEL = ["Agent", "Tool", "AsyncTool", "Subagent", "AsyncSubagent", "Model", "Trace"]
 ROLE_SUFFIXES = ("Manager", "Handler", "Helper", "Wrapper", "Factory", "Util", "Utils")
@@ -286,6 +287,11 @@ def check_facades(spec: dict, operations: list[str], schemas: dict, entries: dic
                 err(f"{where}: property {prop!r} must be snake_case")
             if k and k.get("creator") and field not in props(res(k["creator"])):
                 err(f"{where}: property {prop!r} reads {field!r}, which is no creator response member")
+        for prop, field in c.get("close_properties", {}).items():
+            if not SNAKE.match(prop):
+                err(f"{where}: close property {prop!r} must be snake_case")
+            if field not in props(res("handle.close")):
+                err(f"{where}: close property {prop!r} reads {field!r}, which is no handle.close response member")
         for alt in c.get("creator_alternatives", []):
             if alt.get("entry"):
                 if alt["entry"] not in entries or alt.get("handle_kind") not in kinds:
@@ -299,8 +305,14 @@ def check_facades(spec: dict, operations: list[str], schemas: dict, entries: dic
         if ce:
             if ce.get("entry") not in entries:
                 err(f"{where}: creator_entry {ce.get('entry')!r} is not an entry point")
+            named = props(entries.get(ce.get("entry"), {}).get("request_schema", {})).get(ce.get("names_member"), {})
+            if ce.get("names_member") and not named:
+                err(f"{where}: creator names_member {ce['names_member']!r} is not a request member")
             for fn in ce.get("functions", []):
-                if fn.get("request_member") not in props(entries.get(ce.get("entry"), {}).get("request_schema", {})):
+                if ce.get("names_member"):  # the request names the functions given; each goes by its own name
+                    if fn.get("name") not in named.get("items", {}).get("enum", []) or not fn.get("signature"):
+                        err(f"{where}: creator function {fn.get('name')!r} is not a name of {ce['names_member']!r}, or has no signature")
+                elif fn.get("request_member") not in props(entries.get(ce.get("entry"), {}).get("request_schema", {})):
                     err(f"{where}: creator function {fn.get('name')!r} request_member {fn.get('request_member')!r} is not a request member")
         for car in c.get("carried", []):
             key = car["key"] if isinstance(car, dict) else car

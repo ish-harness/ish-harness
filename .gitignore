@@ -78,8 +78,6 @@ papers/
 *.dll
 *.node
 bin/
-!/crates/ish-harness/src/bin/
-!/crates/ish-harness/src/bin/*.rs
 obj/
 .local/
 # `go build ./cmd/conformance` run in sdks/go leaves the runner binary here
@@ -110,9 +108,12 @@ generated/conformance/results*.json
 /sdks/c/abi/operations.json
 /sdks/c/include/ish.h
 /sdks/conformance/runners/python_dispatch.py
+# full values of every request and response type, for the SDKs' member tests
+/sdks/conformance/member_samples/
 /sdks/conformance/rust/src/dispatch.rs
 /crates/ish-harness/src/*.rs
 /crates/ish-harness/tests/generated_*.rs
+/crates/ish-harness/src/tests/generated_*.rs
 /sdks/csharp/Ish.Harness.csproj
 /sdks/csharp/ish/*.cs
 /sdks/csharp/native/*.cs

@@ -3,9 +3,13 @@ package tests
 
 import (
 	"errors"
+	"fmt"
+	"math"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
+	"weak"
 
 	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
 	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
@@ -15,6 +19,28 @@ import (
 )
 
 const abcSha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+func TestNestedRequestReportsEncodingFailure(t *testing.T) {
+	if _, err := core.Nested("options", func() {}); err == nil {
+		t.Fatal("an unencodable nested request was accepted")
+	}
+}
+
+func TestUnencodableAgentRequestNeverCallsTheModel(t *testing.T) {
+	load(t)
+	calls := 0
+	agent := ish.Agent{ModelHandler: func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
+		calls++
+		return types.ModelResponse{}, nil
+	}}
+	_, err := agent.RunWith("hello", types.AgentRunRequest{ModelConfig: func() {}})
+	if err == nil {
+		t.Fatal("an unencodable request was accepted")
+	}
+	if calls != 0 {
+		t.Fatal("the model was called")
+	}
+}
 
 // load loads the native library the way the first call of a program does (ISH_NATIVE_LIBRARY, else the bundled copy).
 func load(t *testing.T) {
@@ -50,7 +76,10 @@ func TestOperationReturnsItsTypedResponse(t *testing.T) {
 
 // There is no client in 0.2.0: the closest preserved property is that a closed class answers Rust's closed-handle error, typed.
 func TestClosedClientFailsWithRustsError(t *testing.T) {
-	bus := &ish.EventBus{}
+	bus, err := ish.NewEventBus(ish.EventBusOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := bus.Subscribe("*"); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +88,7 @@ func TestClosedClientFailsWithRustsError(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err := bus.Publish("orders.created", map[string]any{})
+	_, err = bus.Publish("orders.created", map[string]any{})
 	if code := codeOf(t, err); code != "handle_closed" {
 		t.Fatalf("code = %s", code)
 	}
@@ -81,8 +110,11 @@ func TestRustRefusesANonFiniteNumber(t *testing.T) {
 }
 
 func TestFacadeOwnsItsHandleAndCloseIsIdempotent(t *testing.T) {
-	scratch := &ish.Scratchpad{}
-	if id, err := scratch.ScratchpadHandle(); err != nil || id == "" {
+	scratch, err := ish.NewScratchpad(ish.ScratchpadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, err := core.HandleOf(scratch); err != nil || id == "" {
 		t.Fatalf("handle %q %v", id, err)
 	}
 	for range 2 {
@@ -90,10 +122,74 @@ func TestFacadeOwnsItsHandleAndCloseIsIdempotent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err := scratch.ScratchpadHandle()
+	_, err = core.HandleOf(scratch)
 	if code := codeOf(t, err); code != "handle_closed" {
 		t.Fatalf("code = %s", code)
 	}
+}
+
+// 2^53 + 1 has no exact double: it goes to Rust in a request and comes back in its answer as the same integer.
+func TestAnIntegerAbove2To53RoundTripsExactly(t *testing.T) {
+	load(t)
+	context, err := ish.NewContext(ish.ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer context.Close()
+	if _, err := context.Set("n", int64(9007199254740993)); err != nil {
+		t.Fatal(err)
+	}
+	entry, err := context.Get("n")
+	if err != nil || entry == nil {
+		t.Fatalf("get: %v %v", entry, err)
+	}
+	if text := fmt.Sprint(entry.Value); text != "9007199254740993" {
+		t.Fatalf("the integer came back as %s (%T)", text, entry.Value)
+	}
+}
+
+// A release of a closed handle (the finalizer of an object closed before) answers closed=false, every time, and touches no other handle; the
+// closed object stays closed.
+func TestReleasingAHandleAfterItsCloseIsHarmless(t *testing.T) {
+	load(t)
+	first, err := ish.NewContext(ish.ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handle, err := core.HandleOf(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	second, err := ish.NewContext(ish.ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	if _, err := second.Set("k", 1); err != nil {
+		t.Fatal(err)
+	}
+	release := func() {
+		t.Helper()
+		answer, err := core.Call[types.HandleReleaseResponse]("handle.release", map[string]any{"handle": handle})
+		if err != nil || answer.Closed {
+			t.Fatalf("a release of the closed handle answered %+v %v", answer, err)
+		}
+	}
+	release()
+	release()
+	if _, err := first.Get("k"); codeOf(t, err) != "handle_closed" {
+		t.Fatalf("the closed context answered: %v", err)
+	}
+	gone := weak.Make(first)
+	first = nil
+	requireCollected(t, "the closed context", gone)
+	if entry, err := second.Get("k"); err != nil || entry == nil || fmt.Sprint(entry.Value) != "1" {
+		t.Fatalf("the other context: %+v %v", entry, err)
+	}
+	release()
 }
 
 func TestAsyncFormMatchesBlockingForm(t *testing.T) {
@@ -192,7 +288,10 @@ func TestAgentStreamIteratesEventsAndReturnsTheResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	events := 0
-	for range stream.Events() {
+	for _, err := range stream.Events() {
+		if err != nil {
+			t.Fatal(err)
+		}
 		events++
 	}
 	if events == 0 {
@@ -213,11 +312,13 @@ func TestAgentStreamIteratesEventsAndReturnsTheResult(t *testing.T) {
 }
 
 func TestCancellationFiresItsCallbacksOnceAndUnsubscribes(t *testing.T) {
-	cancellation := ish.NewCancellation()
+	cancellation := must(ish.NewCancellation())
 	var fired, removed atomic.Int64
 	cancellation.OnCancel(func() { fired.Add(1) })
-	unsubscribe := cancellation.OnCancel(func() { removed.Add(1) })
-	unsubscribe()
+	unsubscribe, err := cancellation.OnCancel(func() { removed.Add(1) })
+	if err != nil || unsubscribe() != nil {
+		t.Fatalf("subscribe and unsubscribe: %v", err)
+	}
 	if cancellation.IsCancelled() {
 		t.Fatal("cancelled before Cancel")
 	}
@@ -237,9 +338,12 @@ func TestCancellationFiresItsCallbacksOnceAndUnsubscribes(t *testing.T) {
 }
 
 func TestACancelledPollEndsWithStreamCancelled(t *testing.T) {
-	bus := &ish.EventBus{}
+	bus, err := ish.NewEventBus(ish.EventBusOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer bus.Close()
-	cancellation := ish.NewCancellation()
+	cancellation := must(ish.NewCancellation())
 	cancellation.Cancel()
 	subscription, err := bus.Subscribe("*")
 	if err != nil || subscription == "" {
@@ -262,7 +366,10 @@ func TestZeroValueClientAndCancellationDoNotPanic(t *testing.T) {
 	if err := zeroClass.Close(); err != nil {
 		t.Fatalf("zero class second Close: %v", err)
 	}
-	closed := &ish.Scratchpad{}
+	closed, err := ish.NewScratchpad(ish.ScratchpadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := closed.Set("k", "v"); err != nil {
 		t.Fatal(err)
 	}
@@ -271,16 +378,9 @@ func TestZeroValueClientAndCancellationDoNotPanic(t *testing.T) {
 		t.Fatalf("closed class Get code = %s (%v)", codeOf(t, err), err)
 	}
 
-	// Closing before the first use marks the class closed: the handle is never made and a later use is Rust's closed-handle error.
-	var early ish.Scratchpad
-	if err := early.Close(); err != nil {
-		t.Fatalf("early Close: %v", err)
-	}
-	if err := early.Close(); err != nil {
-		t.Fatalf("early second Close: %v", err)
-	}
-	if _, err := early.Get("k"); codeOf(t, err) != "handle_closed" {
-		t.Fatalf("class closed before first use: Get code = %s (%v)", codeOf(t, err), err)
+	// A zero value was never constructed: it holds no handle, so a call is Rust's closed-handle error and nothing is created behind it.
+	if _, err := zeroClass.Get("k"); codeOf(t, err) != "handle_closed" {
+		t.Fatalf("zero class Get code = %s (%v)", codeOf(t, err), err)
 	}
 
 	var nilCancel *ish.Cancellation
@@ -288,8 +388,10 @@ func TestZeroValueClientAndCancellationDoNotPanic(t *testing.T) {
 	if nilCancel.IsCancelled() {
 		t.Fatal("nil cancellation should not be cancelled")
 	}
-	unsub := nilCancel.OnCancel(func() {})
-	unsub()
+	unsub, err := nilCancel.OnCancel(func() {})
+	if err != nil || unsub() != nil {
+		t.Fatalf("a nil cancellation refused a callback: %v", err)
+	}
 
 	zeroCancel := &ish.Cancellation{}
 	var fired atomic.Int64
@@ -365,8 +467,9 @@ func TestACarriedMemberIsTheClassesOwnAndTheRequestsIsNeverSent(t *testing.T) {
 	if err == nil || strings.Contains(err.Error(), "requires url") {
 		t.Fatalf("the class's url was not sent: %v", err)
 	}
-	_, err = ish.RemoteAgent{URL: &address}.RunWith("hello", types.RemoteAgentRunRequest{URL: "http://127.0.0.1:1/other"})
-	if err == nil || !strings.Contains(err.Error(), "127.0.0.1:1/agent") {
+	// An error names a URL's host and port only, so the two differ by port.
+	_, err = ish.RemoteAgent{URL: &address}.RunWith("hello", types.RemoteAgentRunRequest{URL: "http://127.0.0.1:2/other"})
+	if err == nil || !strings.Contains(err.Error(), "127.0.0.1:1/") || strings.Contains(err.Error(), "127.0.0.1:2/") {
 		t.Fatalf("the class's url did not stand: %v", err)
 	}
 	_, err = ish.RemoteAgent{}.Run("hello")
@@ -375,15 +478,119 @@ func TestACarriedMemberIsTheClassesOwnAndTheRequestsIsNeverSent(t *testing.T) {
 	}
 }
 
-// `extra` is sent as given and Rust folds it beside the known members: an unknown key reaches Rust's request (which accepts it), and a key that
-// is already a member is Rust's invalid_argument (the SDK does not merge).
+// `extra` is sent as given and Rust folds it beside the known members of an open type: an unknown key reaches Rust's request (which accepts
+// it), and a key that is already a member is Rust's invalid_argument (the SDK does not merge).
 func TestExtraIsSentAsGivenAndRustRefusesACollision(t *testing.T) {
 	load(t)
-	if _, err := ish.Evaluation.CaseIDWith("hello", types.EvalCaseIdRequest{Extra: map[string]any{"unknown_member": 1}}); err != nil {
+	plan, err := ish.NewPlan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = plan.Close() }()
+	step := types.PlanStepUpdate{ID: "s1", Title: "t", Extra: map[string]any{"unknown_member": 1}}
+	if _, err := plan.UpdateSteps([]types.PlanStepUpdate{step}); err != nil {
 		t.Fatalf("an unknown extra member must be accepted: %v", err)
 	}
-	_, err := ish.Evaluation.CaseIDWith("hello", types.EvalCaseIdRequest{ID: "a", Extra: map[string]any{"id": "b"}})
+	step.Extra = map[string]any{"id": "b"}
+	_, err = plan.UpdateSteps([]types.PlanStepUpdate{step})
 	if err == nil || codeOf(t, err) != "invalid_argument" {
 		t.Fatalf("a colliding extra member must be refused by Rust: %v", err)
+	}
+}
+
+// A text or a member name is sent as it is, whatever it looks like, and a non-finite number beside it is still Rust's to refuse.
+func TestATextIsSentAsItIsWhateverItLooksLike(t *testing.T) {
+	load(t)
+	context, err := ish.NewContext(ish.ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer context.Close()
+	for _, text := range []string{"\x00ish:NaN\x00", "\x00ish:+Inf\x00", "\x00ish:-Inf\x00", "\x00ish:invalid\x00", "1e+9001", `"1e+9002" \ 1e+9003`} {
+		want := map[string]any{text: []any{text}}
+		if _, err := context.Set(text, want); err != nil {
+			t.Fatal(err)
+		}
+		got, err := context.Get(text)
+		if err != nil || got == nil || fmt.Sprint(got.Value) != fmt.Sprint(want) {
+			t.Fatalf("%q = %#v, %v", text, got, err)
+		}
+		for _, number := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+			if _, err := context.Set(text, map[string]any{text: []any{text, number}}); err == nil || codeOf(t, err) != "invalid_argument" {
+				t.Fatalf("set %v = %v", number, err)
+			}
+		}
+	}
+}
+
+func TestAnOpenThatAnswersWithoutAHandleIsRefused(t *testing.T) {
+	for _, answer := range []string{`{"ok":true,"data":{}}`, `{"ok":true,"data":{"handle":""}}`, `{"ok":true,"data":null}`} {
+		session := core.NewSession(nil, nil, nil, false, nil)
+		_, err := core.OpenOn[any](func(string, uintptr, uint32) (string, bool) { return answer, true }, map[string]any{}, session)
+		var typed interface{ Code() *string }
+		if !errors.As(err, &typed) || typed.Code() == nil || *typed.Code() != "no_handle" {
+			t.Fatalf("%s: %v", answer, err)
+		}
+	}
+}
+
+func TestTypedErrorDetailsFollowTheCatalogue(t *testing.T) {
+	if err := core.LoadNative(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		details string
+		present bool
+	}{
+		{`{"reason":"r","total_tokens":7,"total_cost_usd":0.5,"kind":4}`, true},
+		{`{"kind":"x"}`, false},
+	} {
+		_, err := core.OpenEnvelope(`{"ok":false,"error":"x","code":"budget_exceeded","details":`+c.details+`}`, true)
+		var raised *isherrors.BudgetExceededError
+		if !errors.As(err, &raised) {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if (raised.Details != nil) != c.present { // a required member is missing: no typed details
+			t.Fatalf("details: %#v", raised.Details)
+		}
+		if c.present && (raised.Details.Reason != "r" || raised.Details.TotalTokens != 7 || raised.Details.TotalCostUsd != 0.5 || raised.Details.Kind != nil) {
+			t.Fatalf("details: %#v", raised.Details)
+		}
+	}
+}
+
+func TestNulInLoadedNativeArgumentUsesCatalogueError(t *testing.T) {
+	load(t)
+	err := core.RefuseNul("bad\x00name")
+	if codeOf(t, err) != "nul_byte" || err.Error() != core.HostError("nul_byte", nil, nil).Error() {
+		t.Fatalf("unexpected native argument error: %v", err)
+	}
+}
+
+func TestConstructedTypedErrorUsesCoreDetails(t *testing.T) {
+	load(t)
+	err := isherrors.NewBudgetExceededError("budget", isherrors.BudgetExceededDetails{Reason: "r", TotalTokens: 7, TotalCostUsd: 0.5})
+	if err.Details == nil || err.Details.Reason != "r" || err.Details.TotalTokens != 7 || err.Details.TotalCostUsd != 0.5 {
+		t.Fatalf("typed details: %#v", err.Details)
+	}
+}
+
+func TestADateIsRefusedByTheCore(t *testing.T) {
+	_, err := core.Encode(time.Unix(0, 0))
+	if codeOf(t, err) != "encode_failed" {
+		t.Fatalf("date: %v", err)
+	}
+}
+
+func TestInvalidTextIsRefusedByTheCore(t *testing.T) {
+	ctx, err := ish.NewContext(ish.ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ctx.Close()
+	for _, value := range []any{"bad\xff", map[string]any{"bad\xff": 1}} {
+		if _, err := ctx.Set("k", value); err == nil || codeOf(t, err) != "invalid_argument" {
+			t.Fatalf("value: %v", err)
+		}
 	}
 }

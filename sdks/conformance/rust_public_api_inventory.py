@@ -2,8 +2,10 @@
 """Extract the public Rust workspace API from rustdoc's machine-readable output.
 
 Generate the rustdoc JSON first with:
-RUSTC_BOOTSTRAP=1 RUSTDOCFLAGS='-Z unstable-options --output-format json' \
+CARGO_TARGET_DIR=target/rustdoc-json RUSTC_BOOTSTRAP=1 RUSTDOCFLAGS='-Z unstable-options --output-format json' \
   cargo doc --workspace --no-deps
+(its own target directory: build scripts run under RUSTC_BOOTSTRAP record nightly-only features, and a stable build
+sharing the directory would reuse that record and fail)
 
 Every public declaration is classified in rust-public-api-map.json by rust_api_links.py: portable (linked to the
 described API entry it implements, which conformance must exercise) or rust-specific (an approved reason tied to crates,
@@ -13,12 +15,17 @@ Regenerate everything (surface, map, capabilities.json) with one command, after 
     python3 sdks/conformance/rust_public_api_inventory.py
 Verify the committed files without rustdoc:
     python3 sdks/conformance/rust_public_api_inventory.py --check
+After a regeneration, compare the files with the committed ones by declaration, count and classification (a moved line is no
+difference); STAMP is a file touched before the regeneration, and files older than it are refused:
+    python3 sdks/conformance/rust_public_api_inventory.py --compare-committed STAMP
 """
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
+import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
@@ -31,7 +38,7 @@ import os
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 
-DOCS = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target") / "doc"
+DOCS = ROOT / "target" / "rustdoc-json" / "doc"
 OUTPUT = Path(__file__).resolve().parent / "rust-public-api-surface.json"
 MAPPING = Path(__file__).resolve().parent / "rust-public-api-map.json"
 CAPABILITIES = Path(__file__).resolve().parent / "capabilities.json"
@@ -49,6 +56,32 @@ def normalize(value):
             result[key] = normalize(item)
         return result
     return value
+
+
+def without_item_numbers(value):
+    """A signature with 0 for each number rustdoc gives the items it lists (fields, variants, impls): any added item renumbers them, so only
+    how many there are is kept. A null member is left out: rustdoc versions differ in which ones they write."""
+    if isinstance(value, list):
+        return [0 if type(item) is int else without_item_numbers(item) for item in value]
+    if isinstance(value, dict):
+        return {key: without_item_numbers(item) for key, item in value.items() if item is not None}
+    return value
+
+
+def trait_impls(details: dict, index: dict) -> list[str]:
+    """The trait impls of a type, each as its trait and, where it has any, the trait's arguments, the type's own arguments and the impl's
+    parameters and bounds. Impls a crate gives to every type (`impl<T> Any for T`) are left out: they say nothing about this one."""
+    found = []
+    for impl_id in details.get("impls", []):
+        impl = index.get(str(impl_id), {}).get("inner", {}).get("impl", {})
+        if not impl.get("trait") or impl.get("blanket_impl"):
+            continue
+        said = {"arguments": impl["trait"].get("args"), "for": (impl["for"].get("resolved_path") or {}).get("args"),
+                "generics": impl["generics"] if any(impl["generics"].values()) else None}
+        said = without_item_numbers(normalize({key: value for key, value in said.items() if value}))
+        text = ("!" if impl.get("is_negative") else "") + impl["trait"]["path"]
+        found.append(text + (" " + json.dumps(said, sort_keys=True, separators=(",", ":")) if said else ""))
+    return sorted(found)
 
 
 def reachable_public_items(document):
@@ -131,6 +164,7 @@ def extract_rows() -> tuple[list[dict], list[str]]:
     packages = []
     for path in sorted(DOCS.glob("ish_*.json")):
         document = json.loads(path.read_text())
+        index = {str(item_id): item for item_id, item in document.get("index", {}).items()}
         package = path.stem
         packages.append(package)
         for item, parent in reachable_public_items(document):
@@ -139,6 +173,9 @@ def extract_rows() -> tuple[list[dict], list[str]]:
             span = item.get("span") or {}
             # rustdoc writes Windows source paths with backslashes; ids and sources use POSIX paths.
             filename = str(span.get("filename", "")).replace("\\", "/")
+            if filename.startswith("/") and "/out/" in filename:
+                # Code a build script writes into OUT_DIR (an absolute, machine-specific path): name it by the file alone.
+                filename = "$OUT_DIR/" + filename.rsplit("/", 1)[-1]
             line = (span.get("begin") or [None])[0]
             signature = inner.get(kind, {})
             stable_value = json.dumps(signature, sort_keys=True, separators=(",", ":"))
@@ -154,10 +191,15 @@ def extract_rows() -> tuple[list[dict], list[str]]:
                 "signature": signature,
                 "documentation_present": bool(item.get("docs")),
             })
+            if kind in ("struct", "union", "enum"):
+                rows[-1]["trait_impls"] = trait_impls(item["inner"][kind], index)
     rows.sort(key=lambda row: (row["crate"], row["source"], row["kind"], row["name"] or "", row["id"]))
     ids = [row["id"] for row in rows]
     if len(ids) != len(set(ids)):
         raise RuntimeError("Rust public API inventory generated duplicate stable IDs")
+    if not rows:
+        # An empty or missing rustdoc folder is not a surface of no declarations: refuse it instead of writing a complete map of 0 items.
+        raise ValueError(f"no public Rust declarations in {DOCS} ({len(packages)} ish_*.json files): run `cargo doc` as the module docstring says")
     return rows, packages
 
 
@@ -254,8 +296,8 @@ def context():
 
 
 def generate() -> int:
-    api, rules, codes, reached_all = context()
     rows, packages = extract_rows()
+    api, rules, codes, reached_all = context()
     mapping = build_map(rows, api, rules)
     problems, unexercised, by_crate, bad = evaluate(rows, mapping, api, rules, reached_all, codes)
     write_outputs(rows, packages, mapping, bad, unexercised, by_crate, links.check_rules(api, rules))
@@ -273,6 +315,8 @@ def check() -> int:
     api, rules, codes, reached_all = context()
     surface = json.loads(OUTPUT.read_text())
     rows = surface["items"]
+    if not rows:
+        raise ValueError(f"{OUTPUT.name} lists no public Rust declarations; regenerate it from the rustdoc JSON")
     mapping = json.loads(MAPPING.read_text()).get("items", {})
     problems, unexercised, by_crate, bad = evaluate(rows, mapping, api, rules, reached_all, codes)
     inventory = json.loads(CAPABILITIES.read_text())["rust_public_api_inventory"]
@@ -298,8 +342,73 @@ def check() -> int:
     return 0
 
 
+def declarations(surface: dict, mapping: dict) -> dict[tuple, list[str]]:
+    """What a surface and its map say, apart from line and item numbers: each declaration with its classifications, and each trait impl of a
+    type."""
+    found: dict[tuple, list[str]] = {}
+    for row in surface["items"]:
+        signature = json.dumps(without_item_numbers(row["signature"]), sort_keys=True)
+        name = row["name"] or (row["signature"].get("name") if row["kind"] == "use" else None) or ""
+        key = (row["crate"], row["source"], row["kind"], row["parent"] or "", name, signature)
+        found.setdefault(key, []).append(json.dumps(mapping["items"].get(row["id"]), sort_keys=True))
+        for impl in row.get("trait_impls", []):
+            found.setdefault((row["crate"], row["source"], f"impl {impl} for", row["parent"] or "", name, ""), []).append("impl")
+    return {key: sorted(entries) for key, entries in found.items()}
+
+
+def differences(committed: tuple[dict, dict, dict], current: tuple[dict, dict, dict]) -> list[str]:
+    """How the committed (surface, map, capabilities) differ from the current ones, one line per declaration or count."""
+    problems = []
+    old, new = (declarations(surface, mapping) for surface, mapping, _ in (committed, current))
+    for key in sorted(old.keys() | new.keys()):
+        before, now = old.get(key, []), new.get(key, [])
+        crate, source, kind, parent, name, _ = key
+        what = f"{kind} {'::'.join(part for part in (crate, parent, name) if part)} ({source})"
+        if len(before) > len(now):
+            problems.append(f"committed, but not in the crates: {what}")
+        elif len(before) < len(now):
+            problems.append(f"in the crates, but not committed: {what}")
+        elif before != now:
+            problems.append(f"classified differently: {what}")
+    # The fingerprint is of the row ids, which hold line numbers.
+    counts = [{key: value for key, value in capabilities["rust_public_api_inventory"].items() if key != "surface_fingerprint"}
+              for _, _, capabilities in (committed, current)]
+    for key in sorted(counts[0].keys() | counts[1].keys()):
+        if counts[0].get(key) != counts[1].get(key):
+            problems.append(f"capabilities.json {key}: committed {counts[0].get(key)}, now {counts[1].get(key)}")
+    return problems
+
+
+def compare_committed(stamp: Path) -> int:
+    """Fail unless the regenerated files say what the files of the checked-out commit say."""
+    paths = (OUTPUT, MAPPING, CAPABILITIES)
+    old = [path.name for path in paths if path.stat().st_mtime_ns < stamp.stat().st_mtime_ns]
+    if old:
+        print(f"rust public API inventory: not regenerated by this run: {', '.join(old)}", file=sys.stderr)
+        return 1
+
+    def committed(path):
+        return json.loads(subprocess.run(["git", "show", f"HEAD:./{path.name}"], cwd=HERE, check=True, capture_output=True).stdout)
+
+    problems = differences(tuple(map(committed, paths)), tuple(json.loads(path.read_text()) for path in paths))
+    for problem in problems:
+        print("rust public API inventory:", problem, file=sys.stderr)
+    if problems:
+        print(f"rust public API inventory: the committed files are stale ({len(problems)} differences); regenerate them on Linux x86-64 "
+              "with the toolchain of RUST_TOOLCHAIN (sdks/conformance/README.md)", file=sys.stderr)
+        return 1
+    print("rust public API inventory: the committed files list the declarations of this tree")
+    return 0
+
+
 def main(argv: list[str]) -> int:
-    return check() if "--check" in argv else generate()
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
+    parser.add_argument("--check", action="store_true", help="verify the committed files; write nothing")
+    parser.add_argument("--compare-committed", type=Path, metavar="STAMP", help="compare the regenerated files with the committed ones; write nothing")
+    args = parser.parse_args(argv)
+    if args.compare_committed is not None:
+        return compare_committed(args.compare_committed)
+    return check() if args.check else generate()
 
 
 if __name__ == "__main__":

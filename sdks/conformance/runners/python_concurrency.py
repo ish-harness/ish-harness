@@ -4,12 +4,14 @@ async_handler_refusal, host_task_cancel, token_release), through the public SDK;
 from __future__ import annotations
 
 import asyncio
+import os
 import threading
 import time
 from typing import Any
 
-from ish import Cancellation, Metrics, _kernel
+from ish import Agent, Cancellation, Context, Metrics, Persistence, Sandbox, SideEffect, _kernel
 from ish.errors import IshError
+from ish.types import ChatMessage
 
 import python_host
 from python_host import AgentHandlers, ToolHandler, WorkflowOver, invoke
@@ -79,7 +81,7 @@ def handler_overlap(spec: dict) -> dict:
         request = {} if spec.get("max_concurrency") is None else {"max_concurrency": spec.get("max_concurrency")}
         fleet = python_host.open_async_fleet(request, {"worker": handler})
         try:
-            reported = fleet.opened().max_concurrency
+            reported = fleet.opened("max_concurrency")
             for number in range(items):
                 fleet.launch({"subagent_name": "worker", "prompt": f"p{number}"})
             fleet.drain({"timeout_seconds": 30})
@@ -98,14 +100,17 @@ def _code_of(action: Any) -> str | None:
 
 def handler_cancel_poll(spec: dict) -> dict:
     """`handler_cancel_poll`: a synchronous handler cancels the call's Cancellation, then polls its own until Rust's state flips."""
-    outer, seen = Cancellation(), []
+    outer, seen, finished = Cancellation(), [], threading.Event()
 
     def poll(_name: str, _args: Any, cancel: Cancellation) -> Any:
         outer.cancel()
+        # The call ends at Rust's cancel, which may be before this function returns: poll late, so the read below has to wait for it.
+        time.sleep(0.2)
         deadline = time.monotonic() + POLL_LIMIT_SECONDS
         while time.monotonic() < deadline and not cancel.is_cancelled():
             pass
         seen.append(cancel.is_cancelled())
+        finished.set()
         raise IshError("operation cancelled", "stream_cancelled", {})
 
     handlers = {"poll": ToolHandler.blocking(poll), "after": python_host.tool_handler(lambda _name, _args: {"ok": 1})}
@@ -114,6 +119,7 @@ def handler_cancel_poll(spec: dict) -> dict:
         code = _code_of(lambda: workflow.run_graph(request, handlers, None, outer))
     else:
         code = _code_of(lambda: asyncio.run(workflow.run_graph_async(request, handlers, None, outer)))
+    finished.wait(POLL_LIMIT_SECONDS)
     _close(workflow)
     return {"code": code, "observed": bool(seen) and seen[0]}
 
@@ -207,7 +213,7 @@ def token_release(spec: dict) -> dict:
 
 
 def lazy_close(spec: dict) -> dict:
-    """`lazy_close`: a class closed before its first use is closed (its handle is never made), whatever calls it next."""
+    """`lazy_close`: a class closed twice is closed, whatever calls it next (`handle_closed`; it is never made again)."""
     metrics = Metrics()
     metrics.close()
     first_close_ok = _code_of(metrics.close) is None
@@ -215,5 +221,78 @@ def lazy_close(spec: dict) -> dict:
     return {"first_close_ok": first_close_ok, "use_code": use_code, "second_close_ok": _code_of(metrics.close) is None}
 
 
+def after_the_end(spec: dict) -> dict:
+    """`after_the_end`: what an object kept past its call, or past its close, answers."""
+    kept: list = []
+
+    def keep(_arguments: Any, cancellation: Any) -> bool:
+        kept.append(cancellation)
+        return True
+
+    outer = Cancellation()
+    persistence = Persistence(mode="memory")
+    try:
+        SideEffect(persistence).execute("intent", "step", "keep", "stable_idempotency", keep, cancellation=outer)
+    finally:
+        persistence.close()
+    before = kept[0].is_cancelled()
+    outer.cancel()
+    sandbox = Sandbox(root_dir=os.environ["ISH_CONFORMANCE_STORAGE_DIR"])
+    sandbox.close()
+    return {"cancelled_before": before, "cancelled_after": kept[0].is_cancelled(), "accessor_code": _code_of(sandbox.root_dir)}
+
+
+def storage_directory(spec: dict) -> dict:
+    """`storage_directory`: a Context built over a storage directory answers it from `storage_directory()` right after construction (the
+    method, never a property; Rust answers the canonical path), and one built without a storage directory answers none."""
+    directory = os.environ["ISH_CONFORMANCE_STORAGE_DIR"]
+    with_storage = Context(storage_dir=directory)
+    without_storage = Context()
+    try:
+        found = with_storage.storage_directory()  # Rust answers the canonical path: absolute, and the directory it made carries the name asked for
+        return {"directory": found is not None and os.path.isabs(found) and os.path.basename(found) == os.path.basename(directory),
+                "no_directory": without_storage.storage_directory() is None}
+    finally:
+        with_storage.close()
+        without_storage.close()
+
+
+def close_warnings(spec: dict) -> dict:
+    """`close_warnings`: a sandbox that left nothing running holds no close warnings, before it is closed, after it, and after a second close."""
+    sandbox = Sandbox(root_dir=os.environ["ISH_CONFORMANCE_STORAGE_DIR"])
+    before = sandbox.close_warnings()
+    sandbox.close()
+    after = sandbox.close_warnings()
+    sandbox.close()
+    return {"before": before is None, "after": after is None, "closed_twice": sandbox.close_warnings() is None}
+
+
+def failing_model_stream(spec: dict) -> dict:
+    """`failing_model_stream`: a streamed run whose model handler fails ends the event loop normally, and result() reports the failure."""
+    def fail(*_args: Any) -> Any:
+        raise RuntimeError("the model is down")
+
+    stream = Agent(model_handler=fail).stream("go")
+    loop_code = _code_of(lambda: [None for _ in stream])
+    result_code = _code_of(stream.result)
+    stream.close()
+    return {"loop_ended": loop_code is None, "loop_code": loop_code or "none", "result_code": result_code}
+
+
+def typed_history(spec: dict) -> dict:
+    """`typed_history`: a run whose history, built from the SDK's own message type, holds a user message with its content never set."""
+    asked = []
+
+    def model(*_args: Any) -> Any:
+        asked.append(True)
+        return {"content": "answered"}
+
+    message: ChatMessage = {"role": "user"}
+    code = _code_of(lambda: Agent(model_handler=model).run("next", history=[message]))
+    return {"code": code or "none", "model_asked": bool(asked)}
+
+
 STEPS = {"handler_overlap": handler_overlap, "handler_cancel_poll": handler_cancel_poll, "async_handler_refusal": async_handler_refusal,
-         "host_task_cancel": host_task_cancel, "token_release": token_release, "lazy_close": lazy_close}
+         "host_task_cancel": host_task_cancel, "token_release": token_release, "lazy_close": lazy_close,
+         "storage_directory": storage_directory, "close_warnings": close_warnings, "failing_model_stream": failing_model_stream,
+         "typed_history": typed_history, "after_the_end": after_the_end}

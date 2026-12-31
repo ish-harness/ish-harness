@@ -3,6 +3,9 @@
 //! exiting process with 0xC0000005. Once a host has called in, unloading must leave the library
 //! mapped. The test loads the cdylib Cargo built next to this test binary, the way a host does.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use std::ffi::c_void;
 use std::path::PathBuf;
 

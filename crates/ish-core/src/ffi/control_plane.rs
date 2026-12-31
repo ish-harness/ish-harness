@@ -21,6 +21,17 @@ pub(super) fn close_handle(handle: &str) -> bool {
     enabled::stop_handle(handle, DEFAULT_STOP_TIMEOUT_MS).is_some()
 }
 
+/// Takes the running control plane `handle` out of the table; the result stops it.
+#[cfg(feature = "server")]
+pub(super) fn detach_handle(handle: &str) -> Option<Box<dyn FnOnce() + Send>> {
+    enabled::detach(handle, DEFAULT_STOP_TIMEOUT_MS)
+}
+
+#[cfg(not(feature = "server"))]
+pub(super) fn detach_handle(_handle: &str) -> Option<Box<dyn FnOnce() + Send>> {
+    None
+}
+
 #[cfg(not(feature = "server"))]
 pub(super) fn close_handle(_handle: &str) -> bool {
     false
@@ -231,6 +242,7 @@ mod enabled {
         let mut response = describe(&handle, &server);
         response["database_path"] = json!(database_path.to_string_lossy());
         response["workspace"] = json!(workspace.to_string_lossy());
+        response["warnings"] = json!(server.warnings());
         if generated_key {
             response["admin_api_key"] = json!(admin_api_key);
         }
@@ -278,6 +290,15 @@ mod enabled {
         })
     }
 
+    /// Takes the control plane `handle` out of the table; the result stops it, letting open connections
+    /// finish for `timeout_ms`. `None` when the handle is unknown or already stopped.
+    pub(super) fn detach(handle: &str, timeout_ms: u64) -> Option<Box<dyn FnOnce() + Send>> {
+        let (_, server) = servers().remove(handle)?;
+        Some(Box::new(move || {
+            server.lock().shutdown(Duration::from_millis(timeout_ms));
+        }))
+    }
+
     /// Stop the control plane `handle`, letting open connections finish for `timeout_ms`: whether they
     /// drained; `None` when the handle is unknown or already stopped.
     pub(super) fn stop_handle(handle: &str, timeout_ms: u64) -> Option<bool> {
@@ -312,15 +333,63 @@ mod tests {
 
     #[cfg(feature = "server")]
     fn start_in(root: &std::path::Path) -> Value {
+        start_with_key(root, "ffi-control-plane-admin-key-32-characters")
+    }
+
+    #[cfg(feature = "server")]
+    fn start_with_key(root: &std::path::Path, admin_api_key: &str) -> Value {
         call(
             "control_plane.start",
             json!({
                 "port": 0,
                 "workspace": root.to_string_lossy(),
                 "database_path": "control.sqlite3",
-                "admin_api_key": "ffi-control-plane-admin-key-32-characters",
+                "admin_api_key": admin_api_key,
             }),
         )
+    }
+
+    /// The control-state database is a link, whose target ish leaves as it is: the start says so.
+    #[cfg(all(feature = "server", unix))]
+    #[test]
+    fn a_start_reports_that_its_database_is_not_private() {
+        let root = tempfile::tempdir().unwrap();
+        let private = start_in(root.path());
+        assert_eq!(private["data"]["warnings"], json!([]), "{private}");
+        call(
+            "control_plane.stop",
+            json!({"handle": private["data"]["handle"]}),
+        );
+        let linked_root = tempfile::tempdir().unwrap();
+        let target = linked_root.path().join("real.db");
+        std::fs::write(&target, b"").unwrap();
+        std::os::unix::fs::symlink(&target, linked_root.path().join("control.sqlite3")).unwrap();
+        let linked = start_in(linked_root.path());
+        call(
+            "control_plane.stop",
+            json!({"handle": linked["data"]["handle"]}),
+        );
+        let warnings = linked["data"]["warnings"].as_array().unwrap();
+        assert_eq!(warnings.len(), 1, "{linked}");
+        assert_eq!(warnings[0]["code"], "store_not_private");
+    }
+
+    /// `GET path` on 127.0.0.1:`port` with the admin `key`: the raw answer, or `None` when nothing
+    /// listens there.
+    #[cfg(feature = "server")]
+    fn admin_get(port: u64, key: &str, path: &str) -> Option<String> {
+        use std::io::{Read, Write};
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port as u16)).ok()?;
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+            .unwrap();
+        let request = format!(
+            "GET {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {key}\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
+        );
+        stream.write_all(request.as_bytes()).ok()?;
+        let mut answer = String::new();
+        let _ = stream.read_to_string(&mut answer);
+        Some(answer)
     }
 
     #[cfg(feature = "server")]
@@ -328,7 +397,9 @@ mod tests {
     fn start_status_stop_on_a_free_port() {
         use std::io::{Read, Write};
         let root = tempfile::tempdir().unwrap();
-        let started = start_in(root.path());
+        // An admin key no other test's server knows: an authorized answer can only come from this server.
+        let key = format!("ffi-control-plane-admin-{}", uuid::Uuid::new_v4().simple());
+        let started = start_with_key(root.path(), &key);
         assert_eq!(started["ok"], true, "{started}");
         let data = &started["data"];
         let handle = data["handle"].as_str().unwrap().to_string();
@@ -354,6 +425,8 @@ mod tests {
         stream.read_to_string(&mut reply).unwrap();
         assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
         assert!(reply.contains("\"status\":\"ok\""), "{reply}");
+        let authorized = admin_get(port, &key, "/api/workflows").expect("the server is listening");
+        assert!(authorized.starts_with("HTTP/1.1 200"), "{authorized}");
 
         let stopped = call(
             "control_plane.stop",
@@ -361,7 +434,11 @@ mod tests {
         );
         assert_eq!(stopped["ok"], true, "{stopped}");
         assert_eq!(stopped["data"], json!({"stopped": true, "drained": true}));
-        assert!(std::net::TcpStream::connect(("127.0.0.1", port as u16)).is_err());
+        // The server no longer listens: its address refuses the connection, or (when another test's
+        // listener took the freed port meanwhile) does not accept this server's admin key.
+        if let Some(answer) = admin_get(port, &key, "/api/workflows") {
+            assert!(!answer.starts_with("HTTP/1.1 200"), "{answer}");
+        }
 
         // Double stop and status after stop.
         let again = call("control_plane.stop", json!({"handle": handle}));
@@ -502,5 +579,112 @@ mod tests {
             "control_plane.stop",
             json!({"handle": first["data"]["handle"]}),
         );
+    }
+
+    /// The status line's code and the body of `method path` on 127.0.0.1:`port`.
+    #[cfg(feature = "server")]
+    fn admin_request(port: u64, key: &str, method: &str, path: &str, body: &str) -> (u16, Value) {
+        use std::io::{Read, Write};
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port as u16)).unwrap();
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(30)))
+            .unwrap();
+        let request = format!(
+            "{method} {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {key}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        let code = answer.split(' ').nth(1).unwrap().parse().unwrap();
+        let body = &answer[answer.find("\r\n\r\n").unwrap() + 4..];
+        (code, serde_json::from_str(body).unwrap_or(Value::Null))
+    }
+
+    /// A tool that needs approval.
+    #[cfg(feature = "server")]
+    struct Gated;
+
+    #[cfg(feature = "server")]
+    #[async_trait::async_trait]
+    impl crate::engine::ToolBackend for Gated {
+        fn name(&self) -> &str {
+            "send"
+        }
+        fn description(&self) -> &str {
+            "needs approval"
+        }
+        fn requires_approval(&self) -> Result<bool, String> {
+            Ok(true)
+        }
+        async fn call(&self, _arguments: Value) -> Result<String, String> {
+            Ok("sent".into())
+        }
+    }
+
+    /// A run pauses for approval, the reviewer decides over the server's HTTP route, and the
+    /// operation the SDKs resume with answers: once after an approval, never after a rejection.
+    #[cfg(feature = "server")]
+    #[test]
+    fn a_reviewed_pause_resumes_once_when_approved_and_never_when_rejected() {
+        for (decision, resumes) in [("approve", true), ("reject", false)] {
+            let root = tempfile::tempdir().unwrap();
+            let key = format!("ffi-control-plane-admin-{}", uuid::Uuid::new_v4().simple());
+            let started = start_with_key(root.path(), &key);
+            let port = started["data"]["port"].as_u64().unwrap();
+            let database = root.path().join("control.sqlite3");
+
+            let model = std::sync::Arc::new(crate::models::MockModel::new(vec![
+                serde_json::from_value(json!({
+                    "content": null,
+                    "tool_calls": [{"id": "call-1", "name": "send", "arguments": {}}],
+                    "prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2, "latency_ms": 0.0
+                }))
+                .unwrap(),
+            ]));
+            let config = crate::engine::RunnerConfig {
+                wal_logger: Some(crate::persistence::SqliteWalLogger::new(&database).unwrap()),
+                ..Default::default()
+            };
+            let runner = crate::engine::CoreRunner::with_config(
+                model,
+                vec![std::sync::Arc::new(Gated)],
+                2,
+                Default::default(),
+                config,
+            );
+            let paused = tokio::runtime::Runtime::new()
+                .unwrap()
+                .block_on(runner.run_with_history("tr".into(), None, "send it".into(), None));
+            assert!(paused.is_err(), "the run pauses");
+
+            let (code, listed) = admin_request(port, &key, "GET", "/api/approvals", "");
+            assert_eq!(code, 200, "{listed}");
+            let snapshot = listed["approvals"][0]["snapshot_id"].as_str().unwrap();
+            let (code, resolved) = admin_request(
+                port,
+                &key,
+                "POST",
+                &format!("/api/approvals/{snapshot}/resolve"),
+                &json!({"decision": decision}).to_string(),
+            );
+            assert_eq!(code, 200, "{resolved}");
+
+            let store = call("persistence.create", json!({"path": database}));
+            let resume = json!({
+                "persistence_handle": store["data"]["handle"],
+                "snapshot_id": snapshot,
+                "approved": true,
+            });
+            let first = call("approval.resume.session.begin", resume.clone());
+            assert_eq!(first["ok"], resumes, "{decision}: {first}");
+            let second = call("approval.resume.session.begin", resume);
+            assert_eq!(second["ok"], false, "{decision}: {second}");
+            call("handle.close", json!({"handle": store["data"]["handle"]}));
+            call(
+                "control_plane.stop",
+                json!({"handle": started["data"]["handle"]}),
+            );
+        }
     }
 }

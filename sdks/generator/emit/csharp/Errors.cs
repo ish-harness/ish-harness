@@ -2,12 +2,11 @@
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Ish.Harness;
 using Ish.Harness.Native;
 
 namespace Ish.Harness.Errors;
 
-/// <summary>The one error of the SDK: Rust's message verbatim, its stable code, and its details (a JSON object). Every class of the catalogue extends it.</summary>
+/// <summary>The one error of the SDK: Rust's message verbatim, its stable code, and its raw details (a JSON object). Every class of the catalogue extends it.</summary>
 public class IshException : Exception
 {
     /// <summary>An error with a message, a code (null for an error that does not come from Rust), details and the host error that caused it.</summary>
@@ -15,23 +14,22 @@ public class IshException : Exception
         : base(message, cause)
     {
         Code = code;
-        Details = details;
+        Given = details;
     }
 
     /// <summary>The stable machine code (null when the error does not come from Rust).</summary>
     public string? Code { get; }
 
-    /// <summary>The details object as Rust sent it (empty when it sent none). An error class that documents its details has a typed `Details` of its own.</summary>
-    public IReadOnlyDictionary<string, JsonElement> Details { get; }
+    private protected virtual object? Given { get; } // what the error holds: the details object, or the record of a typed error the caller made
+
+    /// <summary>The details object: what Rust sent, or for a typed error the caller made, its record as Rust writes it now.</summary>
+    public IReadOnlyDictionary<string, JsonElement> RawDetails => Given as IReadOnlyDictionary<string, JsonElement> ?? Codec.ToObject(Given!);
 
     /// <summary>The catalogue type of the error's code (ApprovalRequired); "Ish" for the base error (a code the catalogue does not know).</summary>
     public virtual string Type => "Ish";
 
     /// <summary>The text the error prints: Rust's message, as in every SDK.</summary>
     public override string ToString() => Message;
-
-    /// <summary>The typed details of this error: Rust reads them (`ish_ffi_error_details`); null when it gives none.</summary>
-    internal T? ErrorDetailsAs<T>() where T : class => Runtime.ErrorDetails<T>(Code, Details);
 }
 
 internal static class ErrorTable
@@ -56,17 +54,20 @@ internal static class ErrorTable
     internal static T Raise<T>(IshException error) => throw error;
 
     /// <summary>The typed error of a failure envelope; when the call failed because of a host request, that request's host error is the cause.</summary>
-    internal static IshException FromEnvelope(Envelope envelope, Session? session) =>
+    internal static IshException FromEnvelope(Envelope envelope, Session? session) => Of(envelope, session?.Failure(envelope.Details) ?? (envelope.Cause is null ? null : new Exception(envelope.Cause)));
+
+    private static IshException Of(Envelope envelope, Exception? cause) =>
         Has(envelope.Code)
-            ? Create(envelope.Code!, envelope.Error!, envelope.Details, session?.Failure(envelope.Details))
-            : HostErrors.Make("envelope_malformed", session?.Failure(envelope.Details));
+            ? Create(envelope.Code!, envelope.Error!, envelope.Details, cause)
+            : new IshException(envelope.Error!, envelope.Code, envelope.Details!, cause);
 }
 
 /// <summary>The failures the SDK raises itself: Rust builds each one (`ish_ffi_host_error`: the catalogue's code and message with the details
-/// filled in); the host library's own text is only the cause. The three that happen before the library is loaded are worded by the loader.</summary>
+/// filled in); the host library's own text is only the cause. The codes of `LoaderMessages` are worded here, from the catalogue's message, only while no library is loaded to
+/// word them; from then on Rust words every one.</summary>
 internal static class HostErrors
 {
-    /// <summary>The message of each pre-load failure (`{name}` is a details member).</summary>
+    /// <summary>The message of each failure the SDK words itself (`{name}` is a details member).</summary>
     private static readonly IReadOnlyDictionary<string, string> LoaderMessages = new Dictionary<string, string>
     {
 %%host%%    };
@@ -74,24 +75,22 @@ internal static class HostErrors
     internal static IshException Make(string code, Exception? cause, params (string Name, object Value)[] details)
     {
         var members = details.ToDictionary(member => member.Name, member => member.Value);
-        return LoaderMessages.TryGetValue(code, out var text) ? Loader(code, text, cause, members) : FromRust(code, cause, members);
+        return LoaderMessages.TryGetValue(code, out var text) && System.Threading.Volatile.Read(ref Library.Ready) == 0 ? Loader(code, text, cause, members) : FromRust(code, cause, members);
     }
 
     private static IshException Loader(string code, string text, Exception? cause, Dictionary<string, object> members) =>
         ErrorTable.Create(code, members.Aggregate(text, (message, member) => message.Replace("{" + member.Key + "}", Convert.ToString(member.Value, System.Globalization.CultureInfo.InvariantCulture))),
-            members.ToDictionary(member => member.Key, member => Codec.ToElement(member.Value)), cause);
+            members.ToDictionary(member => member.Key, member => System.Text.Json.JsonSerializer.SerializeToElement(member.Value)), cause); // not the request codec: it asks the library that is missing
 
     private static IshException FromRust(string code, Exception? cause, Dictionary<string, object> members)
     {
-        var envelope = Runtime.ReadEnvelope(Library.HostError(code, Codec.Encode(members)));
+        // Rust normalises its own answer. It is read without `ReadEnvelope`, whose failures are worded by this very call.
+        var envelope = System.Text.Json.JsonSerializer.Deserialize<Envelope>(Library.HostError(code, Codec.Encode(members))!, Codec.Options)!;
         return ErrorTable.Create(envelope.Code!, envelope.Error!, envelope.Details, cause);
     }
 
     /// <summary>Throws the catalogue's error (a throw that is an expression).</summary>
     internal static T Raise<T>(string code, Exception? cause, params (string Name, object Value)[] details) => throw Make(code, cause, details);
-
-    /// <summary>The catalogue's state_unexpected: the host found `subject` in the state `state`.</summary>
-    internal static T StateUnexpected<T>(string subject, string state) => Raise<T>("state_unexpected", null, ("subject", subject), ("state", state));
 
     /// <summary>The statement form of `Raise`.</summary>
     [System.Diagnostics.CodeAnalysis.DoesNotReturn]

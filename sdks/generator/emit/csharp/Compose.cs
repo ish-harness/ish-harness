@@ -1,7 +1,6 @@
 #nullable enable
 
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Ish.Harness;
@@ -12,11 +11,10 @@ internal sealed record Primitive(string Kind, string? Name, object? Descriptor, 
 /// <summary>One host member a layer carries: the facts Rust is told of it, and what serves it (the handlers of its primitives, its persistence hooks, or its one route).</summary>
 internal sealed class CarriedMember
 {
-    internal CarriedMember(string name, string? callback, uint mask)
+    internal CarriedMember(string name, string? callback)
     {
         Name = name;
         Callback = callback;
-        Mask = mask;
         Facts = new Dictionary<string, object?> { ["member"] = name };
     }
 
@@ -24,9 +22,6 @@ internal sealed class CarriedMember
 
     /// <summary>The reserved callback that serves the member (a tool or workflow is served under its own name: none).</summary>
     internal string? Callback { get; }
-
-    /// <summary>The bit that names the callback to Rust.</summary>
-    internal uint Mask { get; }
 
     internal Dictionary<string, object?> Facts { get; }
 
@@ -43,7 +38,7 @@ internal sealed class AgentHosts
     /// <summary>Carries a list of primitives (tools, workflows or host subagents); a host subagent list names the reserved callback that selects it by name.</summary>
     internal void AddPrimitives(string member, string? callback, IEnumerable<Primitive> items)
     {
-        var carried = new CarriedMember(member, callback, 0);
+        var carried = new CarriedMember(member, callback);
         var list = items.ToList();
         carried.Facts["primitives"] = list.Select(p => (object)Core.Present(("kind", p.Kind), ("name", p.Name), ("has_executor", p.Handler is not null), ("descriptor", p.Descriptor))).ToList();
         carried.Handlers = list.Select(p => p.Handler).ToList();
@@ -53,16 +48,18 @@ internal sealed class AgentHosts
     /// <summary>Carries the persistence hooks (by hook name): one reserved callback serves them, picking the hook by the name Rust sends.</summary>
     internal void AddHooks(string member, string callback, string fact, Dictionary<string, ToolHandler> hooks)
     {
-        var carried = new CarriedMember(member, callback, 0) { Route = ToolHandler.Selected(hooks, "hook", "host_persistence") };
+        var carried = new CarriedMember(member, callback) { Route = ToolHandler.Selected(hooks, "hook", "host_persistence") };
         carried.Facts[fact] = hooks.Keys.ToList();
         Members.Add(carried);
     }
 
-    /// <summary>Carries one host function (served by its route); a model function provides the model argument `provider`.</summary>
-    internal void AddFunction(string member, string callback, uint mask, Route route, string? provider)
+    /// <summary>Carries one host function (served by its route); a model function supplies a host model.</summary>
+    internal void AddFunction(string member, string callback, Delegate? given, Route route, bool model)
     {
-        var carried = new CarriedMember(member, callback, mask) { Route = route };
-        if (provider is not null) carried.Facts["model_arguments"] = new List<object> { new Dictionary<string, object?> { ["field"] = provider, ["host_provider"] = true } };
+        if (given is null) return;
+        var carried = new CarriedMember(member, callback) { Route = route };
+        if (Core.AsyncVoid(given)) carried.Facts["async_void"] = true;
+        if (model) carried.Facts["host_model"] = true;
         Members.Add(carried);
     }
 }
@@ -93,6 +90,11 @@ internal static partial class Core
         public int Index { get; set; }
     }
 
+    private sealed record SubagentRoute([property: JsonPropertyName("active")] bool Active,
+        [property: JsonPropertyName("callback")] string Callback,
+        [property: JsonPropertyName("selector")] string Selector,
+        [property: JsonPropertyName("subject")] string Subject);
+
     private sealed record ComposeReply
     {
         [JsonPropertyName("host_members")]
@@ -101,29 +103,36 @@ internal static partial class Core
         [JsonPropertyName("host_primitives")]
         public List<ComposeChosenPrimitive>? HostPrimitives { get; set; }
 
+        [JsonPropertyName("host_subagents")] public List<ComposeChosenPrimitive>? HostSubagents { get; set; }
+
+        [JsonPropertyName("host_subagent_route")]
+        public SubagentRoute? Subagent { get; set; }
+
+        [JsonPropertyName("handler_mask")]
+        public uint HandlerMask { get; set; }
+
         [JsonPropertyName("request")]
         public JsonElement? Request { get; set; }
     }
 
-    /// <summary>Reports the host members of both layers (the agent's own, then the run's own) to `agent.request.compose` and builds the table of handlers of the members Rust chose.</summary>
+    /// <summary>Reports the host members of the layers (the agent's own, then for a run the run's own) to `agent.request.compose` and builds the table of handlers of the members Rust chose.</summary>
     internal static (string Request, Dictionary<string, Route> Routes, uint Mask) ComposeAgent(JsonElement request, IReadOnlyList<AgentHosts> layers, Cancellation? cancel)
     {
         var host = new Dictionary<string, object?> { ["layers"] = layers.Select(layer => (object)new Dictionary<string, object?> { ["members"] = layer.Members.Select(member => (object)member.Facts).ToList() }).ToList() };
         var facts = new Dictionary<string, object?> { ["request"] = request, ["host"] = host };
         var composed = Codec.Decode<ComposeReply>(Runtime.NativeCall("agent.request.compose", Codec.Encode(facts), cancel));
-        var primitives = composed.HostPrimitives!.Select(chosen => (Chosen: chosen, Member: MemberOf(layers, chosen.Layer, chosen.Member), Handler: MemberOf(layers, chosen.Layer, chosen.Member).Handlers[chosen.Index])).Where(served => served.Handler is not null).ToList(); // no callback registered: Rust answers its not-registered error when it is called
-        var routes = primitives.Where(served => served.Member.Callback is null).ToDictionary(served => served.Chosen.Name!, served => served.Handler!.AsRoute());
-        var hosted = primitives.Where(served => served.Member.Callback is not null).ToDictionary(served => served.Chosen.Name!, served => served.Handler!);
+        var routes = composed.HostPrimitives!.Select(chosen => (chosen.Name!, MemberOf(layers, chosen.Layer, chosen.Member).Handlers[chosen.Index])).ToDictionary(served => served.Item1, served => served.Item2!.AsRoute());
+        var hosted = composed.HostSubagents!.Select(chosen => (chosen.Name!, MemberOf(layers, chosen.Layer, chosen.Member).Handlers[chosen.Index])).ToDictionary(served => served.Item1, served => served.Item2!);
         var members = composed.HostMembers!.Select(chosen => MemberOf(layers, chosen.Layer, chosen.Member)).Where(member => member.Route is not null).ToList();
         foreach (var member in members) routes[member.Callback!] = member.Route!;
-        routes["__ish_host_subagent"] = ToolHandler.Selected(hosted, "subagent_name", "subagent");
-        var mask = members.Aggregate(0u, (bits, member) => bits | member.Mask);
-        return (Codec.Encode(composed.Request), routes, mask);
+        var subagent = composed.Subagent!;
+        if (subagent.Active) routes[subagent.Callback] = ToolHandler.Selected(hosted, subagent.Selector, subagent.Subject);
+        return (Codec.Encode(composed.Request), routes, composed.HandlerMask);
     }
 
     private static CarriedMember MemberOf(IReadOnlyList<AgentHosts> layers, int layer, string? name) => layers[layer].Members.First(candidate => candidate.Name == name);
 
     /// <summary>The members that are given: an unset member is absent on the wire, never null.</summary>
     internal static Dictionary<string, object?> Present(params (string Key, object? Value)[] members) =>
-        members.Where(m => m.Value is not null).ToDictionary(m => m.Key, m => m.Value);
+        members.ToDictionary(m => m.Key, m => (object?)(m.Value ?? Mark.Omit));
 }

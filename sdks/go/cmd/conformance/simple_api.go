@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 	iserrors "github.com/ish-harness/ish-harness/sdks/go/ish/errors"
 	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
@@ -130,7 +131,10 @@ func simpleAgentOf(testCase map[string]any, model any, calls *simpleCalls, hostM
 				tools = append(tools, simpleToolOf(asMap(entry), calls))
 			}
 		case "context":
-			held = &ish.Context{}
+			var err error
+			if held, err = ish.NewContext(ish.ContextOptions{}); err != nil {
+				return ish.Agent{}, nil, err
+			}
 			for name, item := range asMap(asMap(value)["set"]) {
 				if _, err := held.Set(name, item); err != nil {
 					return ish.Agent{}, nil, err
@@ -218,9 +222,13 @@ func simpleBaseRun(testCase map[string]any, model any) (map[string]any, error) {
 	if err := simpleWriteSkills(testCase); err != nil {
 		return nil, err
 	}
-	agent, _, err := simpleAgentOf(testCase, model, &simpleCalls{}, nil)
+	agent, held, err := simpleAgentOf(testCase, model, &simpleCalls{}, nil)
 	if err != nil {
 		return nil, err
+	}
+	if held != nil {
+		// The case's own reference to a context it holds ends with the call; the agent only borrowed it.
+		defer held.Close()
 	}
 	response, err := agent.Run(simplePrompt(testCase))
 	if err != nil {
@@ -262,25 +270,41 @@ func simpleKindResults(client *IshClient, testCase map[string]any) map[string]an
 }
 
 var simpleKinds = map[string]func(*IshClient, map[string]any) (map[string]any, error){
-	"agent_run_options":          runOptionsCoverage,
-	"agent_run_host_overrides":   agentRunHostOverrides,
-	"fleet_registered_order":     fleetRegisteredOrder,
-	"fleet_drains_to_completed":  fleetCoverage,
-	"wasi_module_bytes":          wasiBytesCoverage,
-	"stream_result_early":        simpleStreamResultEarly,
-	"agent_run_forms":            simpleAgentRunForms,
-	"agent_stream_definition":    simpleAgentStreamDefinition,
-	"async_tool_blocking_run":    simpleAsyncToolBlockingRun,
-	"agent_borrows_context":      simpleAgentBorrowsContext,
-	"agent_skill_paths":          simpleAgentSkillPaths,
-	"facade_required_positional": simpleFacadeRequiredPositional,
-	"facade_bare_result":         simpleFacadeBareResult,
-	"mailbox_path":               simpleMailboxPath,
-	"side_effect_idempotency":    simpleSideEffectIdempotency,
-	"workflow_run_graph":         simpleWorkflowRunGraph,
-	"optional_function_option":   simpleOptionalFunctionOption,
-	"first_use_error":            simpleFirstUseError,
-	"filled_members":             simpleFilledMembers,
+	"agent_run_options":           runOptionsCoverage,
+	"agent_run_host_overrides":    agentRunHostOverrides,
+	"fleet_registered_order":      fleetRegisteredOrder,
+	"fleet_drains_to_completed":   fleetCoverage,
+	"wasi_module_bytes":           wasiBytesCoverage,
+	"stream_result_early":         simpleStreamResultEarly,
+	"agent_run_forms":             simpleAgentRunForms,
+	"agent_stream_definition":     simpleAgentStreamDefinition,
+	"async_tool_blocking_run":     simpleAsyncToolBlockingRun,
+	"function_answers_later":      simpleFunctionAnswersLater,
+	"agent_borrows_context":       simpleAgentBorrowsContext,
+	"agent_skill_paths":           simpleAgentSkillPaths,
+	"tool_skill_catalog":          simpleToolSkillCatalog,
+	"eval_suite_store":            simpleEvalSuiteStore,
+	"facade_required_positional":  simpleFacadeRequiredPositional,
+	"facade_bare_result":          simpleFacadeBareResult,
+	"mailbox_path":                simpleMailboxPath,
+	"store_warnings":              simpleStoreWarnings,
+	"public_surface":              publicSurface,
+	"public_runs":                 simplePublicRuns,
+	"side_effect_idempotency":     simpleSideEffectIdempotency,
+	"workflow_run_graph":          simpleWorkflowRunGraph,
+	"optional_function_option":    simpleOptionalFunctionOption,
+	"first_use_error":             simpleFirstUseError,
+	"filled_members":              simpleFilledMembers,
+	"host_subagent_usage":         simpleHostSubagentUsage,
+	"fleet_job_usage":             simpleFleetJobUsage,
+	"stream_attempts":             simpleStreamAttempts,
+	"chunk_refused":               simpleChunkRefused,
+	"pinned_close":                simplePinnedClose,
+	"sandbox_call_of_a_host_tool": simpleSandboxCallOfAHostTool,
+	"function_less_host_values":   simpleFunctionLessHostValues,
+	"sandbox_backend":             simpleSandboxBackend,
+	"sandbox_backend_sessions":    simpleSandboxBackendSessions,
+	"sandbox_container_options":   simpleSandboxContainerOptions,
 }
 
 // ---- the kinds --------------------------------------------------------------------------------------------------------
@@ -444,7 +468,10 @@ func simpleAgentStreamDefinition(_ *IshClient, testCase map[string]any) (map[str
 		return nil, err
 	}
 	events := []any{}
-	for event := range stream.Events() {
+	for event, err := range stream.Events() {
+		if err != nil {
+			return nil, err
+		}
 		events = append(events, event.EventType)
 	}
 	response, err := stream.Result()
@@ -494,12 +521,38 @@ func simpleAsyncToolBlockingRun(_ *IshClient, testCase map[string]any) (map[stri
 	}, nil
 }
 
+// simpleFunctionAnswersLater: a plain Tool whose function answers with a Future.
+func simpleFunctionAnswersLater(_ *IshClient, testCase map[string]any) (map[string]any, error) {
+	agent := func(model *simpleScripted) ish.Agent {
+		return ish.Agent{Name: new("assistant"), ModelHandler: model.handle, Tools: []ish.Tool{{Name: "get_weather", Description: "Current weather for a city.", Parameters: "city: string",
+			Function: func(map[string]any, *ish.Cancellation) (any, error) {
+				return core.Spawn(func() (string, error) { return "Sunny in x", nil }), nil
+			}}}}
+	}
+	_, refused := agent(&simpleScripted{tool: "get_weather"}).Run(simplePrompt(testCase))
+	model := &simpleScripted{tool: "get_weather"}
+	response, err := agent(model).RunAsync(simplePrompt(testCase)).Wait()
+	if err != nil {
+		return nil, err
+	}
+	seen, err := json.Marshal(model.messages[len(model.messages)-1])
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"blocking":     simpleCode(refused),
+		"asynchronous": map[string]any{"content": response.Content, "model_saw_result": strings.Contains(string(seen), "Sunny in x")},
+	}, nil
+}
+
 func simpleAgentBorrowsContext(_ *IshClient, testCase map[string]any) (map[string]any, error) {
 	model := &simpleScripted{}
 	agent, held, err := simpleAgentOf(testCase, nil, &simpleCalls{}, model)
 	if err != nil {
 		return nil, err
 	}
+	// The case's own reference to the context ends with the call; the run only borrowed it.
+	defer held.Close()
 	if _, err := agent.Run(simplePrompt(testCase)); err != nil {
 		return nil, err
 	}
@@ -508,7 +561,11 @@ func simpleAgentBorrowsContext(_ *IshClient, testCase map[string]any) (map[strin
 	if len(model.messages) > 0 {
 		for _, message := range asSlice(model.messages[0]) {
 			if m := asMap(message); asString(m["role"]) == "system" {
-				system = asString(m["content"])
+				for _, part := range asSlice(m["content"]) {
+					if p := asMap(part); asString(p["type"]) == "text" {
+						system += asString(p["text"])
+					}
+				}
 				break
 			}
 		}
@@ -536,7 +593,10 @@ func simpleAgentSkillPaths(_ *IshClient, testCase map[string]any) (map[string]an
 	if err := simpleWriteSkills(testCase); err != nil {
 		return nil, err
 	}
-	skills := &ish.Skills{}
+	skills, err := ish.NewSkills()
+	if err != nil {
+		return nil, err
+	}
 	defer skills.Close()
 	if err := skills.Register("host-skill", "---\nname: host-skill\ndescription: host\n---\nbody"); err != nil {
 		return nil, err
@@ -566,12 +626,79 @@ func simpleAgentSkillPaths(_ *IshClient, testCase map[string]any) (map[string]an
 	}, nil
 }
 
-func simpleSandboxOf(testCase map[string]any) *ish.Sandbox {
-	return &ish.Sandbox{RootDir: new(simpleStorage(testCase))}
+func simpleToolSkillCatalog(_ *IshClient, testCase map[string]any) (map[string]any, error) {
+	var tools []ish.Tool
+	for _, name := range []string{"shut", "open"} {
+		catalog, err := ish.NewSkills()
+		if err != nil {
+			return nil, err
+		}
+		defer catalog.Close()
+		if err := catalog.Register("deploy", "---\nname: deploy\ndescription: d\n---\nbody"); err != nil {
+			return nil, err
+		}
+		if name == "open" {
+			if _, err := catalog.Activate("deploy"); err != nil {
+				return nil, err
+			}
+		}
+		tools = append(tools, ish.Tool{Name: name, Description: name, Parameters: "city: string", RequiresSkill: new("deploy"), Skills: catalog,
+			Function: func(map[string]any, *ish.Cancellation) (any, error) { return "x", nil }})
+	}
+	model := &simpleScripted{}
+	agent := ish.Agent{Tools: tools, ModelHandler: model.handle}
+	if _, err := agent.Run(simplePrompt(testCase)); err != nil {
+		return nil, err
+	}
+	offered := map[string]bool{}
+	for _, name := range model.tools[0] {
+		offered[name] = true
+	}
+	return map[string]any{"shut_offered": offered["shut"], "open_offered": offered["open"]}, nil
+}
+
+func simpleEvalSuiteStore(_ *IshClient, _ map[string]any) (map[string]any, error) {
+	store, err := ish.NewPersistence(ish.PersistenceOptions{Mode: new(types.WalModeMemory)})
+	if err != nil {
+		return nil, err
+	}
+	defer store.Close()
+	cases := []types.EvalArtifactCase{{ID: "only", Observed: new(any(map[string]any{"content": "one"})),
+		Expected: new(any(map[string]any{"expected_output_contains": "one"}))}}
+	suite, err := ish.Evaluation.BuildSuiteWith(cases, types.EvalSuiteRequest{Persistence: store, RunID: new("suite-1")})
+	if err != nil {
+		return nil, err
+	}
+	stored, err := ish.Evaluation.LoadRunWith("suite-1", types.EvalRunGetRequest{Persistence: store})
+	if err != nil {
+		return nil, err
+	}
+	ids := func(results []types.CaseResult) []any {
+		out := []any{}
+		for _, result := range results {
+			out = append(out, result.ID)
+		}
+		return out
+	}
+	var built, loaded []types.CaseResult
+	if suite.Cases != nil {
+		built = *suite.Cases
+	}
+	if stored != nil {
+		loaded = stored.Cases
+	}
+	return map[string]any{"suite_case_ids": ids(built), "stored_case_ids": ids(loaded)}, nil
+}
+
+func simpleSandboxOf(testCase map[string]any) (*ish.Sandbox, error) {
+	return ish.NewSandbox(ish.SandboxOptions{RootDir: new(simpleStorage(testCase))})
 }
 
 func simpleFacadeRequiredPositional(_ *IshClient, testCase map[string]any) (map[string]any, error) {
-	sandbox := simpleSandboxOf(testCase)
+	sandbox, err := simpleSandboxOf(testCase)
+	if err != nil {
+		return nil, err
+	}
 	defer sandbox.Close()
 	_, writeErr := sandbox.WriteFile("notes.txt", "hello")
 	if writeErr != nil {
@@ -581,7 +708,10 @@ func simpleFacadeRequiredPositional(_ *IshClient, testCase map[string]any) (map[
 	if err != nil {
 		return nil, err
 	}
-	table := &ish.ObjectTable{}
+	table, err := ish.NewObjectTable(ish.ObjectTableOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer table.Close()
 	reference, err := table.Store("large tool output")
 	if err != nil {
@@ -591,7 +721,10 @@ func simpleFacadeRequiredPositional(_ *IshClient, testCase map[string]any) (map[
 	if err != nil {
 		return nil, err
 	}
-	masker := &ish.SecretMasker{}
+	masker, err := ish.NewSecretMasker(ish.SecretMaskerOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer masker.Close()
 	if _, err := masker.Register("sk-live-123"); err != nil {
 		return nil, err
@@ -600,13 +733,19 @@ func simpleFacadeRequiredPositional(_ *IshClient, testCase map[string]any) (map[
 	if err != nil {
 		return nil, err
 	}
-	sendMailbox := &ish.Mailbox{}
+	sendMailbox, err := ish.NewMailbox(ish.MailboxOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer sendMailbox.Close()
 	_, sendErr := sendMailbox.Send("jobs", map[string]any{"id": 1})
 	if sendErr != nil {
 		return nil, sendErr
 	}
-	checkPolicy := &ish.DataPolicy{}
+	checkPolicy, err := ish.NewDataPolicy(ish.DataPolicyOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer checkPolicy.Close()
 	allowed, err := checkPolicy.Check("fetch_page", "send_email")
 	if err != nil {
@@ -653,13 +792,25 @@ func simpleTypeName(value any) string {
 func simpleFacadeBareResult(_ *IshClient, testCase map[string]any) (map[string]any, error) {
 	// Every handle is closed when the case ends, as Rust's Drop and Python's reference counting do; the garbage
 	// collector's timing never decides how many handle.close requests Rust receives.
-	sandbox := simpleSandboxOf(testCase)
+	sandbox, err := simpleSandboxOf(testCase)
+	if err != nil {
+		return nil, err
+	}
 	defer sandbox.Close()
-	blobs := &ish.BlobTable{}
+	blobs, err := ish.NewBlobTable(ish.BlobTableOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer blobs.Close()
-	masker := &ish.SecretMasker{}
+	masker, err := ish.NewSecretMasker(ish.SecretMaskerOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer masker.Close()
-	mailbox := &ish.Mailbox{}
+	mailbox, err := ish.NewMailbox(ish.MailboxOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer mailbox.Close()
 	if _, err := sandbox.WriteFile("notes.txt", "hello"); err != nil {
 		return nil, err
@@ -728,13 +879,75 @@ func simplePayloadOf(message *types.MailboxMessage) any {
 	return value
 }
 
+// simpleStoreWarnings is the store_warnings probe: the codes Warnings() answers on each class that opens a store file, for
+// a file ish made private and for one it could not (a link, whose target ish leaves as it is).
+func simpleStoreWarnings(_ *IshClient, testCase map[string]any) (map[string]any, error) {
+	folder := simpleStorage(testCase)
+	codes := func(warnings []types.Warning, err error) ([]any, error) {
+		found := []any{}
+		for _, warning := range warnings {
+			found = append(found, warning.Code)
+		}
+		return found, err
+	}
+	results := map[string]any{}
+	linked, err := ish.NewPersistence(ish.PersistenceOptions{Path: filepath.Join(folder, "persistence.db")})
+	if err != nil {
+		return nil, err
+	}
+	defer linked.Close()
+	changed, err := linked.Warnings()
+	if err != nil {
+		return nil, err
+	}
+	if len(changed) > 0 { // what is read is the caller's own: the next read is whole
+		changed[0].Code = ""
+	}
+	if results["persistence_read_again"], err = codes(linked.Warnings()); err != nil {
+		return nil, err
+	}
+	if results["persistence"], err = codes(linked.Warnings()); err != nil {
+		return nil, err
+	}
+	private, err := ish.NewPersistence(ish.PersistenceOptions{Path: filepath.Join(folder, "private.db")})
+	if err != nil {
+		return nil, err
+	}
+	defer private.Close()
+	if results["persistence_private"], err = codes(private.Warnings()); err != nil {
+		return nil, err
+	}
+	mailbox, err := ish.NewMailbox(ish.MailboxOptions{Path: new(filepath.Join(folder, "mailbox.db"))})
+	if err != nil {
+		return nil, err
+	}
+	defer mailbox.Close()
+	if results["mailbox"], err = codes(mailbox.Warnings()); err != nil {
+		return nil, err
+	}
+	server, err := ish.NewControlPlaneServer(ish.ControlPlaneServerOptions{
+		Port: 0, Workspace: new(folder), DatabasePath: new("control.sqlite3"), AdminApiKey: new("conformance-admin-key-0123456789abcdef"),
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer server.Close()
+	if results["control_plane"], err = codes(server.Warnings()); err != nil {
+		return nil, err
+	}
+	return results, nil
+}
+
 func simpleMailboxPath(_ *IshClient, testCase map[string]any) (map[string]any, error) {
 	directory := simpleStorage(testCase)
 	if err := os.MkdirAll(directory, 0o755); err != nil {
 		return nil, err
 	}
 	path := filepath.Join(directory, "mailbox.db")
-	memory := &ish.Mailbox{}
+	memory, err := ish.NewMailbox(ish.MailboxOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer memory.Close()
 	withoutPath, err := simpleMailboxFamily(func() error { _, err := memory.Send("jobs", map[string]any{"id": 1}); return err })
 	if err != nil {
@@ -743,7 +956,10 @@ func simpleMailboxPath(_ *IshClient, testCase map[string]any) (map[string]any, e
 	if err := memory.Close(); err != nil {
 		return nil, err
 	}
-	second := &ish.Mailbox{}
+	second, err := ish.NewMailbox(ish.MailboxOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer second.Close()
 	again, err := second.Pop()
 	if err != nil {
@@ -752,7 +968,10 @@ func simpleMailboxPath(_ *IshClient, testCase map[string]any) (map[string]any, e
 	if err := second.Close(); err != nil {
 		return nil, err
 	}
-	durable := &ish.Mailbox{Path: new(path)}
+	durable, err := ish.NewMailbox(ish.MailboxOptions{Path: new(path)})
+	if err != nil {
+		return nil, err
+	}
 	defer durable.Close()
 	withPath, err := simpleMailboxFamily(func() error { _, err := durable.Send("jobs", map[string]any{"id": 2}); return err })
 	if err != nil {
@@ -764,7 +983,10 @@ func simpleMailboxPath(_ *IshClient, testCase map[string]any) (map[string]any, e
 	if err := durable.Close(); err != nil {
 		return nil, err
 	}
-	reopened := &ish.Mailbox{Path: new(path)}
+	reopened, err := ish.NewMailbox(ish.MailboxOptions{Path: new(path)})
+	if err != nil {
+		return nil, err
+	}
 	defer reopened.Close()
 	var popped [3]*types.MailboxMessage
 	for i := range popped {
@@ -786,7 +1008,10 @@ func simpleMailboxPath(_ *IshClient, testCase map[string]any) (map[string]any, e
 }
 
 func simpleSideEffectIdempotency(client *IshClient, _ map[string]any) (map[string]any, error) {
-	persistence := &ish.Persistence{Mode: new(types.WalModeMemory)}
+	persistence, err := ish.NewPersistence(ish.PersistenceOptions{Mode: new(types.WalModeMemory)})
+	if err != nil {
+		return nil, err
+	}
 	defer persistence.Close()
 	effect := &ish.SideEffect{Persistence: persistence}
 	calls := &simpleCalls{}
@@ -807,7 +1032,7 @@ func simpleSideEffectIdempotency(client *IshClient, _ map[string]any) (map[strin
 	if err != nil {
 		return nil, err
 	}
-	handle, err := persistence.PersistenceHandle()
+	handle, err := core.HandleOf(persistence)
 	if err != nil {
 		return nil, err
 	}
@@ -839,7 +1064,10 @@ func simpleWorkflowRunGraph(_ *IshClient, _ map[string]any) (map[string]any, err
 			return map[string]any{"city": "Oslo", "days": 3}, nil
 		}
 	}
-	graph := &ish.Graph{Entry: new("plan")}
+	graph, err := ish.NewGraph(ish.GraphOptions{Entry: new("plan")})
+	if err != nil {
+		return nil, err
+	}
 	defer graph.Close()
 	for _, add := range []func() error{
 		func() error { _, err := graph.AddNode("plan", step("plan")); return err },
@@ -855,13 +1083,19 @@ func simpleWorkflowRunGraph(_ *IshClient, _ map[string]any) (map[string]any, err
 	if err != nil {
 		return nil, err
 	}
-	tripOne := &ish.Workflow{WorkflowID: "trip-1"}
+	tripOne, err := ish.NewWorkflow("trip-1", ish.WorkflowOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer tripOne.Close()
 	response, err := tripOne.RunGraph(graph, map[string]any{"city": "Oslo"})
 	if err != nil {
 		return nil, err
 	}
-	broken := &ish.Graph{Entry: new("plan")}
+	broken, err := ish.NewGraph(ish.GraphOptions{Entry: new("plan")})
+	if err != nil {
+		return nil, err
+	}
 	defer broken.Close()
 	if _, err := broken.AddNode("plan", step("plan")); err != nil {
 		return nil, err
@@ -870,7 +1104,10 @@ func simpleWorkflowRunGraph(_ *IshClient, _ map[string]any) (map[string]any, err
 	_, unknownErr := broken.AddEdge("plan", "missing")
 	if unknownErr == nil {
 		_, _ = broken.Validate()
-		tripTwo := &ish.Workflow{WorkflowID: "trip-2"}
+		tripTwo, err := ish.NewWorkflow("trip-2", ish.WorkflowOptions{})
+		if err != nil {
+			return nil, err
+		}
 		defer tripTwo.Close()
 		_, unknownErr = tripTwo.RunGraph(broken, map[string]any{"city": "Oslo"})
 	}
@@ -928,8 +1165,10 @@ func simpleStreamResultEarly(_ *IshClient, testCase map[string]any) (map[string]
 		return nil, err
 	}
 	_, afterFirstErr := stream.Result()
-	for range stream.Events() {
-		// drain to the end
+	for _, err := range stream.Events() {
+		if err != nil {
+			return nil, err
+		}
 	}
 	done, err := stream.Result()
 	if err != nil {
@@ -969,6 +1208,61 @@ func simpleStreamResultEarly(_ *IshClient, testCase map[string]any) (map[string]
 var simpleHostMembers = []string{"cancellation", "engine", "fallback", "status_lookup", "model_handler", "async_model_handler",
 	"draft_model_handler", "on_event", "on_lifecycle", "on_tool_stage", "policy_handler", "persistence_hooks"}
 
+func simpleSandboxCallOfAHostTool(_ *IshClient, testCase map[string]any) (map[string]any, error) {
+	secret := "correct-horse-battery"
+	lines := strings.Repeat("found "+secret+" "+strings.Repeat("word ", 30)+"\n", 100)
+	sandbox, err := simpleSandboxOf(testCase)
+	if err != nil {
+		return nil, err
+	}
+	defer sandbox.Close()
+	if _, err := sandbox.WriteFile("log.txt", lines); err != nil {
+		return nil, err
+	}
+	masker, err := ish.NewSecretMasker(ish.SecretMaskerOptions{KnownSecrets: []string{secret}})
+	if err != nil {
+		return nil, err
+	}
+	defer masker.Close()
+	var mu sync.Mutex
+	shown := ""
+	look := func(map[string]any, *ish.Cancellation) (any, error) {
+		found, err := sandbox.Grep("found")
+		mu.Lock()
+		defer mu.Unlock()
+		shown = found
+		return "looked", err
+	}
+	model := &simpleScripted{tool: "look"}
+	agent := ish.Agent{
+		Tools:        []ish.Tool{{Name: "look", Description: "Look.", Parameters: "city: string", Function: look}},
+		ModelHandler: model.handle,
+		SecretMasker: masker,
+	}
+	response, err := agent.Run(simplePrompt(testCase))
+	if err != nil {
+		return nil, err
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	// the answer names the file with all of the output
+	named := ""
+	for _, word := range strings.FieldsFunc(shown, func(r rune) bool { return strings.ContainsRune(" \t\r\n\"'`[](),;", r) }) {
+		if word = strings.TrimRight(word, "."); named == "" && strings.HasSuffix(word, ".out") {
+			named = word
+		}
+	}
+	stored, err := os.ReadFile(named)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"content":       response.Content,
+		"secret_stored": strings.Contains(string(stored), secret),
+		"masked_lines":  strings.Count(string(stored), "found "+strings.Repeat("*", len(secret))+" word"),
+	}, nil
+}
+
 func simpleOptionalFunctionOption(_ *IshClient, testCase map[string]any) (map[string]any, error) {
 	before := len(simpleTraceRows())
 	agent, _, err := simpleAgentOf(testCase, nil, &simpleCalls{}, &simpleScripted{})
@@ -979,16 +1273,22 @@ func simpleOptionalFunctionOption(_ *IshClient, testCase map[string]any) (map[st
 	if err != nil {
 		return nil, err
 	}
-	uncancelled, err := agent.RunWith(simplePrompt(testCase), types.AgentRunRequest{Cancellation: ish.NewCancellation()})
+	uncancelled, err := agent.RunWith(simplePrompt(testCase), types.AgentRunRequest{Cancellation: must(ish.NewCancellation())})
 	if err != nil {
 		return nil, err
 	}
-	cancelled := ish.NewCancellation()
+	cancelled := must(ish.NewCancellation())
 	cancelled.Cancel()
-	_, cancelledErr := agent.RunWith(simplePrompt(testCase), types.AgentRunRequest{Cancellation: cancelled})
+	cancelledRun, cancelledErr := agent.RunWith(simplePrompt(testCase), types.AgentRunRequest{Cancellation: cancelled})
+	if cancelledErr != nil {
+		return nil, cancelledErr
+	}
 	var mu sync.Mutex
 	invoked := 0
-	optionPolicy := &ish.DataPolicy{}
+	optionPolicy, err := ish.NewDataPolicy(ish.DataPolicyOptions{})
+	if err != nil {
+		return nil, err
+	}
 	defer optionPolicy.Close()
 	if _, err := optionPolicy.CheckWith("fetch_page", "send_email", types.DataPolicyEngineCheckRequest{
 		Engine: func(map[string]any, *ish.Cancellation) (any, error) {
@@ -1031,7 +1331,7 @@ func simpleOptionalFunctionOption(_ *IshClient, testCase map[string]any) (map[st
 	return map[string]any{
 		"without_options":           map[string]any{"content": without.Content},
 		"with_uncancelled":          map[string]any{"content": uncancelled.Content},
-		"with_cancelled":            map[string]any{"code": simpleCode(cancelledErr)["code"]},
+		"with_cancelled":            map[string]any{"stop_reason": string(cancelledRun.StopReason)},
 		"function_option_invoked":   invoked > 0,
 		"host_members_sent_to_rust": names,
 	}, nil
@@ -1048,6 +1348,53 @@ func simpleNames(member string, err error) any {
 	return err.Error()
 }
 
+// simpleRefusal is the code and message of the error a call was refused with; both null for none.
+func simpleRefusal(err error) map[string]any {
+	if err == nil {
+		return map[string]any{"code": nil, "message": nil}
+	}
+	message := err.Error()
+	if coded, ok := a_asCoded(err); ok {
+		message = coded.Message()
+	}
+	return map[string]any{"code": errorCode(err), "message": message}
+}
+
+func simpleFunctionLessHostValues(_ *IshClient, testCase map[string]any) (map[string]any, error) {
+	prompt := simplePrompt(testCase)
+	model := &simpleScripted{tool: "minify"}
+	minify := ish.Tool{Name: "minify", Description: "Minify.", Parameters: "city: string", Operation: new("schema.minify"),
+		BasePayload: map[string]any{"schema": map[string]any{"type": "object", "title": "T"}}}
+	if _, err := (ish.Agent{Tools: []ish.Tool{minify}, ModelHandler: model.handle}).Run(prompt); err != nil {
+		return nil, err
+	}
+	bare := ish.Tool{Name: "bare", Description: "Bare.", Parameters: "city: string"}
+	server, err := ish.NewMcpServer(ish.McpServerOptions{ServerName: "s", ServerVersion: "1"})
+	if err != nil {
+		return nil, err
+	}
+	defer server.Close()
+	refused := func(agent ish.Agent) map[string]any {
+		agent.ModelHandler = (&simpleScripted{}).handle
+		_, err := agent.Run(prompt)
+		return simpleRefusal(err)
+	}
+	var result any
+	for _, message := range asSlice(model.messages[1]) {
+		if asMap(message)["role"] == "tool" {
+			result = asMap(message)["content"]
+		}
+	}
+	_, mcpErr := server.Handle(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, []ish.Tool{bare})
+	return map[string]any{
+		"operation_result": result,
+		"tool":             refused(ish.Agent{Tools: []ish.Tool{bare}}),
+		"workflow":         refused(ish.Agent{Workflows: []ish.Tool{bare}}),
+		"subagent":         refused(ish.Agent{Subagents: []ish.Subagent{{Name: "helper", Description: "Helps."}}}),
+		"mcp_server":       simpleRefusal(mcpErr),
+	}, nil
+}
+
 func simpleFirstUseError(_ *IshClient, testCase map[string]any) (map[string]any, error) {
 	directory := simpleStorage(testCase)
 	notADirectory := filepath.Join(directory, "not-a-directory")
@@ -1057,26 +1404,29 @@ func simpleFirstUseError(_ *IshClient, testCase map[string]any) (map[string]any,
 	if err := os.WriteFile(notADirectory, []byte("a regular file"), 0o644); err != nil {
 		return nil, err
 	}
-	index := &ish.DocumentIndex{}
-	defer index.Close()
-	_, indexErr := index.Search("install")
-	sandbox := &ish.Sandbox{RootDir: new(notADirectory)}
-	defer sandbox.Close()
-	_, sandboxErr := sandbox.WriteFile("a.txt", "x")
+	// Handles are created at construction: a missing source and a root directory that is a file fail there, with Rust's invalid_argument.
+	index, indexErr := ish.NewDocumentIndex("", ish.DocumentIndexOptions{})
+	if indexErr == nil {
+		defer index.Close()
+	}
+	sandbox, sandboxErr := ish.NewSandbox(ish.SandboxOptions{RootDir: new(notADirectory)})
+	if sandboxErr == nil {
+		defer sandbox.Close()
+	}
 	agent := ish.Agent{Model: "openai:gpt-4o", ModelConfig: new(any(map[string]any{"provider": "openai_chat", "name": "gpt-4o"}))}
 	agentErr := agent.Validate()
 	return map[string]any{
-		"document_index": map[string]any{"constructed": true, "code": simpleCode(indexErr)["code"], "message_names": simpleNames("source", indexErr)},
-		"sandbox":        map[string]any{"constructed": true, "code": simpleCode(sandboxErr)["code"], "message_names": simpleNames("root_dir", sandboxErr)},
+		"document_index": map[string]any{"constructed": indexErr == nil, "code": simpleCode(indexErr)["code"], "message_names": simpleNames("source", indexErr)},
+		"sandbox":        map[string]any{"constructed": sandboxErr == nil, "code": simpleCode(sandboxErr)["code"], "message_names": simpleNames("root_dir", sandboxErr)},
 		"agent_validate": map[string]any{"code": simpleCode(agentErr)["code"], "message_names": simpleNames("model_config", agentErr)},
 	}, nil
 }
 
 // simpleCatalogued reports whether code is in the SDK's error catalogue (it maps to a typed error, not the base error).
 func simpleCatalogued(code string) bool {
-	// An uncatalogued code becomes the catalogue's envelope_malformed error, so a catalogued code is one the error keeps.
-	coded, ok := iserrors.NewError("", &code, nil, nil).(interface{ Code() *string })
-	return ok && coded.Code() != nil && *coded.Code() == code
+	// A catalogued code has its own error type; any other code is the base error.
+	_, plain := iserrors.NewError("", &code, nil, nil).(*iserrors.Error)
+	return !plain
 }
 
 // simpleFilledMembers is "a filled member is never shown": every case of filled_members.json (the only input; nothing per type here). The

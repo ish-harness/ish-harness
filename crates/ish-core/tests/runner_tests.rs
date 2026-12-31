@@ -1,3 +1,6 @@
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use async_trait::async_trait;
 use serde_json::json;
 use std::sync::{
@@ -8,16 +11,16 @@ use std::time::Duration;
 
 use ish_core::{
     barrier::ArtifactBarrierConfig,
-    data_plane::BlobTable,
     interceptors::TraceContext,
-    models::MockModel,
     permissions::{NativeDataPlanePolicy, RegisterAccessRule},
-    persistence::SqliteWalLogger,
-    runner::{
-        dereference_json_value_with_policy, CoreRunner, GuardrailStages, RunnerConfig, ToolBackend,
-    },
     types::{ChatMessage, ModelResponse, ToolCall},
 };
+use ish_data_plane::BlobTable;
+use ish_engine::{
+    dereference_json_value_with_policy, CoreRunner, GuardrailStages, RunnerConfig, ToolBackend,
+};
+use ish_models::MockModel;
+use ish_storage::wal::SqliteWalLogger;
 
 struct ParallelReadOnlyTool {
     name: &'static str,
@@ -235,7 +238,8 @@ async fn duplicate_read_only_tool_calls_commit_in_order() {
         .await
         .unwrap();
     assert_eq!(result.tool_calls_count, 2);
-    assert_eq!(peak.load(Ordering::SeqCst), 1);
+    // Free calls, also several to the same tool, run together; the history keeps the call order.
+    assert_eq!(peak.load(Ordering::SeqCst), 2);
 }
 
 struct LargeDirectReturnTool;
@@ -257,7 +261,7 @@ impl ToolBackend for LargeDirectReturnTool {
 }
 
 #[tokio::test]
-async fn direct_return_keeps_full_answer_when_history_output_is_virtualized() {
+async fn direct_return_keeps_full_answer_in_the_tool_message() {
     let tmp = tempfile::tempdir().unwrap();
     let report = "verified specialist report ".repeat(40);
     let response = ModelResponse {
@@ -280,8 +284,6 @@ async fn direct_return_keeps_full_answer_when_history_output_is_virtualized() {
         cost_rate_provenance: None,
     };
     let config = RunnerConfig {
-        auto_virtualize: true,
-        virtualize_threshold: 20,
         blob_table: Some(BlobTable::new(Some(tmp.path()))),
         ..Default::default()
     };
@@ -303,7 +305,11 @@ async fn direct_return_keeps_full_answer_when_history_output_is_virtualized() {
         .iter()
         .find(|message| message.role == "tool")
         .unwrap();
-    assert!(tool_message.content.as_deref().unwrap().contains("$DATA:"));
+    assert!(
+        tool_message.text().contains(&report),
+        "{}",
+        tool_message.text()
+    );
 }
 
 #[tokio::test]
@@ -405,7 +411,7 @@ async fn core_runner_hydrates_and_appends_session_history_in_rust() {
         .save_session_message(
             "session-core",
             "user",
-            Some("persisted turn"),
+            &[ish_core::types::MessagePart::text("persisted turn")],
             None,
             None,
             None,
@@ -437,14 +443,16 @@ async fn core_runner_hydrates_and_appends_session_history_in_rust() {
         .await
         .unwrap();
 
-    assert!(result.history.iter().any(|message| {
-        message.role == "user" && message.content.as_deref() == Some("persisted turn")
-    }));
+    assert!(result
+        .history
+        .iter()
+        .any(|message| { message.role == "user" && message.text() == "persisted turn" }));
     let saved = logger.get_session_messages("session-core").unwrap();
     assert_eq!(saved.len(), 4, "persisted + caller + current + assistant");
-    assert_eq!(saved[0].1.as_deref(), Some("persisted turn"));
-    assert_eq!(saved[1].1.as_deref(), Some("caller supplied turn"));
-    assert_eq!(saved[2].1.as_deref(), Some("current turn"));
+    let text = |parts: &[ish_core::types::MessagePart]| ish_core::types::parts_text(parts);
+    assert_eq!(text(&saved[0].1), "persisted turn");
+    assert_eq!(text(&saved[1].1), "caller supplied turn");
+    assert_eq!(text(&saved[2].1), "current turn");
     assert_eq!(saved[3].0, "assistant");
     let spans = logger.list_spans(&result.trace_id).unwrap();
     assert_eq!(
@@ -468,9 +476,10 @@ async fn core_runner_hydrates_and_appends_session_history_in_rust() {
         )
         .await
         .unwrap();
-    assert!(second.history.iter().any(|message| {
-        message.role == "user" && message.content.as_deref() == Some("current turn")
-    }));
+    assert!(second
+        .history
+        .iter()
+        .any(|message| { message.role == "user" && message.text() == "current turn" }));
     assert_eq!(
         logger.get_session_messages("session-core").unwrap().len(),
         6
@@ -862,7 +871,7 @@ async fn test_runner_multi_turn_loop_with_tools() {
     assert!(result
         .history
         .iter()
-        .any(|m| m.role == "tool" && m.content.as_deref() == Some("ECHO: hello from rust")));
+        .any(|m| m.role == "tool" && m.text() == "ECHO: hello from rust"));
 }
 
 #[tokio::test]
@@ -921,6 +930,14 @@ async fn test_runner_fatal_error_propagation() {
         }
         async fn call(&self, _args: serde_json::Value) -> Result<String, String> {
             Err("FatalPythonError::CustomError::Tool crashed unexpectedly".into())
+        }
+        async fn call_classified(
+            &self,
+            args: serde_json::Value,
+        ) -> Result<String, ish_data_plane::tool_backend::ToolCallError> {
+            self.call(args)
+                .await
+                .map_err(ish_data_plane::tool_backend::ToolCallError::Fatal)
         }
     }
 
@@ -1025,9 +1042,7 @@ async fn test_runner_non_fatal_tool_error_formatting() {
         .unwrap();
     assert_eq!(res.content, "Recovered from error");
     assert!(res.history.iter().any(|m| m.role == "tool"
-        && m.content
-            .as_deref()
-            .unwrap_or("")
+        && m.text()
             .contains("Error executing tool 'soft_fail': File not found")));
 }
 
@@ -1070,7 +1085,8 @@ async fn test_runner_max_steps_exceeded() {
         .run("tr_max".into(), None, "Run infinite".into())
         .await
         .unwrap();
-    assert_eq!(res.tool_calls_count, 2);
+    // The last allowed turn asks for a summary and runs no tool: one tool run of two turns.
+    assert_eq!(res.tool_calls_count, 1);
 }
 
 #[test]
@@ -1092,133 +1108,8 @@ fn test_cycle_detector_and_guardrail_checker() {
 }
 
 #[tokio::test]
-async fn test_runner_auto_virtualization_and_handle_dereferencing() {
-    use ish_core::data_plane::BlobTable;
-    use ish_core::runner::{CoreRunner, RunnerConfig, ToolBackend};
-
-    struct LargeProducerTool;
-    #[async_trait]
-    impl ToolBackend for LargeProducerTool {
-        fn name(&self) -> &str {
-            "produce_data"
-        }
-        fn description(&self) -> &str {
-            "Produces large payload"
-        }
-        async fn call(&self, _args: serde_json::Value) -> Result<String, String> {
-            Ok("X".repeat(250))
-        }
-    }
-
-    struct ConsumerTool;
-    #[async_trait]
-    impl ToolBackend for ConsumerTool {
-        fn name(&self) -> &str {
-            "consume_data"
-        }
-        fn description(&self) -> &str {
-            "Consumes dereferenced payload"
-        }
-        async fn call(&self, args: serde_json::Value) -> Result<String, String> {
-            let input = args.get("payload").and_then(|v| v.as_str()).unwrap_or("");
-            Ok(format!("RECEIVED_LEN={}", input.len()))
-        }
-    }
-
-    let tmp = tempfile::tempdir().unwrap();
-    let blob_table = BlobTable::new(Some(tmp.path()));
-
-    let responses = vec![
-        ModelResponse {
-            content: Some("Producing...".into()),
-            tool_calls: vec![ToolCall {
-                id: "c1".into(),
-                name: "produce_data".into(),
-                arguments: json!({}),
-            }],
-            prompt_tokens: 10,
-            cached_prompt_tokens: 0,
-            cache_write_tokens: 0,
-            completion_tokens: 5,
-            reasoning_tokens: 0,
-            total_tokens: 15,
-            latency_ms: 1.0,
-            provider: None,
-            model: None,
-            estimated_cost_usd: None,
-            cost_rate_provenance: None,
-        },
-        ModelResponse {
-            content: Some("Consuming via $SOURCE_DATA:produce_data...".into()),
-            tool_calls: vec![ToolCall {
-                id: "c2".into(),
-                name: "consume_data".into(),
-                arguments: json!({"payload": "$SOURCE_DATA:produce_data"}),
-            }],
-            prompt_tokens: 15,
-            cached_prompt_tokens: 0,
-            cache_write_tokens: 0,
-            completion_tokens: 5,
-            reasoning_tokens: 0,
-            total_tokens: 20,
-            latency_ms: 1.0,
-            provider: None,
-            model: None,
-            estimated_cost_usd: None,
-            cost_rate_provenance: None,
-        },
-        ModelResponse {
-            content: Some("Done!".into()),
-            tool_calls: vec![],
-            prompt_tokens: 20,
-            cached_prompt_tokens: 0,
-            cache_write_tokens: 0,
-            completion_tokens: 5,
-            reasoning_tokens: 0,
-            total_tokens: 25,
-            latency_ms: 1.0,
-            provider: None,
-            model: None,
-            estimated_cost_usd: None,
-            cost_rate_provenance: None,
-        },
-    ];
-
-    let cfg = RunnerConfig {
-        auto_virtualize: true,
-        virtualize_threshold: 100,
-        tombstone_observations: true,
-        tombstone_threshold: 20,
-        blob_table: Some(blob_table),
-        ..Default::default()
-    };
-
-    let runner = CoreRunner::with_config(
-        Arc::new(MockModel::new(responses)),
-        vec![Arc::new(LargeProducerTool), Arc::new(ConsumerTool)],
-        5,
-        ArtifactBarrierConfig::default(),
-        cfg,
-    );
-
-    let res = runner
-        .run("tr_virt".into(), None, "Run pipeline".into())
-        .await
-        .unwrap();
-    assert_eq!(res.content, "Done!");
-    assert!(res
-        .history
-        .iter()
-        .any(|m| m.role == "tool" && m.content.as_deref().unwrap_or("").contains("\"$DATA:")));
-    assert!(res
-        .history
-        .iter()
-        .any(|m| m.role == "tool" && m.content.as_deref() == Some("RECEIVED_LEN=250")));
-}
-
-#[tokio::test]
 async fn test_runner_circuit_breaker_and_budget_enforcement() {
-    use ish_core::runner::{CoreRunner, RunnerConfig};
+    use ish_engine::{CoreRunner, RunnerConfig};
 
     let tc = ToolCall {
         id: "c_rep".into(),
@@ -1274,16 +1165,38 @@ async fn test_runner_circuit_breaker_and_budget_enforcement() {
         .run("tr_cb".into(), None, "Test cb".into())
         .await
         .unwrap();
-    assert!(res.history.iter().any(|m| m.role == "tool"
-        && m.content
-            .as_deref()
-            .unwrap_or("")
-            .contains("[Circuit Breaker]")));
+    assert!(res
+        .history
+        .iter()
+        .any(|m| m.role == "tool" && m.text().contains("third identical call")));
+
+    // The token budget: the first answer spends more than it, so the run ends before a second request.
+    let model = Arc::new(MockModel::new(vec![
+        make_mock_resp(None, vec![tc]),
+        make_mock_resp(Some("a second request was made"), vec![]),
+    ]));
+    let cfg = RunnerConfig {
+        max_total_tokens: Some(5),
+        on_budget_exceeded: "raise".into(),
+        ..Default::default()
+    };
+    let runner = CoreRunner::with_config(
+        model,
+        vec![Arc::new(TestEchoTool)],
+        5,
+        ArtifactBarrierConfig::default(),
+        cfg,
+    );
+    let error = runner
+        .run("tr_budget".into(), None, "Test budget".into())
+        .await
+        .unwrap_err();
+    assert!(error.contains("Token budget of 5 exceeded"), "{error}");
 }
 
 #[test]
 fn test_plan_state_and_prompt_assembly() {
-    use ish_core::runner::{assemble_system_prompt, PlanState};
+    use ish_engine::{assemble_system_prompt, PlanState};
 
     let plan = PlanState::new();
     plan.update_steps(vec![
@@ -1319,7 +1232,9 @@ fn test_agents_md_memory_and_two_tier_prompt() {
     std::fs::write(&md_path, "# Project Rules\nAlways run cargo test.").unwrap();
 
     let ag_mem = AgentsMdMemory::new(md_path.to_str().unwrap());
-    ag_mem.append_pitfall("Never block async runtime", "tokio");
+    ag_mem
+        .append_pitfall("Never block async runtime", "tokio")
+        .expect("the pitfall is written");
     let loaded = ag_mem.load();
     assert!(loaded.contains("# Project Rules"));
     assert!(loaded.contains("- Never block async runtime (tokio)"));
@@ -1343,7 +1258,7 @@ fn test_agent_resume_plan_is_shared_through_abi() {
         "trace_id": "trace_plan_test",
         "status": "pending_approval",
         "step_index": 2,
-        "history_json": r#"[{"role":"user","content":"perform action"}]"#,
+        "history_json": r#"[{"role":"user","content":[{"type":"text","text":"perform action"}]}]"#,
         "pending_actions_json": r#"[{"id":"call_1","name":"write","arguments":{"path":"file.txt"}}]"#
     });
     let approved: Value = serde_json::from_str(&ish_invoke_json(
@@ -1359,6 +1274,27 @@ fn test_agent_resume_plan_is_shared_through_abi() {
     );
     assert_eq!(approved["data"]["step_index"], 3);
 
+    for request in [
+        json!({"snapshot":snapshot}),
+        json!({"snapshot":snapshot, "approved":null}),
+    ] {
+        let refused: Value =
+            serde_json::from_str(&ish_invoke_json("agent.resume.plan", &request.to_string()))
+                .unwrap();
+        assert_eq!(refused["ok"], false, "{refused}");
+        assert_eq!(refused["code"], "invalid_argument", "{refused}");
+    }
+
+    for not_a_boolean in [json!("false"), json!(0), json!({"status": 4})] {
+        let refused: Value = serde_json::from_str(&ish_invoke_json(
+            "agent.resume.plan",
+            &json!({"snapshot":snapshot, "approved":not_a_boolean}).to_string(),
+        ))
+        .unwrap();
+        assert_eq!(refused["ok"], false, "{not_a_boolean}: {refused}");
+        assert_eq!(refused["code"], "invalid_type", "{refused}");
+    }
+
     let rejected_snapshot = json!({
         "snapshot_id": "snap_plan_test",
         "status": "pending_approval",
@@ -1373,13 +1309,14 @@ fn test_agent_resume_plan_is_shared_through_abi() {
     assert_eq!(rejected["data"]["actions"].as_array().unwrap().len(), 0);
     assert_eq!(
         rejected["data"]["history"][0]["content"],
-        "Action rejected: denied"
+        json!([{"type": "text", "text": "Action rejected: denied"}])
     );
     assert_eq!(rejected["data"]["history"][0]["tool_call_id"], "call_1");
 
     let consumed: Value = serde_json::from_str(&ish_invoke_json(
         "agent.resume.plan",
-        &json!({"snapshot":{"snapshot_id":"snap_plan_test","status":"completed"}}).to_string(),
+        &json!({"snapshot":{"snapshot_id":"snap_plan_test","status":"completed"}, "approved":true})
+            .to_string(),
     ))
     .unwrap();
     assert_eq!(consumed["ok"], false);
@@ -1812,7 +1749,7 @@ fn make_mock_resp(content: Option<&str>, tool_calls: Vec<ToolCall>) -> ModelResp
 }
 
 #[tokio::test]
-async fn test_phase4_tool_normalization_and_parallel_unfolding() {
+async fn test_phase4_tool_normalization_and_unfolding() {
     let call_log = Arc::new(parking_lot::Mutex::new(Vec::new()));
     let tool = Arc::new(MockUnfoldableTool {
         name: "process_item".to_string(),
@@ -1855,8 +1792,7 @@ async fn test_phase4_tool_normalization_and_parallel_unfolding() {
 
     // The tool response recorded in history is a composite JSON preserving all children
     let tool_msg = result.history.iter().find(|m| m.role == "tool").unwrap();
-    let composite: serde_json::Value =
-        serde_json::from_str(tool_msg.content.as_deref().unwrap()).unwrap();
+    let composite: serde_json::Value = serde_json::from_str(&tool_msg.text()).unwrap();
     assert_eq!(composite["unfolded"], true);
     assert_eq!(composite["parent_call_id"], "call_parent_100");
     assert_eq!(composite["total_calls"], 3);
@@ -1956,8 +1892,7 @@ async fn test_phase4_tool_normalization_and_parallel_unfolding() {
         .await
         .unwrap();
     let zip_msg = res_zip.history.iter().find(|m| m.role == "tool").unwrap();
-    let zip_comp: serde_json::Value =
-        serde_json::from_str(zip_msg.content.as_deref().unwrap()).unwrap();
+    let zip_comp: serde_json::Value = serde_json::from_str(&zip_msg.text()).unwrap();
     assert_eq!(zip_comp["total_calls"], 2);
     assert_eq!(
         zip_tool.call_log.lock()[0],
@@ -1969,7 +1904,7 @@ async fn test_phase4_tool_normalization_and_parallel_unfolding() {
     );
 
     // 5. Fan-Out Limit Boundary: max_unfolded_calls = 2
-    let fan_out_cfg = ish_core::runner::RunnerConfig {
+    let fan_out_cfg = ish_engine::RunnerConfig {
         max_unfolded_calls: 2,
         ..Default::default()
     };
@@ -2033,8 +1968,7 @@ async fn test_phase4_tool_normalization_and_parallel_unfolding() {
         .iter()
         .find(|m| m.role == "tool")
         .unwrap();
-    let partial_comp: serde_json::Value =
-        serde_json::from_str(partial_msg.content.as_deref().unwrap()).unwrap();
+    let partial_comp: serde_json::Value = serde_json::from_str(&partial_msg.text()).unwrap();
     assert_eq!(partial_comp["successful_calls"], 1);
     assert_eq!(partial_comp["failed_calls"], 1);
     assert_eq!(partial_comp["results"][0]["status"], "success");
@@ -2047,7 +1981,7 @@ async fn test_phase4_tool_normalization_and_parallel_unfolding() {
 
 #[tokio::test]
 async fn test_phase5_bounded_backpressure_and_safe_cancellation() {
-    use ish_core::events::{
+    use ish_storage::mailbox::{
         BackpressureError, BoundedMailbox, EventOverflowPolicy, FlowControlQuota, MessageClass,
     };
 
@@ -2218,4 +2152,47 @@ async fn test_phase5_bounded_backpressure_and_safe_cancellation() {
         assert!(!v.contains("tenant"));
         assert!(!v.contains("session"));
     }
+
+    // 7. Safe cancellation: a run cancelled while a tool works ends as cancelled and asks the model no more.
+    struct CancelsItsRun(tokio_util::sync::CancellationToken);
+    #[async_trait]
+    impl ToolBackend for CancelsItsRun {
+        fn name(&self) -> &str {
+            "cancels"
+        }
+        fn description(&self) -> &str {
+            "Cancels the run that calls it"
+        }
+        async fn call(&self, _arguments: serde_json::Value) -> Result<String, String> {
+            self.0.cancel();
+            Ok("cancelled".into())
+        }
+    }
+    let token = tokio_util::sync::CancellationToken::new();
+    let call = ToolCall {
+        id: "c_cancel".into(),
+        name: "cancels".into(),
+        arguments: json!({}),
+    };
+    let runner = CoreRunner::new(
+        Arc::new(MockModel::new(vec![
+            make_mock_resp(None, vec![call]),
+            make_mock_resp(Some("a second request was made"), vec![]),
+        ])),
+        vec![Arc::new(CancelsItsRun(token.clone()))],
+        5,
+        ArtifactBarrierConfig::default(),
+    );
+    let result = runner
+        .run_with_source_data_cancellable(
+            "tr_cancel".into(),
+            None,
+            "Test cancel".into(),
+            Default::default(),
+            Some(token),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.stop_reason, ish_core::types::StopReason::Cancelled);
+    assert_ne!(result.content, "a second request was made");
 }

@@ -7,6 +7,7 @@ links the core in process and has no loader."""
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -19,6 +20,27 @@ PLACEHOLDERS = ("file", "directory", "missing")
 
 def _message(description: dict) -> str:
     return description["errors"]["host"]["library_not_found"]["message"]
+
+
+def _unanswered(description: dict) -> list[tuple[str, str, str | None]]:
+    """(code, the catalogue's message, what the library's normalize answers: None is NULL) for the two failures an SDK words itself."""
+    host = description["errors"]["host"]
+    return [(code, host[code]["message"], None if code == "native_null" else lib.NOT_AN_ENVELOPE) for code in lib.UNANSWERED_CODES]
+
+
+# The name of each platform of FILES in Go's runtime.GOOS.
+GOOS = {"linux": "linux", "macos": "darwin", "windows": "windows"}
+
+
+def _entry_points() -> list[str]:
+    """Every entry point of the C ABI, from the header."""
+    from python_native import HEADER
+    text = re.sub(r"/\*.*?\*/", "", HEADER.read_text(encoding="utf-8"), flags=re.S)
+    return sorted(set(re.findall(r"\b(ish_ffi_\w+)\s*\(", re.sub(r"typedef[^;]*;", "", text, flags=re.S))))
+
+
+def _go_unanswered(description: dict) -> str:
+    return "\n".join(f"\t\t{{{json.dumps(code)}, {json.dumps(message)}, {json.dumps(normalized or '')}}}," for code, message, normalized in _unanswered(description))
 
 
 def _pascal(name: str) -> str:
@@ -40,7 +62,9 @@ def python(description: dict) -> str:
     return f'''# {BANNER}
 """The native-library lookup: the same inputs give the same outcome in every SDK (sdks/generator/targets/native_library.py)."""
 
+import ctypes as C
 import os
+import shutil
 
 import pytest
 
@@ -55,6 +79,7 @@ CASES = [
 BUNDLED = [
 {bundled},
 ]
+UNANSWERED = {_unanswered(description)!r}
 
 
 @pytest.fixture
@@ -63,7 +88,14 @@ def paths(tmp_path):
     file.write_bytes(b"not a library")
     directory = tmp_path / "directory"
     directory.mkdir()
-    return {{"file": str(file), "directory": str(directory), "missing": str(tmp_path / "missing" / "libish_core.test")}}
+    relative = f"ish-lookup-{{os.getpid()}}.test"
+    with open(relative, "wb") as written:
+        written.write(b"not a library")
+    drive = os.path.splitdrive(os.getcwd())[0]
+    yield {{"file": str(file), "directory": str(directory), "missing": str(tmp_path / "missing" / "libish_core.test"), "relative": relative,
+           "drive_relative": (drive if drive.endswith(":") else "") + relative,  # a share has no drive letter: the plain relative name
+           "rooted": os.path.splitdrive(os.path.abspath(relative))[1].replace("/", "\\\\")}}
+    os.remove(relative)
 
 
 def fill(text, paths):
@@ -87,7 +119,12 @@ def test_the_lookup_outcome_is_the_same_in_every_sdk(name, configured, outcome, 
     elif kind == "path":
         assert _kernel.locate(configured) == text
     else:
-        assert os.path.basename(_kernel.locate(configured)) in FILES
+        try:
+            found = _kernel.locate(configured)
+        except IshError as refused:
+            assert refused.code == "library_not_found" and refused.details.path in FILES
+        else:
+            assert os.path.isabs(found) and os.path.basename(found) in FILES
 
 
 @pytest.mark.parametrize(("system", "machine", "path"), BUNDLED)
@@ -108,6 +145,52 @@ def test_a_library_that_fails_the_abi_check_is_unloaded_and_one_that_passes_is_n
     assert len(unloaded) == 1
     opened = _loader._open(path, lambda opened: None)
     assert opened is not None and len(unloaded) == 1
+
+
+class Silent:
+    """A library whose every entry point answers NULL, but for ish_ffi_envelope_normalize, which answers `normalized` (None: NULL too)."""
+
+    _handle = 0
+
+    def __init__(self, normalized):
+        self.text = None if normalized is None else C.create_string_buffer(normalized.encode())
+
+    def __getattr__(self, name):
+        if not name.startswith("ish_ffi_"):
+            raise AttributeError(name)
+        answer = C.addressof(self.text) if name == "ish_ffi_envelope_normalize" and self.text is not None else None
+        return lambda *arguments: answer
+
+
+@pytest.mark.parametrize(("code", "message", "normalized"), UNANSWERED)
+def test_a_library_that_cannot_answer_fails_the_abi_check_once_and_is_never_asked_to_word_it(code, message, normalized, monkeypatch):
+    path = _kernel.locate(os.environ.get(_kernel.ENV))
+    opened, unloaded = [], []
+    monkeypatch.setattr(_loader.C, "CDLL", lambda name, winmode: opened.append(name) or Silent(normalized))
+    monkeypatch.setattr(_loader, "_unload", unloaded.append)
+    monkeypatch.setattr(_loader._PROCESS, "library", None)  # the library under check is not yet the process's: asking for one would load again
+    with pytest.raises(IshError) as refused:
+        _loader._open(path, lambda opened: _kernel._check_abi(opened, _kernel.ABI_MAJOR, _kernel.ABI_MINOR))
+    assert (refused.value.code, str(refused.value)) == (code, message)
+    assert opened == [path] and len(unloaded) == 1
+
+
+def test_a_library_in_a_folder_whose_name_is_not_ascii_loads(tmp_path):
+    source = _kernel.locate(os.environ.get(_kernel.ENV))
+    folder = tmp_path / {lib.NON_ASCII_FOLDER!r}
+    folder.mkdir()
+    copy = folder / os.path.basename(source)
+    shutil.copyfile(source, copy)
+    _loader._unload(_loader._open(str(copy), lambda opened: None))
+
+
+def test_a_file_that_is_not_a_library_fails_to_load_with_the_system_loaders_own_message_as_the_cause(paths):
+    with pytest.raises(OSError) as own:
+        C.CDLL(paths["file"], winmode=_loader.WINDOWS_SEARCH)
+    with pytest.raises(IshError) as refused:
+        _loader._open(paths["file"], lambda opened: None)
+    assert (refused.value.code, refused.value.details.path) == ("library_load_failed", paths["file"])
+    assert isinstance(refused.value.__cause__, OSError) and str(refused.value.__cause__) == str(own.value) != ""
 '''
 
 
@@ -117,12 +200,14 @@ def typescript(description: dict) -> str:
     return f'''// {BANNER}
 // The native-library lookup: the same inputs give the same outcome in every SDK (sdks/generator/targets/native_library.py).
 import assert from "node:assert/strict";
-import {{ mkdirSync, mkdtempSync, writeFileSync }} from "node:fs";
+import {{ spawnSync }} from "node:child_process";
+import {{ copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync }} from "node:fs";
 import {{ tmpdir }} from "node:os";
-import {{ basename, join }} from "node:path";
+import {{ basename, dirname, isAbsolute, join, parse, resolve }} from "node:path";
 import {{ test }} from "node:test";
+import koffi from "koffi";
 import {{ IshError }} from "../dist/errors.js";
-import {{ bundledRelative, locateLibrary }} from "../dist/native.js";
+import {{ bundledRelative, locateLibrary, openAndRelease }} from "../dist/native.js";
 
 const MESSAGE = {_js(_message(description))};
 const FILES = {_js(sorted(lib.FILES.values()))};
@@ -136,8 +221,13 @@ const BUNDLED = [
 const root = mkdtempSync(join(tmpdir(), "ish-lookup-"));
 mkdirSync(join(root, "directory"));
 writeFileSync(join(root, "libish_core.test"), "not a library");
-const paths = {{ file: join(root, "libish_core.test"), directory: join(root, "directory"), missing: join(root, "missing", "libish_core.test") }};
-const fill = (text) => (text === null ? undefined : text.replace(/\\{{(file|directory|missing)\\}}/g, (_, key) => paths[key]));
+const relative = `ish-lookup-${{process.pid}}.test`;
+writeFileSync(relative, "not a library");
+process.on("exit", () => rmSync(relative, {{ force: true }}));
+const paths = {{ file: join(root, "libish_core.test"), directory: join(root, "directory"), missing: join(root, "missing", "libish_core.test"), relative }};
+paths.drive_relative = (/^[A-Za-z]:/.exec(process.cwd())?.[0] ?? "") + relative;
+paths.rooted = resolve(relative).slice(parse(resolve(relative)).root.length - 1).replaceAll("/", "\\\\"); // the root ends in a separator, that of a share too
+const fill = (text) => (text === null ? undefined : text.replace(/\\{{(file|directory|missing|relative|drive_relative|rooted)\\}}/g, (_, key) => paths[key]));
 
 for (const [name, configured, outcome] of CASES) {{
   test(`the lookup outcome is the same in every SDK: ${{name}}`, () => {{
@@ -157,7 +247,13 @@ for (const [name, configured, outcome] of CASES) {{
     }} else if (kind === "path") {{
       assert.equal(locateLibrary(fill(configured)), text);
     }} else {{
-      assert.ok(FILES.includes(basename(locateLibrary(fill(configured)))));
+      let found;
+      try {{
+        found = locateLibrary(fill(configured));
+      }} catch (error) {{
+        assert.ok(error instanceof IshError && error.code === "library_not_found" && FILES.includes(error.details.path), String(error));
+      }}
+      if (found !== undefined) assert.ok(isAbsolute(found) && FILES.includes(basename(found)), found);
     }}
   }});
 }}
@@ -167,6 +263,47 @@ for (const [system, machine, path] of BUNDLED) {{
     assert.equal(bundledRelative(system, machine), path ?? undefined);
   }});
 }}
+
+// A library whose every entry point answers NULL, but for ish_ffi_envelope_normalize, which answers `normalized` (null: NULL too), is checked
+// in a process that has no library and whose ISH_NATIVE_LIBRARY names no file: the failure is worded without asking any library.
+for (const [code, message, normalized] of {_js(_unanswered(description))}) {{
+  test(`a library that cannot answer fails the ABI check and is never asked to word it: ${{code}}`, () => {{
+    const script = `
+      import {{ checkAbi }} from ${{JSON.stringify(new URL("../dist/native.js", import.meta.url).href)}};
+      const normalized = ${{JSON.stringify(normalized)}};
+      const silent = new Proxy({{}}, {{ get: (_target, name) => () => (name === "ish_ffi_envelope_normalize" ? normalized : null) }});
+      try {{
+        checkAbi(silent, 0, 0);
+        console.log(JSON.stringify(["answered"]));
+      }} catch (error) {{
+        console.log(JSON.stringify([error.code, error.message]));
+      }}`;
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], {{ env: {{ ...process.env, ISH_NATIVE_LIBRARY: join(root, "missing", "libish_core.test") }}, encoding: "utf8" }});
+    assert.equal(child.status, 0, child.stderr);
+    assert.deepEqual(JSON.parse(child.stdout), [code, message]);
+  }});
+}}
+
+test("a library in a folder whose name is not ASCII loads", () => {{
+  const source = locateLibrary(process.env.ISH_NATIVE_LIBRARY);
+  const folder = join(mkdtempSync(join(tmpdir(), "ish-lookup-")), {_js(lib.NON_ASCII_FOLDER)});
+  mkdirSync(folder);
+  const copy = join(folder, basename(source));
+  copyFileSync(source, copy);
+  try {{
+    openAndRelease(copy);
+  }} finally {{
+    rmSync(dirname(folder), {{ recursive: true, force: true }});
+  }}
+}});
+
+test("a file that is not a library fails to load with the system loader's own message as the cause", () => {{
+  let refused;
+  assert.throws(() => openAndRelease(paths.file), (error) => (refused = error) instanceof IshError);
+  assert.deepEqual([refused.code, {{ ...refused.details }}], ["library_load_failed", {{ path: paths.file }}]);
+  assert.ok(refused.cause instanceof Error && refused.cause.message.trim() !== "", String(refused.cause));
+  if (process.platform !== "win32") assert.throws(() => koffi.load(paths.file), {{ message: refused.cause.message }});
+}});
 '''
 
 
@@ -175,12 +312,17 @@ def go(description: dict) -> str:
     bundled = "\n".join(f"\t\t{{{json.dumps(s)}, {json.dumps(m)}, {json.dumps(p or '')}}}," for s, m, p in lib.BUNDLED_CASES)
     return f'''// {BANNER}
 
-package ish_test
+package tests
 
 import (
 	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -197,7 +339,23 @@ func TestTheLookupOutcomeIsTheSameInEverySDK(t *testing.T) {{
 	// An existing regular file: this test's own source. An existing directory: a temporary one. A path that does not exist: below it.
 	_, file, _, _ := runtime.Caller(0)
 	directory := t.TempDir()
-	fill := strings.NewReplacer("{{file}}", file, "{{directory}}", directory, "{{missing}}", directory+"/missing/libish_core.test").Replace
+	// The relative name of an existing regular file in the current folder.
+	relative := "ish-lookup-" + strconv.Itoa(os.Getpid()) + ".test"
+	if err := os.WriteFile(relative, []byte("not a library"), 0o600); err != nil {{
+		t.Fatal(err)
+	}}
+	t.Cleanup(func() {{ os.Remove(relative) }})
+	current, err := os.Getwd()
+	if err != nil {{
+		t.Fatal(err)
+	}}
+	drive := filepath.VolumeName(current)
+	rooted := strings.ReplaceAll(strings.TrimPrefix(filepath.Join(current, relative), drive), "/", `\\`)
+	if !strings.HasSuffix(drive, ":") {{
+		drive = "" // a share has no drive letter: the plain relative name
+	}}
+	fill := strings.NewReplacer("{{file}}", file, "{{directory}}", directory, "{{missing}}", directory+"/missing/libish_core.test", "{{relative}}", relative,
+		"{{drive_relative}}", drive+relative, "{{rooted}}", rooted).Replace
 	codeOf := func(code *string) string {{
 		if code == nil {{
 			return ""
@@ -207,6 +365,7 @@ func TestTheLookupOutcomeIsTheSameInEverySDK(t *testing.T) {{
 	cases := []struct{{ name, configured, outcome string }}{{
 {cases}
 	}}
+	ownCache(t)
 	for _, c := range cases {{
 		t.Run(c.name, func(t *testing.T) {{
 			configured := fill(c.configured)
@@ -219,7 +378,7 @@ func TestTheLookupOutcomeIsTheSameInEverySDK(t *testing.T) {{
 				}}
 				refused, ok := core.LoaderHostError(failure).(*isherrors.NativeLibraryError)
 				var root *isherrors.Error
-				if !ok || !errors.As(refused, &root) || codeOf(refused.Code()) != "library_not_found" || refused.Message() != strings.ReplaceAll(message, "{{path}}", text) || len(root.Details) != 1 || root.Details["path"] != text {{
+				if !ok || !errors.As(refused, &root) || codeOf(refused.Code()) != "library_not_found" || refused.Message() != strings.ReplaceAll(message, "{{path}}", text) || len(sent(root.RawDetails())) != 1 || sent(root.RawDetails())["path"] != text {{
 					t.Fatalf("Locate(%q) refused with %v", configured, refused)
 				}}
 			case "nul_byte":
@@ -231,8 +390,14 @@ func TestTheLookupOutcomeIsTheSameInEverySDK(t *testing.T) {{
 					t.Fatalf("Locate(%q) = %q, %v, want %q", configured, path, failure, text)
 				}}
 			default:
-				if failure != nil || !slices.ContainsFunc(files, func(name string) bool {{ return strings.HasSuffix(path, name) }}) {{
-					t.Fatalf("Locate(%q) = %q, %v, want a platform file name", configured, path, failure)
+				if failure != nil {{
+					refused, ok := core.LoaderHostError(failure).(*isherrors.NativeLibraryError)
+					var root *isherrors.Error
+					if !ok || !errors.As(refused, &root) || codeOf(refused.Code()) != "library_not_found" || !slices.ContainsFunc(files, func(name string) bool {{ return sent(root.RawDetails())["path"] == name }}) {{
+						t.Fatalf("Locate(%q) refused with %v, want the bundled copy or library_not_found naming a platform file name", configured, failure)
+					}}
+				}} else if !filepath.IsAbs(path) || !slices.Contains(files, filepath.Base(path)) {{
+					t.Fatalf("Locate(%q) = %q, want the absolute path of a platform file", configured, path)
 				}}
 			}}
 		}})
@@ -250,6 +415,124 @@ func TestTheBundledCopyPathComesFromTheOnePlatformTable(t *testing.T) {{
 		}}
 	}}
 }}
+
+// ownCache gives the test a cache folder of its own when none is set: a bundled copy is never extracted to the user's own cache folder.
+func ownCache(t *testing.T) {{
+	t.Helper()
+	if os.Getenv("ISH_CACHE_DIR") == "" {{
+		t.Setenv("ISH_CACHE_DIR", t.TempDir())
+	}}
+}}
+
+// A file the system loader refuses is library_load_failed with the operating system's own text as the cause.
+func TestAFileThatIsNoLibraryFailsWithTheSystemLoadersOwnText(t *testing.T) {{
+	file := filepath.Join(t.TempDir(), "ish_core.test")
+	if err := os.WriteFile(file, []byte("not a library"), 0o600); err != nil {{
+		t.Fatal(err)
+	}}
+	failure := native.OpenAndRelease(file)
+	if failure == nil || failure.Code != "library_load_failed" || failure.Details["path"] != file || failure.Cause == nil || strings.TrimSpace(failure.Cause.Error()) == "" {{
+		t.Fatalf("got %+v, want library_load_failed naming %q with a cause", failure, file)
+	}}
+}}
+
+func TestALibraryInAFolderWhoseNameIsNotASCIILoads(t *testing.T) {{
+	ownCache(t)
+	source, failure := native.Locate(os.Getenv("ISH_NATIVE_LIBRARY"))
+	if failure != nil {{
+		t.Fatal(failure)
+	}}
+	data, err := os.ReadFile(source)
+	if err != nil {{
+		t.Fatal(err)
+	}}
+	folder := filepath.Join(t.TempDir(), {json.dumps(lib.NON_ASCII_FOLDER)})
+	if err := os.Mkdir(folder, 0o700); err != nil {{
+		t.Fatal(err)
+	}}
+	copy := filepath.Join(folder, filepath.Base(source))
+	if err := os.WriteFile(copy, data, 0o700); err != nil {{
+		t.Fatal(err)
+	}}
+	if failure := native.OpenAndRelease(copy); failure != nil {{
+		t.Fatalf("the copy in %q did not load: %v", folder, failure)
+	}}
+}}
+
+// silentLibrary builds a library whose every entry point answers NULL, but for ish_ffi_envelope_normalize, which answers `normalized`
+// ("": NULL too), with the C compiler cgo builds this SDK with.
+func silentLibrary(t *testing.T, normalized string) string {{
+	t.Helper()
+	compiler, err := exec.Command("go", "env", "CC").Output()
+	if err != nil {{
+		t.Fatal(err)
+	}}
+	answer := "0"
+	if normalized != "" {{
+		answer = strconv.Quote(normalized)
+	}}
+	var text strings.Builder
+	entries := {_go_list(_entry_points())}
+	for _, name := range entries {{
+		if name == "ish_ffi_envelope_normalize" {{
+			fmt.Fprintf(&text, "const char *%s(void) {{ return %s; }}\\n", name, answer)
+		}} else {{
+			fmt.Fprintf(&text, "void *%s(void) {{ return 0; }}\\n", name)
+		}}
+	}}
+	directory := t.TempDir()
+	source := filepath.Join(directory, "silent.c")
+	if err := os.WriteFile(source, []byte(text.String()), 0o600); err != nil {{
+		t.Fatal(err)
+	}}
+	files := map[string]string{{{", ".join(f"{json.dumps(GOOS[system])}: {json.dumps(name)}" for system, name in lib.FILES.items())}}}
+	library := filepath.Join(directory, files[runtime.GOOS])
+	command := strings.Fields(string(compiler))
+	if runtime.GOOS != "windows" {{
+		command = append(command, "-fPIC")
+	}}
+	command = append(command, "-shared", "-o", library, source)
+	if output, err := exec.Command(command[0], command[1:]...).CombinedOutput(); err != nil {{
+		t.Fatalf("%v: %v\\n%s", command, err, output)
+	}}
+	return library
+}}
+
+// A library that cannot answer is loaded by a child process (this test binary, running only the probe below): the ABI check fails with the
+// SDK's own wording, and that library is never asked for it.
+func TestALibraryThatCannotAnswerFailsTheAbiCheckAndIsNeverAskedToWordIt(t *testing.T) {{
+	cases := []struct{{ code, message, normalized string }}{{
+{_go_unanswered(description)}
+	}}
+	for _, c := range cases {{
+		t.Run(c.code, func(t *testing.T) {{
+			command := exec.Command(os.Args[0], "-test.run=^TestTheSilentLibraryProbe$", "-test.v", "-test.timeout=1m") // a child that waits forever fails with its goroutines
+			command.Env = append(os.Environ(), native.Env+"="+silentLibrary(t, c.normalized), "ISH_SILENT_LIBRARY_PROBE=1")
+			output, _ := command.CombinedOutput()
+			if want := "PROBE " + c.code + " " + c.message + "\\n"; !strings.Contains(string(output), want) {{
+				t.Fatalf("want %q in the child's output:\\n%s", want, output)
+			}}
+		}})
+	}}
+}}
+
+// The child of the test above: it loads the library ISH_NATIVE_LIBRARY names and prints how that failed. Alone it does nothing.
+func TestTheSilentLibraryProbe(t *testing.T) {{
+	if os.Getenv("ISH_SILENT_LIBRARY_PROBE") == "" {{
+		return
+	}}
+	err := core.LoadNative()
+	var root *isherrors.Error
+	if !errors.As(err, &root) {{
+		fmt.Println("PROBE answered", err)
+		return
+	}}
+	code := "none"
+	if root.Code() != nil {{
+		code = *root.Code()
+	}}
+	fmt.Println("PROBE", code, root.Message())
+}}
 '''
 
 
@@ -260,22 +543,44 @@ package tests
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
 )
 
-// The bundled native library is extracted to one content-addressed file, never to a new file per process (the same rule as Java's Kernel.extractBytes).
+// ownFolder is a new folder only its owner can enter or write, whatever the umask: t.TempDir alone follows the umask, and the loader refuses a
+// folder the group can write.
+func ownFolder(t *testing.T) string {{
+	t.Helper()
+	folder := t.TempDir()
+	if err := os.Chmod(folder, 0o700); err != nil {{
+		t.Fatal(err)
+	}}
+	return folder
+}}
+
+// The bundled native library is extracted to one content-addressed file in a folder of the user's own, never to a new file per process and
+// never to a shared folder (the same rule as Java's Kernel.extractBytes).
 func TestExtractingTwiceGivesTheSameFileAndLeavesNothingBeside(t *testing.T) {{
-	data := []byte("ish native extraction probe " + t.Name() + t.TempDir())
-	first, err := native.ExtractBytes("libprobe.so", data)
+	base := filepath.Join(t.TempDir(), "ish")
+	data := []byte("ish native extraction probe " + t.Name())
+	first, err := native.ExtractBytesIn(base, false, "libprobe.so", data)
 	if err != nil {{
 		t.Fatal(err)
 	}}
-	defer os.RemoveAll(filepath.Dir(first))
-	second, err := native.ExtractBytes("libprobe.so", data)
+	if !strings.HasPrefix(first, filepath.Join(base, "native")+string(filepath.Separator)) {{
+		t.Fatalf("extracted to %q, want under %q", first, base)
+	}}
+	second, err := native.ExtractBytesIn(base, false, "libprobe.so", data)
 	if err != nil || second != first {{
 		t.Fatalf("second extraction = %q, %v, want %q", second, err, first)
 	}}
@@ -285,30 +590,554 @@ func TestExtractingTwiceGivesTheSameFileAndLeavesNothingBeside(t *testing.T) {{
 	if siblings, _ := os.ReadDir(filepath.Dir(first)); len(siblings) != 1 {{
 		t.Fatalf("a part file is left beside the library: %v", siblings)
 	}}
-	if info, _ := os.Stat(first); info.Mode().Perm()&0o077 != 0 && filepath.Separator == '/' {{
-		t.Fatalf("extracted mode = %v, want owner only", info.Mode().Perm())
+	if runtime.GOOS != "windows" {{
+		for _, path := range []string{{base, filepath.Join(base, "native"), filepath.Dir(first), first}} {{
+			if info, _ := os.Stat(path); info.Mode().Perm()&0o077 != 0 {{
+				t.Fatalf("%s mode = %v, want owner only", path, info.Mode().Perm())
+			}}
+		}}
+	}}
+}}
+
+// Processes that start together extract together: each gets the file, none is refused because another is replacing it. (The calls
+// here lock as processes do: each opens the lock file itself.)
+func TestFirstExtractionsAtOnceAllSucceed(t *testing.T) {{
+	data := bytes.Repeat([]byte("ish native extraction probe together "), 1<<14)
+	for range 20 {{
+		base := filepath.Join(t.TempDir(), "ish")
+		failures := make(chan error, 8)
+		for range cap(failures) {{
+			go func() {{
+				_, err := native.ExtractBytesIn(base, false, "libprobe.so", data)
+				failures <- err
+			}}()
+		}}
+		for range cap(failures) {{
+			if err := <-failures; err != nil {{
+				var failure *native.Failure
+				errors.As(err, &failure)
+				t.Fatalf("one of the extractions failed: %v", failure)
+			}}
+		}}
 	}}
 }}
 
 func TestADamagedExtractionIsReplacedAndOtherContentGetsOtherFiles(t *testing.T) {{
-	data := []byte("ish native extraction probe damaged " + t.TempDir())
-	first, err := native.ExtractBytes("libprobe.so", data)
+	base := ownFolder(t)
+	data := []byte("ish native extraction probe damaged " + t.Name())
+	first, err := native.ExtractBytesIn(base, false, "libprobe.so", data)
 	if err != nil {{
 		t.Fatal(err)
 	}}
-	defer os.RemoveAll(filepath.Dir(first))
-	if err := os.WriteFile(first, []byte("damaged"), 0o600); err != nil {{
+	if err := errors.Join(os.Chmod(first, 0o600), os.WriteFile(first, []byte("damaged"), 0o600)); err != nil {{
 		t.Fatal(err)
 	}}
-	again, err := native.ExtractBytes("libprobe.so", data)
+	again, err := native.ExtractBytesIn(base, false, "libprobe.so", data)
 	if got, _ := os.ReadFile(first); err != nil || again != first || !bytes.Equal(got, data) {{
 		t.Fatalf("a damaged file is replaced by the right bytes: %q, %v", got, err)
 	}}
-	other, err := native.ExtractBytes("libprobe.so", append(data, 'x'))
+	other, err := native.ExtractBytesIn(base, false, "libprobe.so", append(data, 'x'))
 	if err != nil || other == first {{
 		t.Fatalf("different content shares the file %q: %v", other, err)
 	}}
-	os.RemoveAll(filepath.Dir(other))
+}}
+
+// The default folder is the user's cache folder (here ISH_CACHE_DIR), never the shared temporary directory.
+func TestTheDefaultFolderIsTheUsersCacheFolder(t *testing.T) {{
+	cache := t.TempDir()
+	t.Setenv("ISH_CACHE_DIR", cache)
+	data := []byte("ish native extraction probe default " + t.Name())
+	path, err := native.ExtractBytes("libprobe.so", data)
+	if err != nil {{
+		t.Fatal(err)
+	}}
+	if !strings.HasPrefix(path, filepath.Join(cache, "ish", "native")+string(filepath.Separator)) {{
+		t.Fatalf("extracted to %q, want under %q", path, cache)
+	}}
+}}
+
+// A cache folder that cannot be written (a read-only home) falls back to the user's own folder in the temporary directory.
+func TestAnUnwritableCacheFolderFallsBackToTheUsersTemporaryFolder(t *testing.T) {{
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {{
+		t.Skip("needs Unix modes that bind the current user")
+	}}
+	readOnly := t.TempDir()
+	if err := os.Chmod(readOnly, 0o500); err != nil {{
+		t.Fatal(err)
+	}}
+	defer os.Chmod(readOnly, 0o700)
+	temporary := t.TempDir()
+	t.Setenv("ISH_CACHE_DIR", filepath.Join(readOnly, "cache"))
+	t.Setenv("TMPDIR", temporary)
+	path, err := native.ExtractBytes("libprobe.so", []byte("ish native extraction probe fallback "+t.Name()))
+	want := native.TemporaryBase(temporary, native.UserTag())
+	if err != nil || !strings.HasPrefix(path, want+string(filepath.Separator)) {{
+		t.Fatalf("extracted to %q, %v; want under %q", path, err, want)
+	}}
+}}
+
+// The location rules: the cache folders first, then the runtime folder, then a folder named for the user in the temporary directory.
+func TestTheExtractionFolderFollowsTheCacheRules(t *testing.T) {{
+	tmp := t.TempDir()
+	at := func(names ...string) string {{ return filepath.Join(append([]string{{tmp}}, names...)...) }}
+	cases := []struct {{
+		goos string
+		env  map[string]string
+		want string
+	}}{{
+		{{"linux", map[string]string{{"ISH_CACHE_DIR": at("c"), "XDG_CACHE_HOME": at("x"), "HOME": at("h")}}, at("c", "ish")}},
+		{{"linux", map[string]string{{"XDG_CACHE_HOME": at("x"), "HOME": at("h")}}, at("x", "ish")}},
+		{{"linux", map[string]string{{"XDG_CACHE_HOME": "relative", "HOME": at("h")}}, at("h", ".cache", "ish")}},
+		{{"darwin", map[string]string{{"XDG_CACHE_HOME": at("x"), "HOME": at("h")}}, at("h", "Library", "Caches", "ish")}},
+		{{"linux", map[string]string{{"XDG_RUNTIME_DIR": at("r")}}, at("r", "ish")}},
+		{{"linux", map[string]string{{}}, at("t", "ish-1000")}},
+	}}
+	if runtime.GOOS == "windows" {{
+		cases = append(cases, struct {{
+			goos string
+			env  map[string]string
+			want string
+		}}{{"windows", map[string]string{{"LOCALAPPDATA": at("l"), "HOME": at("h")}}, at("l", "ish")}})
+	}}
+	for _, c := range cases {{
+		got := native.CacheBase(func(name string) string {{ return c.env[name] }}, c.goos, at("t"), "1000")
+		if got != c.want {{
+			t.Errorf("%s %v: %q, want %q", c.goos, c.env, got, c.want)
+		}}
+	}}
+}}
+
+// opened makes a folder other users can write: group-writable on Unix; on Windows an entry of its access list, like the one a folder on a
+// second drive inherits for Authenticated Users.
+func opened(t *testing.T, folder string) {{
+	t.Helper()
+	if err := errors.Join(os.Mkdir(folder, 0o700), os.Chmod(folder, 0o775)); err != nil {{
+		t.Fatal(err)
+	}}
+	if runtime.GOOS == "windows" {{
+		if err := icacls(t, folder, "/grant", "*S-1-5-11:(OI)(CI)M"); err != nil {{
+			t.Fatal(err)
+		}}
+	}}
+}}
+
+// access is who may do what with the folder: its mode, on Windows its access list.
+func access(t *testing.T, folder string) string {{
+	t.Helper()
+	if runtime.GOOS == "windows" {{
+		return accessList(t, folder)
+	}}
+	info, err := os.Stat(folder)
+	if err != nil {{
+		t.Fatal(err)
+	}}
+	return info.Mode().String()
+}}
+
+// setTemporary makes the folder this process's temporary directory (TMPDIR; TMP on Windows).
+func setTemporary(t *testing.T, folder string) {{
+	t.Helper()
+	t.Setenv("TMPDIR", folder)
+	t.Setenv("TMP", folder)
+}}
+
+// The library this build loads without ISH_NATIVE_LIBRARY is the copy its platform module carries, extracted under the cache base or, when
+// that base is refused (others can write it), under the user's own temporary base; the refused base stays empty. The path is printed, so
+// that CI can compare the file with the library it staged. A build whose module carries no copy has nothing to extract.
+func TestTheBundledCopyIsExtractedWhereTheLookupSays(t *testing.T) {{
+	ownCache(t)
+	path, failure := native.Locate("")
+	if failure != nil && failure.Code == "library_not_found" {{
+		t.Skip("this build's module carries no library")
+	}}
+	if failure != nil {{
+		t.Fatal(failure)
+	}}
+	user := native.UserTag()
+	base := native.CacheBase(os.Getenv, runtime.GOOS, os.TempDir(), user)
+	if !strings.HasPrefix(path, filepath.Join(base, "native")+string(filepath.Separator)) {{
+		if _, err := os.Stat(filepath.Join(base, "native")); err == nil {{
+			t.Fatalf("%q was used, yet the library is %q", base, path)
+		}}
+		if own := native.TemporaryBase(os.TempDir(), user); !strings.HasPrefix(path, filepath.Join(own, "native")+string(filepath.Separator)) {{
+			t.Fatalf("extracted to %q, want under %q or %q", path, base, own)
+		}}
+	}}
+	if !native.OwnerOnly(path) {{
+		t.Fatalf("others can write %q", path)
+	}}
+	fmt.Printf("BUNDLED %s\\n", path)
+}}
+
+// A cache base others can write (a home whose folders are made group-writable) is not used and not changed: the bytes go under the
+// temporary base, and the cache base keeps its mode or access list and stays empty.
+func TestACacheBaseOthersCanWriteIsLeftAsItIsAndTheTemporaryBaseIsUsed(t *testing.T) {{
+	cache := t.TempDir()
+	base := filepath.Join(cache, "ish")
+	opened(t, base)
+	before := access(t, base)
+	temporary := t.TempDir()
+	t.Setenv("ISH_CACHE_DIR", cache)
+	setTemporary(t, temporary)
+	path, err := native.ExtractBytes("libprobe.so", []byte("ish native extraction probe shared "+t.Name()))
+	want := native.TemporaryBase(temporary, native.UserTag())
+	if err != nil || !strings.HasPrefix(path, want+string(filepath.Separator)) {{
+		t.Fatalf("extracted to %q, %v; want under %q", path, err, want)
+	}}
+	entries, err := os.ReadDir(base)
+	if after := access(t, base); err != nil || after != before || len(entries) != 0 {{
+		t.Fatalf("the cache base was changed: %v %v\\n%s\\n%s", err, entries, before, after)
+	}}
+}}
+
+// When neither base can be used the failure is the cache base's: it names that folder.
+func TestWhenNoBaseCanBeUsedTheFailureNamesTheCacheBase(t *testing.T) {{
+	cache := t.TempDir()
+	base := filepath.Join(cache, "ish")
+	opened(t, base)
+	notAFolder := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(notAFolder, nil, 0o600); err != nil {{
+		t.Fatal(err)
+	}}
+	t.Setenv("ISH_CACHE_DIR", cache)
+	setTemporary(t, notAFolder)
+	_, err := native.ExtractBytes("libprobe.so", []byte("ish native extraction probe nowhere "+t.Name()))
+	refused(t, err)
+	var failure *native.Failure
+	if errors.As(err, &failure); failure.Details["path"] != base {{
+		t.Fatalf("the failure names %v, want %q", failure.Details["path"], base)
+	}}
+}}
+
+// A folder another user can swap things in holds no base, its own or a shared one: a base there could be replaced after its check. It is refused
+// before anything is created in it. A folder every user can only add to (the sticky bit of /tmp; the access list of C:\\Windows\\Temp) does.
+func TestABaseInAFolderWhereOthersCanSwapItIsRefused(t *testing.T) {{
+	data := []byte("ish native extraction probe enclosing " + t.Name())
+	folder := func(unix os.FileMode, rights string) string {{
+		made := filepath.Join(t.TempDir(), "enclosing")
+		if err := errors.Join(os.Mkdir(made, 0o700), os.Chmod(made, unix)); err != nil {{
+			t.Fatal(err)
+		}}
+		if runtime.GOOS == "windows" {{
+			if err := icacls(t, made, "/grant", "*S-1-1-0:"+rights); err != nil {{
+				t.Fatal(err)
+			}}
+		}}
+		return made
+	}}
+	for _, shared := range []bool{{false, true}} {{
+		for _, rights := range []string{{"(DC)", "(D)", "(WDAC)", "(WO)", "M", "F"}} {{
+			open := folder(0o777, rights)
+			_, err := native.ExtractBytesIn(filepath.Join(open, "ish"), shared, "libprobe.so", data)
+			refused(t, err)
+			var failure *native.Failure
+			if errors.As(err, &failure); failure.Details["path"] != open {{
+				t.Fatalf("the failure names %v, want %q", failure.Details["path"], open)
+			}}
+			if entries, _ := os.ReadDir(open); len(entries) != 0 {{
+				t.Fatalf("something was created in a refused folder: %v", entries)
+			}}
+		}}
+		for _, rights := range []string{{"(S,WD,AD,X)", "(OI)(CI)(IO)F"}} {{
+			if runtime.GOOS == "windows" && shared && strings.Contains(rights, "IO") {{
+				continue // what a shared base inherits is checked too, and never rewritten
+			}}
+			if _, err := native.ExtractBytesIn(filepath.Join(folder(0o777|os.ModeSticky, rights), "ish"), shared, "libprobe.so", data); err != nil {{
+				t.Fatalf("shared=%v, a folder others can only add to (%s): %v", shared, rights, err)
+			}}
+		}}
+	}}
+}}
+
+// The usual folders hold a base: this process's temporary directory and the system's shared one. Where the machine gives every user full
+// control of the shared one (some Windows runner images do), it is refused as any such folder is.
+func TestTheUsualTemporaryFoldersHoldABase(t *testing.T) {{
+	folders := []string{{os.TempDir(), "/tmp"}}
+	if runtime.GOOS == "windows" {{
+		folders[1] = filepath.Join(os.Getenv("SystemRoot"), "Temp")
+	}}
+	for _, folder := range folders {{
+		base := filepath.Join(folder, "ish-test-"+strconv.Itoa(os.Getpid()))
+		t.Cleanup(func() {{ os.RemoveAll(base) }})
+		_, err := native.ExtractBytesIn(base, false, "libprobe.so", []byte("ish native extraction probe usual "+t.Name()))
+		if folder == folders[1] && runtime.GOOS == "windows" && regexp.MustCompile(`\\\\Users:(\\(I\\))?\\((F|M)\\)`).MatchString(accessList(t, folder)) {{
+			refused(t, err)
+			continue
+		}}
+		if err != nil {{
+			t.Fatalf("%q: %v", folder, err)
+		}}
+	}}
+}}
+
+// The folder in the temporary directory is named for the user, never shared by name: the user id on Unix, the security identifier that
+// owns the process's new files on Windows.
+func TestTheTemporaryFolderIsNamedForTheUser(t *testing.T) {{
+	tag := native.UserTag()
+	pattern := map[bool]string{{true: `^S-1-[0-9]+(-[0-9]+)+$`, false: `^[0-9]+$`}}[runtime.GOOS == "windows"]
+	if matched, _ := regexp.MatchString(pattern, tag); !matched {{
+		t.Fatalf("user tag %q", tag)
+	}}
+	if got := filepath.Base(native.TemporaryBase(t.TempDir(), tag)); got != "ish-"+tag {{
+		t.Fatalf("temporary folder %q", got)
+	}}
+}}
+
+func icacls(t *testing.T, arguments ...string) error {{
+	t.Helper()
+	output, err := exec.Command("icacls", arguments...).CombinedOutput()
+	if err != nil {{
+		t.Logf("icacls %v: %v %s", arguments, err, output)
+	}}
+	return err
+}}
+
+// accessList is the access list of the path as icacls prints it.
+func accessList(t *testing.T, path string) string {{
+	t.Helper()
+	output, err := exec.Command("icacls", path).CombinedOutput()
+	if err != nil {{
+		t.Fatalf("icacls %s: %v %s", path, err, output)
+	}}
+	return string(output)
+}}
+
+// Windows: a base the loader shares with the core (the cache base) is checked and never rewritten. One that allows only the user and the
+// system's own accounts is used as it is, and the loader's own folders below it allow the user alone; one that lets everyone write is
+// refused, left as it is, and nothing is created in it.
+func TestOnWindowsASharedBaseIsCheckedAndNeverRewritten(t *testing.T) {{
+	if runtime.GOOS != "windows" {{
+		t.Skip("Windows access lists")
+	}}
+	base := filepath.Join(t.TempDir(), "ish")
+	if err := os.Mkdir(base, 0o700); err != nil {{
+		t.Fatal(err)
+	}}
+	before := accessList(t, base)
+	library, err := native.ExtractBytesIn(base, true, "probe.dll", []byte("ish native extraction probe shared "+t.Name()))
+	if err != nil {{
+		t.Fatal(err)
+	}}
+	if after := accessList(t, base); after != before {{
+		t.Fatalf("the shared base was rewritten:\\n%s\\n%s", before, after)
+	}}
+	for _, path := range []string{{filepath.Join(base, "native"), filepath.Dir(library), library}} {{
+		if !native.OwnerOnly(path) {{
+			t.Fatalf("%s allows others", path)
+		}}
+	}}
+
+	open := filepath.Join(t.TempDir(), "ish")
+	if err := os.Mkdir(open, 0o700); err != nil {{
+		t.Fatal(err)
+	}}
+	if err := icacls(t, open, "/grant", "*S-1-1-0:(OI)(CI)F"); err != nil {{
+		t.Fatal(err)
+	}}
+	before = accessList(t, open)
+	_, err = native.ExtractBytesIn(open, true, "probe.dll", []byte("ish native extraction probe open "+t.Name()))
+	refused(t, err)
+	entries, _ := os.ReadDir(open)
+	if after := accessList(t, open); after != before || len(entries) != 0 {{
+		t.Fatalf("a refused shared base was changed: %v\\n%s\\n%s", entries, before, after)
+	}}
+}}
+
+// Windows: a folder made for its owner alone lists OWNER RIGHTS beside the system's accounts (Python's tempfile.mkdtemp makes one). That
+// entry gives no one but the owner anything, so the folder is used, as a shared base and as the loader's own.
+func TestOnWindowsAFolderThatAllowsItsOwnerByOwnerRightsIsUsed(t *testing.T) {{
+	if runtime.GOOS != "windows" {{
+		t.Skip("Windows access lists")
+	}}
+	for _, shared := range []bool{{false, true}} {{
+		base := filepath.Join(t.TempDir(), "ish-owner-rights")
+		if err := os.Mkdir(base, 0o700); err != nil {{
+			t.Fatal(err)
+		}}
+		if err := icacls(t, base, "/inheritance:r", "/grant", "*S-1-3-4:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"); err != nil {{
+			t.Fatal(err)
+		}}
+		if _, err := native.ExtractBytesIn(base, shared, "probe.dll", []byte("ish native extraction probe owner rights "+t.Name())); err != nil {{
+			t.Fatalf("shared=%v: %v\\n%s", shared, err, accessList(t, base))
+		}}
+	}}
+}}
+
+// Windows: the list the loader gives its own folder is protected. An entry added to the parent afterwards, inherited by everything below
+// it, does not reach the folder or the file.
+func TestOnWindowsTheOwnFoldersDoNotInheritFromTheParent(t *testing.T) {{
+	if runtime.GOOS != "windows" {{
+		t.Skip("Windows access lists")
+	}}
+	parent := t.TempDir()
+	base := filepath.Join(parent, "ish-own")
+	library, err := native.ExtractBytesIn(base, false, "probe.dll", []byte("ish native extraction probe protected "+t.Name()))
+	if err != nil {{
+		t.Fatal(err)
+	}}
+	if err := icacls(t, parent, "/grant", "*S-1-1-0:(OI)(CI)F"); err != nil {{
+		t.Fatal(err)
+	}}
+	for _, path := range []string{{base, filepath.Join(base, "native"), filepath.Dir(library), library}} {{
+		if !native.OwnerOnly(path) {{
+			t.Fatalf("%s inherited an entry from its parent", path)
+		}}
+	}}
+}}
+
+// Windows: a junction where a base should be is refused, whoever made it and wherever it points, before the owner or the access list of
+// what it points to is read; the folder it points to is not written to and its access list is not changed.
+func TestOnWindowsAJunctionIsRefusedAndWhatItPointsToIsLeftAlone(t *testing.T) {{
+	if runtime.GOOS != "windows" {{
+		t.Skip("Windows junctions")
+	}}
+	for _, shared := range []bool{{false, true}} {{
+		target := filepath.Join(t.TempDir(), "target")
+		if err := os.Mkdir(target, 0o700); err != nil {{
+			t.Fatal(err)
+		}}
+		if err := icacls(t, target, "/grant", "*S-1-1-0:(OI)(CI)F"); err != nil {{
+			t.Fatal(err)
+		}}
+		junction := filepath.Join(t.TempDir(), "ish-junction")
+		if output, err := exec.Command("cmd", "/c", "mklink", "/J", junction, target).CombinedOutput(); err != nil {{
+			t.Fatalf("mklink: %v %s", err, output)
+		}}
+		before := accessList(t, target)
+		_, err := native.ExtractBytesIn(junction, shared, "probe.dll", []byte("ish native extraction probe junction "+t.Name()))
+		refused(t, err)
+		entries, _ := os.ReadDir(target)
+		if after := accessList(t, target); after != before || len(entries) != 0 {{
+			t.Fatalf("shared=%v: the folder behind the junction was changed: %v\\n%s\\n%s", shared, entries, before, after)
+		}}
+	}}
+}}
+
+// Windows: a folder of the user's that lets everyone write (a folder in a shared temporary directory inherits such entries) is locked to
+// the user before anything is extracted into it; the folders and the file allow the user alone.
+func TestOnWindowsTheFoldersAndTheFileAllowOnlyTheOwner(t *testing.T) {{
+	if runtime.GOOS != "windows" {{
+		t.Skip("Windows access lists")
+	}}
+	base := filepath.Join(t.TempDir(), "ish-shared")
+	if err := os.Mkdir(base, 0o700); err != nil {{
+		t.Fatal(err)
+	}}
+	if err := icacls(t, base, "/grant", "*S-1-1-0:(OI)(CI)F"); err != nil {{
+		t.Fatal(err)
+	}}
+	if native.OwnerOnly(base) {{
+		t.Fatal("everyone can write the folder, yet it reads as owner-only")
+	}}
+	library, err := native.ExtractBytesIn(base, false, "probe.dll", []byte("ish native extraction probe windows "+t.Name()))
+	if err != nil {{
+		t.Fatal(err)
+	}}
+	for _, path := range []string{{base, filepath.Join(base, "native"), filepath.Dir(library), library}} {{
+		if !native.OwnerOnly(path) {{
+			t.Fatalf("%s allows others", path)
+		}}
+	}}
+}}
+
+// Windows: a folder another account owns is refused and left as it is.
+func TestOnWindowsAFolderAnotherAccountOwnsIsRefused(t *testing.T) {{
+	if runtime.GOOS != "windows" {{
+		t.Skip("Windows owners")
+	}}
+	base := filepath.Join(t.TempDir(), "ish-theirs")
+	if err := os.Mkdir(base, 0o700); err != nil {{
+		t.Fatal(err)
+	}}
+	other := "*S-1-5-18"
+	if native.UserTag() == "S-1-5-18" {{
+		other = "*S-1-5-32-544"
+	}}
+	if icacls(t, base, "/setowner", other) != nil {{
+		t.Skip("this account cannot give a folder to another owner")
+	}}
+	_, err := native.ExtractBytesIn(base, false, "probe.dll", []byte("ish native extraction probe theirs "+t.Name()))
+	refused(t, err)
+	if _, statErr := os.Stat(filepath.Join(base, "native")); statErr == nil {{
+		t.Fatal("something was created in a folder another account owns")
+	}}
+}}
+
+func refused(t *testing.T, err error) {{
+	t.Helper()
+	var failure *native.Failure
+	if !errors.As(err, &failure) || failure.Code != "library_load_failed" {{
+		t.Fatalf("got %v, want library_load_failed", err)
+	}}
+}}
+
+// A folder on the path that others can write, or that is a link, is refused: another user could swap the file before it is loaded.
+func TestAFolderOthersCanWriteOrALinkIsRefused(t *testing.T) {{
+	if runtime.GOOS == "windows" {{
+		t.Skip("Windows folders carry access lists, not Unix modes")
+	}}
+	data := []byte("ish native extraction probe refused " + t.Name())
+	shared := t.TempDir()
+	if err := os.Chmod(shared, 0o777); err != nil {{
+		t.Fatal(err)
+	}}
+	_, err := native.ExtractBytesIn(shared, false, "libprobe.so", data)
+	refused(t, err)
+	_, err = native.ExtractBytesIn(shared, true, "libprobe.so", data)
+	refused(t, err)
+
+	base := ownFolder(t)
+	first, err := native.ExtractBytesIn(base, false, "libprobe.so", data)
+	if err != nil {{
+		t.Fatal(err)
+	}}
+	if err := os.Chmod(filepath.Dir(first), 0o757); err != nil {{
+		t.Fatal(err)
+	}}
+	_, err = native.ExtractBytesIn(base, false, "libprobe.so", data)
+	refused(t, err)
+
+	elsewhere := ownFolder(t)
+	linked := ownFolder(t)
+	if err := os.Symlink(elsewhere, filepath.Join(linked, "native")); err != nil {{
+		t.Fatal(err)
+	}}
+	_, err = native.ExtractBytesIn(linked, false, "libprobe.so", data)
+	refused(t, err)
+}}
+
+// A file others can write, or a link in place of the file, is never loaded: it is replaced by the bundled bytes, written owner-only.
+func TestAFileOthersCanWriteOrALinkIsReplaced(t *testing.T) {{
+	if runtime.GOOS == "windows" {{
+		t.Skip("Windows files carry access lists, not Unix modes")
+	}}
+	base := ownFolder(t)
+	data := []byte("ish native extraction probe replaced " + t.Name())
+	first, err := native.ExtractBytesIn(base, false, "libprobe.so", data)
+	if err != nil {{
+		t.Fatal(err)
+	}}
+	if err := os.Chmod(first, 0o666); err != nil {{
+		t.Fatal(err)
+	}}
+	again, err := native.ExtractBytesIn(base, false, "libprobe.so", data)
+	if info, _ := os.Lstat(first); err != nil || again != first || info.Mode().Perm()&0o077 != 0 {{
+		t.Fatalf("a file others can write is replaced owner-only: %v, %v", info.Mode(), err)
+	}}
+	decoy := filepath.Join(t.TempDir(), "decoy")
+	if err := os.WriteFile(decoy, data, 0o600); err != nil {{
+		t.Fatal(err)
+	}}
+	if err := os.Remove(first); err != nil {{
+		t.Fatal(err)
+	}}
+	if err := os.Symlink(decoy, first); err != nil {{
+		t.Fatal(err)
+	}}
+	again, err = native.ExtractBytesIn(base, false, "libprobe.so", data)
+	if info, _ := os.Lstat(first); err != nil || again != first || !info.Mode().IsRegular() {{
+		t.Fatalf("a link in place of the file is replaced by a file: %v, %v", info.Mode(), err)
+	}}
 }}
 '''
 
@@ -331,22 +1160,47 @@ public static class GeneratedLibraryLookupTests
     private const string Message = {json.dumps(_message(description))};
     private static readonly string[] Files = {{ {", ".join(json.dumps(f) for f in sorted(lib.FILES.values()))} }};
 
-    private static (string File, string Directory, string Missing) Paths()
+    private static (string File, string Directory, string Missing, string Relative) Paths()
     {{
         var root = Directory.CreateTempSubdirectory("ish-lookup-").FullName;
         var file = Path.Combine(root, "libish_core.test");
         File.WriteAllText(file, "not a library");
         var directory = Path.Combine(root, "directory");
         Directory.CreateDirectory(directory);
-        return (file, directory, Path.Combine(root, "missing", "libish_core.test"));
+        // The relative name of an existing regular file in the current folder.
+        var relative = $"ish-lookup-{{Environment.ProcessId}}.test";
+        File.WriteAllText(relative, "not a library");
+        return (file, directory, Path.Combine(root, "missing", "libish_core.test"), relative);
     }}
 
-    private static string? Fill(string? text, (string File, string Directory, string Missing) paths) =>
-        text?.Replace("{{file}}", paths.File).Replace("{{directory}}", paths.Directory).Replace("{{missing}}", paths.Missing);
+    // The root of a path without its last separator: "C:" or a share on Windows, nothing elsewhere.
+    private static string Root(string path) => Path.GetPathRoot(path)!.TrimEnd('/', '\\\\');
+
+    // A share has no drive letter: the plain relative name.
+    private static string Drive(string path) => Root(path).EndsWith(':') ? Root(path) : "";
+
+    private static string Rooted(string path) => path[Root(path).Length..].Replace('/', '\\\\');
+
+    private static string? Fill(string? text, (string File, string Directory, string Missing, string Relative) paths) =>
+        text?.Replace("{{file}}", paths.File).Replace("{{directory}}", paths.Directory).Replace("{{missing}}", paths.Missing).Replace("{{relative}}", paths.Relative)
+            .Replace("{{drive_relative}}", Drive(Environment.CurrentDirectory) + paths.Relative).Replace("{{rooted}}", Rooted(Path.GetFullPath(paths.Relative)));
 
     private static void Case(string? configured, string outcome)
     {{
         var paths = Paths();
+        try
+        {{
+            Outcome(configured, outcome, paths);
+        }}
+        finally
+        {{
+            File.Delete(paths.Relative);
+            Directory.Delete(Path.GetDirectoryName(paths.File)!, true);
+        }}
+    }}
+
+    private static void Outcome(string? configured, string outcome, (string File, string Directory, string Missing, string Relative) paths)
+    {{
         var (kind, text) = Fill(outcome, paths)!.Split(':', 2) is {{ Length: 2 }} parts ? (parts[0], parts[1]) : (Fill(outcome, paths)!, "");
         configured = Fill(configured, paths);
         if (kind == "not_found")
@@ -358,7 +1212,7 @@ public static class GeneratedLibraryLookupTests
             catch (IshException refused)
             {{
                 Check.That(refused.Code == "library_not_found", "code " + refused.Code);
-                Check.That(refused.Details.Count == 1 && refused.Details["path"].GetString() == text, "details of " + text);
+                Check.That(refused.RawDetails.Count == 1 && refused.RawDetails["path"].GetString() == text, "details of " + text);
                 Check.That(refused.Message == Message.Replace("{{path}}", text), "message " + refused.Message);
                 return;
             }}
@@ -378,9 +1232,115 @@ public static class GeneratedLibraryLookupTests
             Check.That(false, "Locate answered; want nul_byte");
         }}
         else if (kind == "path") Check.That(Library.Locate(configured) == text, "Locate answered another path than " + text);
-        else Check.That(Files.Contains(Path.GetFileName(Library.Locate(configured))), "Locate answered no platform file name");
+        else
+        {{
+            string found;
+            try
+            {{
+                found = Library.Locate(configured);
+            }}
+            catch (IshException refused)
+            {{
+                Check.That(refused.Code == "library_not_found" && Files.Contains(refused.RawDetails["path"].GetString()), "Locate refused with " + refused.Code);
+                return;
+            }}
+            Check.That(Path.IsPathFullyQualified(found) && Files.Contains(Path.GetFileName(found)), "Locate answered no absolute path of a platform file: " + found);
+        }}
     }}
 ''']
+    out.append(f'''
+    [Test]
+    public static void ALibraryInAFolderWhoseNameIsNotAsciiLoads()
+    {{
+        var source = Library.Locate(Environment.GetEnvironmentVariable("ISH_NATIVE_LIBRARY"));
+        var root = Directory.CreateTempSubdirectory("ish-lookup-").FullName;
+        try
+        {{
+            var folder = Directory.CreateDirectory(Path.Combine(root, {json.dumps(lib.NON_ASCII_FOLDER)})).FullName;
+            var copy = Path.Combine(folder, Path.GetFileName(source));
+            File.Copy(source, copy);
+            System.Runtime.InteropServices.NativeLibrary.Free(Library.Open(copy));
+        }}
+        finally
+        {{
+            Directory.Delete(root, true);
+        }}
+    }}
+''')
+    out.append('''
+    [Test]
+    public static void AFileThatIsNotALibraryFailsToLoadWithTheSystemLoadersOwnMessageAsTheCause()
+    {
+        var root = Directory.CreateTempSubdirectory("ish-lookup-").FullName;
+        try
+        {
+            var file = Path.Combine(root, "libish_core.test");
+            File.WriteAllText(file, "not a library");
+            // The system loader's own text is the last line of what .NET raises (on Linux and macOS a line per place it tried).
+            var own = Check.Throws<Exception>(() => System.Runtime.InteropServices.NativeLibrary.Load(file), "the system loader").Message.TrimEnd().Split('\\n')[^1];
+            var refused = Check.Throws<IshException>(() => Library.Open(file), "a file that is not a library");
+            Check.Equal("library_load_failed", refused.Code, "code");
+            Check.Equal(file, refused.RawDetails["path"].GetString(), "details.path");
+            Check.That(own.Trim() != "" && refused.InnerException is { } cause && cause.Message.Contains(own), $"the cause holds the loader's text {own}: {refused.InnerException}");
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+''')
+    out.append(f'''
+    /// <summary>A failure a library cannot word about itself is worded here: a child process (this runner, running only the probe below) that
+    /// has no library, and whose ISH_NATIVE_LIBRARY names no file, still answers the code with the catalogue's message.</summary>
+    [Test]
+    public static void ALibraryThatCannotAnswerIsNeverAskedToWordIt()
+    {{
+        var root = Directory.CreateTempSubdirectory("ish-lookup-").FullName;
+        try
+        {{
+            foreach (var (code, message) in new[] {{ {", ".join(f"({json.dumps(code)}, {json.dumps(message)})" for code, message, _ in _unanswered(description))} }})
+            {{
+                var host = Environment.ProcessPath!;
+                var arguments = new List<string>();
+                if (Path.GetFileNameWithoutExtension(host) == "dotnet")
+                {{
+                    arguments.Add(System.Reflection.Assembly.GetEntryAssembly()!.Location);
+                }}
+                arguments.Add("GeneratedLibraryLookupTests.UnansweredProbe");
+                var start = new System.Diagnostics.ProcessStartInfo(host, arguments) {{ RedirectStandardOutput = true, RedirectStandardError = true }};
+                start.Environment["ISH_NATIVE_LIBRARY"] = Path.Combine(root, "missing", "libish_core.test");
+                start.Environment["ISH_UNANSWERED_PROBE"] = code;
+                using var process = System.Diagnostics.Process.Start(start)!;
+                var output = process.StandardOutput.ReadToEnd();
+                process.WaitForExit();
+                var line = output.Split('\\n').FirstOrDefault(text => text.StartsWith("PROBE ", StringComparison.Ordinal))?.Trim();
+                Check.That(line == "PROBE " + code + " " + message, code + " is worded without a library: " + output);
+            }}
+        }}
+        finally
+        {{
+            Directory.Delete(root, true);
+        }}
+    }}
+
+    /// <summary>The child of the test above: the host error of the code ISH_UNANSWERED_PROBE names. Alone it does nothing.</summary>
+    [Test]
+    public static void UnansweredProbe()
+    {{
+        var code = Environment.GetEnvironmentVariable("ISH_UNANSWERED_PROBE");
+        if (code is null) return;
+        IshException error;
+        try
+        {{
+            error = Ish.Harness.Errors.HostErrors.Make(code, null);
+        }}
+        catch (IshException refused)
+        {{
+            error = refused;
+        }}
+        Console.WriteLine("PROBE " + error.Code + " " + error.Message);
+    }}
+''')
     for n, c, o in lib.CASES:
         out.append(f"\n    [Test]\n    public static void {_pascal(n)}() => Case({_cs(c)}, {json.dumps(o)});\n")
     for index, (s, m, p) in enumerate(lib.BUNDLED_CASES):

@@ -22,13 +22,18 @@ import (
 )
 
 func invoke(client *IshClient, op string, payload map[string]any) (map[string]any, error) {
+	return invokeStep(client, op, payload, false)
+}
+
+// invokeStep is invoke for an operation step of a case: `refused` says that the step wants an error.
+func invokeStep(client *IshClient, op string, payload map[string]any, refused bool) (map[string]any, error) {
 	if payload == nil {
 		payload = map[string]any{}
 	}
 	if op == "mcp.transport.close" || op == "events.durable_mailbox.close" {
 		op = "handle.close" // the close of a handle is the one operation of every class
 	}
-	return client.Invoke(op, payload)
+	return client.invoke(op, payload, refused)
 }
 
 // setMembers is the named members of an answer that are set: an unset member is absent, as in every SDK.
@@ -68,6 +73,15 @@ func decodeJSON(raw string, target any) error {
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.UseNumber()
 	return dec.Decode(target)
+}
+
+// joinedText is the texts of a list, one after the other.
+func joinedText(parts []any) string {
+	var text strings.Builder
+	for _, part := range parts {
+		text.WriteString(asString(part))
+	}
+	return text.String()
 }
 
 func canonicalJSONString(v any) string {
@@ -347,9 +361,9 @@ func (s *agentCallbackState) onLifecycle(_ context.Context, req map[string]any) 
 	s.mu.Unlock()
 
 	ctxMap := cloneMap(asMap(req["context"]))
-	if s.kind == "model_lifecycle" && event == "before_model" {
+	if s.kind == "model_lifecycle" && event == "before_model" && req["chunk"] == nil {
 		if arr, ok := ctxMap["input_payload"].([]any); ok {
-			arr = append(arr, map[string]any{"role": "system", "content": "conformance-before-model"})
+			arr = append(arr, map[string]any{"role": "system", "content": []any{map[string]any{"type": "text", "text": "conformance-before-model"}}})
 			ctxMap["input_payload"] = arr
 		}
 		return ctxMap, true, nil
@@ -453,12 +467,6 @@ func (s *agentCallbackState) onToolCall(_ context.Context, name string, args map
 		s.toolArguments = append(s.toolArguments, q)
 		s.mu.Unlock()
 		return "Not found", nil
-	case "large_output":
-		val := asString(args["value"])
-		s.mu.Lock()
-		s.toolArguments = append(s.toolArguments, val)
-		s.mu.Unlock()
-		return "large-output:" + strings.Repeat("x", 128), nil
 	case "zip_pairs", "cartesian_pairs", "invalid_pairs":
 		left := asString(args["left"])
 		right := asString(args["right"])
@@ -580,7 +588,7 @@ func callAgentSDK(
 		model := asMap(reqMap["model"])
 		temperature, _ := asFloat64(model["temperature"])
 		config, err := core.Call[types.ModelConfigResponse]("model.config", types.ModelConfigRequest{Provider: new(types.ModelProviderKindOpenaiChat),
-			Model: new("gpt-4.1"), BaseURL: asString(model["base_url"]), ApiKey: "conformance-test-key", Temperature: &temperature})
+			Model: new("gpt-4.1"), BaseURL: new(asString(model["base_url"])), ApiKey: new("conformance-test-key"), Temperature: &temperature})
 		if err != nil {
 			return nil, err
 		}
@@ -625,9 +633,6 @@ var copyAgentFieldKeys = []string{
 	"tool_errors",
 	"max_depth",
 	"pass_by_reference",
-	"auto_virtualize",
-	"virtualize_threshold",
-	"context_offload",
 	"initial_source_data",
 	"inherited_source_data",
 	"max_total_tokens",
@@ -637,10 +642,6 @@ var copyAgentFieldKeys = []string{
 	"structured_output_schema",
 	"structured_output_retries",
 	"max_artifact_retries",
-	"context_compaction",
-	"compaction_turn_threshold",
-	"tombstone_observations",
-	"tombstone_threshold",
 	"enable_circuit_breaker",
 	"resolve_source_data_in_rust",
 	"skip_rust_deref",
@@ -762,7 +763,7 @@ func sequenceField(value any, path string) any {
 // openSequenceFleet is an open_async_fleet step: it opens an async delegation fleet whose host
 // subagents answer "echo" ("done: <prompt>") or fail ("fail"); the later steps address it by its handle.
 func openSequenceFleet(client *IshClient, spec map[string]any) (*ish.Fleet, map[string]any, error) {
-	fleet := &ish.Fleet{}
+	subagents := []ish.Subagent{}
 	for _, name := range b_sortedKeys(asMap(spec["handlers"])) {
 		run := func(args map[string]any, _ *ish.Cancellation) (any, error) {
 			return "done: " + asString(args["prompt"]), nil
@@ -772,9 +773,13 @@ func openSequenceFleet(client *IshClient, spec map[string]any) (*ish.Fleet, map[
 				return nil, errors.New("subagent failed")
 			}
 		}
-		fleet.Subagents = append(fleet.Subagents, ish.Subagent{Name: name, Function: run})
+		subagents = append(subagents, ish.Subagent{Name: name, Function: run})
 	}
-	handle, err := fleet.FleetHandle()
+	fleet, err := ish.NewFleet(subagents, ish.FleetOptions{})
+	if err != nil {
+		return nil, nil, err
+	}
+	handle, err := core.HandleOf(fleet)
 	if err != nil {
 		_ = fleet.Close()
 		return nil, nil, err
@@ -815,6 +820,57 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 			}
 			continue
 		}
+		if signal := step["mock_signal"]; signal != nil {
+			// mock_signal: tells the mock that this point was reached (a scripted answer with wait_for_signal waits for it).
+			if err := mockSignal(asString(signal)); err != nil {
+				return nil, err
+			}
+			results[key] = map[string]any{}
+			continue
+		}
+		if exchange, isExchange := step["socket_exchange"]; isExchange && exchange != nil {
+			// socket_exchange: {port, request, held}: `held` idle connections are opened first, then the raw request is sent
+			// on a new one and the answer read until the server closes it. A `request` that is a list is its parts joined (so
+			// a part can be a `$ref`); a `body`, a list of parts too, follows it after its Content-Length and the empty line. With `contains`, the answer is which of those texts the response holds.
+			spec := asMap(sequenceRef(exchange, results, testCase))
+			port, _ := asInt64(spec["port"])
+			held, err := socketHeld(port, spec["held"])
+			if err != nil {
+				return nil, err
+			}
+			request := asString(spec["request"])
+			if parts, isList := spec["request"].([]any); isList {
+				request = joinedText(parts)
+			}
+			// `fill`: what an earlier step answered (a session id), put where the request names it.
+			for name, value := range asMap(spec["fill"]) {
+				request = strings.ReplaceAll(request, name, asString(value))
+			}
+			if parts, isList := spec["body"].([]any); isList {
+				body := joinedText(parts)
+				request += fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(socketLatin1(body)), body)
+			}
+			response, err := socketExchange(port, request)
+			socketRelease(held)
+			if err != nil {
+				return nil, err
+			}
+			answer := map[string]any{"response": response}
+			if wanted, isList := spec["contains"].([]any); isList {
+				found := []any{}
+				for _, text := range wanted {
+					if strings.Contains(response, asString(text)) {
+						found = append(found, text)
+					}
+				}
+				answer = map[string]any{"contains": found}
+			}
+			results[key] = answer
+			if record, isBool := step["record"].(bool); !isBool || record {
+				recorded[key] = answer
+			}
+			continue
+		}
 		if answer, isHandlerStep, err := runHandlerStep(client, step); isHandlerStep {
 			if err != nil {
 				return nil, err
@@ -826,18 +882,56 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 			continue
 		}
 		operation := asString(step["operation"])
-		payload := asMap(sequenceRef(step["payload"], results, testCase))
+		written, stated := step["payload"]
+		sent := sequenceRef(written, results, testCase)
+		if !stated {
+			sent = map[string]any{}
+		}
+		payload := asMap(sent)
+		raw, _ := step["raw"].(bool)
+		isRun := operation == "agent.run" && !raw
+		// A run the typed request does not surely hold goes as written, as in Python's runner.
+		untyped := isRun && !heldRun(sent)
 		expect := step["expect_error"]
 		if flag, isBool := expect.(bool); isBool && !flag {
 			expect = nil
 		}
 		var value any
 		var err error
-		if raw, _ := step["raw"].(bool); raw {
-			// One operation as the wire has it: the payload goes to Rust as written, below the typed request.
-			value, err = rawCall(operation, payload)
-		} else {
-			value, err = invoke(client, operation, payload)
+		// poll_seconds: an outcome that does not match the expectation yet (a success where an error is expected, or the
+		// other way round) is tried again every 20 ms until that many seconds have passed.
+		pollSeconds, _ := asFloat64(step["poll_seconds"])
+		deadline := time.Now().Add(time.Duration(pollSeconds * float64(time.Second)))
+		if pollSeconds > 0 {
+			if err := markPoll("~poll", map[string]any{"step": key}); err != nil {
+				return nil, err
+			}
+		}
+		for {
+			switch {
+			case raw:
+				// One operation as the wire has it: the payload goes to Rust as written, below the typed request.
+				value, err = rawCall(operation, inOrder(sent, writtenPayload(key)))
+			case untyped:
+				value, err = asWritten(operation, sent, writtenPayload(key))
+			case isRun:
+				value, err = invokeStep(client, operation, runMembers(payload), expect != nil)
+			default:
+				value, err = invokeStep(client, operation, payload, expect != nil)
+			}
+			// The typed request cannot hold a value a case wants refused: Rust is asked with the payload as written.
+			if (isRun || expect != nil || step["as_written_if_unholdable"] != nil) && errors.As(err, new(unholdable)) {
+				value, err = asWritten(operation, sent, writtenPayload(key))
+			}
+			if (err == nil) == (expect == nil) || !time.Now().Before(deadline) {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if pollSeconds > 0 {
+			if err := markPoll("~polled", map[string]any{"answered": (err == nil) == (expect == nil), "step": key}); err != nil {
+				return nil, err
+			}
 		}
 		var answer any = value
 		switch {
@@ -850,6 +944,13 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 				answer = map[string]any{"error_contains": text, "code": errorCode(err), "error_type": errorType(err)}
 			} else {
 				answer = map[string]any{"error": err.Error(), "code": errorCode(err), "error_type": errorType(err)}
+			}
+			// `fields` of a failed step names members of the error's details, as `details.<path>`.
+			named, _ := step["fields"].([]any)
+			for _, field := range named {
+				if found := sequenceField(map[string]any{"details": a_json(a_details(err))}, asString(field)); found != nil {
+					answer.(map[string]any)[asString(field)] = found
+				}
 			}
 		}
 		results[key] = answer
@@ -870,6 +971,25 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 		}
 	}
 	return recorded, nil
+}
+
+// markPoll puts a note in Rust's ABI trace around the tries of a poll_seconds step: how many there are depends on the machine's
+// speed (operation_exercise.py counts them as one call).
+func markPoll(mark string, note map[string]any) error {
+	path := os.Getenv("ISH_ABI_TRACE_FILE")
+	if path == "" {
+		return nil
+	}
+	text, err := json.Marshal(note)
+	if err != nil {
+		return err
+	}
+	trace, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(trace, "%s\t%s\n", mark, text)
+	return errors.Join(err, trace.Close())
 }
 
 // pickFields is the dotted paths of fields in answer (all of answer when fields is not a list).
@@ -903,10 +1023,14 @@ func runCase() (_ map[string]any, closeErr error) {
 		}
 		caseJSON = string(payload)
 	}
+	caseText = caseJSON
 	if err := decodeJSON(caseJSON, &testCase); err != nil {
 		return nil, fmt.Errorf("invalid case json: %w", err)
 	}
 	kind := asString(testCase["kind"])
+	if kind == "session_entries" { // it answers run.py on standard output itself
+		return nil, sessionEntries(testCase)
+	}
 	simpleBeforeBaseRun(testCase)
 	asyncRuns = kind == "tool_metadata_batch"
 	mockURL := os.Getenv("ISH_CONFORMANCE_MOCK_URL")
@@ -923,6 +1047,21 @@ func runCase() (_ map[string]any, closeErr error) {
 			_ = os.RemoveAll(d)
 		}
 	}()
+
+	if kind == "session_functions" {
+		results, err := sessionFunctionsResults(testCase)
+		if err != nil {
+			return nil, err
+		}
+		abi, err := invoke(client, "abi.schema", map[string]any{})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"content": nil, "stream_summary": nil, "error": false, "events": []any{}, "tool_arguments": []any{}, "tool_calls": 0,
+			"session_functions_results": results, "abi": abi,
+		}, nil
+	}
 
 	if kind == "http_server_host_decisions" {
 		// Rust owns the HTTP server decisions hosts used to make: bind defaults and the stable error codes.
@@ -941,7 +1080,10 @@ func runCase() (_ map[string]any, closeErr error) {
 			missingTool = map[string]any{"code": errorCode(err), "error": err.Error()}
 		}
 		// An empty server name and version select the defaults.
-		mcpServer := &ish.McpServer{ServerName: "", ServerVersion: ""}
+		mcpServer, err := ish.NewMcpServer(ish.McpServerOptions{ServerName: "", ServerVersion: ""})
+		if err != nil {
+			return nil, err
+		}
 		defer mcpServer.Close()
 		mcpResponse, err := mcpServer.Handle(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize",
 			"params": map[string]any{"protocolVersion": "2024-11-05"}}, nil)
@@ -1021,33 +1163,6 @@ func runCase() (_ map[string]any, closeErr error) {
 		}, nil
 	}
 
-	var history []any
-	switch kind {
-	case "context_compaction", "context_compaction_boundary", "context_compaction_window":
-		h := []any{
-			map[string]any{"role": "system", "content": "System instruction anchor"},
-			map[string]any{"role": "user", "content": "Turn 1: Root objective"},
-		}
-		if kind == "context_compaction" || kind == "context_compaction_window" {
-			turns, _ := asInt64(testCase["history_turns"])
-			for idx := int64(0); idx < turns; idx++ {
-				h = append(h, map[string]any{"role": "assistant", "content": fmt.Sprintf("Step %d completed", idx)})
-				h = append(h, map[string]any{"role": "tool", "name": "read_doc", "content": fmt.Sprintf("Document snippet %d", idx)})
-			}
-			h = append(h, map[string]any{"role": "user", "content": "Turn 22: What is the current summary?"})
-		} else {
-			h = append(h, map[string]any{"role": "assistant", "content": "Prior step"})
-			h = append(h, map[string]any{"role": "tool", "name": "read_doc", "content": "Prior observation"})
-		}
-		history = h
-	case "observation_tombstone", "nano_preset":
-		history = []any{
-			map[string]any{"role": "tool", "name": "heavy_query", "content": "old-result:" + strings.Repeat("x", 120)},
-			map[string]any{"role": "assistant", "content": "Next query"},
-			map[string]any{"role": "tool", "name": "heavy_query", "content": "latest-result:" + strings.Repeat("y", 120)},
-		}
-	}
-
 	isHostModel := kind == "host_model_callback"
 	var modelValue any
 	if isHostModel {
@@ -1117,10 +1232,12 @@ func runCase() (_ map[string]any, closeErr error) {
 		storageConnectorTest, _ := asBool(testCase["storage_connector_test"])
 		if storageConnectorTest {
 			agentTraceConnector = newConformanceStorageConnector()
-			store := connectorStore(a_storageHandler(agentTraceConnector))
+			store, err := connectorStore(a_storageHandler(agentTraceConnector))
+			if err != nil {
+				return nil, err
+			}
 			agentTraceStore = store
-			var err error
-			if agentTraceHandle, err = store.PersistenceHandle(); err != nil {
+			if agentTraceHandle, err = core.HandleOf(store); err != nil {
 				_ = store.Close()
 				return nil, err
 			}
@@ -1314,13 +1431,6 @@ func runCase() (_ map[string]any, closeErr error) {
 		if ref != asString(testCase["blob_reference"]) {
 			return nil, fmt.Errorf("blob table reference mismatch: %s", ref)
 		}
-	} else if kind == "auto_virtualize_large_tool_output" {
-		res, err := invoke(client, "data.blob.create", map[string]any{})
-		if err != nil {
-			return nil, err
-		}
-		blobTableHandle = asString(res["handle"])
-		ownedHandles = append(ownedHandles, blobTableHandle)
 	}
 
 	type rawToolSpec struct {
@@ -1406,16 +1516,6 @@ func runCase() (_ map[string]any, closeErr error) {
 				isHost: true,
 			},
 		)
-	}
-	if kind == "auto_virtualize_large_tool_output" || kind == "context_offload_tool_output" {
-		configuredSpecs = append(configuredSpecs, rawToolSpec{
-			def: map[string]any{
-				"name":        "large_output",
-				"description": "Return a long record body.",
-				"schema":      map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "string"}}, "required": []string{"value"}},
-			},
-			isHost: true,
-		})
 	}
 	if kind == "tool_array_strategies" || kind == "tool_array_zip_unequal" || kind == "tool_array_empty" {
 		strategies := []string{"zip"}
@@ -1743,11 +1843,11 @@ func runCase() (_ map[string]any, closeErr error) {
 		"model":       modelValue,
 		"user_prompt": userPrompt,
 	}
+	if kind == "host_tool_unregistered" {
+		agentReq["registered_tools"] = []any{}
+	}
 	if systemPrompt != nil {
 		agentReq["instructions"] = *systemPrompt
-	}
-	if history != nil {
-		agentReq["history"] = history
 	}
 	if kind == "speculative_prefetch" {
 		agentReq["speculative_draft_model"] = map[string]any{
@@ -2517,6 +2617,9 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Go conformance runner failed: %v\n", err)
 		os.Exit(1)
 	}
+	if out == nil {
+		return
+	}
 	encoded, err := encodeJSON(out)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Go conformance runner encode failed: %v\n", err)
@@ -2548,4 +2651,17 @@ func numberKinds(value any) any {
 		return "float"
 	}
 	return value
+}
+
+// joinedString is a string, or a list of strings put together (so that one can name an earlier answer).
+func joinedString(value any) string {
+	parts, isList := value.([]any)
+	if !isList {
+		return asString(value)
+	}
+	joined := ""
+	for _, part := range parts {
+		joined += asString(part)
+	}
+	return joined
 }

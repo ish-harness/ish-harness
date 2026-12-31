@@ -111,20 +111,21 @@ internal static partial class Runner
             .Where(entry => handlers.Contains(entry.Key))
             .Select(entry => AgentRun.ToolOf(new HostTool { Descriptor = Js.Obj(("name", entry.Key)), Handler = entry.Value }))
             .ToList();
-        var server = new HttpServer(tools);
-        if (options is JsonObject members)
+        // The server's handle is made by its constructor (handles are created eagerly), so the options go to the constructor.
+        var constructor = typeof(HttpServer).GetConstructors().Single();
+        var members = options as JsonObject;
+        var arguments = constructor.GetParameters().Select(parameter =>
         {
-            SocketSdk(() =>
-            {
-                foreach (var (key, value) in members)
-                {
-                    if (value is null) continue;
-                    var property = typeof(HttpServer).GetProperty(AgentRun.Pascal(key))!;
-                    property.SetValue(server, AgentRun.Read(value, property.PropertyType));
-                }
-                return 0;
-            });
-        }
+            if (parameter.Name == "tools") return (object?)tools;
+            var key = members?.Select(entry => entry.Key).FirstOrDefault(name => AgentRun.Pascal(name).Equals(parameter.Name, StringComparison.OrdinalIgnoreCase));
+            var value = key is null ? null : members![key];
+            return value is null ? null : AgentRun.Read(value, Nullable.GetUnderlyingType(parameter.ParameterType) ?? parameter.ParameterType);
+        }).ToArray();
+        var server = SocketSdk(() =>
+        {
+            try { return (HttpServer)constructor.Invoke(arguments); }
+            catch (System.Reflection.TargetInvocationException error) when (error.InnerException is IshException inner) { throw inner; }
+        });
         return server;
     }
 
@@ -132,6 +133,10 @@ internal static partial class Runner
     public static byte[] Latin1(string text) => text.EnumerateRunes().Select(r => (byte)(uint)r.Value).ToArray();
 
     /// <summary>Send raw bytes and read until the server closes the connection (5 s at most).</summary>
+    /// <summary>A string, or a list of strings put together (so that one can name an earlier answer).</summary>
+    public static string Joined(JsonNode? value) =>
+        value is JsonArray parts ? string.Concat(parts.Select(part => Js.Str(part) ?? "")) : Js.Str(value) ?? "";
+
     public static string SocketExchange(ulong port, byte[] raw)
     {
         using var socket = new TcpClient();
@@ -159,7 +164,46 @@ internal static partial class Runner
         return Encoding.UTF8.GetString(output.ToArray());
     }
 
+    /// <summary>`held_connections`: that many connections opened and kept idle (sending nothing) while the requests are sent, then closed; 200 ms
+    /// after they open, so the server has accepted them.</summary>
+    public static List<TcpClient> HeldConnections(ulong port, JsonNode? count)
+    {
+        var held = new List<TcpClient>();
+        var wanted = count is JsonValue value && value.TryGetValue<long>(out var n) ? n : 0;
+        for (long i = 0; i < wanted; i++)
+        {
+            var connection = new TcpClient();
+            connection.Connect("127.0.0.1", (ushort)port);
+            held.Add(connection);
+        }
+        if (held.Count > 0) Thread.Sleep(TimeSpan.FromMilliseconds(200));
+        return held;
+    }
+
+    /// <summary>`refused_options`: an HttpServer opened with these options must be refused; Rust's error code and message.</summary>
+    private static JsonNode? RefusedServer(JsonNode? spec)
+    {
+        var options = Js.At(spec, "refused_options");
+        if (options is null) return null;
+        try
+        {
+            using var server = OpenSocketServer(Js.At(spec, "handlers") is JsonArray given ? given.Select(Js.Str).Select(name => name ?? "").ToArray() : new[] { "run", "stream", "stream_next", "stream_close" }, Js.Clone(options));
+        }
+        catch (InvokeError error)
+        {
+            return Js.Obj(("code", error.Code), ("error", error.Message));
+        }
+        return Js.Obj(("code", null), ("error", null));
+    }
+
     public static JsonNode? HttpServerSocketResults(JsonNode? @case)
+    {
+        var results = HttpServerSocketCore(@case);
+        if (RefusedServer(Js.At(@case, "socket")) is { } refused) results["refused"] = refused;
+        return results;
+    }
+
+    private static JsonObject HttpServerSocketCore(JsonNode? @case)
     {
         var spec = Js.At(@case, "socket");
         var defaults = Host.Invoke("server.validate_bind", Js.Obj());
@@ -168,6 +212,7 @@ internal static partial class Runner
         var before = Host.Invoke("http_server.address", Js.Obj(("handle", handle)));
         var started = Host.Invoke("http_server.start", Js.Obj(("handle", handle)));
         var port = Js.U64(Js.At(started, "port")) ?? 0UL;
+        var held = HeldConnections(port, Js.At(spec, "held_connections"));
         var exchanges = new JsonObject();
         // serde_json's Map iterates its keys in order (BTreeMap).
         foreach (var (name, rawText) in (Js.AsObject(Js.At(spec, "requests"))?.ToList() ?? new())
@@ -176,15 +221,27 @@ internal static partial class Runner
             var raw = Latin1(Js.Str(rawText) ?? "");
             exchanges[name] = JsonValue.Create(SocketExchange(port, raw));
         }
+        foreach (var connection in held) connection.Dispose();
         // A client that leaves: its running handler is cancelled (__ish_cancel with its request id).
         int beforeCancel;
         lock (SocketHost().Gate) beforeCancel = SocketHost().Cancelled.Count;
+        // Its handler never answers; an answer within 200 ms is a refusal, as while the server still counts the held connections: 5 s at most.
+        var admittedBy = Stopwatch.StartNew();
+        for (var silent = false; !silent && admittedBy.Elapsed < TimeSpan.FromSeconds(5);)
         {
             var raw = Latin1(Js.Str(Js.At(spec, "disconnect")) ?? "");
             using var socket = new TcpClient();
             socket.Connect("127.0.0.1", (ushort)port);
-            socket.GetStream().Write(raw, 0, raw.Length);
-            Thread.Sleep(TimeSpan.FromMilliseconds(200));
+            socket.ReceiveTimeout = 200;
+            try
+            {
+                socket.GetStream().Write(raw, 0, raw.Length);
+                socket.GetStream().ReadByte();
+            }
+            catch (IOException error)
+            {
+                silent = error.InnerException is SocketException { SocketErrorCode: SocketError.TimedOut or SocketError.WouldBlock };
+            }
         }
         var deadline = Stopwatch.StartNew();
         while (true)

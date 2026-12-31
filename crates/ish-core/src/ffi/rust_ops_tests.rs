@@ -81,10 +81,14 @@ fn cycle_detector_record_hashes_the_payload() {
         "cycle_detector.record",
         json!({"handle": handle, "tool_name": "search", "payload": {"q": "a"}}),
     );
-    assert!(
-        again["repeated_calls"].as_u64() >= first["repeated_calls"].as_u64(),
-        "{first} {again}"
+    // The same payload is counted again, another one is not.
+    assert_eq!(first["repeated_calls"], 1, "{first}");
+    assert_eq!(again["repeated_calls"], 2, "{again}");
+    let other = data(
+        "cycle_detector.record",
+        json!({"handle": handle, "tool_name": "search", "payload": {"q": "b"}}),
     );
+    assert_eq!(other["repeated_calls"], 1, "{other}");
     assert_eq!(call("cycle_detector.record_event", json!({}))["ok"], false);
     // The tool name is required.
     let missing = call("cycle_detector.record", json!({"handle": handle}));
@@ -126,13 +130,12 @@ fn binary_members_are_base64_data() {
     );
 }
 
-/// A limit the call sets is strict (a limit that cannot be applied fails the command) unless `strict_cpu` is false. Unix applies a
-/// CPU limit; Windows has no process resource limits, so a strict one is refused with `not_implemented`, while a best-effort limit
-/// (`strict_cpu: false`) and a call with no limit run there as everywhere.
+/// A limit the call sets is strict (a limit that cannot be applied fails the command) unless `strict_cpu` is false. Every platform
+/// applies a CPU limit: Unix by `setrlimit`, Windows by the job supervisor.
 #[test]
 fn sandbox_execute_takes_per_call_limits() {
     let dir = tempfile::tempdir().unwrap();
-    let sandbox = data("sandbox.create", json!({"root": dir.path()}));
+    let sandbox = data("sandbox.create", json!({"root_dir": dir.path()}));
     let handle = sandbox["handle"].as_str().unwrap();
     let ran = |out: &Value| {
         assert_eq!(out["ok"], true, "{out}");
@@ -156,22 +159,12 @@ fn sandbox_execute_takes_per_call_limits() {
         json!({"handle": handle, "command": "echo limited", "max_cpu_seconds": 5,
                "strict_cpu": false, "kernel_isolation": false}),
     ));
-    // A strict limit (the default for a limit the call sets): applied on Unix, refused on Windows.
-    let strict = call(
+    // A strict limit (the default for a limit the call sets).
+    ran(&call(
         "sandbox.execute",
         json!({"handle": handle, "command": "echo limited", "max_cpu_seconds": 5,
                "kernel_isolation": false}),
-    );
-    if cfg!(unix) {
-        ran(&strict);
-    } else {
-        assert_eq!(strict["ok"], false, "{strict}");
-        assert_eq!(strict["code"], "not_implemented", "{strict}");
-        assert_eq!(
-            strict["error"], "process resource limits are unavailable on this platform",
-            "{strict}"
-        );
-    }
+    ));
     let wrong = call(
         "sandbox.execute",
         json!({"handle": handle, "command": "echo x", "max_cpu_seconds": "many"}),
@@ -467,10 +460,7 @@ fn eval_prepare_run_always_returns_the_run_handle() {
             "eval.run.record_case",
             json!({"run_handle": run, "agent_result": {"content": "x", "history": []}}),
         );
-        assert!(
-            recorded.get("case_id").is_some() || recorded.is_object(),
-            "{recorded}"
-        );
+        assert!(recorded["result"].is_object(), "{recorded}");
         data("handle.close", json!({"handle": run}));
     }
 }
@@ -541,11 +531,8 @@ fn the_remaining_effective_defaults_are_declared_in_the_catalog() {
         ("events.poll", "limit", json!(100)),
         ("mcp.server.dispatch", "catalog_page_size", json!(100)),
         ("mcp.server.error", "code", json!(-32603)),
-        ("mcp.transport.start_http", "timeout", json!(30)),
-        ("mcp.transport.start_stdio", "timeout", json!(30)),
         ("model.decide", "timeout", json!(60)),
         ("model.decide", "max_tokens", json!(1024)),
-        ("model.decide", "temperature", json!(0)),
         ("otel.build_span", "duration_ms", json!(50)),
         ("persistence.await_durable_ack", "timeout_ms", json!(5000)),
         ("persistence.create", "sqlite_busy_timeout_ms", json!(5000)),
@@ -554,7 +541,6 @@ fn the_remaining_effective_defaults_are_declared_in_the_catalog() {
         ("remote_agent.run", "timeout", json!(60)),
         ("sandbox.process.format", "timeout_seconds", json!(30)),
         ("sandbox.wasm.execute", "fuel_limit", json!(100000000)),
-        ("mcp.transport.start", "timeout", json!(30)),
         ("mcp.server.create", "catalog_page_size", json!(100)),
         ("workflow.graph.create", "max_steps", json!(50)),
         ("workflow.graph.add_node", "max_concurrency", json!(1)),
@@ -566,13 +552,17 @@ fn the_remaining_effective_defaults_are_declared_in_the_catalog() {
         );
     }
     // Declared nowhere, on purpose: a derived value (a tool's `read_only`, `mutates` and `parallel_safe` follow each other), a
-    // `configure` that keeps the current value when absent, and the model configuration, which echoes only what it was given.
+    // `configure` that keeps the current value when absent, the model configuration, which echoes only what it was given, and the
+    // timeout of an MCP client, which is not one number when absent (30 seconds, and 300 for a tool call).
     for (operation, member) in [
         ("tool.from_descriptors", "read_only"),
         ("tool.from_descriptors", "parallel_safe"),
         ("sandbox.process.options", "max_cpu_seconds"),
         ("workflow.graph.configure", "max_steps"),
         ("mcp.server.configure", "catalog_page_size"),
+        ("mcp.transport.start", "timeout"),
+        ("mcp.transport.start_http", "timeout"),
+        ("mcp.transport.start_stdio", "timeout"),
         ("model.provider.normalize", "store"),
         ("model.provider.normalize", "retry_attempts"),
     ] {
@@ -596,7 +586,6 @@ fn a_declared_default_is_what_an_absent_member_does() {
         ("eval.run.prepare", "capture_inputs", json!(true)),
         ("subagent.task.prepare", "accepts_context", json!(false)),
         ("workflow.reconcile_claim", "process_stopped", json!(false)),
-        ("approval.resume.begin", "approved", json!(true)),
         ("agent.run", "circuit_breaker_threshold", json!(3)),
         ("events.create", "diagnostic_capacity", json!(128)),
         ("server.validate_bind", "max_body_bytes", json!(1_048_576)),
@@ -610,9 +599,9 @@ fn a_declared_default_is_what_an_absent_member_does() {
             "max_catalog_pages",
             json!(64),
         ),
-        ("model.decide", "retry_backoff_base", json!(0.5)),
+        ("model.decide", "retry_backoff_base", json!(1)),
         ("model.decide", "retry_backoff_max", json!(60)),
-        ("model.decide", "connect_timeout", json!(15)),
+        ("model.decide", "connect_timeout", json!(30)),
         ("context.search_formatted", "max_matches", json!(20)),
         ("context.offload_output", "preview_chars", json!(500)),
         ("context.offload_output", "max_bytes", json!(10240)),
@@ -753,20 +742,28 @@ fn absent_members_behave_as_their_declared_defaults() {
     let bus = data("events.create", json!({}));
     data(
         "events.publish",
-        json!({"handle": bus["handle"], "topic": "t.a", "payload": {"n": 1}}),
+        json!({"handle": bus["handle"], "topic": "inbox.me", "payload": {"n": 1}}),
     );
-    let absent = data(
-        "events.inbox",
-        json!({"handle": bus["handle"], "agent": "me"}),
-    );
-    let explicit = data(
-        "events.inbox",
-        json!({"handle": bus["handle"], "agent": "me", "unread_only": true}),
+    let listed = |extra: Value| {
+        let mut request = json!({"handle": bus["handle"], "agent": "me"});
+        for (member, value) in extra.as_object().unwrap() {
+            request[member] = value.clone();
+        }
+        data("events.inbox", request)["events"]
+            .as_array()
+            .map(Vec::len)
+    };
+    assert_eq!(
+        listed(json!({})),
+        Some(1),
+        "the message is not there to read"
     );
     assert_eq!(
-        absent["events"].as_array().map(Vec::len),
-        explicit["events"].as_array().map(Vec::len)
+        listed(json!({})),
+        Some(0),
+        "a read message was listed again"
     );
+    assert_eq!(listed(json!({"unread_only": false})), Some(1));
     // events.poll: wait_ms 0 returns at once.
     let subscribed = data(
         "events.subscribe",
@@ -886,7 +883,7 @@ fn one_answer_server() -> String {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     std::thread::spawn(move || {
-        for stream in listener.incoming().take(8) {
+        for stream in listener.incoming().take(16) {
             let Ok(mut stream) = stream else { break };
             let mut buffer = [0u8; 4096];
             let _ = stream.read(&mut buffer);
@@ -921,10 +918,17 @@ fn blocking_operations_work_from_inside_a_running_runtime() {
                 json!({"url": format!("{base}/page"), "allow_private_hosts": true}),
             ),
             ("remote_agent.run", json!({"url": base, "prompt": "hi"})),
+            (
+                "model.generate",
+                json!({
+                    "model": "m", "provider": "openai", "base_url": base, "api_key": "k",
+                    "prompt": "hi", "timeout": 5,
+                }),
+            ),
         ]
     };
     let dir = tempfile::tempdir().unwrap();
-    let sandbox = data("sandbox.create", json!({"root": dir.path()}));
+    let sandbox = data("sandbox.create", json!({"root_dir": dir.path()}));
     let sandbox = sandbox["handle"].as_str().unwrap().to_string();
     for multi in [false, true] {
         let mut builder = if multi {
@@ -942,10 +946,6 @@ fn blocking_operations_work_from_inside_a_running_runtime() {
             for (op, args) in all {
                 let out = call(op, args);
                 let text = out.to_string();
-                eprintln!(
-                    "PROBE {op} {multi}: {}",
-                    text.chars().take(200).collect::<String>()
-                );
                 assert!(
                     !text.contains("runtime") && !text.contains("panicked"),
                     "{op} (multi_thread {multi}) failed inside a runtime: {text}"
@@ -957,22 +957,20 @@ fn blocking_operations_work_from_inside_a_running_runtime() {
 
 #[test]
 fn extra_members_reach_the_operation_beside_the_known_ones() {
-    let created = data("scratchpad.create", json!({}));
+    let created = data("plan.create", json!({}));
     let handle = created["handle"].as_str().unwrap();
+    let update = |extra: Value| {
+        let step = json!({"id": "s1", "title": "t", "extra": extra});
+        call("plan.update", json!({"handle": handle, "steps": [step]}))
+    };
     // `extra` keys are merged by Rust: an operation sees them as ordinary members.
-    let refused = call(
-        "scratchpad.set",
-        json!({"handle": handle, "key": "k", "value": 1, "extra": {"key": "again"}}),
-    );
+    let refused = update(json!({"title": "again"}));
     assert_eq!(refused["code"], "invalid_argument", "{refused}");
     assert!(
-        refused["error"].as_str().unwrap().contains("'key'"),
+        refused["error"].as_str().unwrap().contains("'title'"),
         "{refused}"
     );
-    let accepted = call(
-        "scratchpad.set",
-        json!({"handle": handle, "key": "k", "value": 1, "extra": {"vendor": true}}),
-    );
+    let accepted = update(json!({"vendor": true}));
     assert_eq!(accepted["ok"], true, "{accepted}");
 }
 
@@ -1077,4 +1075,178 @@ fn a_creator_answers_the_effective_value_of_every_member_the_request_carried() {
     let defaults = data("otel.exporter.create", json!({}));
     assert_eq!(defaults["service_name"], "ish-agent");
     assert_eq!(defaults["trace_export_data"], "digest");
+}
+
+/// A misspelled choice is refused with the accepted names; it never becomes the default.
+#[test]
+fn a_misspelled_choice_is_refused_with_the_accepted_names() {
+    let mailbox = data("events.mailbox.create", json!({}))["handle"].clone();
+    let store = data("persistence.create", json!({}))["handle"].clone();
+    let cases = [
+        (
+            "events.mailbox.create",
+            json!({"overflow_policy": "drop-newest"}),
+            "drop_newest",
+        ),
+        (
+            "events.mailbox.create",
+            json!({"overflow_policy": 1}),
+            "drop_newest",
+        ),
+        (
+            "events.mailbox.send",
+            json!({"handle": mailbox, "topic": "t", "payload": 1, "message_class": "durable"}),
+            "durable_mailbox_messages",
+        ),
+        (
+            "events.mailbox.telemetry_tags",
+            json!({"message_class": "durable", "status": "success"}),
+            "durable_mailbox_messages",
+        ),
+        ("events.create", json!({"grammar": "mqqt"}), "mqtt"),
+        (
+            "persistence.intent.update",
+            json!({"handle": store, "intent_id": "i", "status": "complete"}),
+            "completed",
+        ),
+        (
+            "otel.resolve_exporter",
+            json!({"preset": "langfuze"}),
+            "langfuse",
+        ),
+        (
+            "otel.exporter.create",
+            json!({"preset": "langfuze"}),
+            "langfuse",
+        ),
+        (
+            "otel.exporter.create",
+            json!({"trace_export_data": "off"}),
+            "none",
+        ),
+        (
+            "otel.project",
+            json!({"value": "v", "mode": "redact"}),
+            "none",
+        ),
+        (
+            "permissions.create",
+            json!({"default_mode": "denied"}),
+            "deny",
+        ),
+        (
+            "permissions.create",
+            json!({"rules": [{"paths": ["!secret/**"], "mode": "denny"}]}),
+            "deny",
+        ),
+        (
+            "data_policy.create",
+            json!({"default_mode": "denied"}),
+            "deny",
+        ),
+        (
+            "data_policy.create",
+            json!({"rules": [{"agent_pattern": "*", "source_tool_pattern": "*", "mode": "denny"}]}),
+            "deny",
+        ),
+        (
+            "crypto.sha256",
+            json!({"data": "YWJj", "forced_backend": "scalar"}),
+            "software-scalar",
+        ),
+        (
+            "mcp.server.complete_result",
+            json!({"id": 1, "result": {}, "kind": "resourse"}),
+            "resource",
+        ),
+    ];
+    for (op, args, accepted) in cases {
+        let answer: Value =
+            serde_json::from_str(&super::ish_invoke_json(op, &args.to_string())).unwrap();
+        assert_eq!(answer["ok"], false, "{op} {args}: {answer}");
+        assert_eq!(answer["code"], "invalid_argument", "{op}: {answer}");
+        let message = answer["error"].as_str().unwrap();
+        assert!(message.contains(accepted), "{op}: {message}");
+    }
+}
+
+/// The digest that answers for a value that is not hex has 64 characters.
+#[test]
+fn otel_hex_refuses_a_length_over_64() {
+    let whole = data("otel.hex", json!({"value": "tr_x", "length": 64}));
+    assert_eq!(whole["hex"].as_str().unwrap().len(), 64, "{whole}");
+    for value in ["tr_x".to_string(), "a".repeat(80)] {
+        let refused = call("otel.hex", json!({"value": value, "length": 65}));
+        assert_eq!(refused["code"], "invalid_argument", "{refused}");
+        let message = refused["error"].as_str().unwrap_or_default();
+        assert!(message.contains("at most 64"), "{refused}");
+    }
+}
+
+/// A registry handle id carries a whole random UUID (128 bits), so a new handle never takes the id
+/// of a live one and a late close of an old id cannot reach a new object.
+#[test]
+fn registry_handle_ids_carry_a_whole_uuid() {
+    for (op, prefix) in [("context.create", "context_"), ("plan.create", "plan_")] {
+        let handle = data(op, json!({}))["handle"].as_str().unwrap().to_owned();
+        let random = handle.strip_prefix(prefix).expect(&handle);
+        assert_eq!(random.len(), 32, "{handle}");
+        assert!(random.bytes().all(|b| b.is_ascii_hexdigit()), "{handle}");
+        data("handle.close", json!({"handle": handle}));
+    }
+}
+
+/// `ish-server` refuses a `/api/decide` member by the list in ish-models: it is the operation's own.
+#[test]
+fn the_decide_members_of_the_model_layer_are_the_operations() {
+    let catalog: Value =
+        serde_json::from_str(include_str!("../../schemas/operation-schemas.json")).unwrap();
+    let mut declared: Vec<&str> = catalog["operations"]["model.decide"]["request_schema"]
+        ["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    let mut listed = ish_models::MODEL_DECIDE_MEMBERS.to_vec();
+    declared.sort_unstable();
+    listed.sort_unstable();
+    assert_eq!(listed, declared);
+}
+
+/// A request a host sends, checked against the operation's declared members as the C ABI checks it.
+fn from_host(op: &str, args: Value) -> Value {
+    let out: Value =
+        serde_json::from_str(&super::ish_invoke_json_from_host(op, &args.to_string())).unwrap();
+    assert_eq!(out["ok"], true, "{op}: {out}");
+    out["data"].clone()
+}
+
+#[test]
+fn a_host_keeps_an_opaque_path_of_the_engines_unmask() {
+    let policy = from_host("data_policy.create", json!({"mask_secrets": true}));
+    let masker = from_host("security.masker.create", json!({}));
+    let value = json!({"token": "[SECRET:forged]", "note": "plain"});
+    let unmasked = from_host(
+        "data_policy.engine.unmask",
+        json!({"handle": policy["handle"], "masker_handle": masker["handle"], "value": value,
+               "fail_closed": true, "opaque_paths": [["token"]]}),
+    );
+    assert_eq!(unmasked["value"], value);
+    data("handle.close", json!({"handle": policy["handle"]}));
+    data("handle.close", json!({"handle": masker["handle"]}));
+}
+
+#[test]
+fn a_host_passes_the_answer_of_a_wrong_method_on_to_the_response_plan() {
+    let mut route = from_host(
+        "server.route",
+        json!({"method": "PUT", "target": "/stream"}),
+    );
+    assert_eq!(route["action"], "method_not_allowed", "{route}");
+    // the whole answer, with the outcome its action names
+    route["outcome"] = route["action"].clone();
+    let plan = from_host("server.response_plan", route);
+    assert_eq!(plan["status"], 405, "{plan}");
+    assert_eq!(plan["allow"], "GET, POST", "{plan}");
 }

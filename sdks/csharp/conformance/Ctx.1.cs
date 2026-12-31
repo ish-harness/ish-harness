@@ -8,7 +8,6 @@ namespace Ish.Harness.Conformance;
 
 internal sealed partial class Ctx
 {
-    public List<JsonNode?>? History;
     public bool IsHostModel;
     public JsonNode? ModelValue;
     public string? SharedContextHandle;

@@ -202,9 +202,7 @@ pub async fn run_sequence_cancelable(
         if step.durable {
             let position = positions.next_position(Some(&step.name));
             let persisted_input = json!({"args": [state.clone()], "kwargs": {}});
-            let input_json = serde_json::to_string(&persisted_input).map_err(|error| {
-                format!("workflow sequence input serialization failed: {error}")
-            })?;
+            let input_json = ish_data_plane::canonical_json::to_string(&persisted_input);
             let step_key = step_replay_key(&step.name, position, &input_json)?;
             let callback = NamedSequenceStep {
                 handler_id: &step.handler_id,

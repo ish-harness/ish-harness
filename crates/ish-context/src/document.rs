@@ -15,7 +15,13 @@ const MAX_SNIPPET_CHARS: usize = MAX_INDEX_CHARS;
 const MAX_INDEX_CHARS: usize = 1_800;
 const INDEX_OVERLAP_CHARS: usize = 240;
 const MAX_COMPARE_QUERIES: usize = 8;
+/// The most passages one document is indexed as; past it the document is indexed by its lines.
+const MAX_PASSAGES: usize = 20_000;
+/// The lines a symbol's passage goes on into the next one's.
+const SYMBOL_OVERLAP_LINES: usize = 3;
 const MAX_SEARCH_QUERY_CHARS: usize = 2_000;
+/// The most characters of a passage's location (a heading, a symbol or a path) that are kept.
+const MAX_LOCATION_CHARS: usize = 500;
 /// Most lines one document read returns when none is requested.
 pub const DEFAULT_DOCUMENT_MAX_READ_LINES: usize = 80;
 /// Largest source, in characters, a read without a range returns whole when none is requested.
@@ -104,10 +110,19 @@ impl DocumentIndex {
 
         let (format, parsed) = detect_format(&source, format_hint);
         let passages = match parsed.as_ref() {
-            Some(value) => flatten_value(value, "$", 0),
+            Some(value) => {
+                let mut passages = Vec::new();
+                flatten_value(value, "$", 0, &mut passages);
+                passages
+            }
             None if format == "markdown" => markdown_passages(&lines),
             None if format == "code" => code_passages(&lines),
             None => line_passages(&lines),
+        };
+        let passages = if passages.len() > MAX_PASSAGES {
+            line_passages(&lines)
+        } else {
+            passages
         };
         let bm25 = Bm25Index::new(1.5, 0.75);
         for passage in &passages {
@@ -164,9 +179,7 @@ impl DocumentIndex {
             "preview={:?}",
             self.source.chars().take(500).collect::<String>()
         ));
-        let output = details.join("\n");
-        self.record_return(&output);
-        output
+        self.finish(details.join("\n"))
     }
 
     pub fn search(&self, query: &str, limit: usize) -> String {
@@ -492,34 +505,41 @@ fn code_declaration_regexes() -> [regex::Regex; 4] {
     ]
 }
 
-fn flatten_value(value: &Value, path: &str, depth: usize) -> Vec<Passage> {
+/// Add the passages of `value`, stopping once there are more than a document may have.
+fn flatten_value(value: &Value, path: &str, depth: usize, passages: &mut Vec<Passage>) {
+    if passages.len() > MAX_PASSAGES {
+        return;
+    }
     if depth > 40 {
-        return chunk_passages(path, &value.to_string(), None, None);
+        passages.extend(chunk_passages(path, &value.to_string(), None, None));
+        return;
     }
     match value {
-        Value::Object(map) => map
-            .iter()
-            .flat_map(|(key, child)| {
+        Value::Object(map) => {
+            for (key, child) in map {
                 let escaped = key.replace('~', "~0").replace('/', "~1");
-                flatten_value(child, &format!("{path}/{escaped}"), depth + 1)
-            })
-            .collect(),
-        Value::Array(items) => items
-            .iter()
-            .enumerate()
-            .flat_map(|(index, child)| flatten_value(child, &format!("{path}/{index}"), depth + 1))
-            .collect(),
+                let child_path = short_location(&format!("{path}/{escaped}"));
+                flatten_value(child, &child_path, depth + 1, passages);
+            }
+        }
+        Value::Array(items) => {
+            for (index, child) in items.iter().enumerate() {
+                flatten_value(child, &format!("{path}/{index}"), depth + 1, passages);
+            }
+        }
         _ => {
             let text = value
                 .as_str()
                 .map(str::to_string)
                 .unwrap_or_else(|| value.to_string());
-            chunk_passages(path, &text, None, None)
+            passages.extend(chunk_passages(path, &text, None, None));
         }
     }
 }
 
 fn line_passages(lines: &[String]) -> Vec<Passage> {
+    // more lines to a block in a document of very many short ones
+    let block_lines = lines.len().div_ceil(MAX_PASSAGES / 4).max(4);
     let mut passages = Vec::new();
     let mut block = Vec::new();
     let mut block_chars = 0;
@@ -546,7 +566,9 @@ fn line_passages(lines: &[String]) -> Vec<Passage> {
             block_start = index + 2;
             continue;
         }
-        if !block.is_empty() && (block.len() >= 4 || block_chars + line_chars > MAX_INDEX_CHARS) {
+        if !block.is_empty()
+            && (block.len() >= block_lines || block_chars + line_chars > MAX_INDEX_CHARS)
+        {
             let block_end = index;
             passages.extend(chunk_passages(
                 &format!("lines:{block_start}-{block_end}"),
@@ -621,17 +643,27 @@ fn markdown_passages(lines: &[String]) -> Vec<Passage> {
 
 fn code_passages(lines: &[String]) -> Vec<Passage> {
     let declarations = code_declaration_regexes();
+    let found: Vec<(usize, String)> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, line)| {
+            let captures = declarations
+                .iter()
+                .find_map(|declaration| declaration.captures(line))?;
+            let name = captures.get(1).map(|m| m.as_str()).unwrap_or("symbol");
+            Some((idx, name.to_string()))
+        })
+        .collect();
+    if found.is_empty() || found.len() > MAX_PASSAGES {
+        return line_passages(lines);
+    }
     let mut symbols = Vec::new();
-    for (idx, line) in lines.iter().enumerate() {
-        let Some(captures) = declarations
-            .iter()
-            .find_map(|declaration| declaration.captures(line))
-        else {
-            continue;
-        };
-        let name = captures.get(1).map(|m| m.as_str()).unwrap_or("symbol");
+    for (position, (idx, name)) in found.iter().enumerate() {
         let start = idx.saturating_sub(1);
-        let end = (idx + 39).min(lines.len());
+        let next = found
+            .get(position + 1)
+            .map_or(lines.len(), |(next, _)| *next);
+        let end = (idx + 39).min(next + SYMBOL_OVERLAP_LINES).min(lines.len());
         symbols.extend(chunk_passages(
             &format!("symbol:{name}; lines:{}-{}", idx + 1, end),
             &lines[start..end].join("\n"),
@@ -639,11 +671,7 @@ fn code_passages(lines: &[String]) -> Vec<Passage> {
             Some(end),
         ));
     }
-    if symbols.is_empty() {
-        line_passages(lines)
-    } else {
-        symbols
-    }
+    symbols
 }
 
 fn chunk_passages(
@@ -652,6 +680,8 @@ fn chunk_passages(
     start_line: Option<usize>,
     end_line: Option<usize>,
 ) -> Vec<Passage> {
+    // every chunk repeats the location
+    let location = &short_location(location);
     let chars = text.chars().collect::<Vec<_>>();
     if chars.len() <= MAX_INDEX_CHARS {
         return vec![Passage {
@@ -691,14 +721,22 @@ fn chunk_passages(
     passages
 }
 
+fn short_location(location: &str) -> String {
+    match location.char_indices().nth(MAX_LOCATION_CHARS) {
+        Some((end, _)) => format!("{}…", &location[..end]),
+        None => location.to_string(),
+    }
+}
+
 fn bounded(value: &str, max_chars: usize) -> String {
     if value.chars().count() <= max_chars {
         return value.to_string();
     }
-    let prefix = value
-        .chars()
-        .take(max_chars.saturating_sub(24))
-        .collect::<String>();
+    // too small a limit for the note
+    if max_chars < 24 {
+        return value.chars().take(max_chars).collect();
+    }
+    let prefix = value.chars().take(max_chars - 24).collect::<String>();
     format!("{prefix}\n… [bounded output]")
 }
 
@@ -827,6 +865,33 @@ mod tests {
     }
 
     #[test]
+    fn a_document_is_indexed_as_a_bounded_number_of_passages() {
+        for source in [
+            "fn a() {\n".repeat(100_000),
+            "x\n".repeat(200_000),
+            format!("[{}0]", "0,".repeat(100_000)),
+            "# a\nb\n".repeat(50_000),
+        ] {
+            let index = DocumentIndex::new(&source, None);
+            assert!(
+                index.passages.len() <= super::MAX_PASSAGES,
+                "{}: {}",
+                index.format(),
+                index.passages.len()
+            );
+        }
+    }
+
+    #[test]
+    fn symbols_close_together_do_not_repeat_each_others_lines() {
+        let source = "fn a() {}\n".repeat(2_000);
+        let index = DocumentIndex::new(&source, None);
+        assert_eq!(index.passages.len(), 2_000);
+        let indexed: usize = index.passages.iter().map(|p| p.text.len()).sum();
+        assert!(indexed < source.len() * 6, "{indexed} of {}", source.len());
+    }
+
+    #[test]
     fn long_single_lines_return_the_matching_window_not_only_the_prefix() {
         let source = format!(
             "{}TARGET_FLOOR is the third floor. {}",
@@ -875,5 +940,29 @@ mod tests {
         let stats: serde_json::Value = serde_json::from_str(&index.stats_json()).unwrap();
         assert_eq!(stats["full_read_calls"], 1);
         assert!(stats["returned_characters"].as_u64().unwrap() >= source.chars().count() as u64);
+    }
+
+    #[test]
+    fn inspect_stays_within_the_output_limit() {
+        let huge = "h".repeat(2_000_000);
+        for source in [
+            format!("{{\"{huge}\": 1}}"),
+            format!("# {huge}\ntext\n"),
+            format!("fn {huge}() {{}}\n"),
+        ] {
+            for limit in [1, 60, 9_000] {
+                let limits = super::DocumentLimits {
+                    max_output_chars: Some(limit),
+                    ..Default::default()
+                };
+                let index = DocumentIndex::with_limits(&source, None, limits);
+                let output = index.inspect();
+                assert!(output.chars().count() <= limit, "{}", index.format());
+                assert!(index
+                    .passages
+                    .iter()
+                    .all(|p| p.location.chars().count() < 600));
+            }
+        }
     }
 }

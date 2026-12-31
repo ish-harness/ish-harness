@@ -172,6 +172,42 @@ fn reported(id: Option<u64>, kind: &'static str, name: Option<&str>, raw: String
     tag(id, message)
 }
 
+/// The text of the failure of a callback that raised `code` with a pause that cannot be read: `approval_required`
+/// with a record that does not fit, or with details its host could not write. `None`: the report stands.
+pub(crate) fn no_pause(
+    code: &str,
+    details: &Value,
+    unwritable: bool,
+    message: &str,
+) -> Option<String> {
+    let what = match super::envelope::unreadable_pause(code, details) {
+        _ if code == "approval_required" && unwritable => "details that cannot be written".into(),
+        Some((member, why)) => format!("a `{member}` that cannot be read ({why})"),
+        None => return None,
+    };
+    Some(format!(
+        "A host callback raised approval_required with {what}, so no pause was taken. Its message was: {message}"
+    ))
+}
+
+/// The report `raw` of a failed callback, judged: a host may write it itself, without `HostFailureReport`.
+pub(crate) fn host_error(raw: &str) -> HostError {
+    let mut error = HostError::parse(raw);
+    let details = error.details.clone().map_or(Value::Null, Value::Object);
+    let code = error.code.as_deref().unwrap_or_default();
+    if let Some(why) = no_pause(code, &details, false, &error.message) {
+        error.code = Some(ish_data_plane::host_error::HOST_CALLBACK_FAILED.into());
+        error.details = Some(Map::from_iter([("message".into(), json!(why))]));
+        error.message = why;
+        error.ends_call = true;
+    } else if let Some(details) = error.details.as_mut() {
+        // (read just above: nothing is left to refuse)
+        let code = error.code.as_deref().unwrap_or_default();
+        let _ = super::envelope::read_pause(code, details);
+    }
+    error
+}
+
 /// The host's message in report `raw` of failure `id` (noted already, when the host named it), and
 /// the id that names the failure: a code the host reported is kept for the envelope with its details
 /// (any JSON; see [`ish_data_plane::host_error`]), and a failure the host did not name gets a Rust id
@@ -183,7 +219,7 @@ pub(crate) fn parse_reported(
     name: Option<&str>,
     raw: &str,
 ) -> (Option<u64>, String) {
-    let parsed = HostError::parse(raw);
+    let parsed = host_error(raw);
     let id = match parsed.code {
         Some(code) => Some(note_outcome(
             id,
@@ -203,6 +239,7 @@ pub(crate) fn parse_reported(
 /// The failure report of the host failure the error `text` carries: its message (`text` without
 /// markers) and its code, as a host reports it to `ish_ffi_callback_fail`. The report has no class
 /// name: Rust never surfaces the host's.
+#[cfg(test)]
 pub(crate) fn report_of(text: &str) -> String {
     let code = ish_data_plane::callback_failure::first_id(text).and_then(|id| {
         NOTED
@@ -298,21 +335,23 @@ pub(crate) fn annotate(envelope: &mut Value, failure: Option<u64>) {
                 )
             })
     };
-    let Some((mut id, kind, name, named, mut outcome)) = lookup(failure) else {
+    let Some(mut described) = lookup(failure) else {
         return;
     };
     // A host callback that failed with the error of a native call it made (the policy decision a
     // data policy's kept engine answers), which itself named a failed host callback, failed as that
     // callback did: the envelope names the root callback with its outcome, as if it had failed here.
-    let cause = outcome
+    let cause = described
+        .4
         .as_ref()
         .and_then(|outcome| outcome.details.get("callback_id").and_then(Value::as_u64))
-        .filter(|cause| *cause != id)
+        .filter(|cause| *cause != described.0)
         .and_then(lookup);
-    if let Some((cause_id, _, _, true, cause_outcome)) = cause {
-        id = cause_id;
-        outcome = cause_outcome;
+    // Taken whole: the id, kind, name and outcome all describe the one callback.
+    if let Some(cause @ (_, _, _, true, _)) = cause {
+        described = cause;
     }
+    let (id, kind, name, named, outcome) = described;
     if let Some(outcome) = outcome {
         envelope["code"] = json!(outcome.code);
         if let Some(error) = outcome.error {
@@ -353,6 +392,27 @@ mod tests {
 
     fn envelope(error: String) -> Value {
         super::super::error_envelope(error)
+    }
+
+    /// A callback that failed with the error of a call naming another failed callback: the envelope
+    /// describes that one callback, not a mix of the two.
+    #[test]
+    fn a_failure_caused_by_another_callback_is_described_as_that_callback() {
+        note(9_000_101, "lifecycle", Some("inner"));
+        note_outcome(
+            Some(9_000_102),
+            "policy",
+            Some("outer"),
+            Outcome {
+                code: "inner".into(),
+                error: None,
+                details: Map::from_iter([("callback_id".to_string(), json!(9_000_101))]),
+            },
+        );
+        let built = envelope(tagged(9_000_102, "it failed"));
+        assert_eq!(built["details"]["callback_id"], 9_000_101);
+        assert_eq!(built["details"]["callback_kind"], "lifecycle");
+        assert_eq!(built["details"]["callback_name"], "inner");
     }
 
     #[test]
@@ -433,8 +493,8 @@ mod tests {
             assert_eq!(built["details"]["callback_id"], json!(failure), "{built}");
             assert!(built["details"].is_object());
         }
-        // The report Rust hands back (an ACP turn) has a message and a code and no class name.
-        note(9_400_001, "handler", Some("agent_prompt"));
+        // The report Rust hands back (a failed host handler) has a message and a code and no class name.
+        note(9_400_001, "handler", Some("policy_engine"));
         let report = report_of(&tagged(9_400_001, "turn failed"));
         let report: Value = serde_json::from_str(&report).unwrap();
         assert_eq!(report, json!({"message": "turn failed", "code": null}));
@@ -459,15 +519,24 @@ mod tests {
     }
 }
 
+/// A catalogue entry with a message template that a host may request. Some such codes are also
+/// emitted by Rust and therefore live in `codes` rather than `host_codes`.
+fn message_entry<'a>(catalogue: &'a Value, code: &str) -> Option<&'a Value> {
+    catalogue["host_codes"].get(code).or_else(|| {
+        catalogue["codes"]
+            .get(code)
+            .filter(|entry| entry["message"].is_string())
+    })
+}
+
 /// The error envelope of a failure the catalogue's `host_codes` define (the ones an SDK raises itself, and
 /// `library_abi_mismatch`, which Rust answers): the entry's `message` template with every `{name}` replaced by the
 /// `details` member of that name, the entry's code and the details.
 pub(crate) fn host_code_envelope(code: &str, details: Value) -> Value {
-    let catalogue: Value = serde_json::from_str(include_str!("../../schemas/error-codes.json"))
-        .expect("error-codes.json is JSON");
-    let template = catalogue["host_codes"][code]["message"]
-        .as_str()
-        .unwrap_or_else(|| panic!("error-codes.json host_codes has no {code}"));
+    let catalogue = super::envelope::catalogue();
+    let template = message_entry(catalogue, code)
+        .and_then(|entry| entry["message"].as_str())
+        .unwrap_or_else(|| panic!("error-codes.json has no message template for {code}"));
     let mut message = template.to_owned();
     for (name, value) in details.as_object().into_iter().flatten() {
         let text = value
@@ -479,15 +548,27 @@ pub(crate) fn host_code_envelope(code: &str, details: Value) -> Value {
 }
 
 /// [`host_code_envelope`] for a code a host names: refused as `invalid_argument` when the catalogue's `host_codes` do
-/// not list it, or when the details lack a member the code requires (the template could not be filled).
+/// and templated Rust codes do not list it, or when the details lack a member the code requires.
 pub(crate) fn checked_host_code_envelope(code: &str, details: Value) -> Result<Value, String> {
-    let catalogue: Value = serde_json::from_str(include_str!("../../schemas/error-codes.json"))
-        .expect("error-codes.json is JSON");
-    let Some(entry) = catalogue["host_codes"].get(code) else {
+    let catalogue = super::envelope::catalogue();
+    let Some(entry) = message_entry(catalogue, code) else {
         return Err(super::invalid_argument(format!(
             "ish_ffi_host_error does not know the host error code '{code}'"
         )));
     };
+    let mut details = details;
+    // `chunk_refused`: the host passes the status ish_ffi_callback_chunk returned; Rust names the reason.
+    if code == "chunk_refused" {
+        if let (Some(status), Some(object)) = (
+            details.get("status").and_then(Value::as_i64),
+            details.as_object_mut(),
+        ) {
+            object.insert(
+                "reason".into(),
+                Value::from(super::completion::chunk_refusal_reason(status)),
+            );
+        }
+    }
     for name in entry["required"]
         .as_array()
         .into_iter()
@@ -506,7 +587,7 @@ pub(crate) fn checked_host_code_envelope(code: &str, details: Value) -> Result<V
 /// The error-code catalogue (`schemas/error-codes.json`) lists every code Rust emits.
 #[cfg(test)]
 mod catalogue_tests {
-    use serde_json::Value;
+    use serde_json::{json, Value};
 
     const CATALOGUE: &str = include_str!("../../schemas/error-codes.json");
     /// Sources whose code literals reach an error envelope.
@@ -649,35 +730,25 @@ mod catalogue_tests {
         }
     }
 
+    /// An entry has only the members the catalogue's description names: none is for one language.
     #[test]
-    fn python_builtins_agree_per_type() {
-        // One Python class per type: every code of a type names the same builtin (or none).
+    fn an_entry_has_no_member_the_description_does_not_name() {
+        const MEMBERS: [&str; 5] = ["type", "description", "details", "message", "required"];
         let catalogue = catalogue();
-        let allowed = [
-            "ValueError",
-            "TypeError",
-            "KeyError",
-            "FileNotFoundError",
-            "PermissionError",
-            "NotImplementedError",
-        ];
-        let mut by_type = std::collections::HashMap::new();
-        for (code, entry) in catalogue["codes"].as_object().unwrap() {
-            for gone in ["python_class", "python_args", "python_attributes"] {
-                assert!(entry.get(gone).is_none(), "{code}.{gone}");
-            }
-            let builtin = entry["python_builtin"].as_str();
-            if let Some(builtin) = builtin {
-                assert!(allowed.contains(&builtin), "{code}: {builtin}");
-            }
-            let ty = entry["type"].as_str().unwrap().to_string();
-            let previous = by_type.entry(ty.clone()).or_insert(builtin);
-            assert_eq!(*previous, builtin, "{code}: type {ty}");
+        let described = catalogue["description"].as_str().unwrap();
+        for member in MEMBERS {
+            assert!(described.contains(&format!("`{member}`")), "{member}");
         }
-        assert_eq!(
-            catalogue["codes"]["invalid_argument"]["python_builtin"],
-            "ValueError"
-        );
+        for section in ["codes", "host_codes"] {
+            for (code, entry) in catalogue[section].as_object().unwrap() {
+                for member in entry.as_object().unwrap().keys() {
+                    assert!(
+                        MEMBERS.contains(&member.as_str()),
+                        "{section}.{code}.{member}"
+                    );
+                }
+            }
+        }
     }
 
     /// Every member a code lists in `required` is present, with a non-null value, in the details of
@@ -693,12 +764,12 @@ mod catalogue_tests {
         use serde_json::json;
         let text = |value: &str| value.to_string();
         let errors = vec![
-            CoreRunnerError::ApprovalRequired(ApprovalRequiredDetails {
+            CoreRunnerError::ApprovalRequired(Box::new(ApprovalRequiredDetails {
                 reason: text("r"),
                 snapshot_id: text("s"),
                 action: json!({"name": "t", "arguments": {}}),
                 paused_state: json!({}),
-            }),
+            })),
             CoreRunnerError::SourceRegisterResolution(SourceRegisterResolutionError::Missing {
                 reference: text("r"),
                 target_tool: text("t"),
@@ -746,6 +817,10 @@ mod catalogue_tests {
             CoreRunnerError::ModelUsage(ModelUsageError::InvalidCostProvenance(text("m"))),
             CoreRunnerError::ModelUsage(ModelUsageError::NonFiniteAggregateCost),
             CoreRunnerError::ModelFailure(crate::models::ModelError::Other(text("m"))),
+            CoreRunnerError::ModelFailure(crate::models::ModelError::MissingCredential {
+                message: text("m"),
+                variables: vec![text("KEY")],
+            }),
             CoreRunnerError::HostHandleAccess(HostHandleAccessError::Denied {
                 calling_agent: text("a"),
                 target_tool: text("t"),
@@ -759,7 +834,6 @@ mod catalogue_tests {
                 marker: None,
                 error: crate::data_plane::masking::SecurityPolicyError::UnissuedToken(text("x")),
             })),
-            CoreRunnerError::GuardrailConfiguration(text("m")),
             CoreRunnerError::GuardrailViolation(GuardrailViolationDetails {
                 stage: text("input"),
                 violation_type: text("content_policy"),
@@ -767,22 +841,45 @@ mod catalogue_tests {
             }),
             CoreRunnerError::CostConfiguration(text("m")),
             CoreRunnerError::StructuredOutputConfiguration(text("m")),
+            CoreRunnerError::StructuredOutput(text("m")),
+            CoreRunnerError::LifecycleHook(text("m")),
             CoreRunnerError::Checkpoint(RunnerCheckpointError::InvalidOptions),
             CoreRunnerError::Checkpoint(RunnerCheckpointError::MissingLogger),
             CoreRunnerError::Checkpoint(RunnerCheckpointError::Execution(text("m"))),
             CoreRunnerError::SessionHistory(text("m")),
             CoreRunnerError::Trace(text("m")),
             CoreRunnerError::ToolExecution(text("m")),
-            CoreRunnerError::Other(text("DataPlanePolicyViolationError: m")),
-            CoreRunnerError::Other(text("MissingHandleError: m")),
-            CoreRunnerError::Other(text("AmbiguityError: m")),
+            CoreRunnerError::ContextOverflow(text("m")),
+            CoreRunnerError::DataPlane(text("DataPlanePolicyViolationError: m")),
+            CoreRunnerError::DataPlane(text("MissingHandleError: m")),
+            CoreRunnerError::DataPlane(text("AmbiguityError: m")),
+            CoreRunnerError::DataPlane(text("m")),
         ];
         let catalogue = catalogue();
         let mut checked = std::collections::BTreeSet::new();
-        for error in errors {
+        let of_runs = errors.iter().map(|error| {
             let (code, details) = error.abi_error_details();
             let code = code.expect("a typed error has a code");
-            let required = catalogue["codes"][code]["required"]
+            (code.to_string(), details)
+        });
+        use super::super::sessions_tests;
+        let mut of_sessions = sessions_tests::answers_for_missing_items();
+        of_sessions.push(sessions_tests::answer_to_a_client_that_may_not());
+        let of_sessions = of_sessions.iter().map(|answer| {
+            let code = answer["code"].as_str().unwrap().to_string();
+            (code, answer["details"].clone())
+        });
+        // A state an open entry reports: Rust raises `state_unexpected` for it.
+        let of_state = super::super::host_argument_checks::require_state(&json!(
+            {"subject": "open_entry", "state": "unknown"}
+        ));
+        let of_state = super::super::error_envelope(of_state.expect_err("always fails"));
+        let of_state = std::iter::once((
+            of_state["code"].as_str().unwrap().to_string(),
+            of_state["details"].clone(),
+        ));
+        for (code, details) in of_runs.chain(of_sessions).chain(of_state) {
+            let required = catalogue["codes"][&code]["required"]
                 .as_array()
                 .cloned()
                 .unwrap_or_default();
@@ -799,11 +896,21 @@ mod catalogue_tests {
         // Rust raises outside the typed run error (checked by the conformance suite).
         for (code, entry) in catalogue["codes"].as_object().unwrap() {
             if entry.get("required").is_some() {
-                let covered = checked.contains(code.as_str())
+                let covered = checked.contains(code)
                     || [
                         "subagent_depth_exceeded",
                         "subagent_cycle",
                         "invalid_delegation",
+                        "job_not_found",
+                        // raised by a session's job host when it cannot end a job (session::jobs and
+                        // session::supervised_jobs tests check its details)
+                        "job_not_ended",
+                        // raised by the session operations (sessions_tests.rs), not by a run
+                        "unknown_option",
+                        "invalid_option_value",
+                        "unknown_permission_option",
+                        "auth_required",
+                        "interrupted",
                     ]
                     .contains(&code.as_str());
                 assert!(
@@ -812,6 +919,22 @@ mod catalogue_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_rust_code_with_a_template_can_be_requested_by_the_host() {
+        let envelope = super::checked_host_code_envelope(
+            "state_unexpected",
+            json!({"subject": "open_entry", "state": "unknown"}),
+        )
+        .unwrap();
+        assert_eq!(envelope["code"], "state_unexpected");
+        assert_eq!(envelope["error"], "open_entry is unknown");
+        assert!(super::checked_host_code_envelope(
+            "state_unexpected",
+            json!({"subject": "open_entry"}),
+        )
+        .is_err());
     }
 
     #[test]
@@ -847,6 +970,211 @@ mod catalogue_tests {
                 "{code}: unfilled placeholder in {message}"
             );
             assert_eq!(envelope["code"], *code);
+        }
+    }
+}
+
+#[cfg(test)]
+mod panic_message_tests {
+    use super::super::c_api::panic_message;
+
+    #[test]
+    fn host_panic_payloads_are_reported() {
+        assert_eq!(panic_message(&"message"), "message");
+        assert_eq!(panic_message(&String::from("owned")), "owned");
+        assert_eq!(panic_message(&42_u32), "unknown panic");
+    }
+}
+
+#[cfg(test)]
+mod host_report_tests {
+    use super::super::c_api::host_failure_report;
+    use serde_json::json;
+
+    #[test]
+    fn host_reports_use_the_same_fallback_and_coded_details() {
+        assert_eq!(
+            host_failure_report(&json!({"fallback":"Unreadable"})),
+            json!({"type":"HostError","message":"Unreadable"})
+        );
+        assert_eq!(
+            host_failure_report(&json!({"message":"m","code":"x","details":{"a":1}})),
+            json!({"type":"HostError","message":"m","code":"x","details":{"a":1}})
+        );
+        assert_eq!(
+            host_failure_report(&json!({"message":"m","details":{"a":1}})),
+            json!({"type":"HostError","message":"m"})
+        );
+    }
+
+    #[test]
+    fn a_report_keeps_the_members_of_the_codes_class_and_those_naming_a_callback() {
+        let report = host_failure_report(&json!({"message":"m","code":"interrupted",
+            "details":{"stop_reason":7,"ext":[{"k":1}],"extra":"x","callback_id":3,
+                       "callback_kind":"tool","callback_name":"look"}}));
+        assert_eq!(
+            report["details"],
+            json!({"ext":[{"k":1}],"callback_id":3,"callback_kind":"tool","callback_name":"look"})
+        );
+    }
+
+    #[test]
+    fn an_empty_or_unread_message_is_the_class_name_and_keeps_the_details() {
+        for body in [
+            json!({"message":"","fallback":"Named","code":"job_not_found","details":{"job_id":"j"}}),
+            json!({"message":null,"fallback":"Named","code":"job_not_found","details":{"job_id":"j"}}),
+            json!({"fallback":"Named","code":"job_not_found","details":{"job_id":"j"}}),
+        ] {
+            assert_eq!(
+                host_failure_report(&body),
+                json!({"type":"HostError","message":"Named","code":"job_not_found",
+                       "details":{"job_id":"j"}}),
+                "{body}"
+            );
+        }
+        assert_eq!(
+            host_failure_report(&json!({"message":"","fallback":""}))["message"],
+            "host callback failed"
+        );
+    }
+}
+
+#[cfg(test)]
+mod unreadable_pause_tests {
+    use super::{host_error, outcome_of, record};
+    use crate::ffi::c_api::host_failure_report;
+    use ish_data_plane::host_error::HOST_CALLBACK_FAILED;
+    use serde_json::{json, Value};
+
+    fn spent() -> Value {
+        json!({"turns": 1, "tool_calls": 1, "prompt_tokens": 0, "completion_tokens": 0,
+               "reasoning_tokens": 0, "cost_usd": 0.0, "cost_estimate_complete": true,
+               "duration_ms": 0.0})
+    }
+
+    /// Of each record: another type, a required member missing and, for `spent`, a negative amount.
+    fn misfits() -> Vec<(&'static str, Value)> {
+        let mut negative = spent();
+        negative["cost_usd"] = json!(-1.0);
+        let mut capped = spent();
+        capped["max_cost_usd"] = json!(-1.0);
+        let step = json!({"reason": "r", "snapshot_id": "s"});
+        vec![
+            ("spent", json!("much")),
+            ("spent", json!({"turns": 1})),
+            ("spent", negative),
+            ("spent", capped),
+            ("action", json!("ship")),
+            ("action", json!({"name": "ship", "arguments": "x"})),
+            ("action", json!({})),
+            ("history", json!("so far")),
+            ("history", json!([{"content": []}])),
+            ("approvals", json!("all")),
+            ("approvals", json!([step])),
+        ]
+    }
+
+    fn input(details: Value) -> Value {
+        json!({"message": "sign off", "code": "approval_required", "details": details})
+    }
+
+    fn assert_refused(raw: &str, member: &str) {
+        let error = host_error(raw);
+        assert_eq!(error.code.as_deref(), Some(HOST_CALLBACK_FAILED), "{raw}");
+        assert!(error.ends_call, "{raw}");
+        assert!(error.message.contains(member), "{}", error.message);
+        assert!(error.message.ends_with("Its message was: sign off"));
+    }
+
+    #[test]
+    fn a_pause_with_a_record_that_cannot_be_read_ends_the_call() {
+        for (name, value) in misfits() {
+            let details = json!({"reason": "r", name: value});
+            let member = format!("`{name}`");
+            // As an SDK reports it, and as a host that writes its own report does.
+            assert_refused(
+                &host_failure_report(&input(details.clone())).to_string(),
+                &member,
+            );
+            assert_refused(&input(details).to_string(), &member);
+        }
+        let mut unwritable = input(Value::Null);
+        unwritable["details_unwritable"] = json!(true);
+        assert_refused(
+            &host_failure_report(&unwritable).to_string(),
+            "cannot be written",
+        );
+    }
+
+    #[test]
+    fn an_absent_record_or_one_with_an_unknown_member_still_pauses() {
+        let mut more = spent();
+        more["more"] = json!(1);
+        for details in [
+            json!({"reason": "r"}),
+            json!({"reason": "r", "spent": null, "action": null, "history": null}),
+            json!({"reason": "r", "spent": more}),
+        ] {
+            let report = host_failure_report(&input(details)).to_string();
+            let error = host_error(&report);
+            assert_eq!(error.code.as_deref(), Some("approval_required"), "{report}");
+            assert!(!error.ends_call);
+        }
+    }
+
+    #[test]
+    fn an_action_without_arguments_pauses_with_none() {
+        for action in [
+            json!({"name": "ship"}),
+            json!({"name": "ship", "arguments": null}),
+        ] {
+            let report = host_failure_report(&input(json!({"reason": "r", "action": action})));
+            let error = host_error(&report.to_string());
+            assert_eq!(error.code.as_deref(), Some("approval_required"), "{report}");
+            assert_eq!(
+                report["details"]["action"],
+                json!({"name": "ship", "arguments": {}})
+            );
+        }
+    }
+
+    #[test]
+    fn a_report_a_host_writes_itself_carries_the_records_as_they_are_read() {
+        let mut more = spent();
+        more["turns"] = json!(1.0);
+        more["more"] = json!(1);
+        let raw = input(json!({"reason": "r", "spent": more, "action": {"name": "ship"}}));
+        let details = Value::Object(host_error(&raw.to_string()).details.unwrap());
+        assert_eq!(details["action"], json!({"name": "ship", "arguments": {}}));
+        assert_eq!(details["spent"], spent());
+        assert_eq!(details["reason"], "r");
+    }
+
+    #[test]
+    fn a_host_gains_nothing_by_writing_ends_call() {
+        for ends_call in [json!(true), json!("yes")] {
+            let raw = json!({"message": "m", "code": HOST_CALLBACK_FAILED, "ends_call": ends_call});
+            assert!(!host_error(&raw.to_string()).ends_call);
+        }
+    }
+
+    #[test]
+    fn every_callback_that_is_not_a_tool_reports_the_same_failure() {
+        for kind in [
+            "handler",
+            "model",
+            "step",
+            "lifecycle",
+            "policy",
+            "storage",
+            "side_effect",
+            "host_subagent",
+        ] {
+            let raw = input(json!({"spent": "much"})).to_string();
+            let error = record(kind, Some("f"), raw);
+            let outcome = outcome_of(&error).expect("a coded failure");
+            assert_eq!(outcome.code, HOST_CALLBACK_FAILED, "{kind}");
+            assert!(error.contains("`spent`"), "{error}");
         }
     }
 }

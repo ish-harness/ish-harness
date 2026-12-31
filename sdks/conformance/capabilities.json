@@ -11,8 +11,8 @@
   "behavioral_authority": "Rust runtime and C ABI; SDKs are adapters",
   "scope_rule": "Portable contract rows must pass the same differential fixture in all six SDKs (Rust, Python, TypeScript, C#, Java, and Go). Host extensions and transport boundaries are documented separately and are not silently treated as portable parity.",
   "abi_inventory": {
-    "abi_version": "5.0",
-    "operation_count": 484,
+    "abi_version": "6.0",
+    "operation_count": 531,
     "operation_manifest": [
       "a2a.clear",
       "a2a.create",
@@ -27,11 +27,7 @@
       "a2a.stats",
       "abi.schema",
       "abi.validate",
-      "acp.complete_turn",
-      "acp.create",
-      "acp.handle_rpc",
-      "acp.serve_rpc",
-      "acp.session_status",
+      "agent.configuration",
       "agent.host_runner.prepare",
       "agent.options.validate",
       "agent.request.compose",
@@ -240,6 +236,7 @@
       "guardrail.check_all",
       "guardrail.create",
       "handle.close",
+      "handle.release",
       "host.handlers.add",
       "host.options.validate",
       "host.state.require",
@@ -301,7 +298,6 @@
       "model.generate",
       "model.provider.normalize",
       "model.provider.resolve",
-      "model.supports_temperature",
       "otel.build_span",
       "otel.export_payload",
       "otel.exporter.create",
@@ -379,8 +375,11 @@
       "runner.transcript.after_persisted_prefix",
       "runner.transcript.new_run_messages",
       "sandbox.assess",
+      "sandbox.bash",
       "sandbox.create",
       "sandbox.delete",
+      "sandbox.download_files",
+      "sandbox.edit",
       "sandbox.edit_file",
       "sandbox.eval_expression",
       "sandbox.execute",
@@ -390,10 +389,13 @@
       "sandbox.process.execute",
       "sandbox.process.format",
       "sandbox.process.options",
+      "sandbox.read",
       "sandbox.read_file",
       "sandbox.resolve",
       "sandbox.tools",
+      "sandbox.upload_files",
       "sandbox.wasm.execute",
+      "sandbox.write",
       "sandbox.write_file",
       "schema.minify",
       "schema.provider.normalize",
@@ -428,6 +430,50 @@
       "server.stream_record",
       "server.validate_bind",
       "server.validate_request",
+      "session.add_folder",
+      "session.answer_permission",
+      "session.answer_plan",
+      "session.answer_question",
+      "session.cancel",
+      "session.changes",
+      "session.checkpoints",
+      "session.clear_checkpoint_files",
+      "session.compact",
+      "session.config",
+      "session.delete",
+      "session.end_job",
+      "session.enqueue",
+      "session.events",
+      "session.events.advance",
+      "session.fork",
+      "session.history",
+      "session.http.address",
+      "session.info",
+      "session.job_output",
+      "session.jobs",
+      "session.list",
+      "session.load",
+      "session.preview_checkpoint",
+      "session.prompt",
+      "session.prompt_parts",
+      "session.queue",
+      "session.remove_folder",
+      "session.remove_queued",
+      "session.remove_rule",
+      "session.restore_checkpoint",
+      "session.resume_queue",
+      "session.rules",
+      "session.search",
+      "session.serve_acp",
+      "session.serve_http",
+      "session.set_config",
+      "session.set_mode",
+      "session.set_title",
+      "session.set_trust",
+      "session.start",
+      "session.trajectory",
+      "session.trust",
+      "session.update_queued",
       "skills.activate",
       "skills.activate_stateless",
       "skills.activation.format",
@@ -473,6 +519,7 @@
       "trace.context.format",
       "trace.context.parse",
       "trace.context.parse_headers",
+      "trace.trajectory",
       "web.fetch_page",
       "web.tools",
       "workflow.approve",
@@ -499,7 +546,7 @@
       "workflow.step_input_matches",
       "workflow.step_key"
     ],
-    "schema_count": 491
+    "schema_count": 498
   },
   "feature_inventory": [
     {
@@ -612,7 +659,7 @@
       ],
       "cases": [
         "context_compaction_preserves_anchors",
-        "context_compaction_at_threshold_does_not_compact"
+        "context_window_tokens_triggers_compaction"
       ]
     },
     {
@@ -643,7 +690,6 @@
         "agent.context-output-offload"
       ],
       "cases": [
-        "context_offload_tool_output",
         "portable_rust_helper_apis"
       ],
       "scope": "portable",
@@ -995,7 +1041,7 @@
     },
     {
       "id": "host.protocol-callback-adapters",
-      "source": "Host SDK protocol adapters translate MCP callbacks and validation failures, A2A endpoint callbacks and bounded history, ACP session callbacks, and AG-UI event delivery around the shared protocol operations.",
+      "source": "Host SDK protocol adapters translate MCP callbacks and validation failures, A2A endpoint callbacks and bounded history, and AG-UI event delivery around the shared protocol operations.",
       "differential_status": "covered",
       "cases": [
         "mcp_acp_a2a_agui_portable_adapters"
@@ -1182,11 +1228,11 @@
       ]
     },
     {
-      "id": "mcp-acp-a2a-agui",
+      "id": "mcp-a2a-agui",
       "source": "Rust implementation: crates/ish-caps/src/mcp/mod.rs, crates/ish-data-plane/src/protocols.rs, crates/ish-core/src/ffi/mcp.rs",
       "differential_status": "covered",
       "contract_ids": [
-        "protocols.mcp-acp-a2a-agui-core",
+        "protocols.mcp-a2a-agui-core",
         "protocols.a2a-limit-validation"
       ],
       "scope": "portable",
@@ -1320,26 +1366,6 @@
       ]
     },
     {
-      "id": "observation-virtualization-tombstoning",
-      "source": "Rust implementation: crates/ish-engine/src/data_plane.rs, crates/ish-engine/src/lib.rs",
-      "differential_status": "covered",
-      "contract_ids": [
-        "agent.observation-tombstoning",
-        "agent.observation-virtualization"
-      ],
-      "scope": "portable",
-      "source_files": [
-        "crates/ish-engine/src/data_plane.rs",
-        "crates/ish-engine/src/lib.rs"
-      ],
-      "cases": [
-        "tool_output_auto_virtualization",
-        "context_offload_tool_output",
-        "observation_tombstone_preserves_recent_result",
-        "nano_preset_applies_rust_tombstone_defaults"
-      ]
-    },
-    {
       "id": "otel-exporter-config",
       "source": "Rust-owned OTel exporter handle resolves presets and headers, filters lifecycle events, constructs privacy-projected spans and OTLP payloads, buffers spans, and delivers OTLP over HTTP with bounded concurrency and timeout.",
       "differential_status": "covered",
@@ -1389,7 +1415,7 @@
         "data_policy_engine_methods",
         "policy_rules_json_round_trip",
         "facade_guardrail_checker_and_cycle_detector",
-        "rust_owned_guardrail_configuration_error_code"
+        "rust_owned_refused_setting_codes"
       ]
     },
     {
@@ -1496,7 +1522,7 @@
         "crates/ish-workflows/src/lib.rs"
       ],
       "cases": [
-        "nano_preset_applies_rust_tombstone_defaults",
+        "nano_preset_stops_at_ten_model_calls",
         "otel_exporter_preset_resolution"
       ]
     },
@@ -1726,14 +1752,20 @@
       "contract_ids": [
         "workflow.declarative-graph-validation"
       ],
-      "status": "portable",
+      "scope": "portable",
+      "differential_status": "covered",
       "observable": [
         "All six SDKs build and run the same graph through Rust-owned map fan-out, parallel branches, reducers, JSON-path conditional loop, visit bounds, and durable persistence.",
         "All six backends return the same final state and callback counts; replay invokes no completed step callback again.",
         "Approval-required graph nodes pause, approval resumes the graph, and replay does not duplicate completed side effects using both StorageConnector-backed and SQLite persistence."
       ],
       "source": "Rust declarative durable workflow validator in crates/ish-workflows/src/graph.rs and executor in crates/ish-workflows/src/lib.rs, reached by all six SDK wrappers (C ABI: crates/ish-core/src/ffi/c_api.rs).",
-      "source_files": []
+      "source_files": [
+        "crates/ish-workflows/src/graph.rs",
+        "crates/ish-workflows/src/lib.rs",
+        "crates/ish-core/src/ffi/workflow.rs",
+        "crates/ish-core/src/ffi/c_api.rs"
+      ]
     },
     {
       "id": "workflows-checkpoints-approval-resume",
@@ -1893,12 +1925,14 @@
       "id": "abi.operation-validation-sweep",
       "source": "Rust-published request schemas and the generic abi.validate operation",
       "cases": [
-        "portable_rust_helper_apis"
+        "portable_rust_helper_apis",
+        "a_context_window_with_no_room_for_a_reply_is_refused"
       ],
       "observable": [
         "validation behavior for every operation in the C ABI manifest",
         "missing/null/array/string/unknown-field payloads and wrong-type values for every typed top-level request field",
-        "schema availability and exact normalized validation errors across all SDKs"
+        "schema availability and exact normalized validation errors across all SDKs",
+        "a context window with no room for a reply is refused"
       ],
       "operations": []
     },
@@ -1965,15 +1999,12 @@
       "source": "agent.run Rust history compaction policy",
       "cases": [
         "context_compaction_preserves_anchors",
-        "context_compaction_at_threshold_does_not_compact",
         "context_window_tokens_triggers_compaction"
       ],
       "observable": [
-        "reduced model context",
-        "preserved anchors and recent prompt",
-        "strict threshold boundary",
-        "digest",
-        "Rust-owned default/override probe: context_window_tokens_triggers_compaction"
+        "a context-length error compacts the history and retries with the summary",
+        "a reported prompt count at the trigger compacts before the next request",
+        "the summary and the task verbatim in place of the older turns"
       ],
       "operations": []
     },
@@ -1981,13 +2012,9 @@
       "id": "agent.context-output-offload",
       "source": "Rust agent runner and shared artifact I/O implementation",
       "cases": [
-        "context_offload_tool_output",
         "portable_rust_helper_apis"
       ],
       "observable": [
-        "explicit max_bytes, offload_dir, and preview_chars behavior",
-        "oversized tool output is replaced in the next model request with a preview and stable file reference",
-        "offload artifact is written with the exact original tool output",
         "the ContextOffloader facade returns no artifact at the byte limit and a bounded preview above it",
         "ContextOffloader creates the artifact with the exact original data and rejects negative numeric limits through every SDK facade"
       ],
@@ -2144,31 +2171,6 @@
       "operations": []
     },
     {
-      "id": "agent.observation-tombstoning",
-      "source": "agent.run Rust observation data-plane policy",
-      "cases": [
-        "observation_tombstone_preserves_recent_result"
-      ],
-      "observable": [
-        "old observation tombstone marker",
-        "recent observation preserved",
-        "final result"
-      ],
-      "operations": []
-    },
-    {
-      "id": "agent.observation-virtualization",
-      "source": "Rust agent runner and shared BlobTable",
-      "cases": [
-        "tool_output_auto_virtualization"
-      ],
-      "observable": [
-        "explicit auto_virtualize and threshold override",
-        "large host tool output becomes a $DATA reference backed by the shared BlobTable before the next model request"
-      ],
-      "operations": []
-    },
-    {
       "id": "agent.options.max-turns",
       "source": "agent.run Rust runner config",
       "cases": [
@@ -2211,12 +2213,11 @@
       "id": "agent.preset.nano",
       "source": "Rust shared nano preset expansion",
       "cases": [
-        "nano_preset_applies_rust_tombstone_defaults"
+        "nano_preset_stops_at_ten_model_calls"
       ],
       "observable": [
-        "preset-applied tombstone policy",
-        "recent observation preservation",
-        "final result"
+        "preset caps the turns at ten with compaction on",
+        "stop reason max_turns"
       ],
       "operations": []
     },
@@ -2566,12 +2567,14 @@
       "id": "memory.agents-md",
       "source": "Rust AGENTS.md memory load/append/pitfall operations",
       "cases": [
-        "agents_md_load_append_and_pitfall"
+        "agents_md_load_append_and_pitfall",
+        "agents_md_pitfall_stays_out_of_a_code_block"
       ],
       "observable": [
         "initial file read",
         "Rust note append",
-        "pitfall section update"
+        "pitfall section update",
+        "a note is not written into a fenced code block"
       ],
       "operations": []
     },
@@ -2799,15 +2802,14 @@
       "operations": []
     },
     {
-      "id": "protocols.mcp-acp-a2a-agui-core",
-      "source": "Rust MCP dispatch, ACP sessions, A2A message routing, and AG-UI event queues",
+      "id": "protocols.mcp-a2a-agui-core",
+      "source": "Rust MCP dispatch, A2A message routing, and AG-UI event queues",
       "cases": [
         "mcp_acp_a2a_agui_portable_adapters",
         "protocol_event_wire_state_boundaries"
       ],
       "observable": [
         "MCP tool listing and host callback result",
-        "ACP session creation, prompt callback, and status",
         "A2A callback result and Rust-retained message count",
         "AG-UI event type and data delivery through the host stream adapter"
       ],
@@ -2834,7 +2836,8 @@
       "id": "sandbox.web-tool-catalog",
       "source": "Rust sandbox.tools and web.tools catalogs plus web.fetch_page scheme policy",
       "cases": [
-        "sandbox_web_tool_catalog_and_local_url_rejection"
+        "sandbox_web_tool_catalog_and_local_url_rejection",
+        "read_keeps_every_byte_after_a_byte_offset"
       ],
       "observable": [
         "canonical filesystem tool names",
@@ -2843,7 +2846,8 @@
         "write and edit report success and the edited content is visible through every SDK adapter",
         "list, glob, and grep find the same sandbox file and line through every SDK adapter",
         "process execution returns the expected stdout with exit code zero and no timeout through every SDK adapter",
-        "process-sandbox mode returns the expected stdout with exit code zero and no timeout through every SDK adapter"
+        "process-sandbox mode returns the expected stdout with exit code zero and no timeout through every SDK adapter",
+        "read from a byte offset shows every byte that follows"
       ],
       "operations": []
     },
@@ -3091,7 +3095,7 @@
         "every SDK error is the catalogue type of the envelope's code with Rust's message, code and details; a host error that caused the failure is its cause",
         "a failed host tool is shown to the model as \"Error executing tool '<name>': <message>\" in every SDK; an ApprovalRequired error raised by a host tool ends the run with approval_required",
         "agent streams are one Rust pull stream: nothing runs before the first pull, events are Rust's JSON verbatim, an early stop cancels and waits",
-        "a cancelled call fails with stream_cancelled in every SDK, also for a pre-cancelled token, and the cancel reaches the running host callback",
+        "a cancelled agent run or stream returns stop_reason cancelled in every SDK, also for a pre-cancelled token, and the cancel reaches the running host callback; stream_cancelled remains the code for events.poll, workflows and model calls",
         "raise_on_pending_approval makes Rust fail a pending workflow run with approval_required",
         "events.poll waits are cancellable through a token; integers beyond 2^53 survive exactly and NaN/Infinity are rejected by Rust"
       ],
@@ -3169,92 +3173,96 @@
     ],
     "required_for_surface_complete": true,
     "note": "Every SDK (python, typescript, go, csharp, java and the Rust crate ish-harness) is generated from sdks/generator/describe/api.json and inventoried from its API lock (sdks/generator/api/<sdk>.txt). Parity of the six is proved by check_sdk_signature_parity.py and check_sdk_feature_parity.py and conformance by run.py; the Rust workspace crates are inventoried separately under rust_public_api_inventory.",
-    "api_item_count": 57301,
-    "public_type_count": 8179,
-    "public_member_count": 29035
+    "api_item_count": 74671,
+    "public_type_count": 10225,
+    "public_member_count": 37440
   },
   "rust_public_api_inventory": {
     "status": "complete",
     "inventory_file": "rust-public-api-surface.json",
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
-    "package_count": 12,
-    "public_item_count": 13975,
-    "mapped_item_count": 13975,
+    "package_count": 13,
+    "public_item_count": 22054,
+    "mapped_item_count": 22054,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "b0d3967431d492553a5d68bf9d753a2a5053f1b34a7c8ed725a36e234cab7e1d",
+    "surface_fingerprint": "b5e63df2efeff163beef534d945055069d4834c03b177183ae3ca4810f46d607",
     "unexercised_portable_count": 0,
     "rules_file": "rust-public-api-rules.json",
-    "portable_item_count": 13281,
-    "rust_specific_item_count": 694,
+    "portable_item_count": 20602,
+    "rust_specific_item_count": 1452,
     "classification_by_crate": {
       "ish_caps": {
-        "rust-specific": 20,
-        "portable": 152
+        "portable": 951,
+        "rust-specific": 117
+      },
+      "ish_code": {
+        "rust-specific": 195
       },
       "ish_context": {
-        "rust-specific": 15,
-        "portable": 192
+        "rust-specific": 23,
+        "portable": 196
       },
       "ish_core": {
-        "rust-specific": 204,
-        "portable": 180
+        "rust-specific": 182,
+        "portable": 286
       },
       "ish_data_plane": {
-        "rust-specific": 85,
-        "portable": 543
+        "rust-specific": 284,
+        "portable": 1933
       },
       "ish_engine": {
-        "portable": 303,
-        "rust-specific": 74
+        "portable": 1588,
+        "rust-specific": 224
       },
       "ish_eval": {
         "portable": 5,
         "rust-specific": 8
       },
       "ish_harness": {
-        "portable": 11192,
-        "rust-specific": 149
+        "portable": 14601,
+        "rust-specific": 156
       },
       "ish_models": {
-        "rust-specific": 52,
-        "portable": 141
+        "portable": 399,
+        "rust-specific": 128
       },
       "ish_server": {
-        "rust-specific": 4,
-        "portable": 91
+        "portable": 111,
+        "rust-specific": 6
       },
       "ish_storage": {
-        "rust-specific": 30,
-        "portable": 331
+        "rust-specific": 40,
+        "portable": 352
       },
       "ish_testkit": {
-        "rust-specific": 9
+        "rust-specific": 47
       },
       "ish_workflows": {
-        "rust-specific": 44,
-        "portable": 151
+        "rust-specific": 42,
+        "portable": 180
       }
     },
     "portable_link_kind_counts": {
-      "class": 125,
-      "error": 580,
-      "member": 6963,
-      "namespace": 177,
-      "operation": 870,
-      "operation_group": 1977,
+      "class": 144,
+      "error": 787,
+      "member": 8625,
+      "namespace": 637,
+      "operation": 1010,
+      "operation_group": 6351,
       "runtime": 8,
-      "type": 2581
+      "type": 3040
     },
     "rust_specific_reason_counts": {
-      "host-binding-error": 34,
-      "internal-operation-type": 115,
-      "model-http-transport": 12,
-      "native-constant": 60,
-      "platform-path-normalization": 4,
-      "rust-module-path": 460,
-      "test-support-crate": 9
+      "coding-agent-application": 173,
+      "host-binding-error": 44,
+      "internal-operation-type": 112,
+      "model-http-transport": 45,
+      "native-constant": 371,
+      "platform-path-normalization": 13,
+      "rust-module-path": 647,
+      "test-support-crate": 47
     }
   },
   "abi_version": "1.122",

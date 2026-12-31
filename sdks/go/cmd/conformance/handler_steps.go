@@ -5,7 +5,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -23,7 +26,11 @@ import (
 func runHandlerStep(client *IshClient, step map[string]any) (answer map[string]any, ok bool, err error) {
 	steps := map[string]func(*IshClient, map[string]any) (map[string]any, error){
 		"handler_overlap": handlerOverlap, "handler_cancel_poll": handlerCancelPoll, "async_handler_refusal": asyncHandlerRefusal,
-		"host_task_cancel": hostTaskCancel, "token_release": tokenRelease, "lazy_close": lazyClose,
+		"host_task_cancel": hostTaskCancel, "token_release": tokenRelease, "lazy_close": lazyClose, "storage_directory": storageDirectory,
+		"close_warnings":       closeWarnings,
+		"after_the_end":        afterTheEnd,
+		"failing_model_stream": failingModelStream,
+		"typed_history":        typedHistory,
 	}
 	for key, run := range steps {
 		if spec, named := step[key].(map[string]any); named {
@@ -50,10 +57,16 @@ func blockingStep(run func(map[string]any, *ish.Cancellation) (any, error)) grap
 // function), so a graph with one runs through the internal entry point with the same payload, its routes asynchronous.
 func graphRun(_ *IshClient, workflowID string, spec, state map[string]any, handlers map[string]graphHandler, async bool, cancellation *ish.Cancellation) (types.WorkflowGraphRunResponse, error) {
 	var zero types.WorkflowGraphRunResponse
-	workflow := &ish.Workflow{WorkflowID: workflowID, Mode: new(types.WalModeMemory)}
+	workflow, err := ish.NewWorkflow(workflowID, ish.WorkflowOptions{Mode: new(types.WalModeMemory)})
+	if err != nil {
+		return zero, err
+	}
 	defer workflow.Close()
 	maxSteps, _ := asInt64(spec["max_steps"])
-	graph := &ish.Graph{Entry: new(asString(spec["entry"])), MaxSteps: new(int(maxSteps))}
+	graph, err := ish.NewGraph(ish.GraphOptions{Entry: new(asString(spec["entry"])), MaxSteps: new(int(maxSteps))})
+	if err != nil {
+		return zero, err
+	}
 	defer graph.Close()
 	anyAsync := false
 	for _, handler := range handlers {
@@ -67,7 +80,7 @@ func graphRun(_ *IshClient, workflowID string, spec, state map[string]any, handl
 		}
 		if anyAsync {
 			// Rust serves every node of such a run by the run's fallback handler: the nodes are added without a function of their own.
-			graphHandle, err := graph.GraphHandle()
+			graphHandle, err := core.HandleOf(graph)
 			if err != nil {
 				return zero, err
 			}
@@ -96,11 +109,11 @@ func graphRun(_ *IshClient, workflowID string, spec, state map[string]any, handl
 		}
 		return workflow.RunGraphWith(graph, state, options)
 	}
-	handle, err := workflow.WorkflowHandle()
+	handle, err := core.HandleOf(workflow)
 	if err != nil {
 		return zero, err
 	}
-	graphHandle, err := graph.GraphHandle()
+	graphHandle, err := core.HandleOf(graph)
 	if err != nil {
 		return zero, err
 	}
@@ -163,13 +176,17 @@ func handlerOverlap(client *IshClient, spec map[string]any) (map[string]any, err
 	switch asString(spec["call"]) {
 	case "fleet":
 		// Rust drives the fleet through the Fleet class (launch, drain_with, close): so does Go.
-		fleet := &ish.Fleet{Subagents: []ish.Subagent{{Name: "worker", Function: probe.serve}}}
-		defer fleet.Close()
 		var bound any
+		fleetOptions := ish.FleetOptions{}
 		if limit, ok := asInt64(spec["max_concurrency"]); ok {
-			fleet.MaxConcurrency = new(int(limit))
+			fleetOptions.MaxConcurrency = new(int(limit))
 			bound = limit
 		}
+		fleet, err := ish.NewFleet([]ish.Subagent{{Name: "worker", Function: probe.serve}}, fleetOptions)
+		if err != nil {
+			return nil, err
+		}
+		defer fleet.Close()
 		for i := 0; i < items; i++ {
 			if _, err := fleet.Launch("worker", fmt.Sprintf("p%d", i)); err != nil {
 				return nil, err
@@ -195,12 +212,14 @@ func twoStepGraph(first, after string) map[string]any {
 
 // handlerCancelPoll: the handler cancels the call's Cancellation, then polls its own Cancellation (at most five seconds) until it reads cancelled.
 func handlerCancelPoll(client *IshClient, spec map[string]any) (map[string]any, error) {
-	outer := ish.NewCancellation()
+	outer := must(ish.NewCancellation())
 	var observed atomic.Bool
 	finished := make(chan struct{})
 	handler := blockingStep(func(_ map[string]any, cancellation *ish.Cancellation) (any, error) {
 		defer close(finished)
 		outer.Cancel()
+		// The call ends at Rust's cancel, which may be before this function returns: poll late, so the read below has to wait for it.
+		time.Sleep(200 * time.Millisecond)
 		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
 			if cancellation.IsCancelled() {
 				observed.Store(true)
@@ -243,7 +262,7 @@ func asyncHandlerRefusal(client *IshClient, spec map[string]any) (map[string]any
 
 // hostTaskCancel: Go cancels an in-flight call through the Cancellation it passed (no host task of its own); the running handler sees Rust's cancel.
 func hostTaskCancel(client *IshClient, _ map[string]any) (map[string]any, error) {
-	call := ish.NewCancellation()
+	call := must(ish.NewCancellation())
 	started, finished := make(chan struct{}), make(chan struct{})
 	var saw atomic.Bool
 	handler := blockingStep(func(_ map[string]any, cancellation *ish.Cancellation) (any, error) {
@@ -283,14 +302,143 @@ func settledTokens(baseline uint64) uint64 {
 	return liveTokens()
 }
 
+// afterTheEnd: what an object kept past its call, or past its close, answers.
+func afterTheEnd(_ *IshClient, _ map[string]any) (map[string]any, error) {
+	persistence, err := ish.NewPersistence(ish.PersistenceOptions{Mode: new(types.WalModeMemory)})
+	if err != nil {
+		return nil, err
+	}
+	defer persistence.Close()
+	outer, err := ish.NewCancellation()
+	if err != nil {
+		return nil, err
+	}
+	var kept *ish.Cancellation
+	keep := func(_ map[string]any, cancellation *ish.Cancellation) (any, error) {
+		kept = cancellation
+		return true, nil
+	}
+	_, err = (&ish.SideEffect{Persistence: persistence}).ExecuteWith("intent", "step", "keep", types.SideEffectCapabilityTierStableIdempotency, keep, types.TransactionalSideEffectRunRequest{Cancellation: outer})
+	if err != nil {
+		return nil, err
+	}
+	before := kept.IsCancelled()
+	outer.Cancel()
+	sandbox, err := ish.NewSandbox(ish.SandboxOptions{RootDir: new(os.Getenv("ISH_CONFORMANCE_STORAGE_DIR"))})
+	if err != nil {
+		return nil, err
+	}
+	if err := sandbox.Close(); err != nil {
+		return nil, err
+	}
+	_, accessor := sandbox.GetRootDir()
+	return map[string]any{"cancelled_before": before, "cancelled_after": kept.IsCancelled(), "accessor_code": errorCode(accessor)}, nil
+}
+
 // tokenRelease: a stream's end (last event, result or error) and a close that Rust refuses leave no native token behind.
-// lazyClose: a class closed before its first use is closed (its handle is never made), whatever calls it next.
+// lazyClose: a closed class stays closed (its handle is never re-created), whatever calls it next; closing twice is fine.
 func lazyClose(_ *IshClient, _ map[string]any) (map[string]any, error) {
-	var metrics ish.Metrics
+	metrics, err := ish.NewMetrics()
+	if err != nil {
+		return nil, err
+	}
 	first := metrics.Close()
 	_, use := metrics.Snapshot()
 	second := metrics.Close()
 	return map[string]any{"first_close_ok": first == nil, "use_code": errorCode(use), "second_close_ok": second == nil}, nil
+}
+
+// typedHistory: a run whose history, built from the SDK's own message type, holds a user message with its content never set.
+func typedHistory(_ *IshClient, _ map[string]any) (map[string]any, error) {
+	asked := false
+	model := func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
+		asked = true
+		return types.ModelResponse{Content: new("answered")}, nil
+	}
+	code := any("none")
+	history := []types.ChatMessage{{Role: "user"}}
+	if _, err := (ish.Agent{ModelHandler: model}).RunWith("next", types.AgentRunRequest{History: history}); err != nil {
+		code = errorCode(err)
+	}
+	return map[string]any{"code": code, "model_asked": asked}, nil
+}
+
+// failingModelStream: a streamed run whose model handler fails ends the event loop normally, and result() reports the failure.
+func failingModelStream(_ *IshClient, _ map[string]any) (map[string]any, error) {
+	model := func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
+		return types.ModelResponse{}, errors.New("the model is down")
+	}
+	stream, err := ish.Agent{ModelHandler: model}.Stream("go")
+	if err != nil {
+		return nil, err
+	}
+	loopEnded, loopCode := true, any("none")
+	var resultCode any
+	for _, err := range stream.Events() {
+		if err != nil {
+			loopEnded, loopCode = false, errorCode(err)
+		}
+	}
+	if _, err := stream.Result(); err != nil {
+		resultCode = errorCode(err)
+	}
+	if err := stream.Close(); err != nil {
+		return nil, err
+	}
+	return map[string]any{"loop_ended": loopEnded, "loop_code": loopCode, "result_code": resultCode}, nil
+}
+
+// closeWarnings: a sandbox that left nothing running holds no close warnings, before it is closed, after it, and after a second close.
+func closeWarnings(_ *IshClient, _ map[string]any) (map[string]any, error) {
+	directory := os.Getenv("ISH_CONFORMANCE_STORAGE_DIR")
+	sandbox, err := ish.NewSandbox(ish.SandboxOptions{RootDir: &directory})
+	if err != nil {
+		return nil, err
+	}
+	none := func() (bool, error) {
+		warnings, err := sandbox.CloseWarnings()
+		return warnings == nil, err
+	}
+	answer := map[string]any{}
+	for _, at := range []string{"before", "after", "closed_twice"} {
+		empty, err := none()
+		if err != nil {
+			return nil, err
+		}
+		answer[at] = empty
+		if at != "closed_twice" {
+			if err := sandbox.Close(); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return answer, nil
+}
+
+// storageDirectory: a Context built over a storage directory answers it from StorageDirectory() right after construction, and one built
+// without a storage directory answers none.
+func storageDirectory(_ *IshClient, _ map[string]any) (map[string]any, error) {
+	directory := os.Getenv("ISH_CONFORMANCE_STORAGE_DIR")
+	withStorage, err := ish.NewContext(ish.ContextOptions{StorageDir: directory})
+	if err != nil {
+		return nil, err
+	}
+	defer withStorage.Close()
+	withoutStorage, err := ish.NewContext(ish.ContextOptions{})
+	if err != nil {
+		return nil, err
+	}
+	defer withoutStorage.Close()
+	found, err := withStorage.StorageDirectory()
+	if err != nil {
+		return nil, err
+	}
+	none, err := withoutStorage.StorageDirectory()
+	if err != nil {
+		return nil, err
+	}
+	// Rust answers the canonical path: absolute, and the directory it made carries the name asked for.
+	return map[string]any{"directory": found != nil && filepath.IsAbs(*found) && filepath.Base(*found) == filepath.Base(directory), "no_directory": none == nil}, nil
 }
 
 func tokenRelease(_ *IshClient, spec map[string]any) (map[string]any, error) {

@@ -172,38 +172,202 @@ pub fn resolve_endpoint_with(
     (base_url, api_key)
 }
 
+/// The credentials of every model configured anywhere in `value` (an agent's definition: its model,
+/// the fallbacks, the models of its subagents): the keys, those in a base URL and in the headers,
+/// also when they come from the provider's variables.
+pub fn secrets_in(value: &Value) -> Vec<String> {
+    fn walk(value: &Value, found: &mut Vec<String>) {
+        match value {
+            Value::Object(map) => {
+                let text = |key: &str| map.get(key).and_then(Value::as_str);
+                let name = text("name").or_else(|| text("model")).unwrap_or("");
+                let (key, url) = (text("api_key"), text("base_url"));
+                let headers = map.get("extra_headers").filter(|value| !value.is_null());
+                if key.is_some()
+                    || url.is_some()
+                    || headers.is_some()
+                    || map.contains_key("provider")
+                {
+                    let provider = resolve_provider(text("provider"), name, url);
+                    let provider = provider.unwrap_or("openai_chat");
+                    let (url, key) = resolve_endpoint(provider, url, key);
+                    let headers = crate::transport::parse_gateway_headers(headers);
+                    let headers = headers.unwrap_or_default();
+                    for secret in crate::transport::request_secrets(&url, &key, &headers) {
+                        if !found.contains(&secret) {
+                            found.push(secret);
+                        }
+                    }
+                }
+                map.values().for_each(|value| walk(value, found));
+            }
+            Value::Array(items) => items.iter().for_each(|item| walk(item, found)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    walk(value, &mut found);
+    // What a model adds to its request bodies, which a reply or a log of them could repeat.
+    let mut bodies = Vec::new();
+    crate::extra::each_body_member(&mut value.clone(), true, &mut |member| {
+        bodies.push(member.clone())
+    });
+    let bodies: Vec<Option<&Value>> = bodies.iter().map(Some).collect();
+    let headers = Default::default();
+    for secret in crate::transport::request_secrets_with("", "", &headers, &bodies) {
+        if !found.contains(&secret) {
+            found.push(secret);
+        }
+    }
+    found
+}
+
+/// `temperature`: unset, or a finite number.
+pub(crate) fn optional_temperature(config: &Value) -> Result<Option<f64>, String> {
+    match config.get("temperature") {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_f64()
+            .filter(|number| number.is_finite())
+            .map(Some)
+            .ok_or_else(|| "ModelConfigurationError: temperature must be a finite number".into()),
+    }
+}
+
+/// The configuration error of a base URL no request can be sent to: anything but an `http://` or
+/// `https://` URL with a host (`localhost:8080/v1` parses as a URL of scheme `localhost`). The
+/// text does not repeat the value, which can hold a password (`user:password@proxy:8080/v1`).
+pub(crate) fn base_url_error(base_url: &str) -> Option<&'static str> {
+    let usable = reqwest::Url::parse(base_url.trim())
+        .is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.has_host());
+    (!usable).then_some("base_url must be an http:// or https:// URL with a host")
+}
+
+/// A Gemini model id as the request path takes it: the API also writes a model as `models/<id>`,
+/// and the path already has that `models/`.
+pub(crate) fn gemini_model_id(model: &str) -> &str {
+    let model = model.trim();
+    model.strip_prefix("models/").unwrap_or(model)
+}
+
+/// `timeout` (seconds): unset, or a positive finite number.
+pub(crate) fn optional_timeout(config: &Value) -> Result<Option<f64>, String> {
+    match config.get("timeout") {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_f64()
+            .filter(|number| number.is_finite() && *number > 0.0)
+            .map(Some)
+            .ok_or_else(|| {
+                "ModelConfigurationError: timeout must be a positive finite number".into()
+            }),
+    }
+}
+
+/// `retry_attempts`: unset, or a non-negative integer (more than 10 counts as 10).
+pub(crate) fn optional_retry_attempts(config: &Value) -> Result<Option<u32>, String> {
+    match config.get("retry_attempts") {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) if value.is_i64() && !value.is_u64() => {
+            Err("ModelConfigurationError: retry_attempts must not be negative".into())
+        }
+        Some(value) => value
+            .as_u64()
+            .map(|attempts| attempts.min(10) as u32)
+            .map(Some)
+            .ok_or_else(|| "ModelConfigurationError: retry_attempts must be an integer".into()),
+    }
+}
+
+/// The member `field` of `config` as `read` takes it: `None` when it is unset or null. A value of another type is
+/// refused; the message names the field and the type, never the value.
+fn optional<'a, T>(
+    config: &'a Value,
+    field: &str,
+    expected: &str,
+    read: impl FnOnce(&'a Value) -> Option<T>,
+) -> Result<Option<T>, String> {
+    match config.get(field) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => read(value)
+            .map(Some)
+            .ok_or_else(|| format!("ModelConfigurationError: {field} must be {expected}")),
+    }
+}
+
+fn optional_string<'a>(config: &'a Value, field: &str) -> Result<Option<&'a str>, String> {
+    optional(config, field, "a string", Value::as_str)
+}
+
+fn optional_bool(config: &Value, field: &str) -> Result<Option<bool>, String> {
+    optional(config, field, "true or false", Value::as_bool)
+}
+
+fn optional_number(config: &Value, field: &str) -> Result<Option<f64>, String> {
+    optional(config, field, "a number", Value::as_f64)
+}
+
 /// Construct the provider backend described by an agent model JSON value.
 ///
-/// A request-level timeout overrides the single-provider model timeout, while
-/// cascade members retain their own timeout settings. Provider request
+/// A request-level timeout overrides the single-provider model timeout. In a
+/// cascade it is the limit of each member that sets none (of each member, not of
+/// the cascade as a whole); a member's own stays. Provider request
 /// construction and fallback behavior remain in the model layer.
 pub fn model_backend_from_config(
     config: &Value,
     request_timeout_seconds: Option<f64>,
 ) -> Result<Arc<dyn ModelBackend>, String> {
-    if let Some(providers) = config.get("providers").and_then(Value::as_array) {
+    if let Some(providers) = optional(config, "providers", "an array", Value::as_array)? {
         if providers.is_empty() {
-            return Err("Model cascade requires at least one provider".into());
+            return Err("ModelConfigurationError: providers must not be empty".into());
+        }
+        let beside = config.as_object().into_iter().flatten();
+        let mut beside = beside.filter(|(key, value)| *key != "providers" && !value.is_null());
+        if let Some((key, _)) = beside.next() {
+            return Err(format!(
+                "ModelConfigurationError: {key} is not read beside providers: set it on each member"
+            ));
         }
         let providers = providers
             .iter()
-            .map(|provider| provider_from_config(provider, None))
+            .enumerate()
+            .map(|(index, provider)| {
+                if !provider.is_object() {
+                    return Err(format!(
+                        "ModelConfigurationError: providers[{index}] must be an object"
+                    ));
+                }
+                if provider.get("providers").is_some_and(|inner| !inner.is_null()) {
+                    return Err(format!(
+                        "ModelConfigurationError: providers[{index}].providers: a cascade member cannot itself be a cascade"
+                    ));
+                }
+                let unset = provider.get("timeout").is_none_or(Value::is_null);
+                provider_from_config(provider, request_timeout_seconds.filter(|_| unset))
+                    .map(|model| Arc::new(model) as Arc<dyn ModelBackend>)
+            })
             .collect::<Result<Vec<_>, _>>()?;
         return Ok(Arc::new(ModelCascade { providers }));
     }
-    provider_from_config(config, request_timeout_seconds)
+    Ok(Arc::new(provider_from_config(
+        config,
+        request_timeout_seconds,
+    )?))
 }
 
-fn provider_from_config(
+pub(crate) fn provider_from_config(
     config: &Value,
     timeout_override: Option<f64>,
-) -> Result<Arc<dyn ModelBackend>, String> {
-    let model = config
-        .get("model")
-        .or_else(|| config.get("name"))
-        .and_then(Value::as_str)
-        .unwrap_or("gpt-4o-mini")
-        .to_string();
+) -> Result<ProviderModel, String> {
+    // Every member of anything else reads as unset, which would be the default model of the default provider.
+    if !config.is_object() {
+        return Err("ModelConfigurationError: a model configuration must be an object".into());
+    }
+    let (model, name) = (
+        optional_string(config, "model")?,
+        optional_string(config, "name")?,
+    );
+    let model = model.or(name).unwrap_or("gpt-4o-mini").to_string();
     let max_output_tokens = match config.get("max_output_tokens") {
         None | Some(Value::Null) => None,
         Some(value) => {
@@ -228,95 +392,216 @@ fn provider_from_config(
             Some(limit)
         }
     };
-    let provider = resolve_provider(
-        config.get("provider").and_then(Value::as_str),
-        &model,
-        config.get("base_url").and_then(Value::as_str),
-    )?
-    .to_string();
+    let configured_url = optional_string(config, "base_url")?;
+    let provider =
+        resolve_provider(optional_string(config, "provider")?, &model, configured_url)?.to_string();
     let (base_url, api_key) = resolve_endpoint(
         &provider,
-        config.get("base_url").and_then(Value::as_str),
-        config.get("api_key").and_then(Value::as_str),
+        configured_url,
+        optional_string(config, "api_key")?,
     );
 
-    let temperature = config
-        .get("temperature")
-        .and_then(Value::as_f64)
-        .unwrap_or(0.7);
-    let timeout = timeout_override
-        .or_else(|| config.get("timeout").and_then(Value::as_f64))
-        .unwrap_or(120.0);
-    let retries = match config.get("retry_attempts") {
-        None | Some(Value::Null) => 3,
-        Some(Value::Number(value)) if value.is_f64() => {
-            return Err("ModelConfigurationError: retry_attempts must be an integer".into());
+    // No temperature is sent unless the caller sets one.
+    let temperature = optional_temperature(config)?;
+    // No total request deadline unless the caller sets one.
+    let timeout = match timeout_override {
+        Some(seconds) if seconds.is_finite() && seconds > 0.0 => Some(seconds),
+        Some(_) => {
+            return Err("ModelConfigurationError: timeout must be a positive finite number".into())
         }
-        Some(value) => value.as_u64().unwrap_or(3).min(10) as u32,
+        None => optional_timeout(config)?,
     };
-    let cost_rate_provenance = config
-        .get("cost_rate_provenance")
-        .cloned()
-        .and_then(|value| serde_json::from_value::<CostRateProvenance>(value).ok());
+    let retries =
+        optional_retry_attempts(config)?.unwrap_or(crate::transport::DEFAULT_RETRY_ATTEMPTS);
+    let reasoning_effort = optional_string(config, "reasoning_effort")?.map(str::to_owned);
+    if let Some(effort) = reasoning_effort.as_deref() {
+        crate::effort::validate(&provider, effort)?;
+    }
+    let show_reasoning = match config.get("reasoning_display") {
+        None | Some(Value::Null) => true,
+        Some(value) => match value.as_str() {
+            Some("summarized") => true,
+            Some("omitted") => false,
+            _ => return Err(
+                "ModelConfigurationError: reasoning_display must be \"summarized\" or \"omitted\""
+                    .into(),
+            ),
+        },
+    };
+    let cost_rate_provenance = optional(
+        config,
+        "cost_rate_provenance",
+        "an object with the strings source and revision and the number expires_at_unix",
+        |value| serde_json::from_value::<CostRateProvenance>(value.clone()).ok(),
+    )?;
 
-    Ok(Arc::new(
-        ProviderModel::new(provider, model, base_url, api_key, temperature)
-            .with_reasoning_effort(
-                config
-                    .get("reasoning_effort")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-            )
-            .with_store(
-                config
-                    .get("store")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
-            )
-            .with_max_output_tokens(max_output_tokens)
-            .with_gateway_options(
-                config.get("extra_headers").filter(|value| !value.is_null()),
-                config.get("extra_body").filter(|value| !value.is_null()),
-                config
-                    .get("stream_options_include_usage")
-                    .and_then(Value::as_bool),
-            )
-            .with_anthropic_prompt_caching(
-                config
-                    .get("anthropic_prompt_caching")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
-            )
-            .with_timeout_seconds(timeout)
-            .with_retry_attempts(retries)
-            .with_transport_options(crate::transport::TransportOptions::from_config(config)?)
-            .with_cost_rates(
-                config
-                    .get("prompt_cost_per_million_tokens")
-                    .and_then(Value::as_f64),
-                config
-                    .get("completion_cost_per_million_tokens")
-                    .and_then(Value::as_f64),
-            )
-            .with_cache_cost_rates(
-                config
-                    .get("cached_prompt_cost_per_million_tokens")
-                    .and_then(Value::as_f64),
-                config
-                    .get("cache_write_cost_per_million_tokens")
-                    .and_then(Value::as_f64),
-            )
-            .with_cost_rate_provenance(cost_rate_provenance),
-    ))
+    // Anthropic's cache breakpoints are on by default for Anthropic and unset elsewhere.
+    let prompt_caching =
+        optional_bool(config, "anthropic_prompt_caching")?.unwrap_or(provider == "anthropic");
+    // Refused here, where the configuration is read, and not at the first request of the model.
+    if let Some(error) = config
+        .get("extra")
+        .and_then(|extra| crate::extra::members_error(&provider, extra, config.get("extra_body")))
+    {
+        return Err(error);
+    }
+    let mut backend = ProviderModel::new(provider, model, base_url, api_key, temperature)
+        .with_reasoning_effort(reasoning_effort)
+        .with_preserve_thinking(optional_bool(config, "preserve_thinking")?.unwrap_or(false))
+        .with_reasoning_summaries(show_reasoning)
+        .with_images(optional_bool(config, "images")?)
+        .with_context_window_tokens(context_window_tokens(config)?)
+        .with_store(optional_bool(config, "store")?.unwrap_or(false))
+        .with_max_output_tokens(max_output_tokens)
+        .with_gateway_options(
+            config.get("extra_headers").filter(|value| !value.is_null()),
+            config.get("extra_body").filter(|value| !value.is_null()),
+            optional_bool(config, "stream_options_include_usage")?,
+        )
+        .with_extra_members(config.get("extra"))
+        .with_anthropic_prompt_caching(prompt_caching)
+        .with_retry_attempts(retries)
+        .with_transport_options(crate::transport::TransportOptions::from_config(config)?)
+        .with_cost_rates(
+            optional_number(config, "prompt_cost_per_million_tokens")?,
+            optional_number(config, "completion_cost_per_million_tokens")?,
+        )
+        .with_cache_cost_rates(
+            optional_number(config, "cached_prompt_cost_per_million_tokens")?,
+            optional_number(config, "cache_write_cost_per_million_tokens")?,
+        )
+        .with_cost_rate_provenance(cost_rate_provenance);
+    if let Some(seconds) = timeout {
+        backend = backend.with_timeout_seconds(seconds);
+    }
+    Ok(backend)
+}
+
+/// The `context_window_tokens` of a model configuration: absent, or a window with room for a reply.
+fn context_window_tokens(config: &Value) -> Result<Option<u64>, String> {
+    let window = optional(
+        config,
+        "context_window_tokens",
+        "a non-negative integer",
+        Value::as_u64,
+    )?;
+    let least = crate::reply_limit::MIN_CONTEXT_WINDOW;
+    match window {
+        Some(window) if window < least => Err(format!(
+            "ModelConfigurationError: context_window_tokens must be at least {least}: a smaller window leaves no \
+             room for a reply"
+        )),
+        _ => Ok(window),
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_wrong_cascade_or_configuration_is_refused_and_names_no_default_model() {
+        let entry = "providers[0] must be an object";
+        for (config, says) in [
+            (json!({"providers": ["anthropic:claude-sonnet"]}), entry),
+            (json!({"providers": [123]}), entry),
+            (json!({"providers": [null]}), entry),
+            (
+                json!({"providers": [{"providers": ["x"]}]}),
+                "providers[0].providers: a cascade member cannot itself be a cascade",
+            ),
+            (json!({"providers": "bad"}), "providers must be an array"),
+            (json!({"providers": []}), "providers must not be empty"),
+            (
+                json!({"providers": [{"name": "m"}], "temperature": 1}),
+                "temperature is not read beside providers: set it on each member",
+            ),
+            (json!("bad"), "a model configuration must be an object"),
+            (json!(123), "a model configuration must be an object"),
+            (json!(null), "a model configuration must be an object"),
+            (json!(["x"]), "a model configuration must be an object"),
+        ] {
+            let error = super::model_backend_from_config(&config, None)
+                .err()
+                .unwrap_or_else(|| panic!("{config} was taken"));
+            assert!(error.ends_with(says), "{config}: {error}");
+        }
+    }
+
     use super::{
         api_key_env_names, base_url_env_names, default_base_url, infer_provider,
         missing_api_key_error, provider_from_config,
     };
     use serde_json::json;
+
+    #[test]
+    fn a_window_with_no_room_for_a_reply_is_refused() {
+        let configured = |window: u64| {
+            let config = json!({"model": "m", "context_window_tokens": window});
+            provider_from_config(&config, None).map(drop)
+        };
+        for window in 0..4 {
+            assert_eq!(
+                configured(window).unwrap_err(),
+                "ModelConfigurationError: context_window_tokens must be at least 4: a smaller window leaves no \
+                 room for a reply"
+            );
+        }
+        configured(4).unwrap();
+    }
+
+    #[test]
+    fn a_member_of_the_wrong_type_is_refused_and_its_value_is_not_repeated() {
+        let number = [
+            "prompt_cost_per_million_tokens",
+            "completion_cost_per_million_tokens",
+            "cached_prompt_cost_per_million_tokens",
+            "cache_write_cost_per_million_tokens",
+        ];
+        let boolean = [
+            "anthropic_prompt_caching",
+            "preserve_thinking",
+            "images",
+            "store",
+            "stream_options_include_usage",
+        ];
+        let string = [
+            "model",
+            "name",
+            "provider",
+            "base_url",
+            "api_key",
+            "reasoning_effort",
+        ];
+        let cases = number
+            .map(|field| (field, json!("sk-3"), "a number"))
+            .into_iter()
+            .chain(boolean.map(|field| (field, json!("sk-3"), "true or false")))
+            .chain(string.map(|field| (field, json!(["sk-3"]), "a string")))
+            .chain([
+                ("context_window_tokens", json!("sk-3"), "integer"),
+                (
+                    "cost_rate_provenance",
+                    json!({"source":"sk-3"}),
+                    "an object",
+                ),
+                ("providers", json!("sk-3"), "an array"),
+            ]);
+        for (field, value, expected) in cases {
+            let mut config = json!({});
+            config[field] = value;
+            let error = super::model_backend_from_config(&config, None)
+                .err()
+                .unwrap_or_else(|| panic!("{field} was accepted"));
+            assert!(error.contains(field), "{error}");
+            assert!(error.contains(expected), "{error}");
+            assert!(!error.contains("sk-3"), "{error}");
+            // Null is the same as unset.
+            config[field] = json!(null);
+            assert!(
+                super::model_backend_from_config(&config, None).is_ok(),
+                "{field}"
+            );
+        }
+    }
 
     #[test]
     fn an_unset_endpoint_and_key_come_from_the_provider_variables() {
@@ -435,8 +720,16 @@ mod tests {
             );
         }
 
-        let defaulted = json!({"model":"gpt-4.1", "retry_attempts":-1});
-        assert!(provider_from_config(&defaulted, None).is_ok());
+        let negative = json!({"model":"gpt-4.1", "retry_attempts":-1});
+        assert_eq!(
+            provider_from_config(&negative, None).err().as_deref(),
+            Some("ModelConfigurationError: retry_attempts must not be negative")
+        );
+        let text = json!({"model":"gpt-4.1", "retry_attempts":"3"});
+        assert_eq!(
+            provider_from_config(&text, None).err().as_deref(),
+            Some("ModelConfigurationError: retry_attempts must be an integer")
+        );
 
         let clamped = json!({"model":"gpt-4.1", "retry_attempts":11});
         assert!(provider_from_config(&clamped, None).is_ok());
@@ -453,6 +746,29 @@ mod tests {
     }
 
     #[test]
+    fn the_credentials_of_every_configured_model_are_found() {
+        let found = super::secrets_in(&json!({
+            "model": {"provider": "openai_chat", "name": "m", "api_key": "main-key-0001"},
+            "fallbacks": [{"provider": "anthropic", "name": "n", "api_key": "second-key-02",
+                "extra_headers": {"x-gateway-token": "gateway-token-3"}}],
+            "subagents": [{"agent": {"model": {"name": "m", "api_key": "main-key-0001",
+                "base_url": "https://ann:pass-word-4@gateway.example/v1"}}}],
+            "instructions": "no secret",
+        }));
+        for secret in [
+            "main-key-0001",
+            "second-key-02",
+            "gateway-token-3",
+            "pass-word-4",
+        ] {
+            let times = found.iter().filter(|known| *known == secret).count();
+            assert_eq!(times, 1, "{secret}");
+        }
+        assert!(!found.iter().any(|known| known == "no secret"));
+        assert!(super::secrets_in(&json!({"tools": [{"name": "a"}]})).is_empty());
+    }
+
+    #[test]
     fn only_the_providers_own_endpoint_needs_an_api_key() {
         let gemini = default_base_url("gemini");
         let error = missing_api_key_error("gemini", gemini, "").unwrap();
@@ -464,5 +780,56 @@ mod tests {
             api_key_env_names("openai_chat"),
             ["OPENAI_API_KEY", "AZURE_AI_KEY"]
         );
+    }
+
+    #[test]
+    fn a_request_timeout_that_is_not_a_positive_number_is_refused() {
+        let config = json!({"model":"gpt-4.1", "api_key":"k", "timeout":30});
+        for seconds in [-1.0, 0.0, f64::NAN, f64::INFINITY] {
+            let error = super::model_backend_from_config(&config, Some(seconds))
+                .err()
+                .unwrap_or_else(|| panic!("{seconds} was accepted"));
+            assert_eq!(
+                error,
+                "ModelConfigurationError: timeout must be a positive finite number"
+            );
+        }
+        assert!(super::model_backend_from_config(&config, Some(0.5)).is_ok());
+    }
+
+    #[test]
+    fn a_temperature_or_timeout_of_the_wrong_kind_is_refused() {
+        for (field, value, error) in [
+            (
+                "temperature",
+                json!("0.2"),
+                "ModelConfigurationError: temperature must be a finite number",
+            ),
+            (
+                "timeout",
+                json!(-5),
+                "ModelConfigurationError: timeout must be a positive finite number",
+            ),
+            (
+                "timeout",
+                json!(0),
+                "ModelConfigurationError: timeout must be a positive finite number",
+            ),
+            (
+                "timeout",
+                json!("30"),
+                "ModelConfigurationError: timeout must be a positive finite number",
+            ),
+        ] {
+            let mut config = json!({"model":"gpt-4.1"});
+            config[field] = value;
+            assert_eq!(
+                provider_from_config(&config, None).err().as_deref(),
+                Some(error),
+                "{field}"
+            );
+        }
+        let config = json!({"model":"gpt-4.1", "temperature":0.2, "timeout":30});
+        assert!(provider_from_config(&config, None).is_ok());
     }
 }

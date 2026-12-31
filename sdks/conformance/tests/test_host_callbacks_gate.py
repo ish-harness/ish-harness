@@ -82,13 +82,13 @@ def test_scan_op_is_required_and_scan_mode_published():
 
 def test_handler_call_operations_must_match_the_rust_host_operations():
     def drop(s):
-        del s["entry_points"]["ish_ffi_call_with_handlers"]["operations"]["acp.serve_rpc"]
+        del s["entry_points"]["ish_ffi_call_with_handlers"]["operations"]["data_policy.engine.unmask"]
 
     assert any("host_ops.rs operations" in e for e in mutated(drop))
 
     def extra(s):
         entry = s["entry_points"]["ish_ffi_call_with_handlers"]
-        entry["operations"]["acp.invented"] = copy.deepcopy(entry["operations"]["acp.serve_rpc"])
+        entry["operations"]["data_policy.engine.invented"] = copy.deepcopy(entry["operations"]["data_policy.engine.unmask"])
 
     assert any("host_ops.rs operations" in e for e in mutated(extra))
 
@@ -110,7 +110,7 @@ def test_handler_call_operation_must_name_catalog_request_and_rust_texts():
     assert any("registered_field" in e for e in mutated(field))
 
     def text(s):
-        s["entry_points"]["ish_ffi_call_with_handlers"]["operations"]["acp.serve_rpc"]["dispatch"]["missing_handler_error"] = "made up"
+        s["entry_points"]["ish_ffi_call_with_handlers"]["operations"]["data_policy.engine.unmask"]["dispatch"]["missing_handler_error"] = "made up"
 
     assert any("not a text of the Rust core" in e for e in mutated(text))
 

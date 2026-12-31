@@ -27,6 +27,8 @@ _RETRY = (r"\b(for|while)\b[^\n]*\b(retr(y|ies)|backoff|attempts?)\w*\b",
 ALWAYS_BANNED = [("retry/backoff loop", p) for p in _RETRY] + [
     ("regular expression", r"^\s*import re\b|^\s*from re import|\bre\.(compile|match|search|sub|fullmatch|findall|split|finditer)\("),
     ("path traversal or normalisation", r'"\.\."|\bos\.path\.(normpath|realpath|abspath|commonpath)\b|\.resolve\(\)'),
+    # A warning is Rust's to write: no SDK writes to the program's streams.
+    ("print of its own", r"(?<![\w.])print\(|\bsys\.std(?:err|out)\b"),
     # Classifying a failure by its message text: Rust gives stable error codes (`error.code`) for that.
     ("error-message text classification",
      r"\bin\s+str\((?:error|exc|err|e)\)|\bstr\((?:error|exc|err|e)\)\s*(?:==|!=|\.(?:startswith|endswith|lower|find|count)\b)"

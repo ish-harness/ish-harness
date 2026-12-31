@@ -2,20 +2,36 @@
 
 use serde_json::Value;
 
+/// How the name of a member that holds a credential ends, without `-`, `_` and case. A whole name ends itself.
+///
+/// Counts of tokens (`max_tokens`, `max_output_tokens`) and words that only start like one (`author`) end differently.
+const CREDENTIAL_ENDINGS: [&str; 19] = [
+    "key",
+    "apikeys",
+    "token",
+    "accesstokens",
+    "refreshtokens",
+    "authtokens",
+    "apitokens",
+    "secret",
+    "secrets",
+    "password",
+    "passwords",
+    "passwd",
+    "passphrase",
+    "authorization",
+    "authorizationheader",
+    "auth",
+    "credential",
+    "credentials",
+    "credentialsjson",
+];
+
 fn is_credential_key(key: &str) -> bool {
     let normalized = key.to_ascii_lowercase().replace(['-', '_'], "");
-    [
-        "apikey",
-        "token",
-        "secret",
-        "password",
-        "authorization",
-        "credential",
-        "auth",
-    ]
-    .iter()
-    .any(|marker| normalized.contains(marker))
-        || normalized.ends_with("key")
+    CREDENTIAL_ENDINGS
+        .iter()
+        .any(|ending| normalized.ends_with(ending))
 }
 
 fn strip_credentials(value: &mut Value) {
@@ -39,7 +55,7 @@ fn strip_credentials(value: &mut Value) {
 pub fn hash_json_without_credentials(value: &Value) -> String {
     let mut sanitized = value.clone();
     strip_credentials(&mut sanitized);
-    crate::crypto::hash_sha256(sanitized.to_string().as_bytes())
+    crate::crypto::hash_sha256(crate::canonical_json::to_string(&sanitized).as_bytes())
 }
 
 /// Create a stable checkpoint fingerprint from a model config or explicit ID.
@@ -89,6 +105,47 @@ mod tests {
             checkpoint_execution_fingerprint(Some(&first), None).unwrap(),
             checkpoint_execution_fingerprint(Some(&different), None).unwrap()
         );
+    }
+
+    #[test]
+    fn settings_that_only_resemble_a_credential_name_count_and_credentials_do_not() {
+        let hash = |name: &str, value: &str| {
+            hash_json_without_credentials(&json!({"model_config": {"model": "m", name: value}}))
+        };
+        for name in [
+            "max_tokens",
+            "max_output_tokens",
+            "max_completion_tokens",
+            "tokenizer",
+            "author",
+            "secretary",
+            "authority",
+        ] {
+            assert_ne!(hash(name, "1"), hash(name, "2"), "{name} is a setting");
+        }
+        for name in [
+            "api_key",
+            "apiKey",
+            "x-api-key",
+            "api_keys",
+            "access_token",
+            "refresh_token",
+            "aws_session_token",
+            "access_tokens",
+            "client_secret",
+            "aws_secret_access_key",
+            "private_key",
+            "authorization",
+            "Proxy-Authorization",
+            "auth",
+            "password",
+            "passwd",
+            "passphrase",
+            "credentials",
+            "credentials_json",
+        ] {
+            assert_eq!(hash(name, "1"), hash(name, "2"), "{name} is a credential");
+        }
     }
 
     #[test]

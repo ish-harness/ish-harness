@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::{CoreRunner, ToolBackend, ToolCallError};
+use crate::{CoreRunner, CoreRunnerError, HostHandleAccessError, ToolBackend, ToolCallError};
 use async_trait::async_trait;
 
 /// Canonical argument contract for the built-in model-facing delegation tool.
@@ -16,8 +16,8 @@ pub struct SubagentTaskRequest {
 
 /// Build the shared task-tool parameter schema from configured agents.
 ///
-/// Legacy argument aliases remain accepted by [`normalize_task_arguments`],
-/// but are deliberately omitted from the model-facing schema.
+/// The other names models send for these arguments are accepted by
+/// [`normalize_task_arguments`], but are deliberately omitted from the model-facing schema.
 pub fn task_tool_parameters_schema(subagents: &[(String, String)]) -> Value {
     let names: Vec<String> = subagents.iter().map(|(name, _)| name.clone()).collect();
     json!({
@@ -91,10 +91,9 @@ pub fn normalize_definition(definition: &Value) -> Result<Value, String> {
     Ok(Value::Object(out))
 }
 
-/// Normalize canonical and legacy task arguments into the cross-language form.
-///
-/// Python's tool callback can keep accepting historical aliases without
-/// advertising its variadic `**kwargs` implementation detail to the model.
+/// Normalize the arguments of a `task` call into the cross-language form. `subagent_type`,
+/// `subagent`, `description` and `task` are accepted because models send those names today (the
+/// data plane's rule for a tool call's arguments accepts the same ones).
 pub fn normalize_task_arguments(arguments: &Value) -> Result<SubagentTaskRequest, String> {
     let object = arguments
         .as_object()
@@ -311,16 +310,16 @@ impl SubagentDispatchTool {
         cancellation: Option<&tokio_util::sync::CancellationToken>,
         trace_id: Option<&str>,
         parent_span_id: Option<&str>,
-    ) -> Result<String, String> {
-        let request = normalize_task_arguments(&arguments)?;
+    ) -> Result<String, ToolCallError> {
+        let request = normalize_task_arguments(&arguments).map_err(ToolCallError::from_legacy)?;
         let Some(child) = self.children.get(&request.subagent_name) else {
             let mut available = self.children.keys().cloned().collect::<Vec<_>>();
             available.sort();
-            return Err(format!(
+            return Err(ToolCallError::from_legacy(format!(
                 "Unknown subagent '{}'. Available: {}",
                 request.subagent_name,
                 available.join(", ")
-            ));
+            )));
         };
         let guard = check_recursion_guard(&child.name, self.depth, &self.chain, child.max_depth);
         if !guard["allowed"].as_bool().unwrap_or(false) {
@@ -332,7 +331,7 @@ impl SubagentDispatchTool {
                 .collect::<Vec<_>>()
                 .join(" -> ");
             let reason = guard["reason"].as_str().unwrap_or("depth");
-            return Err(if reason == "cycle" {
+            return Err(ToolCallError::from_legacy(if reason == "cycle" {
                 format!("Circular subagent delegation detected: {chain}")
             } else {
                 format!(
@@ -340,7 +339,7 @@ impl SubagentDispatchTool {
                     guard["depth"].as_i64().unwrap_or(self.depth + 1),
                     child.max_depth
                 )
-            });
+            }));
         }
 
         let mut prompt = request.prompt;
@@ -368,9 +367,34 @@ impl SubagentDispatchTool {
             .filter_map(|(key, value)| value.as_str().map(|value| (key.clone(), value.to_string())))
             .collect::<HashMap<_, _>>();
         let run_id = format!("subagent_{}", uuid::Uuid::new_v4().simple());
-        let result = child
-            .runner
-            .run_with_source_data_parented_cancellable(
+        // The call that started this subagent: its events go to the parent's
+        // stream under that call, and its trajectory goes to the parent loop.
+        let scope = CURRENT_CALL.try_with(Clone::clone).ok();
+        let mut child_events: Vec<crate::types::StreamEvent> = Vec::new();
+        let mut child_sequence = 0u64;
+        let parent_call = scope.as_ref().map(|scope| scope.call_id.clone());
+        let mut child_attempts = crate::turn_loop::ChunkAttempts::default();
+        let mut edits = crate::session::ChildEdits::default();
+        let mut on_child_event = |mut event: crate::types::StreamEvent| {
+            event.sequence = Some(child_sequence);
+            child_sequence += 1;
+            // The session's copy numbers the child's chunks with their attempt, as its own.
+            let mut numbered = child_attempts.number(event.clone());
+            if let Some(parent_call) = parent_call.as_deref() {
+                edits.note(&mut numbered);
+                // (a loop's own events are all of kinds a session takes)
+                let _ = crate::session::forward_child_event(parent_call, numbered);
+            }
+            child_events.push(event);
+        };
+        // The child's own depth limit is the one its background jobs are held to.
+        let position = current_delegation().map(|state| DelegationState {
+            max_depth: child.max_depth,
+            ..state
+        });
+        let run = within_delegation(
+            position,
+            Box::pin(child.runner.run_child(
                 trace_id.unwrap_or(&run_id).to_string(),
                 Some(child.instructions.clone()),
                 prompt,
@@ -378,9 +402,180 @@ impl SubagentDispatchTool {
                 cancellation.cloned(),
                 trace_id.map(str::to_string),
                 parent_span_id.map(str::to_string),
-            )
-            .await?;
-        Ok(result.content)
+                Some(&mut on_child_event),
+            )),
+        );
+        let result = RUN_FOR_CALL
+            .scope(parent_call.clone(), run)
+            .await
+            .map_err(child_failure)?;
+        if let Some(scope) = scope {
+            scope.records.lock().push(SubagentRecord {
+                parent_call_id: scope.call_id.clone(),
+                name: child.name.clone(),
+                content: result.content.clone(),
+                stop_reason: result.stop_reason.as_str().to_string(),
+                history: result.history.clone(),
+                events: child_events,
+            });
+        }
+        if result.stop_reason == crate::types::StopReason::Cancelled {
+            // A cancelled child ends the parent's call too.
+            return Err(ToolCallError::from_legacy(
+                "StreamCancelled: execution cancelled".to_string(),
+            ));
+        }
+        subagent_answer(&child.name, result.stop_reason, result.content)
+            .map_err(ToolCallError::from_legacy)
+    }
+}
+
+/// The parent's failure for a child run that failed: a run that a tool or the data plane ended ends
+/// the parent's too; any other failure is the parent model's to read.
+fn child_failure(error: CoreRunnerError) -> ToolCallError {
+    let text = error.to_string();
+    match error {
+        CoreRunnerError::SandboxUnavailable(reason) => ToolCallError::sandbox_unavailable(reason),
+        CoreRunnerError::ToolExecution(_)
+        | CoreRunnerError::SecurityPolicyViolation(_)
+        | CoreRunnerError::DataPlane(_)
+        | CoreRunnerError::HostHandleAccess(HostHandleAccessError::Denied { .. }) => {
+            ToolCallError::Fatal(text)
+        }
+        _ => ToolCallError::from_legacy(text),
+    }
+}
+
+/// The parent's result of a child run: its answer, or a failure that says how the child stopped
+/// when it did not finish (the parent model must not take an empty or partial reply as done).
+fn subagent_answer(
+    name: &str,
+    stop_reason: crate::types::StopReason,
+    content: String,
+) -> Result<String, String> {
+    use crate::types::StopReason;
+    let partial = |content: &str| {
+        if content.trim().is_empty() {
+            String::new()
+        } else {
+            format!(" Its last reply: {content}")
+        }
+    };
+    match stop_reason {
+        StopReason::LengthError => Err(format!(
+            "subagent '{name}' did not finish: its reply was cut off at the length limit.{}",
+            partial(&content)
+        )),
+        StopReason::EmptyFinal => Err(format!(
+            "subagent '{name}' did not finish: it ended with an empty reply."
+        )),
+        StopReason::MaxTurns => Err(format!(
+            "subagent '{name}' did not finish: it reached its turn limit.{}",
+            partial(&content)
+        )),
+        _ => Ok(content),
+    }
+}
+
+tokio::task_local! {
+    /// The tool call being run, set by the loop around each call so a
+    /// dispatching tool knows which call started it.
+    pub(crate) static CURRENT_CALL: CallScope;
+}
+
+/// The call a tool runs under and where its subagents report back.
+#[derive(Clone)]
+pub(crate) struct CallScope {
+    pub(crate) call_id: String,
+    /// The call whose subagent makes this one.
+    pub(crate) parent: Option<String>,
+    /// The model made no other call in the same reply.
+    pub(crate) alone: bool,
+    pub(crate) records: Arc<parking_lot::Mutex<Vec<SubagentRecord>>>,
+    /// The masker that resolved the secrets in the call's arguments.
+    masker: Option<crate::permissions::SecretMasker>,
+}
+
+impl CallScope {
+    pub(crate) fn new(call_id: impl Into<String>) -> Self {
+        Self {
+            call_id: call_id.into(),
+            parent: CURRENT_CALL.try_with(|scope| scope.call_id.clone()).ok(),
+            alone: true,
+            records: Arc::default(),
+            masker: None,
+        }
+    }
+
+    pub(crate) fn with_masker(mut self, masker: Option<crate::permissions::SecretMasker>) -> Self {
+        self.masker = masker;
+        self
+    }
+
+    /// The call's arguments as others than the tool may see them: a secret is its token.
+    pub(crate) fn shown(&self, arguments: &serde_json::Value) -> serde_json::Value {
+        match &self.masker {
+            Some(masker) => masker.with_tokens(arguments),
+            None => arguments.clone(),
+        }
+    }
+
+    /// The scope of one of a reply's `calls` calls.
+    pub(crate) fn among(call_id: impl Into<String>, calls: usize) -> Self {
+        Self {
+            alone: calls == 1,
+            ..Self::new(call_id)
+        }
+    }
+
+    /// The `subagent` events of the call's finished subagents.
+    pub(crate) fn subagent_events(&self) -> Vec<crate::types::StreamEvent> {
+        self.records
+            .lock()
+            .drain(..)
+            .map(|record| crate::types::StreamEvent {
+                event_type: "subagent".to_string(),
+                data: serde_json::json!({
+                    "parent_call_id": record.parent_call_id,
+                    "name": record.name,
+                    "content": record.content,
+                    "stop_reason": record.stop_reason,
+                    "history": record.history,
+                    "events": record.events,
+                }),
+                ..Default::default()
+            })
+            .collect()
+    }
+}
+
+/// What one finished subagent run leaves for the parent loop.
+#[derive(Debug, Clone)]
+pub(crate) struct SubagentRecord {
+    pub(crate) parent_call_id: String,
+    pub(crate) name: String,
+    pub(crate) content: String,
+    pub(crate) stop_reason: String,
+    pub(crate) history: Vec<crate::types::ChatMessage>,
+    pub(crate) events: Vec<crate::types::StreamEvent>,
+}
+
+/// Adds the readers of the stored full outputs of `tools`, where the definition's tool list leaves them
+/// out: a cut result names a file, and the subagent must be able to open it. With ish's own `bash` it can
+/// open the files of the other own tools without one.
+fn mount_output_readers(tools: &mut Vec<Arc<dyn ToolBackend>>) {
+    let has_shell = tools
+        .iter()
+        .any(|tool| tool.own_tool() && tool.name() == "bash");
+    let readers: Vec<_> = tools
+        .iter()
+        .filter(|tool| !(has_shell && tool.own_tool()))
+        .filter_map(|tool| tool.output_reader())
+        .collect();
+    for reader in readers {
+        if tools.iter().all(|tool| tool.name() != reader.name()) {
+            tools.push(reader);
+        }
     }
 }
 
@@ -461,7 +656,7 @@ pub fn build_dispatch_tool(
                         "Subagent '{name}' max_turns must be a positive integer"
                     ));
                 }
-                turns.clamp(1, 256) as usize
+                usize::try_from(turns).unwrap_or(usize::MAX)
             }
         };
         let selected = definition
@@ -508,10 +703,21 @@ pub fn build_dispatch_tool(
             })
             .cloned()
             .collect::<Vec<_>>();
+        if selected.is_some() {
+            mount_output_readers(&mut child_tools);
+        }
 
         let mut config = parent_config.clone();
         config.agent_name = name.to_string();
         config.max_turns = max_turns;
+        // What the resumed parent had used is not the child's.
+        config.spent = None;
+        // Nor are the messages the user sends into the parent's run.
+        config.safe_points = None;
+        // The child has a context of its own.
+        config.meter = None;
+        // The parent's run reports the warnings of its settings once.
+        config.startup_warnings.clear();
         // The child inherits the shared ContextStore, but its publication
         // exclusions must describe its own dispatcher, not its parent's.
         config.context_publish_excluded_tools = definition
@@ -549,7 +755,8 @@ pub fn build_dispatch_tool(
         };
         let child_model = definition
             .get("model")
-            .map(crate::speculative::draft_model)
+            .filter(|own| !crate::speculative::unset_model(own))
+            .map(|own| crate::speculative::draft_model(own, config.model_timeout))
             .transpose()?
             .unwrap_or_else(|| Arc::clone(model));
         if let Some(nested) = definition.get("subagents") {
@@ -617,6 +824,12 @@ impl ToolBackend for SubagentDispatchTool {
     }
 
     async fn call(&self, arguments: Value) -> Result<String, String> {
+        self.call_classified(arguments)
+            .await
+            .map_err(ToolCallError::into_message)
+    }
+
+    async fn call_classified(&self, arguments: Value) -> Result<String, ToolCallError> {
         self.execute(arguments, &HashMap::new(), None, None, None)
             .await
     }
@@ -626,9 +839,7 @@ impl ToolBackend for SubagentDispatchTool {
         arguments: Value,
         source_data: &HashMap<String, String>,
     ) -> Result<String, ToolCallError> {
-        self.execute(arguments, source_data, None, None, None)
-            .await
-            .map_err(ToolCallError::from_legacy)
+        self.execute(arguments, source_data, None, None, None).await
     }
 
     async fn call_with_runtime_context(
@@ -645,7 +856,6 @@ impl ToolBackend for SubagentDispatchTool {
             context.parent_span_id,
         )
         .await
-        .map_err(ToolCallError::from_legacy)
     }
 
     fn schema_json(&self) -> Option<Value> {
@@ -757,6 +967,10 @@ pub struct DelegationState {
     pub max_depth: i64,
     #[serde(default)]
     pub chain: Vec<String>,
+    /// Opaque; pass it unchanged. Lets the nested run count its usage in the delegating run's
+    /// totals (an id of [`crate::usage_scopes`], meaningful only in this process).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_scope: Option<String>,
 }
 
 fn default_max_depth() -> i64 {
@@ -773,7 +987,61 @@ impl DelegationState {
             depth: 1,
             max_depth,
             chain: vec![agent_name.to_string()],
+            usage_scope: None,
         }
+    }
+
+    /// State of the run of `agent_name` that a run at this state delegates to.
+    fn child(&self, agent_name: &str) -> Self {
+        let mut chain = self.chain.clone();
+        chain.push(agent_name.to_string());
+        Self {
+            depth: self.depth.saturating_add(1),
+            max_depth: self.max_depth,
+            chain,
+            usage_scope: self.usage_scope.clone(),
+        }
+    }
+}
+
+tokio::task_local! {
+    /// The delegation state of the run this task belongs to.
+    static RUN_DELEGATION: DelegationState;
+    /// The call that this task's run answers, for the run of a subagent.
+    static RUN_FOR_CALL: Option<String>;
+}
+
+/// The tool call that runs the subagent this task belongs to; `None` in the session's own agent.
+pub(crate) fn call_of_run() -> Option<String> {
+    RUN_FOR_CALL.try_with(Clone::clone).ok().flatten()
+}
+
+/// The delegation state of the run whose task (a tool call of it) this is; `None` outside a run.
+pub fn current_delegation() -> Option<DelegationState> {
+    RUN_DELEGATION.try_with(Clone::clone).ok()
+}
+
+/// Run `future` as part of the run at `state`: a run it starts is that run's child.
+pub(crate) async fn within_delegation<F: std::future::Future>(
+    state: Option<DelegationState>,
+    future: F,
+) -> F::Output {
+    match state {
+        Some(state) => RUN_DELEGATION.scope(state, future).await,
+        None => future.await,
+    }
+}
+
+/// The state of a run that starts here: the child of the run whose task this is, else the state
+/// its request gave (`RunnerConfig::delegation`), else a root run. It refuses nothing: whoever
+/// delegates checks the guard before the run starts.
+pub(crate) fn starting_delegation(config: &crate::RunnerConfig) -> DelegationState {
+    match current_delegation() {
+        Some(parent) => parent.child(&config.agent_name),
+        None => config
+            .delegation
+            .clone()
+            .unwrap_or_else(|| DelegationState::root(&config.agent_name, DEFAULT_MAX_DEPTH)),
     }
 }
 
@@ -851,13 +1119,39 @@ pub fn check_run_delegation(
     if let Some(refusal) = delegation_refusal(&guard, incoming.max_depth, agent_name) {
         return Err(refusal);
     }
-    let mut chain = incoming.chain.clone();
-    chain.push(agent_name.to_string());
-    Ok(DelegationState {
-        depth: incoming.depth.saturating_add(1),
-        max_depth: incoming.max_depth,
-        chain,
-    })
+    Ok(incoming.child(agent_name))
+}
+
+/// The members a `delegation` may have.
+pub const DELEGATION_MEMBERS: [&str; 4] = ["chain", "depth", "max_depth", "usage_scope"];
+
+/// Which member of `value` is missing or of the wrong kind, and what it must be. The value is not
+/// repeated.
+fn unreadable_delegation(value: &Value) -> Option<String> {
+    let Some(members) = value.as_object() else {
+        return Some("delegation must be an object".into());
+    };
+    let integer = |value: &Value| value.as_i64().is_some();
+    if !members.contains_key("depth") {
+        return Some("delegation.depth is required: an integer".into());
+    }
+    for member in ["depth", "max_depth"] {
+        if members.get(member).is_some_and(|value| !integer(value)) {
+            return Some(format!("delegation.{member} must be an integer"));
+        }
+    }
+    if let Some(chain) = members.get("chain") {
+        let Some(chain) = chain.as_array() else {
+            return Some("delegation.chain must be an array of strings".into());
+        };
+        if let Some(index) = chain.iter().position(|item| !item.is_string()) {
+            return Some(format!("delegation.chain[{index}] must be a string"));
+        }
+    }
+    members
+        .get("usage_scope")
+        .filter(|value| !value.is_null() && !value.is_string())
+        .map(|_| "delegation.usage_scope must be a string".into())
 }
 
 /// Resolve the delegation state of a run from its request: the `delegation`
@@ -874,15 +1168,20 @@ pub fn run_delegation_state(
             own_max_depth.unwrap_or(DEFAULT_MAX_DEPTH),
         ));
     };
-    let mut incoming: DelegationState =
-        serde_json::from_value(value.clone()).map_err(|error| DelegationRefusal {
-            code: "invalid_delegation".into(),
-            message: format!("Invalid delegation: {error}"),
-            depth: 0,
-            max_depth: own_max_depth.unwrap_or(DEFAULT_MAX_DEPTH),
-            chain: Vec::new(),
-            target_agent: None,
-        })?;
+    let unreadable = |reason: String| DelegationRefusal {
+        code: "invalid_delegation".into(),
+        message: format!("Invalid delegation: {reason}"),
+        depth: 0,
+        max_depth: own_max_depth.unwrap_or(DEFAULT_MAX_DEPTH),
+        chain: Vec::new(),
+        target_agent: None,
+    };
+    if let Some(reason) = unreadable_delegation(value) {
+        return Err(unreadable(reason));
+    }
+    // What is left to fail is a fault of the whole value; its text is not repeated.
+    let mut incoming: DelegationState = serde_json::from_value(value.clone())
+        .map_err(|_| unreadable("delegation cannot be read".into()))?;
     if let Some(max_depth) = own_max_depth {
         incoming.max_depth = max_depth;
     }
@@ -910,7 +1209,8 @@ pub struct HostSubagentInvocation {
 /// Binding-specific transport that runs one host subagent.
 #[async_trait]
 pub trait HostSubagentInvoker: Send + Sync {
-    async fn invoke(&self, invocation: HostSubagentInvocation) -> Result<String, String>;
+    /// An error is [`ToolCallError::Fatal`] when it ends the parent's run too.
+    async fn invoke(&self, invocation: HostSubagentInvocation) -> Result<String, ToolCallError>;
 }
 
 /// Tool flags of the host `task` tool that a binding may set from its planned
@@ -1008,8 +1308,8 @@ impl HostSubagentDispatchTool {
         &self,
         arguments: Value,
         source_data: &HashMap<String, String>,
-    ) -> Result<String, String> {
-        let request = normalize_task_arguments(&arguments)?;
+    ) -> Result<String, ToolCallError> {
+        let request = normalize_task_arguments(&arguments).map_err(ToolCallError::from_legacy)?;
         if !self
             .descriptors
             .iter()
@@ -1052,7 +1352,11 @@ impl HostSubagentDispatchTool {
             subagent_name: request.subagent_name,
             prompt: request.prompt,
             context: request.context,
-            delegation: self.delegation.clone(),
+            // The nested run joins this run's totals and budgets through the scope id.
+            delegation: DelegationState {
+                usage_scope: crate::usage_scopes::current_usage_scope_id(),
+                ..self.delegation.clone()
+            },
         };
         self.invoker.invoke(invocation).await
     }
@@ -1094,6 +1398,10 @@ impl ToolBackend for HostSubagentDispatchTool {
     fn read_only(&self) -> bool {
         self.options.read_only
     }
+    /// The host runs the subagent: whatever its tools do, the core does not see.
+    fn hands_off_work(&self) -> bool {
+        true
+    }
     fn mutates(&self) -> bool {
         self.options.mutates
     }
@@ -1105,6 +1413,13 @@ impl ToolBackend for HostSubagentDispatchTool {
     }
     fn return_direct(&self) -> bool {
         self.descriptors.len() == 1 && self.descriptors[0].return_direct
+    }
+    /// No host subagent can be declared read-only.
+    fn host_function(&self) -> Option<bool> {
+        Some(false)
+    }
+    fn declared_read_only(&self) -> bool {
+        false
     }
     fn requires_approval(&self) -> Result<bool, String> {
         Ok(self
@@ -1131,6 +1446,12 @@ impl ToolBackend for HostSubagentDispatchTool {
     }
 
     async fn call(&self, arguments: Value) -> Result<String, String> {
+        self.call_classified(arguments)
+            .await
+            .map_err(ToolCallError::into_message)
+    }
+
+    async fn call_classified(&self, arguments: Value) -> Result<String, ToolCallError> {
         self.execute(arguments, &HashMap::new()).await
     }
 
@@ -1139,9 +1460,7 @@ impl ToolBackend for HostSubagentDispatchTool {
         arguments: Value,
         source_data: &HashMap<String, String>,
     ) -> Result<String, ToolCallError> {
-        self.execute(arguments, source_data)
-            .await
-            .map_err(ToolCallError::from_legacy)
+        self.execute(arguments, source_data).await
     }
 }
 
@@ -1178,7 +1497,7 @@ mod tests {
         async fn invoke(
             &self,
             invocation: super::HostSubagentInvocation,
-        ) -> Result<String, String> {
+        ) -> Result<String, crate::ToolCallError> {
             let name = invocation.subagent_name.clone();
             self.0.lock().unwrap().push(invocation);
             Ok(format!("ran {name}"))
@@ -1212,6 +1531,8 @@ mod tests {
             false,
         );
         assert_eq!(tool.name(), "task");
+        // Nothing starts it in advance: whatever its options guess, no app declared it read-only.
+        assert!(!tool.declared_read_only());
         assert!(tool.return_direct());
         assert!(!tool.requires_approval().unwrap());
         assert_eq!(
@@ -1284,6 +1605,108 @@ mod tests {
     }
 
     #[test]
+    fn a_child_run_that_was_ended_ends_the_parent_and_any_other_failure_is_read() {
+        use crate::{CoreRunnerError, HostHandleAccessError, ToolCallError};
+        let denied = HostHandleAccessError::Denied {
+            calling_agent: "a".into(),
+            target_tool: "t".into(),
+            resource: "handle".into(),
+            handle: "h".into(),
+            callback_failure: None,
+        };
+        let security = CoreRunnerError::SecurityPolicyViolation(Box::new(
+            crate::SecurityPolicyViolationDetails {
+                target_tool: "t".into(),
+                argument_path: "p".into(),
+                marker: None,
+                error: crate::permissions::SecurityPolicyError::TokenRevoked("x".into()),
+            },
+        ));
+        for error in [
+            CoreRunnerError::ToolExecution("broken".into()),
+            CoreRunnerError::SandboxUnavailable("no engine".into()),
+            security,
+            CoreRunnerError::DataPlane("DataPlanePolicyViolationError: no".into()),
+            CoreRunnerError::HostHandleAccess(denied),
+        ] {
+            let failure = super::child_failure(error.clone());
+            assert!(matches!(failure, ToolCallError::Fatal(_)), "{error:?}");
+        }
+        for error in [
+            CoreRunnerError::Other("SecurityPolicyError: x".into()),
+            CoreRunnerError::LifecycleHook("FATAL: ApprovalRequired".into()),
+            CoreRunnerError::HostHandleAccess(HostHandleAccessError::Cancelled),
+        ] {
+            let failure = super::child_failure(error.clone());
+            assert!(
+                matches!(failure, ToolCallError::Recoverable(_)),
+                "{error:?}"
+            );
+        }
+    }
+
+    /// A subagent run that a cancelled tool ended ends its parent's run with a text that still says so: only the
+    /// words of a tool's failure come before the mark.
+    #[test]
+    fn a_childs_cancellation_reaches_the_parent_behind_tool_failures_only() {
+        use crate::{CoreRunnerError, HostHandleAccessError, ToolCallError};
+        let mark = "StreamCancelled: execution cancelled";
+        let ToolCallError::Fatal(text) =
+            super::child_failure(CoreRunnerError::ToolExecution(mark.into()))
+        else {
+            panic!("a child's fatal tool ends the parent's run");
+        };
+        assert_eq!(
+            CoreRunnerError::fatal_tool(text).to_string(),
+            format!("ToolExecutionError: ToolExecutionError: {mark}")
+        );
+        let cancelled = CoreRunnerError::HostHandleAccess(HostHandleAccessError::Cancelled);
+        assert_eq!(
+            super::child_failure(cancelled),
+            ToolCallError::Recoverable(mark.into())
+        );
+    }
+
+    struct FailingInvoker(crate::ToolCallError);
+
+    #[async_trait]
+    impl super::HostSubagentInvoker for FailingInvoker {
+        async fn invoke(
+            &self,
+            _: super::HostSubagentInvocation,
+        ) -> Result<String, crate::ToolCallError> {
+            Err(self.0.clone())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_host_subagents_failure_ends_the_run_when_the_host_says_so() {
+        use crate::ToolCallError;
+        for failure in [
+            ToolCallError::Fatal("Approval required: r".into()),
+            ToolCallError::Recoverable("FatalPythonError: x".into()),
+        ] {
+            let tool = super::build_host_dispatch_tool(
+                &json!([{"name": "a"}]),
+                std::sync::Arc::new(FailingInvoker(failure.clone())),
+                &super::DelegationState::root("lead", 3),
+                false,
+                super::HostDispatchToolOptions::default(),
+            )
+            .unwrap()
+            .unwrap();
+            let arguments = json!({"subagent_name": "a", "prompt": "x"});
+            let got = tool.call_classified(arguments.clone()).await.unwrap_err();
+            assert_eq!(got, failure);
+            let got = tool
+                .call_with_source_data(arguments, &Default::default())
+                .await
+                .unwrap_err();
+            assert_eq!(got, failure);
+        }
+    }
+
+    #[test]
     fn host_dispatch_rejects_invalid_descriptors() {
         let build = |descriptors: Value| {
             super::build_host_dispatch_tool(
@@ -1314,7 +1737,8 @@ mod tests {
             DelegationState {
                 depth: 1,
                 max_depth: 3,
-                chain: vec!["lead".into()]
+                chain: vec!["lead".into()],
+                usage_scope: None,
             }
         );
         // A root run is never refused, whatever its limit.
@@ -1338,7 +1762,8 @@ mod tests {
             DelegationState {
                 depth: 2,
                 max_depth: 2,
-                chain: vec!["lead".into(), "reviewer".into()]
+                chain: vec!["lead".into(), "reviewer".into()],
+                usage_scope: None,
             }
         );
         let cycle = run_delegation_state("lead", Some(&forwarded), Some(9)).unwrap_err();
@@ -1366,12 +1791,12 @@ mod tests {
     }
 
     #[test]
-    fn task_arguments_accept_legacy_aliases_and_ignore_variadic_extras() {
+    fn task_arguments_accept_the_names_models_send_and_ignore_extras() {
         let normalized = normalize_task_arguments(&json!({
             "subagent_type": "shard_analyst",
             "description": "Diagnose the incident",
             "context": "Use the fetched telemetry handle",
-            "extra": "legacy variadic field",
+            "extra": "a field nobody declared",
         }))
         .unwrap();
         assert_eq!(normalized.subagent_name, "shard_analyst");
@@ -1383,12 +1808,12 @@ mod tests {
     }
 
     #[test]
-    fn canonical_arguments_take_precedence_over_aliases() {
+    fn canonical_arguments_take_precedence_over_the_other_names() {
         let normalized = normalize_task_arguments(&json!({
             "subagent_name": "canonical",
-            "subagent": "legacy",
+            "subagent": "other",
             "prompt": "canonical prompt",
-            "task": "legacy prompt",
+            "task": "other prompt",
         }))
         .unwrap();
         assert_eq!(normalized.subagent_name, "canonical");
@@ -1457,7 +1882,7 @@ mod tests {
                 .iter()
                 .rev()
                 .find(|message| message.role == "user")
-                .and_then(|message| message.content.clone())
+                .map(|message| message.text())
                 .unwrap_or_default();
             Ok(crate::types::ModelResponse {
                 content: Some(content),
@@ -1765,6 +2190,143 @@ mod tests {
         );
     }
 
+    /// A child that lists a tool whose results can be cut can open the file the cut names, and only that.
+    #[tokio::test]
+    async fn a_child_with_grep_and_no_read_can_open_the_stored_output() {
+        use ish_caps::coding_tools::ToolSelection;
+        let dir = tempfile::tempdir().unwrap();
+        let line = format!("needle {}\n", "x".repeat(200));
+        std::fs::write(dir.path().join("big.txt"), line.repeat(200)).unwrap();
+        let sandbox = ish_caps::LocalSandbox::new(dir.path().to_str().unwrap());
+        let available = sandbox
+            .coding_tools(&ToolSelection {
+                grep: true,
+                ..ToolSelection::default()
+            })
+            .tools;
+        let mounted = |names: &[&str]| {
+            let mut tools: Vec<_> = available
+                .iter()
+                .filter(|tool| names.contains(&tool.name()))
+                .cloned()
+                .collect();
+            super::mount_output_readers(&mut tools);
+            tools
+        };
+        let names = |tools: &[std::sync::Arc<dyn crate::ToolBackend>]| {
+            tools
+                .iter()
+                .map(|tool| tool.name().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(&mounted(&["read", "grep"])), ["read", "grep"]);
+        assert_eq!(names(&mounted(&["bash", "grep"])), ["bash", "grep"]);
+        assert_eq!(names(&mounted(&["edit"])), ["edit"]);
+        let tools = mounted(&["grep"]);
+        assert_eq!(names(&tools), ["grep", "read"]);
+        let cut = tools[0].call(json!({"pattern": "needle"})).await.unwrap();
+        let path = cut
+            .split(|c: char| c.is_whitespace() || "'\"`,;[]()".contains(c))
+            .map(|word| word.trim_end_matches(':')) // (a drive has one in it)
+            .find(|word| {
+                let path = std::path::Path::new(word);
+                path.is_absolute() && path.is_file()
+            })
+            .expect("the cut result names its file");
+        let page = tools[1].call(json!({"path": path})).await.unwrap();
+        assert!(page.contains("needle"), "{page}");
+        let other = dir.path().join("big.txt");
+        assert!(tools[1].call(json!({"path": other})).await.is_err());
+
+        // the model of a dispatched child sees it
+        let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let model: std::sync::Arc<dyn crate::ModelBackend> =
+            std::sync::Arc::new(ToolCaptureModel(std::sync::Arc::clone(&captured)));
+        let dispatch = super::build_dispatch_tool(
+            &json!([{"name": "finder", "tools": ["grep"]}]),
+            &model,
+            &available,
+            &crate::RunnerConfig::default(),
+            0,
+            Vec::new(),
+            3,
+            false,
+            0,
+        )
+        .unwrap()
+        .unwrap();
+        dispatch
+            .call(json!({"subagent_name": "finder", "prompt": "Find it"}))
+            .await
+            .unwrap();
+        let captured = captured.lock().unwrap();
+        assert_eq!(captured[0], ["grep", "read"]);
+    }
+
+    /// The session shows what a subagent's edit changed, as it does for its own; a failed edit has no diff.
+    #[tokio::test]
+    async fn a_subagents_edit_carries_its_diff_in_the_session() {
+        use crate::session::tests::{call, host_with, response, text, ScriptModel, TestFactory};
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "old\n").unwrap();
+        let write = |id: &str, path: &str| {
+            let path = dir.path().join(path);
+            let content = json!({"path": path, "content": "new\n"});
+            response(None, vec![call(id, "write", content)])
+        };
+        let model = ScriptModel::new(vec![
+            response(
+                None,
+                vec![call(
+                    "c1",
+                    "task",
+                    json!({"subagent_name": "writer", "prompt": "Write it"}),
+                )],
+            ),
+            write("w1", "a.txt"),
+            write("w2", "missing/b.txt"),
+            response(Some("written"), vec![]),
+            response(Some("ok"), vec![]),
+        ]);
+        let write_tool: std::sync::Arc<dyn crate::ToolBackend> =
+            std::sync::Arc::new(crate::session::tests::WriteTool);
+        let shared: std::sync::Arc<dyn crate::ModelBackend> = model.clone();
+        let dispatch = super::build_dispatch_tool(
+            &json!([{"name": "writer", "tools": ["write"]}]),
+            &shared,
+            &[write_tool],
+            &crate::RunnerConfig {
+                // the parent's own run says it
+                startup_warnings: vec![crate::types::Warning::new("said_once", "x")],
+                ..Default::default()
+            },
+            0,
+            Vec::new(),
+            3,
+            false,
+            0,
+        )
+        .unwrap()
+        .unwrap();
+        let (host, _) = host_with(TestFactory::new(model, vec![dispatch]));
+        let session = host.start_session(Default::default()).await.unwrap();
+        let mut turn = session.prompt(text("go")).await.unwrap();
+        let mut ends = Vec::new();
+        while let Some(event) = turn.next().await {
+            assert_ne!(event.payload["code"], "said_once", "{event:?}");
+            if event.kind == "tool_end" && event.parent_tool_call_id.is_some() {
+                ends.push(event.payload);
+            }
+        }
+        assert_eq!(ends.len(), 2, "{ends:?}");
+        assert_eq!(
+            ends[0]["diff"],
+            json!({"path": dir.path().join("a.txt"), "old_text": "old\n", "new_text": "new\n"})
+        );
+        assert_eq!(ends[1]["status"], "failed");
+        assert!(ends[1].get("diff").is_none());
+    }
+
     #[tokio::test]
     async fn child_model_receives_only_its_configured_tool_allowlist() {
         let captured_tools = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -1951,5 +2513,635 @@ mod tests {
             error,
             "Unknown subagent 'missing'. Available: analyst, reviewer, zebra"
         );
+    }
+
+    mod usage {
+        use crate::models::ModelError;
+        use crate::runner::turn_loop::usage_test_support::{call, dollar_rates, response, Script};
+        use crate::{CoreRunner, RunnerCheckpointOptions, RunnerConfig};
+        use serde_json::json;
+        use std::sync::Arc;
+        use tokio_util::sync::CancellationToken;
+
+        fn task(id: &str, name: &str) -> crate::types::ToolCall {
+            call(id, "task", json!({"subagent_name": name, "prompt": "work"}))
+        }
+
+        fn runner(
+            script: &Arc<Script>,
+            definitions: serde_json::Value,
+            tools: Vec<Arc<dyn crate::ToolBackend>>,
+            config: RunnerConfig,
+        ) -> CoreRunner {
+            let model: Arc<dyn crate::ModelBackend> = script.clone();
+            let dispatch = super::super::build_dispatch_tool(
+                &definitions,
+                &model,
+                &tools,
+                &config,
+                0,
+                Vec::new(),
+                3,
+                false,
+                0,
+            )
+            .unwrap()
+            .unwrap();
+            CoreRunner::with_config(
+                model,
+                vec![dispatch],
+                20,
+                crate::barrier::ArtifactBarrierConfig::default(),
+                config,
+            )
+        }
+
+        /// parent -> analyst -> fact_checker: five model calls, one per depth and return.
+        fn nested_script() -> Arc<Script> {
+            Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "analyst")], 100, 10, 1)),
+                Ok(response(None, vec![task("a1", "fact_checker")], 200, 20, 2)),
+                Ok(response(Some("checked"), Vec::new(), 300, 30, 3)),
+                Ok(response(Some("analysed"), Vec::new(), 400, 40, 4)),
+                Ok(response(Some("final"), Vec::new(), 500, 50, 5)),
+            ]))
+        }
+
+        fn nested_definitions() -> serde_json::Value {
+            json!([{"name":"analyst","subagents":[{"name":"fact_checker"}]}])
+        }
+
+        #[tokio::test]
+        async fn a_nested_subagents_usage_is_in_every_enclosing_runs_totals_once() {
+            let script = nested_script();
+            let result = runner(&script, nested_definitions(), vec![], dollar_rates())
+                .run("nested".into(), None, "go".into())
+                .await
+                .unwrap();
+            assert_eq!(result.content, "final");
+            // the parent's 100 + 500, the analyst's 200 + 400 and the fact checker's 300
+            assert_eq!(result.prompt_tokens, 1_500);
+            assert_eq!(result.completion_tokens, 150);
+            assert_eq!(result.reasoning_tokens, 15);
+            assert_eq!(result.total_tokens, 1_650);
+            assert_eq!(result.total_cost_usd, (1_500 + 2 * 150) as f64);
+            assert!(result.cost_estimate_complete);
+            // `model_usages` stays the parent's own calls, in order: positions are read against
+            // the assistant messages of the parent's history, so no child's call is mixed in
+            let own: Vec<(u64, f64)> = result
+                .model_usages
+                .iter()
+                .map(|usage| (usage.prompt_tokens, usage.estimated_cost_usd.unwrap()))
+                .collect();
+            assert_eq!(own, vec![(100, 120.0), (500, 600.0)]);
+            let assistants = result
+                .history
+                .iter()
+                .filter(|message| message.role == "assistant")
+                .count();
+            assert_eq!(assistants, result.model_usages.len());
+        }
+
+        #[tokio::test]
+        async fn a_checkpoint_saves_and_a_resume_returns_the_totals_with_subagents_once() {
+            let dir = tempfile::tempdir().unwrap();
+            let logger =
+                crate::persistence::SqliteWalLogger::new(dir.path().join("runner.sqlite")).unwrap();
+            let script = nested_script();
+            let mut core = runner(&script, nested_definitions(), vec![], dollar_rates());
+            core.config.wal_logger = Some(logger.clone());
+            let options = |resume| {
+                Some(RunnerCheckpointOptions {
+                    run_id: "nested-run".into(),
+                    resume,
+                    execution_fingerprint: "fixture".into(),
+                })
+            };
+            let first = core
+                .run_with_checkpoint("t".into(), None, "go".into(), None, options(false))
+                .await
+                .unwrap();
+            assert_eq!(first.prompt_tokens, 1_500);
+            let record = logger.get_runner_checkpoint("nested-run").unwrap().unwrap();
+            let state: crate::config::RunnerCheckpointStateV1 =
+                serde_json::from_str(&record.state_json).unwrap();
+            assert_eq!(state.prompt_tokens, 1_500);
+            assert_eq!(state.completion_tokens, 150);
+            assert_eq!(state.reasoning_tokens, 15);
+            assert_eq!(state.total_cost_usd, 1_800.0);
+            assert_eq!(state.model_usages.len(), 2);
+            let resumed = core
+                .run_with_checkpoint("t".into(), None, "go".into(), None, options(true))
+                .await
+                .unwrap();
+            assert_eq!(resumed.prompt_tokens, 1_500);
+            assert_eq!(resumed.total_cost_usd, 1_800.0);
+            assert_eq!(script.request_count(), 5, "no model call was replayed");
+        }
+
+        #[tokio::test]
+        async fn a_subagent_that_reaches_its_turn_limit_is_a_failed_call_for_the_parent() {
+            let script = Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "worker")], 10, 1, 0)),
+                Ok(response(
+                    None,
+                    vec![call("w1", "task", json!({}))],
+                    10,
+                    1,
+                    0,
+                )),
+                Ok(response(Some("final"), Vec::new(), 10, 1, 0)),
+            ]));
+            let result = runner(
+                &script,
+                json!([{"name":"worker","max_turns":1}]),
+                vec![],
+                RunnerConfig::default(),
+            )
+            .run("limit".into(), None, "go".into())
+            .await
+            .unwrap();
+            let answer = result
+                .history
+                .iter()
+                .find(|message| message.tool_call_id.as_deref() == Some("p1"))
+                .unwrap()
+                .text();
+            assert!(
+                answer.contains("subagent 'worker' did not finish: it reached its turn limit"),
+                "{answer}"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_subagent_turn_cap_above_256_is_its_cap() {
+            let mut replies = vec![Ok(response(None, vec![task("p1", "worker")], 10, 1, 0))];
+            replies.extend((0..260).map(|i| {
+                let asked = call(&format!("w{i}"), "nothing", json!({ "i": i }));
+                Ok(response(None, vec![asked], 10, 1, 0))
+            }));
+            replies.push(Ok(response(Some("worker done"), Vec::new(), 10, 1, 0)));
+            replies.push(Ok(response(Some("final"), Vec::new(), 10, 1, 0)));
+            let script = Arc::new(Script::new(replies));
+            let config = RunnerConfig {
+                enable_circuit_breaker: false,
+                ..RunnerConfig::default()
+            };
+            let result = runner(
+                &script,
+                json!([{"name":"worker","max_turns":300}]),
+                vec![],
+                config,
+            )
+            .run("limit".into(), None, "go".into())
+            .await
+            .unwrap();
+            let answer = result
+                .history
+                .iter()
+                .find(|message| message.tool_call_id.as_deref() == Some("p1"))
+                .unwrap()
+                .text();
+            assert!(answer.contains("worker done"), "{answer}");
+        }
+
+        #[tokio::test]
+        async fn a_parent_that_failed_on_an_unpriced_subagent_call_fails_again_on_resume() {
+            let dir = tempfile::tempdir().unwrap();
+            let logger =
+                crate::persistence::SqliteWalLogger::new(dir.path().join("runner.sqlite")).unwrap();
+            let mut unpriced = response(Some("worker answer"), Vec::new(), 200, 20, 0);
+            unpriced.cached_prompt_tokens = 50;
+            let script = Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "worker")], 100, 10, 0)),
+                Ok(unpriced),
+                Ok(response(Some("final"), Vec::new(), 100, 10, 0)),
+            ]));
+            let config = RunnerConfig {
+                max_cost_usd: Some(1_000_000.0),
+                cost_rate_provenance: Some(crate::types::CostRateProvenance {
+                    source: "test-rate-card".into(),
+                    revision: "v1".into(),
+                    expires_at_unix: 4_000_000_000.0,
+                }),
+                wal_logger: Some(logger),
+                ..dollar_rates()
+            };
+            let core = runner(&script, json!([{"name":"worker"}]), vec![], config);
+            let options = |resume| {
+                Some(RunnerCheckpointOptions {
+                    run_id: "unpriced-run".into(),
+                    resume,
+                    execution_fingerprint: "fixture".into(),
+                })
+            };
+            let error = core
+                .run_with_checkpoint("t".into(), None, "go".into(), None, options(false))
+                .await
+                .expect_err("the cost cap cannot be enforced");
+            assert!(error.contains("cached prompt usage"), "{error}");
+            let resumed = core
+                .run_with_checkpoint("t".into(), None, "go".into(), None, options(true))
+                .await
+                .expect_err("a resume fails the same way");
+            assert!(resumed.contains("ModelUsageError"), "{resumed}");
+            assert_eq!(
+                script.request_count(),
+                2,
+                "nothing was asked after the failure"
+            );
+        }
+
+        struct Refuses(crate::ToolCallError);
+
+        #[async_trait::async_trait]
+        impl crate::ToolBackend for Refuses {
+            fn name(&self) -> &str {
+                "refuses"
+            }
+            fn description(&self) -> &str {
+                "fails"
+            }
+            fn schema_json(&self) -> Option<serde_json::Value> {
+                Some(json!({"type":"object","properties":{}}))
+            }
+            async fn call(&self, _arguments: serde_json::Value) -> Result<String, String> {
+                Err("not called".into())
+            }
+            async fn call_classified(
+                &self,
+                _arguments: serde_json::Value,
+            ) -> Result<String, crate::ToolCallError> {
+                Err(self.0.clone())
+            }
+        }
+
+        /// What ends a child's run ends the parent's by its type: its text says nothing of it.
+        #[tokio::test]
+        async fn a_subagents_fatal_tool_ends_the_parents_run_and_a_refusal_does_not() {
+            use crate::ToolCallError;
+            for (failure, ends) in [
+                (ToolCallError::Fatal("the disk is gone".into()), true),
+                (ToolCallError::sandbox_unavailable("no engine"), true),
+                (
+                    ToolCallError::Recoverable("SecurityPolicyError: x".into()),
+                    false,
+                ),
+                (ToolCallError::Recoverable("FATAL: x".into()), false),
+            ] {
+                let script = Arc::new(Script::new(vec![
+                    Ok(response(None, vec![task("p1", "worker")], 1, 1, 0)),
+                    Ok(response(
+                        None,
+                        vec![call("w1", "refuses", json!({}))],
+                        1,
+                        1,
+                        0,
+                    )),
+                    Ok(response(Some("worker done"), Vec::new(), 1, 1, 0)),
+                    Ok(response(Some("parent done"), Vec::new(), 1, 1, 0)),
+                ]));
+                let tools: Vec<Arc<dyn crate::ToolBackend>> =
+                    vec![Arc::new(Refuses(failure.clone()))];
+                let result = runner(
+                    &script,
+                    json!([{"name":"worker","tools":["refuses"]}]),
+                    tools,
+                    dollar_rates(),
+                )
+                .run("child".into(), None, "go".into())
+                .await;
+                assert_eq!(result.is_err(), ends, "{failure:?}: {result:?}");
+            }
+        }
+
+        #[tokio::test]
+        async fn a_subagent_that_fails_still_counts_what_it_used() {
+            let script = Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "worker")], 100, 10, 1)),
+                // the worker asks for a tool it does not have and its next call fails
+                Ok(response(
+                    None,
+                    vec![call("w1", "missing_tool", json!({}))],
+                    200,
+                    20,
+                    2,
+                )),
+                Err(ModelError::Other("the provider is down".into())),
+                Ok(response(Some("final"), Vec::new(), 300, 30, 3)),
+            ]));
+            let result = runner(&script, json!([{"name":"worker"}]), vec![], dollar_rates())
+                .run("failing".into(), None, "go".into())
+                .await
+                .unwrap();
+            assert_eq!(result.content, "final");
+            assert_eq!(result.prompt_tokens, 600);
+            assert_eq!(result.completion_tokens, 60);
+            assert_eq!(result.reasoning_tokens, 6);
+            assert_eq!(result.total_cost_usd, (600 + 2 * 60) as f64);
+            assert_eq!(result.model_usages.len(), 2);
+        }
+
+        /// The parent's first reply uses 600 of its 1,000 tokens; the worker's first reply uses
+        /// 500, within the worker's own 1,000 but over what is left of the parent's.
+        fn budget_script() -> Arc<Script> {
+            Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "worker")], 550, 50, 0)),
+                Ok(response(
+                    None,
+                    vec![call("w1", "missing_tool", json!({}))],
+                    450,
+                    50,
+                    0,
+                )),
+                Ok(response(Some("worker done"), Vec::new(), 300, 30, 0)),
+                Ok(response(Some("parent done"), Vec::new(), 100, 10, 0)),
+            ]))
+        }
+
+        fn budget_config(on_exceeded: &str) -> RunnerConfig {
+            RunnerConfig {
+                max_total_tokens: Some(1_000),
+                on_budget_exceeded: on_exceeded.into(),
+                ..dollar_rates()
+            }
+        }
+
+        #[tokio::test]
+        async fn a_subagent_stops_at_what_is_left_of_its_parents_token_budget() {
+            let script = budget_script();
+            let error = runner(
+                &script,
+                json!([{"name":"worker"}]),
+                vec![],
+                budget_config("raise"),
+            )
+            .run("budget".into(), None, "go".into())
+            .await
+            .unwrap_err();
+            assert!(error.contains("Token budget of 1000 exceeded"), "{error}");
+            // the parent's reply and the worker's first reply: neither asks again
+            assert_eq!(script.request_count(), 2);
+        }
+
+        #[tokio::test]
+        async fn a_parent_that_summarizes_and_exits_stops_with_its_subagent_over_the_budget() {
+            let script = budget_script();
+            let result = runner(
+                &script,
+                json!([{"name":"worker"}]),
+                vec![],
+                budget_config("summarize_and_exit"),
+            )
+            .run("budget".into(), None, "go".into())
+            .await
+            .unwrap();
+            assert_eq!(
+                result.content,
+                "Budget limit reached. Token budget of 1000 exceeded."
+            );
+            assert_eq!(result.stop_reason, crate::types::StopReason::EndTurn);
+            assert_eq!(result.total_tokens, 1_100);
+            assert_eq!(script.request_count(), 2);
+        }
+
+        #[tokio::test]
+        async fn a_cost_cap_counts_what_subagents_spend() {
+            // $1 a prompt token, $2 a completion token: the parent's first reply costs $650 and
+            // the worker's first $550, over the parent's $1,000 but not over the worker's own.
+            let script = budget_script();
+            let config = RunnerConfig {
+                max_cost_usd: Some(1_000.0),
+                on_budget_exceeded: "raise".into(),
+                cost_rate_provenance: Some(crate::types::CostRateProvenance {
+                    source: "test-rate-card".into(),
+                    revision: "v1".into(),
+                    expires_at_unix: 4_000_000_000.0,
+                }),
+                ..dollar_rates()
+            };
+            let error = runner(&script, json!([{"name":"worker"}]), vec![], config)
+                .run("budget".into(), None, "go".into())
+                .await
+                .unwrap_err();
+            assert!(
+                error.contains("Cost budget of $1000.0000 exceeded"),
+                "{error}"
+            );
+            assert_eq!(script.request_count(), 2);
+        }
+
+        #[tokio::test]
+        async fn a_subagent_whose_call_fails_after_billed_attempts_still_counts_them() {
+            let script = Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "worker")], 100, 10, 1)),
+                // every attempt of the worker's call fails; the provider billed one of them
+                Err(
+                    ModelError::Other("the provider is down".into()).after_billed_attempts(vec![
+                        crate::models::AttemptUsage {
+                            attempt: 0,
+                            prompt_tokens: 200,
+                            cached_prompt_tokens: 0,
+                            cache_write_tokens: 0,
+                            completion_tokens: 20,
+                            reasoning_tokens: 2,
+                            estimated_cost_usd: None,
+                            reason: "overloaded".into(),
+                        },
+                    ]),
+                ),
+                Ok(response(Some("final"), Vec::new(), 300, 30, 3)),
+            ]));
+            let result = runner(&script, json!([{"name":"worker"}]), vec![], dollar_rates())
+                .run("failing".into(), None, "go".into())
+                .await
+                .unwrap();
+            assert_eq!(result.content, "final");
+            assert_eq!(result.prompt_tokens, 100 + 200 + 300);
+            assert_eq!(result.completion_tokens, 10 + 20 + 30);
+            assert_eq!(result.reasoning_tokens, 1 + 2 + 3);
+            assert_eq!(result.total_cost_usd, (600 + 2 * 60) as f64);
+            assert!(result.cost_estimate_complete);
+        }
+
+        #[tokio::test]
+        async fn an_unpriced_subagent_call_is_reported_when_the_turn_ends_by_return_direct() {
+            // The worker's reply has cache tokens the run's rates cannot price, under the
+            // parent's cost cap; the worker returns directly, so the parent's turn ends on it.
+            let mut unpriced = response(Some("worker answer"), Vec::new(), 200, 20, 0);
+            unpriced.cached_prompt_tokens = 50;
+            let script = Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "worker")], 100, 10, 0)),
+                Ok(unpriced),
+            ]));
+            let config = RunnerConfig {
+                max_cost_usd: Some(1_000_000.0),
+                cost_rate_provenance: Some(crate::types::CostRateProvenance {
+                    source: "test-rate-card".into(),
+                    revision: "v1".into(),
+                    expires_at_unix: 4_000_000_000.0,
+                }),
+                ..dollar_rates()
+            };
+            let outcome = runner(
+                &script,
+                json!([{"name":"worker","return_direct":true}]),
+                vec![],
+                config,
+            )
+            .run("direct".into(), None, "go".into())
+            .await;
+            let error = outcome.expect_err("the parent's cost cap cannot be enforced");
+            assert!(error.contains("cached prompt usage"), "{error}");
+            assert_eq!(script.request_count(), 2);
+        }
+
+        #[tokio::test]
+        async fn a_last_turn_subagent_over_the_budget_fails_the_run_instead_of_a_result() {
+            // One allowed turn: the parent's tools run and the loop ends without another check
+            // at a turn's start. The worker's reply takes the parent to 1,100 of its 1,000.
+            let script = Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "worker")], 550, 50, 0)),
+                Ok(response(Some("worker done"), Vec::new(), 450, 50, 0)),
+            ]));
+            let mut core = runner(
+                &script,
+                json!([{"name":"worker"}]),
+                vec![],
+                budget_config("raise"),
+            );
+            core.config.max_turns = 1;
+            let error = core
+                .run("last".into(), None, "go".into())
+                .await
+                .expect_err("the run spent over its budget");
+            assert!(error.contains("Token budget of 1000 exceeded"), "{error}");
+        }
+
+        #[tokio::test]
+        async fn a_last_turn_unpriced_subagent_call_fails_the_run_instead_of_a_result() {
+            let mut unpriced = response(Some("worker answer"), Vec::new(), 200, 20, 0);
+            unpriced.cached_prompt_tokens = 50;
+            let script = Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "worker")], 100, 10, 0)),
+                Ok(unpriced),
+            ]));
+            let config = RunnerConfig {
+                max_cost_usd: Some(1_000_000.0),
+                cost_rate_provenance: Some(crate::types::CostRateProvenance {
+                    source: "test-rate-card".into(),
+                    revision: "v1".into(),
+                    expires_at_unix: 4_000_000_000.0,
+                }),
+                ..dollar_rates()
+            };
+            let mut core = runner(&script, json!([{"name":"worker"}]), vec![], config);
+            core.config.max_turns = 1;
+            let error = core
+                .run("last".into(), None, "go".into())
+                .await
+                .expect_err("the parent's cost cap cannot be enforced");
+            assert!(error.contains("cached prompt usage"), "{error}");
+        }
+
+        struct StopTool(CancellationToken);
+
+        #[async_trait::async_trait]
+        impl crate::ToolBackend for StopTool {
+            fn name(&self) -> &str {
+                "stop"
+            }
+            fn description(&self) -> &str {
+                "cancels the run"
+            }
+            fn schema_json(&self) -> Option<serde_json::Value> {
+                Some(json!({"type":"object","properties":{}}))
+            }
+            async fn call(&self, _arguments: serde_json::Value) -> Result<String, String> {
+                self.0.cancel();
+                Ok("stopped".into())
+            }
+        }
+
+        #[tokio::test]
+        async fn a_subagent_cancelled_with_its_parent_still_counts_what_it_used() {
+            let cancel = CancellationToken::new();
+            let script = Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "worker")], 100, 10, 1)),
+                Ok(response(
+                    None,
+                    vec![call("w1", "stop", json!({}))],
+                    200,
+                    20,
+                    2,
+                )),
+            ]));
+            let tools: Vec<Arc<dyn crate::ToolBackend>> = vec![Arc::new(StopTool(cancel.clone()))];
+            let result = runner(
+                &script,
+                json!([{"name":"worker","tools":["stop"]}]),
+                tools,
+                dollar_rates(),
+            )
+            .run_with_source_data_cancellable(
+                "cancelled".into(),
+                None,
+                "go".into(),
+                Default::default(),
+                Some(cancel),
+            )
+            .await
+            .unwrap();
+            assert_eq!(result.stop_reason, crate::types::StopReason::Cancelled);
+            assert_eq!(result.prompt_tokens, 300);
+            assert_eq!(result.completion_tokens, 30);
+            assert_eq!(result.reasoning_tokens, 3);
+            assert_eq!(result.total_cost_usd, (300 + 2 * 30) as f64);
+            assert_eq!(result.model_usages.len(), 1);
+        }
+
+        #[tokio::test]
+        async fn a_task_call_cancelled_with_its_parent_gets_a_result_and_the_next_run_goes_on() {
+            let cancel = CancellationToken::new();
+            let script = Arc::new(Script::new(vec![
+                Ok(response(None, vec![task("p1", "worker")], 100, 10, 1)),
+                Ok(response(
+                    None,
+                    vec![call("w1", "stop", json!({}))],
+                    200,
+                    20,
+                    2,
+                )),
+                Ok(response(Some("again"), Vec::new(), 10, 1, 0)),
+            ]));
+            let tools: Vec<Arc<dyn crate::ToolBackend>> = vec![Arc::new(StopTool(cancel.clone()))];
+            let core = runner(
+                &script,
+                json!([{"name":"worker","tools":["stop"]}]),
+                tools,
+                RunnerConfig::default(),
+            );
+            let result = core
+                .run_with_source_data_cancellable(
+                    "cancelled".into(),
+                    None,
+                    "go".into(),
+                    Default::default(),
+                    Some(cancel),
+                )
+                .await
+                .unwrap();
+            assert_eq!(result.stop_reason, crate::types::StopReason::Cancelled);
+            crate::history_shape::check_tool_pairing(&result.history).unwrap();
+            let answer = result.history.last().unwrap();
+            assert_eq!(answer.tool_call_id.as_deref(), Some("p1"));
+            assert_eq!(answer.text(), crate::history_shape::UNFINISHED_CALL_RESULT);
+            // The next run on that history is accepted (the script refuses an unpaired call).
+            let next = core
+                .run_with_history("next".into(), None, "go on".into(), Some(result.history))
+                .await
+                .unwrap();
+            assert_eq!(next.content, "again");
+        }
     }
 }

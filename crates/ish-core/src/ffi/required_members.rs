@@ -107,6 +107,11 @@ fn present(args: &Value, member: &Member) -> bool {
     }
 }
 
+/// Operations whose handler checks the either-or rule itself and words it for each bad payload (which transport,
+/// which field does not apply), so the generic "requires a or b" message must not answer first: one error, the
+/// most specific one, from Rust.
+const OWN_EITHER_OR_CHECK: &[&str] = &["mcp.transport.start"];
+
 /// `invalid_argument` naming the first required member of `op` that `args` lacks; `Ok` when every one is present
 /// (or the operation has none). A payload that is not an object is left to the operation.
 pub(super) fn require(op: &str, args: &Value) -> Result<(), String> {
@@ -127,6 +132,7 @@ pub(super) fn require(op: &str, args: &Value) -> Result<(), String> {
         )));
     }
     if !requirements.any_of.is_empty()
+        && !OWN_EITHER_OR_CHECK.contains(&op)
         && !requirements
             .any_of
             .iter()

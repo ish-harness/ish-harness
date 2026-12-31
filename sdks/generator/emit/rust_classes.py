@@ -1,7 +1,7 @@
 """Rust emission of the classes (api.json `classes`): handle classes, static classes and value classes.
 
-Every class is a value built from its members (rule 19): construction never fails and never calls Rust; the handle is created by the
-first call that needs it. A method takes its required members as positional parameters, then required functions or tools; its
+A value class is built from its members and never calls Rust. A handle class a caller constructs (`Type::new`) runs its creator at
+construction (it can fail) and keeps the handle and the creator's response; its optional members are the fluent `<Type>Options`. A method takes its required members as positional parameters, then required functions or tools; its
 optional members and host options (cancellation, optional functions) live in the request type of the `_with` form (rules 4, 14, 16, 23).
 """
 
@@ -9,9 +9,16 @@ from __future__ import annotations
 
 import json
 
-from rust_util import BANNER, FUNCTIONS, doc, ident, pascal_words, snake_words
+from rust_util import BANNER, FUNCTIONS, doc, ident
 
 class ClassesMixin:
+    @staticmethod
+    def visibility(member: dict) -> str:
+        """An option that holds a function in the form Rust calls is set through its typed setter only."""
+        host = member.get("host") or {}
+        raw = host.get("kind") == "function" and FUNCTIONS[host["signature"]]["handler"] == "ToolHandler"
+        return "pub(crate)" if raw else "pub"
+
     # ---- the description's classes ----
     def class_list(self, internal: bool = False) -> list[dict]:
         return [c for c in self.d["classes"].values() if bool(c.get("internal")) == internal]
@@ -32,9 +39,6 @@ class ClassesMixin:
         if t["k"] == "string":
             return f"{json.dumps(value)}.to_string()"
         raise SystemExit(f"fixed value for {struct}.{key} of type {t}")
-
-    def json_literal(self, value) -> str:
-        return f"Json::from({json.dumps(value)})"
 
     # ---- parameters ----
     def param_sig(self, p: dict, n: int = 0) -> dict:
@@ -87,21 +91,6 @@ class ClassesMixin:
         if (p.get("type") or {}).get("k") == "bytes":
             return f"        crate::runtime::put_json(&mut payload, {key}, Json::String(crate::runtime::serde_bytes::encode(&{name})));\n"  # binary data is base64 on the wire
         return f"        crate::runtime::put(&mut payload, {key}, &{name})?;\n"
-
-    def result_type(self, m: dict) -> tuple[str, str]:
-        """(Rust return type, expression turning `response` into it)."""
-        r = m["result"]
-        resp = m["response"]
-        if r["kind"] == "ack":
-            return "()", "let _ = response;\n        Ok(())"
-        if r["kind"] == "whole":
-            return self.resp_ty(resp), "Ok(response)"
-        if r["kind"] == "object":
-            cls = r["class"]
-            return cls, f"{cls}::opened(response.{ident(self.member(resp, r['handle_field'])['name'])})"
-        f = self.member(resp, r["field"])
-        s = self.shape(self.T[resp], f)
-        return s["ty"], f"Ok(response.{ident(f['name'])})"
 
     # ---- members ----
     def pseudo(self, c: dict) -> dict:
@@ -159,7 +148,67 @@ class ClassesMixin:
         return f"        crate::runtime::offer_plain(&mut {target}, {key}, &{expr})?;\n"
 
     # ---- class structs ----
+    def is_eager(self, c: dict) -> bool:
+        """A handle class whose handle Rust makes when the object is constructed (or that a call returns): its creator is an operation or an entry."""
+        return c["kind"] == "handle" and bool(c.get("handle_kind")) and (c.get("creator") or {}).get("kind") in ("operation", "entry")
+
+    def options_name(self, c: dict) -> str:
+        """`<Type>Options`; `<Type>OptionsInit` when that name is a schema type (`HttpServerOptions`)."""
+        name = c["name"] + "Options"
+        return name + "Init" if name in self.T else name
+
+    def optional_members(self, c: dict) -> list[dict]:
+        return [m for m in c.get("members", []) if not m.get("positional")]
+
+    def eager_struct(self, c: dict) -> str:
+        n = c["name"]
+        members = c.get("members", [])
+        pos = [m for m in members if m.get("positional")]
+        opt = self.optional_members(c)
+        on = self.options_name(c)
+        fields = "".join(f"    pub(crate) {ident(m['name'])}: {self.shape(self.pseudo(c), m)['ty']},\n" for m in members)
+        extra = "    pub(crate) nodes: Arc<std::sync::Mutex<BTreeMap<String, ToolHandler>>>,\n" if self.stores_nodes(c) else ""
+        nodes_init = ["nodes: Arc::new(std::sync::Mutex::new(BTreeMap::new()))"] if self.stores_nodes(c) else []
+        out = [doc(c["doc"]), f"#[derive(Clone)]\npub struct {n} {{\n{fields}    held: Arc<Held>,\n{extra}}}\n\n"]
+        if opt:
+            setters = "".join(self.setter(self.pseudo(c), m, self.shape(self.pseudo(c), m)) for m in opt)
+            ofields = "".join(doc(m.get("doc", ""), "    ") + f"    {self.visibility(m)} {ident(m['name'])}: {self.shape(self.pseudo(c), m)['ty']},\n" for m in opt)
+            out.append(f"/// The optional members of a `{n}`.\n#[derive(Clone, Default)]\npub struct {on} {{\n{ofields}}}\n\n"
+                       f"impl {on} {{\n    /// No optional member set.\n    pub fn new() -> {on} {{\n        {on}::default()\n    }}\n\n{setters}}}\n\n"
+                       f"impl std::fmt::Debug for {on} {{\n    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{\n        f.write_str({json.dumps(on)})\n    }}\n}}\n\n")
+        out.append(f"impl {n} {{\n")
+        if c.get("constructible"):
+            params, inits = self.positional_args(c, pos)
+            if opt:
+                params.append(f"opts: {on}")
+            inits += [f"{ident(m['name'])}: opts.{ident(m['name'])}" for m in opt]
+            inits += ["held: Arc::new(Held::unset())"] + nodes_init
+            out.append(f"    /// Makes the {n} now: the creator (`{(c['creator'].get('op') or c['creator'].get('entry'))}`) runs here and fails here (an invalid configuration, a missing required member).\n"
+                       f"    pub fn new({', '.join(params)}) -> Result<{n}, Error> {{\n        let mut this = {n} {{ {', '.join(inits)} }};\n"
+                       f"        let (id, response) = this.create()?;\n        this.held = Arc::new(Held::open(id, response, {json.dumps(n)}));\n        Ok(this)\n    }}\n\n")
+        default_inits = [f"{ident(m['name'])}: {self.initial(c, m)}" for m in members]
+        out.append(f"    /// An object over a handle Rust already made (a result of a call).\n    pub(crate) fn opened(handle: String) -> {n} {{\n"
+                   f"        {n} {{ {', '.join(default_inits + [f'held: Arc::new(Held::open(handle, Json::Null, {json.dumps(n)}))'] + nodes_init)} }}\n    }}\n\n")
+        if c.get("properties") and not c.get("constructible"):
+            out.append(f"    /// An object over a handle Rust made, with the answer that made it (its properties read it).\n    pub(crate) fn opened_with(handle: String, response: Json) -> {n} {{\n"
+                       f"        {n} {{ {', '.join(default_inits + [f'held: Arc::new(Held::open(handle, response, {json.dumps(n)}))'] + nodes_init)} }}\n    }}\n\n")
+        out.append(f"    /// Whether this object was given (an unset handle member is a default one).\n    pub(crate) fn is_set(&self) -> bool {{\n        !self.held.is_unset()\n    }}\n\n")
+        out.append(self.class_handle(c))
+        return "".join(out)
+
+    def positional_args(self, c: dict, pos: list) -> tuple[list, list]:
+        """The constructor parameters for the positional members of a class, and the field values they make."""
+        params, inits = [], []
+        for m in pos:
+            host = m.get("host") or {}
+            p = self.param_sig({"kind": host["kind"], "item": host.get("item"), "signature": host.get("signature"), **m} if host.get("kind") in ("tools", "subagents", "function") else {"kind": "member", **m})
+            params.append(f"{p['name']}: {p['sig']}")
+            inits.append(f"{ident(m['name'])}: {self.wrap_some(c, m, p['conv'])}")
+        return params, inits
+
     def class_struct(self, c: dict) -> str:
+        if self.is_eager(c):
+            return self.eager_struct(c)
         n = c["name"]
         members = c.get("members", [])
         fields = []
@@ -172,30 +221,19 @@ class ClassesMixin:
                 setters.append(self.setter(self.pseudo(c), m, s))
         creator = c.get("creator")
         owned = bool(c.get("handle_kind"))
-        lazy = "    lazy: Arc<Lazy>,\n" if (c["kind"] == "handle" and owned) else ""
+        lazy = ""
         if self.stores_nodes(c):
             lazy += "    pub(crate) nodes: Arc<std::sync::Mutex<BTreeMap<String, ToolHandler>>>,\n"
         out = [doc(c["doc"]), f"#[derive(Clone)]\npub struct {n} {{\n{''.join(fields)}{lazy}}}\n\n"]
         # constructor
-        params = []
-        inits = []
-        for m in pos:
-            host = m.get("host") or {}
-            p = self.param_sig({"kind": host["kind"], "item": host.get("item"), **m} if host.get("kind") in ("tools", "subagents") else {"kind": "member", **m})
-            params.append(f"{p['name']}: {p['sig']}")
-            inits.append(f"{ident(m['name'])}: {self.wrap_some(c, m, p['conv'])}")
+        params, inits = self.positional_args(c, pos)
         positional_names = {ident(m["name"]) for m in pos}
         rest = [f"{ident(m['name'])}: {self.initial(c, m)}" for m in members if ident(m["name"]) not in positional_names]
-        init_lazy = [f"lazy: Arc::new(Lazy::new({json.dumps(n)}))"] if lazy else []
+        init_lazy = []
         if self.stores_nodes(c):
             init_lazy.append("nodes: Arc::new(std::sync::Mutex::new(BTreeMap::new()))")
-        ctor_doc = f"    /// A {n}: nothing is created in Rust until its first use.\n"
+        ctor_doc = f"    /// A {n}, built from its members.\n"
         out.append(f"impl {n} {{\n{ctor_doc}    pub fn new({', '.join(params)}) -> {n} {{\n        {n} {{ {', '.join(inits + rest + init_lazy)} }}\n    }}\n\n{''.join(setters)}")
-        if lazy:
-            default_inits = [f"{ident(m['name'])}: {self.initial(c, m)}" for m in members] + init_lazy
-            out.append(f"    /// An object over a handle Rust already made (a result of a call).\n    pub(crate) fn opened(handle: String) -> {n} {{\n        {n} {{ {', '.join(default_inits[:-len(init_lazy)] + [f'lazy: Arc::new(Lazy::existing(handle, {json.dumps(n)}))'] + init_lazy[1:])} }}\n    }}\n\n")
-        if lazy:
-            out.append(f"    /// Whether this object was given (an unset handle member is a default one).\n    pub(crate) fn is_set(&self) -> bool {{\n        !self.lazy.is_unset()\n    }}\n\n")
         out.append(self.class_handle(c))
         return "".join(out)
 
@@ -225,16 +263,19 @@ class ClassesMixin:
             member = ident(creator["member"])
             body.append(self.borrowed_handle_fn(creator))
             return "".join(body)
-        body.append(f"    /// The handle: created by the first call that needs it (`{creator.get('op') or creator.get('entry')}`), then reused.\n"
-                    f"    pub(crate) fn handle_id(&self) -> Result<String, Error> {{\n        self.lazy.id(|| self.create())\n    }}\n\n")
-        body.append(self.creator_fn(c, creator))
+        body.append(f"    /// The handle (made at construction by `{creator.get('op') or creator.get('entry')}`); a closed object fails with `handle_closed`.\n"
+                    f"    pub(crate) fn handle_id(&self) -> Result<String, Error> {{\n        self.held.id()\n    }}\n\n")
+        if c.get("constructible"):
+            body.append(self.creator_fn(c, creator))
         if c.get("close"):
-            body.append(f"    /// Releases the handle (`handle.close`) when it exists. Idempotent; a closed object fails with Rust's `handle_closed` error.\n    pub fn close(&self) -> Result<(), Error> {{\n        self.lazy.close()\n    }}\n\n"
+            body.append(f"    /// Releases the handle (`handle.close`). Idempotent; a closed object fails with Rust's `handle_closed` error.\n    pub fn close(&self) -> Result<(), Error> {{\n        self.held.close()\n    }}\n\n"
                         f"    /// The asynchronous variant of `close`.\n    pub async fn close_async(&self) -> Result<(), Error> {{\n        let this = self.clone();\n        blocking(move || this.close()).await\n    }}\n\n")
         for p in c.get("properties", []):
             body.append(self.property_fn(c, p))
         for p in c.get("shadowed_properties", []):
             body.append(self.property_fn(c, p, shadowed=True))
+        for p in c.get("close_properties", []):
+            body.append(self.close_property_fn(p))
         return "".join(body)
 
     def creator_fn(self, c: dict, creator: dict) -> str:
@@ -254,13 +295,14 @@ class ClassesMixin:
             host = ident(alt["when_member"])
             close = next((m for m in c["members"] if m.get("host") and m["host"].get("alternative") == alt["when_member"] and m["name"] != alt["when_member"]), None)
             aoffers = "".join(self.offer_stmt(m, f"self.{ident(m['name'])}") for m in members if self.has_key(alt["request"], m["key"]))
-            on_close = ""
-            if close:
-                on_close = (f"            if let Some(close) = self.{ident(close['name'])}.clone() {{\n                session.on_closed(Box::new(move || {{\n"
-                            f"                    crate::runtime::run_work(close.work(&Cancellation::new()));\n                }}));\n            }}\n")
-            out += (f"        if let Some(storage) = self.{host}.clone() {{\n            let mut members = serde_json::Map::new();\n{aoffers.replace(chr(10) + '        ', chr(10) + '            ').replace('        let', '            let', 1) if False else aoffers}"
-                    f"            let mut routes = HashMap::new();\n            routes.insert(\"__ish_storage\".to_string(), storage.route());\n"
-                    f"            let session = crate::runtime::Session::new(routes, None, true, vec![{json.dumps(alt['close_notice'])}.to_string()]);\n{on_close}"
+            finish = f"self.{ident(close['name'])}.clone()" if close else "None::<crate::handlers::StorageCloseHandler>"
+            choice = (f'crate::runtime::union_answer("CreatorChoice", &serde_json::json!([{{"name": {json.dumps(alt["when_member"])}, "present": self.{host}.is_some()}}]).to_string())?["variant"] == {json.dumps(alt["when_member"])}')
+            out += (f"        if let (true, Some(storage)) = ({choice}, self.{host}.clone()) {{\n            let mut members = serde_json::Map::new();\n{aoffers.replace(chr(10) + '        ', chr(10) + '            ').replace('        let', '            let', 1) if False else aoffers}"
+                    f'            let plan = crate::runtime::union_answer("HostStorage", "{{}}")?;\n'
+                    f'            let mut routes = HashMap::new();\n            routes.insert(crate::runtime::decode::<String>(plan["storage"].clone())?, storage.route());\n'
+                    f'            let close = {finish};\n            members.insert("close_function".to_string(), serde_json::Value::Bool(close.is_some()));\n'
+                    f'            if let Some(close) = close {{\n                routes.insert(crate::runtime::decode::<String>(plan["close"].clone())?, close.route());\n            }}\n'
+                    f'            let session = crate::runtime::Session::new(routes, None, vec![crate::runtime::decode::<String>(plan["closed"].clone())?]);\n'
                     f"            let response = crate::runtime::open_retained(ish_core::ffi::{alt['completion_entry']}, &encode(&Json::Object(members))?, session, 0)?;\n"
                     f"            let id = crate::runtime::handle_in(&response)?;\n            return Ok((id, response));\n        }}\n")
         return f"    fn create(&self) -> Result<(String, Json), Error> {{\n{out}{head}{plain}    }}\n\n"
@@ -273,15 +315,21 @@ class ClassesMixin:
         for parent in sorted({m["wire_parent"] for m in c.get("members", []) if m.get("wire_parent")}):
             inner = "".join(self.offer_stmt(m, f"self.{ident(m['name'])}", "nested") for m in c["members"] if m.get("wire_parent") == parent and not m.get("host"))
             offers += (f"        let mut nested = serde_json::Map::new();\n{inner}"
-                       f"        crate::runtime::offer_plain(&mut members, {json.dumps(parent)}, &nested)?;\n")
-        member = next(m for m in c["members"] if m.get("host") and m["host"]["kind"] in ("tools", "subagents"))
+                       f"        crate::runtime::nest_group(&mut members, {json.dumps(parent)}, nested)?;\n")
+        member = next((m for m in c["members"] if m.get("host") and m["host"]["kind"] in ("tools", "subagents")), None)
+        if member:
+            table = (f"        let (names, map) = ish_core::ffi::bind_routes(self.{ident(member['name'])}.iter().flatten().map(|tool| (crate::runtime::Text::name_of(&tool.name), tool.function.clone())).collect());\n")
+        else:  # named functions, each under its own name
+            rows = ", ".join(f"({json.dumps(m['host']['route'])}, &self.{ident(m['name'])})" for m in c["members"] if m.get("host"))
+            table = (f"        for (name, function) in [{rows}] {{\n            if let Some(handler) = function.clone() {{\n"
+                     "                names.push(name.to_string());\n                map.insert(name.to_string(), handler);\n            }\n        }\n")
         entry = sess["entry"].removeprefix("ish_ffi_")
         return (f"    fn create(&self) -> Result<(String, Json), Error> {{\n        let mut members = serde_json::Map::new();\n{offers}"
-                f"        let mut map: BTreeMap<String, ToolHandler> = BTreeMap::new();\n"
-                f"        let mut names: Vec<String> = Vec::new();\n"
-                f"        for tool in self.{ident(member['name'])}.iter().flatten() {{\n            if let (Some(name), Some(handler)) = (crate::runtime::Text::name_of(&tool.name), tool.function.clone()) {{\n                names.push(name.clone());\n                map.insert(name, handler);\n            }}\n        }}\n"
+                + ("" if member else "        let mut map: std::collections::HashMap<String, ToolHandler> = std::collections::HashMap::new();\n")
+                + ("" if member else "        let mut names: Vec<String> = Vec::new();\n")
+                + f"{table}"
                 f"        members.insert({json.dumps(h['names_field'])}.to_string(), serde_json::json!(names));\n"
-                f"        let session = crate::runtime::Session::new(HashMap::new(), Some(ToolHandler::table(map)), true, vec![{json.dumps(sess['close_notice'])}.to_string()]);\n"
+                f"        let session = crate::runtime::Session::new(HashMap::new(), Some(ToolHandler::table(map)), vec![{json.dumps(sess['close_notice'])}.to_string()]);\n"
                 f"        let response = crate::runtime::open_retained(ish_core::ffi::{sess['entry']}, &encode(&Json::Object(members))?, session, 0)?;\n"
                 f"        let id = crate::runtime::handle_in(&response)?;\n        Ok((id, response))\n    }}\n\n")
 
@@ -293,12 +341,17 @@ class ClassesMixin:
         ty = s["ty"]
         plain = not s["optional"]
         ret = ty if not plain else ty
-        body = (f"        let response = self.lazy.created(|| self.create())?;\n"
-                f"        let answer: {resp} = decode(response)?;\n        Ok(answer.{self.fident(mf)}.clone())\n")
-        # a property never shares the name of a setter of the class (Rust has no overloads): it is read with `get_`
-        taken = {m["name"] for m in c.get("members", [])}
-        pname = ident("get_" + p["name"]) if p["name"] in taken else ident(p["name"])
-        return (f"    /// `{p['field']}` of the creator's answer (creates the handle first).\n    pub fn {pname}(&self) -> Result<{ret}, Error> {{\n{body}    }}\n\n")
+        body = f"        self.held.member({json.dumps(p['field'])})\n"
+        pname = ident(p["name"])  # handles hold no member fields or setters (their options are a separate builder), so the name is free
+        return (f"    /// `{p['field']}` of the creator's answer.\n    pub fn {pname}(&self) -> Result<{ret}, Error> {{\n{body}    }}\n\n")
+
+    def close_property_fn(self, p: dict) -> str:
+        resp = p["response"]
+        mf = self.member(resp, p["field"])
+        ty = self.shape(self.T[resp], mf)["ty"]
+        body = (f"        let answer: Option<{resp}> = decode(self.held.close_answer())?;\n"
+                f"        Ok(answer.and_then(|answer| answer.{self.fident(mf)}))\n")
+        return (f"    /// `{p['field']}` of Rust's answer to `close`; none before it, and when it holds none.\n    pub fn {ident(p['name'])}(&self) -> Result<{ty}, Error> {{\n{body}    }}\n\n")
 
     # ---- methods ----
     def static_method_head(self, c: dict, m: dict) -> bool:
@@ -309,22 +362,34 @@ class ClassesMixin:
         request = m["request"]
         call = m["call"]
         static = self.static_method_head(c, m)
-        rows = []
-        for entry in m.get("carried") or []:
-            member = next(x for x in c["members"] if x["name"] == entry["member"])
-            rows.append(self.row_expr({**member, "key": entry["key"]}, f"self.{ident(member['name'])}"))
+        members = {x["name"]: x for x in c.get("members", [])}
+
+        def rows_of(entries: list) -> str:
+            return "".join(self.row_expr({**members[e["member"]], "key": e["key"]}, f"self.{ident(e['member'])}") for e in entries)
+
+        rows, held = rows_of(m.get("carried", [])), rows_of(m["held"])
         fixed = []
         if not static and call.get("handle_field") and request and self.has_key(request, call["handle_field"]):
             fixed.append(f"{json.dumps(call['handle_field'])}: self.handle_id()?")
         for key, value in (call.get("fixed") or {}).items():
             fixed.append(f"{json.dumps(key)}: {json.dumps(value)}")
-        if not rows and not fixed:
+        if self.sends_agent(c, m):
+            # as in every SDK: the composed agent and the handle of its functions set under their keys, the request's own fields beside them
+            return f"        self.session_parts(&mut payload, {json.dumps(call['members_key'])}, {json.dumps(call['host_key'])})?;\n", "payload"
+        if not rows and not fixed and not held:
             return "", "payload"
         pre = f"        let fixed = serde_json::json!({{{', '.join(fixed)}}});\n"
         if rows:
             # the class's carried members lay over the request as they are (the description's `carried`): Rust's layering lets the later layer win
-            pre += f"        let fixed = crate::runtime::fixed_with(fixed, [\n{''.join(rows)}        ])?;\n"
-        return pre, "crate::runtime::layered(payload, Json::Null, fixed)?"
+            pre += f"        let fixed = crate::runtime::fixed_with(fixed, [\n{rows}        ])?;\n"
+        base = f"crate::runtime::fixed_with(serde_json::json!({{}}), [\n{held}        ])?" if held else "Json::Null"
+        return pre, f"crate::runtime::layered(payload, {base}, fixed)?"
+
+    @staticmethod
+    def sends_agent(c: dict, m: dict) -> bool:
+        """An agent method that starts, loads or serves sessions: the payload is the request with the composed agent under `members_key`
+        and the handle of its functions under `host_key`, built without a second layering."""
+        return c["name"] == "Agent" and bool(m["call"].get("host_key"))
 
     def method_rs(self, c: dict, m: dict) -> str:
         kind = m["call"]["kind"]
@@ -341,8 +406,8 @@ class ClassesMixin:
             return self.resp_ty(entry.get("response"))
         return "Json"
 
-    def result_expr(self, c: dict, m: dict) -> tuple[str, str]:
-        """(Rust return type, expression turning `response` into it)."""
+    def result_expr(self, c: dict, m: dict, static: bool = True) -> tuple[str, str]:
+        """(Rust return type, expression turning `response` into it);."""
         r = m["result"]
         resp = m["response"]
         if r["kind"] == "ack":
@@ -352,9 +417,14 @@ class ClassesMixin:
         if r["kind"] == "object":
             cls = r["class"]
             field = r.get("handle_field")
-            if field:
-                return cls, f"Ok({cls}::opened(crate::runtime::handle_of(response.{ident(self.member(resp, field)['name'])}.clone().into())?))"
-            return cls, f"Ok({cls}::opened(crate::runtime::handle_in(&response)?))"
+            if field and self.d["classes"][cls].get("properties"):
+                # the object's properties read the answer that made it: it keeps it
+                made = f"{cls}::opened_with(crate::runtime::handle_of(response.{ident(self.member(resp, field)['name'])}.clone().into())?, encode_value(&response)?)"
+            elif field:
+                made = f"{cls}::opened(crate::runtime::handle_of(response.{ident(self.member(resp, field)['name'])}.clone().into())?)"
+            else:
+                made = f"{cls}::opened(crate::runtime::handle_in(&response)?)"
+            return cls, f"Ok({made})"
         f = self.member(resp, r["field"])
         s = self.shape(self.T[resp], f)
         return s["ty"], f"Ok(response.{ident(f['name'])})"
@@ -364,20 +434,26 @@ class ClassesMixin:
         call = m["call"]
         out = ["        let mut names: Vec<String> = Vec::new();\n        let mut routes: HashMap<String, crate::runtime::Route> = HashMap::new();\n"]
         routes_written = any(p["kind"] in ("tools", "subagents") or (p["kind"] == "function" and p.get("handler")) for p in m["params"]) or any(o["kind"] == "function" and (o.get("handler") or o.get("reserved")) for o in m["options"]["host"])
+        bindings = [p for p in m["params"] if p["kind"] in ("tools", "subagents") and not p.get("registers")]
+        other_routes = any(p.get("registers") or (p["kind"] == "function" and p.get("handler")) for p in m["params"]) or any(o["kind"] == "function" and (o.get("handler") or o.get("reserved")) for o in m["options"]["host"])
+        direct_bindings = len(bindings) == 1 and not other_routes
+        if bindings and not direct_bindings:
+            raise ValueError("a bound collection must be the sole route source")
+        if direct_bindings:
+            out = []
         if not routes_written:
-            out = ["        let mut names: Vec<String> = Vec::new();\n        let routes: HashMap<String, crate::runtime::Route> = HashMap::new();\n"]
+            out = ["        let names: Vec<String> = Vec::new();\n        let routes: HashMap<String, crate::runtime::Route> = HashMap::new();\n"]
         register = "registered_handlers"
         for p, sig in zip(m["params"], sigs):
             if p["kind"] == "tools" and p.get("registers"):
                 # Rust keeps the server's catalog: each tool is registered first and served under the handler name Rust answers (the object keeps the handler of the registration Rust says was added).
                 register = p.get("register_field", register)
                 reg = p["registers"]
-                out.append(f"        for tool in &{sig['name']} {{\n            if let Some(handler) = tool.function.clone() {{\n"
-                           f"                crate::runtime::register_tool(&self.nodes, &serde_json::json!({{\"handle\": self.handle_id()?, \"kind\": {json.dumps(reg['kind'])}, \"descriptor\": tool.descriptor()?, \"has_handler\": true}}), {json.dumps(reg['op'])}, handler, (&mut names, &mut routes))?;\n"
-                           "            }\n        }\n")
+                out.append(f"        let offered = {sig['name']}.iter().map(|tool| Ok((tool.descriptor()?, tool.function.clone()))).collect::<Result<Vec<_>, Error>>()?;\n"
+                           f"        crate::runtime::register_tools(&self.nodes, &self.handle_id()?, {json.dumps(reg['kind'])}, offered, (&mut names, &mut routes))?;\n")
             elif p["kind"] in ("tools", "subagents"):
                 register = p.get("register_field", register)
-                out.append(f"        for tool in &{sig['name']} {{\n            if let (Some(name), Some(handler)) = (crate::runtime::Text::name_of(&tool.name), tool.function.clone()) {{\n                names.push(name.clone());\n                routes.insert(name, handler.route());\n            }}\n        }}\n")
+                out.append(f"        let (names, routes) = ish_core::ffi::bind_routes({sig['name']}.iter().map(|item| (crate::runtime::Text::name_of(&item.name), item.function.clone().map(|handler| handler.route()))).collect());\n")
                 if p.get("request_member"):
                     out.append(f"        crate::runtime::put_json(&mut payload, {json.dumps(p['request_member'])}, Json::Array({sig['name']}.iter().map(|tool| tool.descriptor()).collect::<Result<Vec<Json>, Error>>()?));\n")
             elif p["kind"] == "function" and p.get("handler"):
@@ -402,41 +478,39 @@ class ClassesMixin:
             return pre, f"crate::runtime::run_handlers({json.dumps(call['op'])}, payload, \"registered_handlers\", names, routes, {cancel})?"
         if kind == "operation" and any(p.get("stored") for p in m["params"]):
             return "", self.keep_node(c, m, sigs, layered)
-        if kind in ("operation", "self_request"):
-            if cancellable:
-                return "", f"crate::runtime::call_cancellable({json.dumps(call['op'])}, {layered}, cancel, allow_async)?"
+        if self.sends_agent(c, m) or (kind in ("operation", "self_request") and not cancellable):
             return "", f"crate::runtime::native_call({json.dumps(call['op'])}, &encode(&{layered})?)?"
+        if kind in ("operation", "self_request"):
+            return "", f"crate::runtime::call_cancellable({json.dumps(call['op'])}, {layered}, cancel, allow_async)?"
         if kind == "handlers" and any(p.get("stored_name_member") for p in m["params"]):
             # a function stored on the object (a graph node): Rust learns the node by name, the object serves it at run time
             return "", self.keep_node(c, m, sigs, layered)
         if kind == "handlers":
             routing, register = self.routing(c, m, sigs)
-            pre = routing + f"        let payload = {layered};\n"
+            # tools are registered after the request is layered, as in every SDK: one refused there stops the same calls
+            payload = f"        let payload = {layered};\n"
+            pre = payload + routing if any(p.get("registers") for p in m["params"]) else routing + payload
             return pre, f"crate::runtime::run_handlers({json.dumps(call['op'])}, payload, {json.dumps(register)}, names, routes, {cancel})?"
         if kind in ("callback", "graph_run"):
             entry = self.d["entries"][call["entry"].removeprefix("ish_ffi_")]
             completion = entry.get("completion_entry") or call["entry"] + "_completion"
             dispatch = entry.get("dispatch") or {}
-            reg = dispatch.get("registered_field") or "registered_handlers"
+            reg = dispatch.get("registered_field")
             if kind == "graph_run":
+                omit = any(h.get("register_omitted_when_given") for h in (m.get("options") or {}).get("host", []))
                 pre = ("        let nodes = crate::runtime::stored(&graph.nodes);\n"
                        "        let names: Vec<String> = nodes.keys().cloned().collect();\n"
-                       "        let routes: HashMap<String, crate::runtime::Route> = HashMap::new();\n"
-                       "        let table = ToolHandler::table(nodes.clone());\n"
-                       "        let fallback_route = fallback.map(|handler| handler.route());\n"
-                       + ("        let has_fallback = fallback_route.is_some();\n" if any(h.get("register_omitted_when_given") for h in (m.get("options") or {}).get("host", [])) else "")
-                       +                        "        let route: crate::runtime::Route = Arc::new(move |name, args, cancel, id| match (&fallback_route, nodes.contains_key(name)) {\n"
-                       "            (Some(other), false) => other(name, args, cancel, id),\n            _ => table(name, args, cancel, id),\n        });\n"
-                       + f"        let mut payload = {layered};\n"
-                       + (f"        if !has_fallback {{\n            crate::runtime::put_json(&mut payload, {json.dumps(reg)}, serde_json::json!(names));\n        }}\n" if any(h.get("register_omitted_when_given") for h in (m.get("options") or {}).get("host", [])) else f"        crate::runtime::put_json(&mut payload, {json.dumps(reg)}, serde_json::json!(names));\n"))
-                return pre, f"crate::runtime::run_entry_call({json.dumps(completion)}, payload, Some(route), routes, {cancel}, 0)?"
-            routing, register = self.routing(c, m, sigs)
+                       "        let routes = nodes.into_iter().map(|(name, handler)| (name, handler.route())).collect();\n"
+                       "        let fallback = fallback.map(|handler| handler.route());\n"
+                       f'        let payload = ish_core::ffi::registered_request({layered}, serde_json::json!({{"field": {json.dumps(reg)}, "names": names, "fallback": fallback.is_some(), "omit_when_fallback": {str(omit).lower()}}})).map_err(crate::errors::decode_failed)?;\n')
+                return pre, f"crate::runtime::run_entry_call({json.dumps(completion)}, payload, fallback, routes, {cancel}, 0)?"
             by = dispatch.get("by")
             primary = next(sg for p, sg in zip(m["params"], sigs) if p["kind"] == "function")
-            pre = routing
-            if by:
-                pre += f"        if let Some(name) = payload.get({json.dumps(by)}).and_then(Json::as_str) {{\n            names.push(name.to_string());\n        }}\n"
-            pre += f"        let mut payload = {layered};\n        crate::runtime::put_json(&mut payload, {json.dumps(reg)}, serde_json::json!(names));\n"
+            if reg:
+                pre, _ = self.routing(c, m, sigs)
+                pre += f'        let mut payload = {layered};\n        payload = ish_core::ffi::registered_request(payload, serde_json::json!({{"field": {json.dumps(reg)}, "names": names, "by": {json.dumps(by)}, "fallback": true}})).map_err(crate::errors::decode_failed)?;\n'
+            else:  # the entry's dispatch names no registered member (Workflow.run_step): no names are sent, the one function serves the call
+                pre = f"        let routes = HashMap::new();\n        let payload = {layered};\n"
             return pre, f"crate::runtime::run_entry_call({json.dumps(completion)}, payload, Some({primary['name']}.route()), routes, {cancel}, 0)?"
         raise SystemExit(f"call kind {kind}")
 
@@ -460,7 +534,7 @@ class ClassesMixin:
         call = m["call"]
         request = m["request"]
         static = self.static_method_head(c, m)
-        rt, extract = self.result_expr(c, m)
+        rt, extract = self.result_expr(c, m, static)
         params = m["params"]
         if call["kind"] == "graph_run":
             graph = m["graph"]
@@ -484,15 +558,13 @@ class ClassesMixin:
         has_cancel = "cancellation" in {f["name"] for f in fields.values()}
         opt_names = [ident(o["name"]) for o in host_opts]
         pre, layered = self.layer_parts(c, m)
-        if call["kind"] == "connector":
-            return self.connector_method(c, m, sigs, gen, decl, args, conv, rt, extract, self.response_ty(m))
         before, answer = self.call_expr(c, m, sigs, layered, cancellable)
         resp = self.response_ty(m)
         # the run function takes owned values
         extra = [f"{o}: Option<{FUNCTIONS[next(x['signature'] for x in host_opts if ident(x['name']) == o)]['handler']}>" for o in opt_names]
         run_params = ", ".join([p for p in [owned_decl] if p] + ([f"request: {req_ty}"] if request else []) + extra + (["cancel: Option<&Cancellation>", "allow_async: bool"] if cancellable else []))
         wired = request and any(f.get("handle") and f.get("render") != "filled" for f in self.T[request]["fields"])
-        need_mut = bool(puts) or call["kind"] in ("callback", "graph_run") or any(p.get("request_member") for p in params)
+        need_mut = bool(puts) or call["kind"] in ("callback", "graph_run") or any(p.get("request_member") for p in params) or self.sends_agent(c, m)
         mut = "mut " if need_mut else ""
         start = (f"        let {mut}payload = request.wire()?;\n" if wired else f"        let {mut}payload = encode_value(&request)?;\n") if request else f"        let {mut}payload = Json::Object(serde_json::Map::new());\n"
         # a required object member of the request that the call is given as a positional parameter: the request's own member is that object.
@@ -506,8 +578,8 @@ class ClassesMixin:
                     held.append(f"        request.{ident(field['name'])} = {sig['name']}.clone();\n")
         if held:
             start = "        let mut request = request;\n" + "".join(held) + start
-        run = (f"    fn {name}_run({recv}{run_params}) -> Result<{rt}, Error> {{\n{start}{puts}{pre}{before}"
-               f"        let response: {resp} = decode({answer})?;\n        {extract}\n    }}\n\n")
+        end = f"        let response: {resp} = decode({answer})?;\n        {extract}\n"
+        run = f"    fn {name}_run({recv}{run_params}) -> Result<{rt}, Error> {{\n{start}{puts}{pre}{before}{end}    }}\n\n"
         take = "".join(f"        let {o} = request.{o}.clone();\n" for o in opt_names)
         cancel_get = "        let cancel = request.cancellation.clone();\n" if (cancellable and has_cancel) else ("        let cancel: Option<Cancellation> = None;\n" if cancellable else "")
         call_args = ", ".join([x for x in [args] if x] + (["request"] if request else []) + opt_names + (["cancel.as_ref()", "false"] if cancellable else []))
@@ -537,39 +609,8 @@ class ClassesMixin:
             forms.append(f"    /// The asynchronous variant of `{m['name']}`.\n    pub async fn {name}_async{gen}({recv}{decl}) -> Result<{rt}, Error> {{\n{body_req}{take0}{cancel0}{owned_pre}{clone_self}{async_tail}    }}\n\n")
         return run + "".join(forms)
 
-    def connector_method(self, c, m, sigs, gen, decl, args, conv, rt, extract, resp) -> str:
-        call = m["call"]
-        name = ident(m["name"])
-        conn = self.d["runtime"]["connector"]
-        request = m["request"]
-        storage = sigs[0]["name"]
-        close_opt = next(ident(o["name"]) for o in m["options"]["host"] if o["kind"] == "function")
-        puts = "".join(self.param_put(p, s) for p, s in zip(m["params"], sigs))
-        docs = doc(m["doc"] or conn["doc"], "    ")
-        cls = m["result"]["class"]
-        run = (f"    fn {name}_run({storage}: StorageHandler, request: {request}, {close_opt}: Option<StorageCloseHandler>) -> Result<{cls}, Error> {{\n"
-               f"        let payload = encode_value(&request)?;\n"
-               f"        let mut routes = HashMap::new();\n        routes.insert(\"__ish_storage\".to_string(), {storage}.route());\n"
-               f"        let session = crate::runtime::Session::new(routes, None, true, vec![{json.dumps(conn['close_notice'])}.to_string()]);\n"
-               f"        if let Some(close) = {close_opt} {{\n            session.on_closed(Box::new(move || {{\n                crate::runtime::run_work(close.work(&Cancellation::new()));\n            }}));\n        }}\n"
-               f"        let data = crate::runtime::open_retained(ish_core::ffi::{conn['entry']}, &encode(&payload)?, session, 0)?;\n"
-               f"        Ok({cls}::opened(crate::runtime::handle_in(&data)?))\n    }}\n\n")
-        forms = (f"{docs}    pub fn {name}{gen}({decl}) -> Result<{cls}, Error> {{\n        Self::{name}_with({args}{', ' if args else ''}{request}::new())\n    }}\n\n"
-                 f"    /// The asynchronous variant of `{m['name']}`.\n    pub async fn {name}_async{gen}({decl}) -> Result<{cls}, Error> {{\n        Self::{name}_with_async({args}{', ' if args else ''}{request}::new()).await\n    }}\n\n"
-                 f"{docs}    pub fn {name}_with{gen}({decl}{', ' if decl else ''}request: {request}) -> Result<{cls}, Error> {{\n"
-                 f"        let {close_opt} = request.{close_opt}.clone();\n        Self::{name}_run({conv}, request, {close_opt})\n    }}\n\n"
-                 f"    /// The asynchronous variant of `{m['name']}_with`.\n    pub async fn {name}_with_async{gen}({decl}{', ' if decl else ''}request: {request}) -> Result<{cls}, Error> {{\n"
-                 f"        let {close_opt} = request.{close_opt}.clone();\n        let {storage} = {conv};\n        blocking(move || Self::{name}_run({storage}, request, {close_opt})).await\n    }}\n\n")
-        return run + forms
-
-    # ---- classes ----
     def methods_rs(self, c: dict) -> str:
         return "".join(self.method_rs(c, m) for m in c.get("methods", []))
-
-    def opened_fn(self, c: dict) -> str:
-        n = c["name"]
-        return (f"    /// An object over a handle Rust already made (a result of a call).\n    pub(crate) fn opened(handle: String) -> {n} {{\n"
-                f"        {n} {{ lazy: Arc::new(Lazy::existing(handle, {json.dumps(n)})), ..Default::default() }}\n    }}\n\n")
 
     def class_rs(self, c: dict) -> str:
         n = c["name"]
@@ -577,9 +618,13 @@ class ClassesMixin:
             head = f"{doc(c['doc'])}#[derive(Debug, Clone, Copy)]\npub struct {n};\n\nimpl {n} {{\n"
             return head + self.methods_rs(c).rstrip() + "\n}\n\n"
         out = self.class_struct(c)
+        for member in c.get("members", []):
+            # an object made over handles keeps each handle member in its own field for its whole life
+            if member.get("handle") and f"pub(crate) {ident(member['name'])}:" not in out:
+                raise SystemExit(f"{n} does not hold its handle member {member['name']} in a field")
         out += self.methods_rs(c).rstrip() + "\n}\n\n"
         if c["kind"] == "handle" and c.get("handle_kind"):
-            inits = [f"{ident(m['name'])}: {self.initial(c, m)}" for m in c.get("members", [])] + ["lazy: Arc::new(Lazy::unset())"] + (["nodes: Arc::new(std::sync::Mutex::new(BTreeMap::new()))"] if self.stores_nodes(c) else [])
+            inits = [f"{ident(m['name'])}: {self.initial(c, m)}" for m in c.get("members", [])] + ["held: Arc::new(Held::unset())"] + (["nodes: Arc::new(std::sync::Mutex::new(BTreeMap::new()))"] if self.stores_nodes(c) else [])
             out += f"impl crate::runtime::HandleLike for {n} {{\n    fn is_set(&self) -> bool {{\n        {n}::is_set(self)\n    }}\n\n    fn handle_id(&self) -> Result<String, Error> {{\n        {n}::handle_id(self)\n    }}\n}}\n\n"
             out += f"impl Default for {n} {{\n    fn default() -> {n} {{\n        {n} {{ {', '.join(inits)} }}\n    }}\n}}\n\n"
         out += (f"impl From<&{n}> for {n} {{\n    fn from(value: &{n}) -> Self {{\n        value.clone()\n    }}\n}}\n\n"
@@ -587,8 +632,8 @@ class ClassesMixin:
         return out
 
     def classes_rs(self) -> str:
-        head = (BANNER + "#![allow(clippy::all, missing_docs, dead_code, unused_imports)]\n\nuse crate::errors::Error;\nuse crate::handlers::*;\nuse crate::agent::AgentStream;\n"
-                "use crate::runtime::{blocking, cancellable, decode, encode, encode_value, Cancellation, Json, Lazy};\nuse crate::types::*;\nuse crate::values::*;\nuse crate::wire::*;\n"
+        head = (BANNER + "#![allow(clippy::all, missing_docs, dead_code, unused_imports)]\n\nuse crate::errors::Error;\nuse crate::handlers::*;\nuse crate::agent::{AgentStream, SessionEventStream};\n"
+                "use crate::runtime::{blocking, cancellable, decode, encode, encode_value, Cancellation, Json, Held};\nuse crate::types::*;\nuse crate::values::*;\nuse crate::wire::*;\n"
                 "use serde::Serialize;\nuse serde_json::Map;\nuse std::collections::{BTreeMap, HashMap};\nuse std::sync::Arc;\n\n")
         skip = {"Agent", "AgentStream"}
         return head + "".join(self.class_rs(c) for c in self.class_list() if c["name"] not in skip and c["kind"] in ("handle", "static"))

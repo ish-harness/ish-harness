@@ -47,15 +47,29 @@ internal static class AgentRun
         }
     }
 
-    private static string? Handle(JsonObject body, string key) => Js.Str(body[key]);
+    // An unknown key is dropped by the typed object, or moved into its `extra`: the typed request cannot hold it (decode_failed).
+    // A value the request leaves unset (null, false, zero, empty) is no loss.
+    private static void Kept(JsonNode? given, JsonNode? sent)
+    {
+        if (given is JsonObject members)
+            foreach (var (key, value) in members) Kept(value, (sent as JsonObject)?[key]);
+        else if (given is JsonArray entries)
+            for (var index = 0; index < entries.Count; index++) Kept(entries[index], sent is JsonArray list && index < list.Count ? list[index] : null);
+        else if (sent is null && given is not null && given.ToJsonString() is not ("false" or "0" or "\"\""))
+            throw new InvokeError("the typed request does not hold a member of the payload", "decode_failed");
+    }
+
+    // A handle is text: the typed request cannot hold anything else (decode_failed).
+    private static string? Handle(JsonObject body, string key) => (string?)Read(body[key], typeof(string));
 
     /// <summary>Whether the public Agent class serves the run: a descriptor left in the request (an operation tool, a workflow) has no
-    /// function, and the class reports every tool as a host callable; a handler the runner did not build from a delegate has no
+    /// function, so it goes to Rust as written, as in every other runner; a handler the runner did not build from a delegate has no
     /// function either.</summary>
     public static bool Supported(JsonNode? request, AgentHandlers handlers)
     {
         if (request is not JsonObject body) return false;
         if (body["host_subagents"] is JsonArray { Count: > 0 }) return false;
+        if (body["tools"] is JsonArray { Count: > 0 } || body["workflows"] is JsonArray { Count: > 0 }) return false;
         if (handlers.Model is not null && !Host.Fns.TryGetValue(handlers.Model, out _)) return false;
         if (handlers.Lifecycle is not null && !Host.Fns.TryGetValue(handlers.Lifecycle, out _)) return false;
         if (handlers.PolicyDecision is not null && !Host.Fns.TryGetValue(handlers.PolicyDecision, out _)) return false;
@@ -107,18 +121,17 @@ internal static class AgentRun
                     else
                     {
                         var member = Members[key];
-                        member.SetValue(agent, Read(value, member.PropertyType));
+                        var held = Read(value, member.PropertyType);
+                        Kept(value, Host.ToJson(held));
+                        member.SetValue(agent, held);
                     }
                     break;
             }
         }
-        // A descriptor the request holds has no function (Rust runs it or refuses it); the handlers' primitives follow.
         var tools = new List<Tool>();
-        foreach (var descriptor in body["tools"] as JsonArray ?? new JsonArray()) tools.Add(ToolOf(new HostTool { Descriptor = descriptor }));
         foreach (var host in handlers.Tools) tools.Add(ToolOf(host));
         if (tools.Count > 0) run["tools"] = tools;
         var workflows = new List<Tool>();
-        foreach (var descriptor in body["workflows"] as JsonArray ?? new JsonArray()) workflows.Add(ToolOf(new HostTool { Descriptor = descriptor }));
         foreach (var host in handlers.Workflows) workflows.Add(ToolOf(host));
         if (workflows.Count > 0) run["workflows"] = workflows;
         var subagents = new List<Subagent>();
@@ -187,28 +200,43 @@ internal static class AgentRun
 
     public static JsonNode? Run(JsonNode? request, AgentHandlers handlers, Cancellation? cancel, bool allowAsync)
     {
-        var (agent, prompt, run) = Build(request, handlers);
-        var traceId = (string?)RunMember(run, "trace_id", typeof(string));
-        var history = (IReadOnlyList<ChatMessage>?)RunMember(run, "history", typeof(List<ChatMessage>));
-        var approved = (IReadOnlyList<ToolInvocation>?)RunMember(run, "approved_actions", typeof(List<ToolInvocation>));
-        var checkpoint = (string?)RunMember(run, "checkpoint_run_id", typeof(string));
-        var resume = (bool?)RunMember(run, "resume_checkpoint", typeof(bool));
-        var context = (TraceContext?)RunMember(run, "trace_context", typeof(TraceContext));
+        var o = Unsent(request, handlers);
         var response = allowAsync
-            ? agent.RunAsync(prompt, cancel, tools: RunHosts<List<Tool>>(run, "tools"), workflows: RunHosts<List<Tool>>(run, "workflows"), subagents: RunHosts<List<Subagent>>(run, "subagents"), traceId: traceId, history: history, approvedActions: approved, checkpointRunId: checkpoint, resumeCheckpoint: resume, traceContext: context).GetAwaiter().GetResult()
-            : agent.Run(prompt, cancel, tools: RunHosts<List<Tool>>(run, "tools"), workflows: RunHosts<List<Tool>>(run, "workflows"), subagents: RunHosts<List<Subagent>>(run, "subagents"), traceId: traceId, history: history, approvedActions: approved, checkpointRunId: checkpoint, resumeCheckpoint: resume, traceContext: context);
+            ? o.Agent.RunAsync(o.Prompt, cancel, tools: o.Tools, workflows: o.Workflows, subagents: o.Subagents, traceId: o.TraceId, history: o.History, approvedActions: o.Approved, checkpointRunId: o.Checkpoint, resumeCheckpoint: o.Resume, traceContext: o.Context).GetAwaiter().GetResult()
+            : o.Agent.Run(o.Prompt, cancel, tools: o.Tools, workflows: o.Workflows, subagents: o.Subagents, traceId: o.TraceId, history: o.History, approvedActions: o.Approved, checkpointRunId: o.Checkpoint, resumeCheckpoint: o.Resume, traceContext: o.Context);
         return Host.ToJson(response);
     }
 
     public static AgentStream Stream(JsonNode? request, AgentHandlers handlers, Cancellation? cancel)
     {
-        var (agent, prompt, run) = Build(request, handlers);
-        var traceId = (string?)RunMember(run, "trace_id", typeof(string));
-        var history = (IReadOnlyList<ChatMessage>?)RunMember(run, "history", typeof(List<ChatMessage>));
-        var approved = (IReadOnlyList<ToolInvocation>?)RunMember(run, "approved_actions", typeof(List<ToolInvocation>));
-        var checkpoint = (string?)RunMember(run, "checkpoint_run_id", typeof(string));
-        var resume = (bool?)RunMember(run, "resume_checkpoint", typeof(bool));
-        var context = (TraceContext?)RunMember(run, "trace_context", typeof(TraceContext));
-        return agent.Stream(prompt, cancel, tools: RunHosts<List<Tool>>(run, "tools"), workflows: RunHosts<List<Tool>>(run, "workflows"), subagents: RunHosts<List<Subagent>>(run, "subagents"), traceId: traceId, history: history, approvedActions: approved, checkpointRunId: checkpoint, resumeCheckpoint: resume, traceContext: context);
+        var o = Unsent(request, handlers);
+        return o.Agent.Stream(o.Prompt, cancel, tools: o.Tools, workflows: o.Workflows, subagents: o.Subagents, traceId: o.TraceId, history: o.History, approvedActions: o.Approved, checkpointRunId: o.Checkpoint, resumeCheckpoint: o.Resume, traceContext: o.Context);
+    }
+
+    private sealed record Overrides(Agent Agent, string Prompt, List<Tool>? Tools, List<Tool>? Workflows, List<Subagent>? Subagents, string? TraceId,
+        IReadOnlyList<ChatMessage>? History, IReadOnlyList<ToolInvocation>? Approved, string? Checkpoint, bool? Resume, TraceContext? Context);
+
+    /// <summary>The agent and the run's own members, built before anything is sent: a payload they cannot hold is unholdable.</summary>
+    private static Overrides Unsent(JsonNode? request, AgentHandlers handlers)
+    {
+        try
+        {
+            var (agent, prompt, run) = Build(request, handlers);
+            return new Overrides(agent, prompt, RunHosts<List<Tool>>(run, "tools"), RunHosts<List<Tool>>(run, "workflows"), RunHosts<List<Subagent>>(run, "subagents"),
+                (string?)RunMember(run, "trace_id", typeof(string)),
+                (IReadOnlyList<ChatMessage>?)RunMember(run, "history", typeof(List<ChatMessage>)),
+                (IReadOnlyList<ToolInvocation>?)RunMember(run, "approved_actions", typeof(List<ToolInvocation>)),
+                (string?)RunMember(run, "checkpoint_run_id", typeof(string)),
+                (bool?)RunMember(run, "resume_checkpoint", typeof(bool)),
+                (TraceContext?)RunMember(run, "trace_context", typeof(TraceContext)));
+        }
+        catch (IshException error) when (error.Code == "decode_failed" && error is not Unholdable)
+        {
+            throw new Unholdable(error.Message);
+        }
+        catch (InvokeError error) when (error.Code == "decode_failed")
+        {
+            throw new InvokeError(error.Message, error.Code) { Unholdable = true };
+        }
     }
 }

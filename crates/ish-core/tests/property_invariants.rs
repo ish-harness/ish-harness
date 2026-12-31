@@ -4,10 +4,13 @@
 //! implementation in the current `ish-core` source tree. The data-plane
 //! handle invariant below covers the actual reference format present today.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_core::abi::{validate_json, validate_schema};
-use ish_core::data_plane::ObjectTable;
 use ish_core::interceptors::{TraceContext, TraceParent};
 use ish_core::mcp::server_dispatch_json;
+use ish_data_plane::ObjectTable;
 use proptest::prelude::*;
 use serde_json::Value;
 
@@ -102,7 +105,7 @@ proptest! {
     #[test]
     fn arbitrary_data_plane_payloads_round_trip_through_opaque_handles(payload in prop::collection::vec(any::<u8>(), 0..4096)) {
         let table = ObjectTable::new();
-        let handle = table.store(&payload);
+        let handle = table.store(&payload).unwrap();
         let full_handle = format!("$DATA:{}", ish_core::crypto::hash_sha256(&payload));
         prop_assert!(handle.starts_with("$DATA:"));
         prop_assert_eq!(table.get(&handle), Some(payload.clone()));
@@ -115,7 +118,7 @@ proptest! {
         suffix in any::<String>(),
     ) {
         let table = ObjectTable::new();
-        let short_handle = table.store(&payload);
+        let short_handle = table.store(&payload).unwrap();
         let full_handle = format!("$DATA:{}", ish_core::crypto::hash_sha256(&payload));
         let short_id = short_handle.strip_prefix("$DATA:").unwrap();
         let full_id = full_handle.strip_prefix("$DATA:").unwrap();

@@ -107,11 +107,6 @@
    "result": "schema"
   },
   {
-   "name": "model_supports_temperature",
-   "op": "model.supports_temperature",
-   "result": "supported"
-  },
-  {
    "name": "normalize_eval_concurrency",
    "op": "eval.normalize_concurrency",
    "result": "concurrency"

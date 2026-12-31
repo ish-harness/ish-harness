@@ -2,35 +2,98 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, AsyncIterator, ClassVar, Generic, Iterator, Self, TypeVar
 
 from . import _ops, types
-from ._kernel import HandleCell, Session, decode, encode, in_thread, native_call
+from ._kernel import Cancellation, HandleCell, Pulls, Session, close_scope, close_scope_async, decode, encode, in_thread, native_call
 from .types import AgentRunResponse, StreamEvent
 
+_Event = TypeVar("_Event")
 
-class AgentStream:
-    """One Rust pull stream of an agent run: iterate it (`for event in stream`, `async for`), then `result()`; `close()` stops it early."""
+
+class _PulledStream(Generic[_Event]):
+    """What a pull stream is to a program: pulled, iterated, left and closed. `_answer` is the type of one advance's answer."""
 
     _stream: HandleCell
-    _session: Session
-    _ended: bool
+    _pulls: Pulls
+    _answer: ClassVar[Any]
+    next: Any  # each stream declares its pulls, with its own event type
+    next_async: Any
+
+    def close(self) -> None:
+        """Stops the stream early and releases it (the stream's close, `handle.close`). Idempotent."""
+        self._stream.close()
+
+    async def close_async(self) -> None:
+        """The async version of `close`."""
+        await in_thread(self.close)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, _type: Any, raised: BaseException | None, _traceback: Any) -> None:
+        close_scope(raised, self.close)
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, _type: Any, raised: BaseException | None, _traceback: Any) -> None:
+        await close_scope_async(raised, self.close_async)
+
+    def __iter__(self) -> Iterator[_Event]:
+        """The events until the end; leaving the loop before the end closes the stream (which cancels an agent's run; a session's turn goes on)."""
+        try:
+            while (event := self._pulls.next(self._answer, None, True)) is not None:
+                yield event
+        finally:
+            self._stream.leave()
+
+    def __next__(self) -> _Event:
+        event = self.next()
+        if event is None:
+            raise StopIteration
+        return event
+
+    def __aiter__(self) -> AsyncIterator[_Event]:
+        """The events until the end; leaving the loop before the end closes the stream (which cancels an agent's run; a session's turn goes on)."""
+        return self._events_async()
+
+    async def _events_async(self) -> AsyncIterator[_Event]:
+        try:
+            while (event := await self._pulls.next_async(self._answer, None, True)) is not None:
+                yield event
+        finally:
+            await in_thread(self._stream.leave)
+
+    async def __anext__(self) -> _Event:
+        event = await self.next_async()
+        if event is None:
+            raise StopAsyncIteration
+        return event
+
+
+class AgentStream(_PulledStream[StreamEvent]):
+    """One Rust pull stream of an agent run: iterate it (`for event in stream`, `async for`), then `result()`; `close()` stops it early."""
+
+    _session: Session | None
+    _answer = types.AgentStreamAdvanceResponse
 
     @classmethod
-    def _start(cls, stream: str, session: Session) -> AgentStream:
+    def _start(cls, stream: str, session: Session | None = None) -> AgentStream:
         started = cls.__new__(cls)
-        started._stream, started._session, started._ended = HandleCell(stream, True, "", "stream"), session, False
+        started._stream, started._session = HandleCell(stream, True, "", "stream"), session
+        started._pulls = Pulls(_ops.AGENT_STREAM_ADVANCE, started._stream)
+        if session is not None:
+            started._stream.settle = session.follow
         return started
 
-    def next(self) -> StreamEvent | None:
-        """Takes the next event (`agent.stream.advance`); the first call starts the run. None at the end."""
-        response = decode(types.AgentStreamAdvanceResponse, native_call(_ops.AGENT_STREAM_ADVANCE, encode({"stream": self._stream.id()}), self._session))
-        self._ended = response.event is None
-        return response.event
+    def next(self, *, cancellation: Cancellation | None = None) -> StreamEvent | None:
+        """Takes the next event (`agent.stream.advance`); the first call starts the run. None at the end (a failed run too: `result()` reports its failure). Cancelling a pull (`cancellation`) ends only the wait."""
+        return self._pulls.next(types.AgentStreamAdvanceResponse, cancellation)
 
-    async def next_async(self) -> StreamEvent | None:
-        """The async version of `next`."""
-        return await in_thread(self.next)
+    async def next_async(self, *, cancellation: Cancellation | None = None) -> StreamEvent | None:
+        """The async version of `next`; a cancelled or timed out pull loses no event, the next pull takes it."""
+        return await self._pulls.next_async(types.AgentStreamAdvanceResponse, cancellation)
 
     def demand(self, n: int, /) -> types.AgentStreamDemandResponse:
         """Adds `n` to the outstanding demand (`agent.stream.demand`)."""
@@ -43,50 +106,30 @@ class AgentStream:
     def result(self) -> AgentRunResponse:
         """Waits for the run and returns its response; Rust fails with `stream_not_finished` while the stream has not ended (`agent.stream.result`)."""
         answer = native_call(_ops.AGENT_STREAM_RESULT, encode({"stream": self._stream.id()}), self._session)
+        self._stream.settle("result")
         return decode(AgentRunResponse, answer)
 
     async def result_async(self) -> AgentRunResponse:
         """The async version of `result`."""
         return await in_thread(self.result)
 
-    def close(self) -> None:
-        """Stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent."""
-        try:
-            if not self._stream.closed:
-                native_call(_ops.AGENT_STREAM_CLOSE, encode({"stream": self._stream.id()}))
-        finally:
-            self._stream.close()
 
-    async def close_async(self) -> None:
-        """The async version of `close`."""
-        await in_thread(self.close)
+class SessionEventStream(_PulledStream[types.CoreEvent]):
+    """The pull stream of a session's event log (`AgentSession.events`): iterate it; it ends when the session closes. `close()` releases it."""
 
-    def __enter__(self) -> AgentStream:
-        return self
+    _answer = types.SessionEventsAdvanceResponse
 
-    def __exit__(self, *_exception: Any) -> None:
-        self.close()
+    @classmethod
+    def _start(cls, stream: str) -> SessionEventStream:
+        started = cls.__new__(cls)
+        started._stream = HandleCell(stream, True, "", "stream")
+        started._pulls = Pulls(_ops.SESSION_EVENTS_ADVANCE, started._stream)
+        return started
 
-    async def __aenter__(self) -> AgentStream:
-        return self
+    def next(self, *, cancellation: Cancellation | None = None) -> types.CoreEvent | None:
+        """Takes the next event (`session.events.advance`), waiting for a live one. None once the session has closed. Cancelling a pull (`cancellation`) ends only the wait."""
+        return self._pulls.next(types.SessionEventsAdvanceResponse, cancellation)
 
-    async def __aexit__(self, *_exception: Any) -> None:
-        await self.close_async()
-
-    def __iter__(self) -> AgentStream:
-        return self
-
-    def __next__(self) -> StreamEvent:
-        event = None if self._ended else self.next()
-        if event is None:
-            raise StopIteration
-        return event
-
-    def __aiter__(self) -> AgentStream:
-        return self
-
-    async def __anext__(self) -> StreamEvent:
-        event = None if self._ended else await self.next_async()
-        if event is None:
-            raise StopAsyncIteration
-        return event
+    async def next_async(self, *, cancellation: Cancellation | None = None) -> types.CoreEvent | None:
+        """The async version of `next`; a cancelled or timed out pull loses no event, the next pull takes it."""
+        return await self._pulls.next_async(types.SessionEventsAdvanceResponse, cancellation)

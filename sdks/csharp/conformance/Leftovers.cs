@@ -160,7 +160,7 @@ internal static class Leftovers
         var before = claim("snap_claim");
         var session = Js.Clone(Js.Get(Call(
             "approval.resume.session.begin",
-            Js.Obj(("persistence_handle", store), ("snapshot_id", "snap_claim"))), "data", "handle"));
+            Js.Obj(("persistence_handle", store), ("snapshot_id", "snap_claim"), ("approved", true))), "data", "handle"));
         var sessionStateOk = Js.At(Call("approval.resume.session.state", Js.Obj(("handle", session))), "ok");
         Call("handle.close", Js.Obj(("handle", session)));
         var during = claim("snap_claim");
@@ -328,8 +328,8 @@ internal static class Leftovers
         var envelope = Run(
             script,
             Js.Obj(("user_prompt", "and now?"), ("history", Js.Arr(
-                Js.Obj(("role", "user"), ("content", "earlier question")),
-                Js.Obj(("role", "assistant"), ("content", "earlier answer"))))));
+                Js.Obj(("role", "user"), ("content", Js.Arr(Js.Obj(("type", "text"), ("text", "earlier question"))))),
+                Js.Obj(("role", "assistant"), ("content", Js.Arr(Js.Obj(("type", "text"), ("text", "earlier answer")))))))));
         JsonNode? firstRequest;
         lock (script.Gate) firstRequest = script.ModelRequests.Count > 0 ? Js.Clone(script.ModelRequests[0]) : null;
         var seen = new List<JsonNode?>();
@@ -545,34 +545,139 @@ internal static class Leftovers
             ("lambda_kinds", Js.Arr("sync", "async")));
     }
 
-    /// <summary>`host_handler_forms`: every host handler kind answered synchronously or asynchronously, in a
-    /// blocking and in an asynchronous call. One completion protocol in Rust for every kind: a pending
-    /// answer in a blocking call is rejected and ends the call with
-    /// async_handler_in_sync_call; otherwise the run completes.</summary>
+    /// <summary>`host_handler_forms`: every kind of host function, plain and asynchronous, in Run and in RunAsync:
+    /// one run of an agent that calls it per cell. "done" only when the run answered and that function ran.
+    /// The asynchronous form of OnLifecycle, PolicyHandler and PersistenceHooks is a function that returns a Task.</summary>
     public static JsonNode? HostHandlerForms()
     {
-        string[] kinds =
-        [
-            "tool",
-            "workflow",
-            "subagent",
-            "model",
-            "lifecycle",
-            "policy",
-            "persistence",
-        ];
-        var completed = Js.Clone(Js.Get(AsyncToolRun(false), "data", "content"));
-        var rejected = Js.Clone(Js.At(AsyncToolRun(true), "code"));
+        string[] kinds = ["tool", "workflow", "subagent", "model", "lifecycle", "policy", "persistence"];
         var @out = Js.Obj(("kinds", Js.ArrOf(kinds)));
         foreach (var kind in kinds)
         {
-            @out[kind] = Js.Obj(
-                ("sync_in_blocking", Js.Clone(completed)),
-                ("sync_in_async", Js.Clone(completed)),
-                ("async_in_async", Js.Clone(completed)),
-                ("async_in_blocking", Js.Clone(rejected)));
+            var cells = new JsonObject();
+            foreach (var (asynchronous, blocking) in new[] { (false, true), (false, false), (true, false), (true, true) })
+            {
+                var cell = $"{(asynchronous ? "async" : "sync")}_in_{(blocking ? "blocking" : "async")}";
+                cells[cell] = HandlerForm(kind, asynchronous, blocking);
+            }
+            @out[kind] = cells;
         }
         return @out;
+    }
+
+    private static string HandlerForm(string kind, bool asynchronous, bool blocking)
+    {
+        var ran = 0;
+        var calls = 0;
+        object Answer(object value)
+        {
+            Interlocked.Increment(ref ran);
+            return value;
+        }
+        async Task<object> AnswerLater(object value)
+        {
+            await Task.Delay(1);
+            return Answer(value);
+        }
+        object Either(object value) => asynchronous ? AnswerLater(value) : Answer(value);
+        object Plain(JsonObject _, Cancellation __) => Answer("v");
+        Task<object> Later(JsonObject _, Cancellation __) => AnswerLater("v");
+        var name = kind switch { "tool" or "policy" => "echo", "workflow" => "flow", "subagent" => "task", _ => null };
+        ModelResponse Model(HostModelRequest _, ModelChunks __)
+        {
+            if (Interlocked.Increment(ref calls) != 1 || name is null) return new ModelResponse { Content = "ok" };
+            var arguments = kind == "subagent"
+                ? new JsonObject { ["subagent_name"] = "helper", ["prompt"] = "x" }
+                : new JsonObject { ["value"] = "x" };
+            return new ModelResponse { ToolCalls = [new ToolCall { Id = "call_1", Name = name, Arguments = arguments }] };
+        }
+        Ish.Harness.Tool Tool(string toolName) => asynchronous
+            ? new AsyncTool(toolName, "Echo", "value: string", Later)
+            : new Ish.Harness.Tool(toolName, "Echo", "value: string", Plain);
+
+        var agent = new Agent(model: "openai:x") { ModelHandler = Model };
+        switch (kind)
+        {
+            case "tool":
+                agent.Tools = [Tool("echo")];
+                break;
+            case "workflow":
+                agent.Workflows = [Tool("flow")];
+                break;
+            case "subagent":
+                agent.Subagents = [asynchronous ? new AsyncSubagent("helper", "Help", Later) : new Subagent("helper", "Help", Plain)];
+                break;
+            case "model":
+                if (asynchronous)
+                {
+                    agent.ModelHandler = null;
+                    agent.AsyncModelHandler = async (request, chunks) =>
+                    {
+                        await Task.Delay(1);
+                        Interlocked.Increment(ref ran);
+                        return Model(request, chunks);
+                    };
+                }
+                else
+                {
+                    agent.ModelHandler = (request, chunks) =>
+                    {
+                        Interlocked.Increment(ref ran);
+                        return Model(request, chunks);
+                    };
+                }
+                break;
+            case "lifecycle":
+                agent.OnLifecycle = _ => Either(null!);
+                break;
+            case "policy":
+                agent.Tools = [new Ish.Harness.Tool("echo", "Echo", "value: string", (_, _) => "v")];
+                agent.SanitizeLiteralArguments = true;
+                agent.PolicyHandler = _ => Either(true);
+                break;
+            case "persistence":
+                agent.PersistenceHooks = new Dictionary<string, Func<JsonObject, Cancellation, object>>
+                {
+                    ["start_trace"] = (_, _) => Either(null!),
+                };
+                break;
+        }
+        try
+        {
+            var response = blocking ? agent.Run("go") : agent.RunAsync("go").GetAwaiter().GetResult();
+            var content = JsonSerializer.Serialize(response.Content);
+            if (content != "\"ok\"") return $"content {content}";
+        }
+        catch (IshException error)
+        {
+            return error.Code ?? error.Message;
+        }
+        return Volatile.Read(ref ran) == 0 ? "handler_not_run" : "done";
+    }
+
+    /// <summary>`refused_handler_notice`: a function that still runs when a blocking call refuses its request is told so once.</summary>
+    public static JsonNode RefusedHandlerNotice()
+    {
+        var told = 0;
+        var running = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var woke = new ManualResetEventSlim();
+        // A function whose type allows any value answers with a task: the glue's handler reports it to Rust, which refuses it here.
+        var hold = ToolHandler.Answering((name, arguments, cancel) =>
+        {
+            cancel.OnCancel(() =>
+            {
+                Interlocked.Increment(ref told);
+                woke.Set();
+            });
+            return running.Task;
+        });
+        var step = Js.Obj(("handle", Js.Clone(Js.At(Js.At(Host.CallEnvelope("persistence.create", Js.Obj(("mode", "memory"))), "data"), "handle"))),
+            ("workflow_id", "refused"), ("step_name", "hold"), ("step_key", "k"), ("input", new JsonObject()));
+        var call = new Prepared("ish_ffi_workflow_callback_step_run_completion", Codec.Encode(step), new Dictionary<string, Route> { ["hold"] = hold.AsRoute() }, null, 0);
+        var answer = Host.Envelope(() => Js.FromEl(Core.RunEntryCall(call, null)));
+        woke.Wait(10_000);
+        running.SetResult("null");
+        return Js.Obj(("code", Js.Clone(Js.At(answer, "code"))), ("told", Volatile.Read(ref told)));
     }
 
     /// <summary>`callable_requirements`: what Rust answers when the host reports it was given no callable handler or generate
@@ -598,6 +703,22 @@ internal static class Leftovers
             var output = Call(op, payload);
             return Js.Obj(("code", Js.At(output, "code")), ("message", Js.At(output, "error")));
         };
+        // The typed ModelConfig cannot name a member it does not have; the agent's modelConfig takes a plain object too.
+        var member = Js.Obj(("code", null), ("message", null));
+        try
+        {
+            new Agent(modelConfig: new Dictionary<string, object?>
+            {
+                ["provider"] = "openai_chat", ["name"] = "m", ["api_key"] = "test", ["base_url"] = "http://127.0.0.1:1", ["modle"] = 1,
+            }).Run("x");
+        }
+        catch (IshException error)
+        {
+            member = Js.Obj(("code", error.Code), ("message", error.Message));
+        }
+        // what Python's and TypeScript's ModelConfig constructor asks Rust about a member it does not have
+        refused("host.value.require", Js.Obj(("rule", "object"), ("kind", "object"), ("name", "ModelConfig")));
+        refused("host.options.validate", Js.Obj(("kind", "model_config"), ("options", new JsonArray("modle"))));
         return Js.Obj(
             ("sandbox_or_path", refused(
                 "host.value.require",
@@ -608,6 +729,7 @@ internal static class Leftovers
             ("options", refused(
                 "host.options.validate",
                 Js.Obj(("kind", "host_subagent"), ("options", Js.Arr("bogus"))))),
+            ("model_config_member", member),
             ("valid_text", refused(
                 "host.value.require",
                 Js.Obj(("rule", "callable"), ("kind", "null"), ("name", "na\u00efve \U0001F600 \"q\" \\ \t end")))),
@@ -620,8 +742,8 @@ internal static class Leftovers
     {
         try
         {
-            // The request text is written by hand: a JSON tree cannot hold a lone surrogate, the escape in the text can.
-            Runtime.NativeCall("host.value.require", "{\"rule\":\"callable\",\"kind\":\"null\",\"name\":\"lone \\ud800 surrogate\"}");
+            Core.Call<Ish.Harness.Types.HostValueRequireResponse>("host.value.require",
+                new Ish.Harness.Types.HostValueRequireRequest { Rule = "callable", Kind = "null", Name = "lone \ud800 surrogate" });
             return Js.Obj(("code", null), ("message", null));
         }
         catch (IshException error)
@@ -633,7 +755,7 @@ internal static class Leftovers
     /// <summary>`required_member_missing`: a request whose descriptor lacks its required `name` is refused by Rust with Rust's own error.</summary>
     public static JsonNode? RequiredMemberMissing()
     {
-        var output = Call("tool.from_descriptors", Js.Obj(("descriptors", Js.Arr(Js.Obj(("description", "d"), ("parameters", Js.Obj()))))));
+        var output = Call("tool.from_descriptors", Js.Obj(("descriptors", Js.Arr(Js.Obj(("description", "d"), ("schema", Js.Obj()))))));
         return Js.Obj(("code", Js.At(output, "code")), ("message", Js.At(output, "error")));
     }
 

@@ -40,6 +40,7 @@ pub fn response_plan(outcome: &str, args: &Value) -> Result<Value, String> {
                 serde_json::json!({"error":format!("Path '{path}' not found")}),
             )
         }
+        "method_not_allowed" => (405, serde_json::json!({"error":"Method not allowed"})),
         "lookup_error" => (404, serde_json::json!({"error":error()})),
         "not_configured" => (501, serde_json::json!({"error":error()})),
         "server_error" | "resume_error" => (500, serde_json::json!({"error":error()})),
@@ -61,6 +62,7 @@ pub fn response_plan(outcome: &str, args: &Value) -> Result<Value, String> {
         400 => "Bad Request",
         401 => "Unauthorized",
         404 => "Not Found",
+        405 => "Method Not Allowed",
         408 => "Request Timeout",
         413 => "Payload Too Large",
         500 => "Internal Server Error",
@@ -70,14 +72,18 @@ pub fn response_plan(outcome: &str, args: &Value) -> Result<Value, String> {
         _ => "Error",
     };
     let body = format_json_response_body(&data)?;
-    Ok(serde_json::json!({
+    let mut plan = serde_json::json!({
         "status": status,
         "reason_phrase": reason_phrase,
         "data": data,
         "body": body,
         "content_type": "application/json; charset=utf-8",
         "connection": "close"
-    }))
+    });
+    if let Some(allow) = args.get("allow").filter(|_| status == 405) {
+        plan["allow"] = allow.clone();
+    }
+    Ok(plan)
 }
 
 /// Convert an HTTP status and payload into the shared response plan.
@@ -241,6 +247,7 @@ pub fn stream_event_sse(event: &Value) -> Result<(String, Value), String> {
         "session_id",
         "sequence",
         "tool_call_id",
+        "attempt",
     ] {
         if let Some(value) = event.get(field).filter(|value| !value.is_null()) {
             payload.insert(field.into(), value.clone());
@@ -252,7 +259,9 @@ pub fn stream_event_sse(event: &Value) -> Result<(String, Value), String> {
 /// Encode an SSE comment record, used as a connection keepalive.
 pub fn format_sse_comment(comment: &str) -> String {
     let mut frame = String::new();
-    for line in comment.lines() {
+    // A client ends a line at CRLF, CR and LF alike, so each of them starts a comment line of its own.
+    let comment = comment.replace("\r\n", "\n");
+    for line in comment.split_terminator(['\r', '\n']) {
         frame.push_str(": ");
         frame.push_str(line);
         frame.push('\n');
@@ -277,22 +286,21 @@ pub fn response_text(plan: &Value) -> String {
     )
 }
 
-/// The response head of a stream (`stream_plan`), with chunked transfer coding for NDJSON.
-pub(crate) fn stream_head(ndjson: bool) -> Result<String, String> {
-    let plan = stream_plan(if ndjson { "ndjson" } else { "sse" })?;
-    Ok(format!(
+/// The response head of a stream (its `stream_plan`), with chunked transfer coding when `chunked`.
+pub(crate) fn stream_head(plan: &Value, chunked: bool) -> String {
+    format!(
         "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nCache-Control: {}\r\nConnection: {}\r\n{}\r\n",
         plan["status"],
         plan["reason_phrase"].as_str().unwrap_or(""),
         plan["content_type"].as_str().unwrap_or(""),
         plan["cache_control"].as_str().unwrap_or(""),
         plan["connection"].as_str().unwrap_or(""),
-        if ndjson {
+        if chunked {
             "Transfer-Encoding: chunked\r\n"
         } else {
             ""
         },
-    ))
+    )
 }
 
 /// One HTTP/1.1 chunk of transfer-coded data.
@@ -338,7 +346,7 @@ fn approval_resume_url(args: &Value) -> Option<String> {
     ))
 }
 
-fn encode_path_segment(value: &str) -> String {
+pub(crate) fn encode_path_segment(value: &str) -> String {
     let mut encoded = String::with_capacity(value.len());
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
@@ -354,8 +362,8 @@ fn encode_path_segment(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        format_stream_record, response_plan, response_plan_for_status, stream_plan,
-        webhook_approval_base,
+        format_sse_comment, format_stream_record, response_plan, response_plan_for_status,
+        stream_plan, webhook_approval_base,
     };
     use serde_json::json;
 
@@ -420,7 +428,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             default_approval["body"],
-            r#"{"resume_url":"https://example.test/v1/approvals/s%20a%2Fx","snapshot_id":"s a/x","status":"approval_required"}"#
+            r#"{"status":"approval_required","snapshot_id":"s a/x","resume_url":"https://example.test/v1/approvals/s%20a%2Fx"}"#
         );
         let unauthorized = response_plan_for_status(401, &json!({"error":"ignored"})).unwrap();
         assert_eq!(unauthorized["data"]["error"], "Unauthorized");
@@ -455,7 +463,7 @@ mod tests {
             "trace_id": "t", "session_id": "s", "sequence": 0, "tool_call_id": "c", "extra": 1});
         assert_eq!(
             format_stream_record("sse", None, Some("stream_event"), &event, None).unwrap(),
-            "event: tool_call\ndata: {\"data\":{\"name\":\"x\"},\"event\":\"tool_call\",\"sequence\":0,\"session_id\":\"s\",\"tool_call_id\":\"c\",\"trace_id\":\"t\"}\n\n"
+            "event: tool_call\ndata: {\"event\":\"tool_call\",\"data\":{\"name\":\"x\"},\"trace_id\":\"t\",\"session_id\":\"s\",\"sequence\":0,\"tool_call_id\":\"c\"}\n\n"
         );
         assert!(format_stream_record("sse", None, Some("stream_event"), &json!({}), None).is_err());
         assert!(format_stream_record("ndjson", None, Some("stream_event"), &event, None).is_err());
@@ -494,7 +502,7 @@ mod tests {
                 None,
             )
             .unwrap(),
-            "{\"error\":\"failed\",\"event\":\"error\"}\n"
+            "{\"event\":\"error\",\"error\":\"failed\"}\n"
         );
         assert_eq!(
             format_stream_record("sse", None, None, &json!(null), Some("keepalive")).unwrap(),
@@ -512,5 +520,23 @@ mod tests {
             .unwrap(),
             "event: inventory.updated\ndata: {\"topic\":\"inventory.updated\"}\n\n"
         );
+    }
+
+    #[test]
+    fn every_line_end_of_a_comment_starts_a_comment_line() {
+        for comment in [
+            "a\nevent: x",
+            "a\revent: x",
+            "a\r\nevent: x",
+            "a\revent: x\r",
+        ] {
+            assert_eq!(
+                format_sse_comment(comment),
+                ": a\n: event: x\n\n",
+                "{comment:?}"
+            );
+        }
+        assert_eq!(format_sse_comment("a\r\rb"), ": a\n: \n: b\n\n");
+        assert_eq!(format_sse_comment(""), ":\n\n");
     }
 }

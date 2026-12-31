@@ -48,14 +48,20 @@ dotnet run --project sdks/csharp/tests/Ish.Harness.Tests.csproj -c Release
 mvn -f sdks/java/pom.xml test
 ```
 
+No test uses the data folder of whoever runs it, where ish keeps sessions when no store is given. The test programs of the
+SDKs and the conformance runner set a home folder of their own; a Rust test gives a store, or its test program takes
+`crates/ish-testkit/own_home.rs` as a module. CI fails when `scripts/own_home.py` finds something there after the tests;
+`python3 scripts/own_home.py -- cargo test --workspace` does the same on your machine, and with `--refuse` in front of the
+`--` the tests that use the folder fail and name themselves.
+
 Benchmark runners and methodology are maintained at
 <https://github.com/ish-harness/ish-benchmarks>. Follow that repository's
 parity rules and the user's authorized workload and budget.
 
 ## Release step: verify the sibling repositories
 
-Before a release is published, the examples, the docs site and `ish-code` must pass against packages built from the release
-commit. Check out `ish-examples`, `ish-harness.github.io` and `ish-code` at the commits that will ship with the release (synced to
+Before a release is published, the examples, the docs site and the `ish-code` repository must pass against the
+release commit. Check out `ish-examples`, `ish-harness.github.io` and `ish-code` at the commits that will ship with the release (synced to
 the new version) and run
 
 ```bash
@@ -63,7 +69,7 @@ python3 sdks/conformance/verify_siblings.py --examples ../ish-examples --site ..
 ```
 
 It builds local packages of this tree for all six SDKs in private caches, type-checks and runs every example (stdout identical to
-Python's) and every docs snippet, builds the site and tests `ish-code`. Publish only when it prints `RESULT: PASS`. See
+Python's) and every docs snippet, builds the site, and checks the links and install text of `ish-code`. Publish only when it prints `RESULT: PASS`. See
 [the conformance guide](sdks/conformance/README.md#pre-release-gate-for-the-sibling-repositories). It stays out of CI.
 
 ## Subsystem map

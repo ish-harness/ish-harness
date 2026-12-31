@@ -4,13 +4,13 @@
 
 use crate::host::ToolHandler;
 use crate::host::{to_json, typed};
-use ish_harness::conformance::attach_workflow;
+use ish_harness::conformance::{attach_workflow, rebind_workflow};
 use ish_harness::errors::Error;
 use ish_harness::types::{
     ConditionalBranch, StateReducer, WorkflowCallbackStepRunRequest, WorkflowGraphAddNodeRequest,
     WorkflowGraphRunRequest,
 };
-use ish_harness::{Cancellation, Graph, Workflow};
+use ish_harness::{Cancellation, Graph, GraphOptions, Workflow};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -79,16 +79,17 @@ fn node_of(graph: &Graph, node: &Value, handlers: &Handlers) -> Result<(), Error
 
 /// The graph of a spec (entry, nodes, edges, conditional and parallel edges, reducers), built through the class.
 pub fn graph_of(spec: &Value, handlers: &Handlers) -> Result<Graph, Error> {
-    let mut graph = Graph::new();
+    let mut options = GraphOptions::new();
     if let Some(entry) = spec["entry"].as_str() {
-        graph = graph.entry(entry);
+        options = options.entry(entry);
     }
     if let Some(steps) = spec["max_steps"].as_i64() {
-        graph = graph.max_steps(steps);
+        options = options.max_steps(steps);
     }
     if spec["compensate_on_failure"].as_bool() == Some(true) {
-        graph = graph.compensate_on_failure(true);
+        options = options.compensate_on_failure(true);
     }
+    let graph = Graph::new(options)?;
     for node in spec["nodes"].as_array().cloned().unwrap_or_default() {
         node_of(&graph, &node, handlers)?;
     }
@@ -148,8 +149,10 @@ fn prepared(
         };
     }
     run.cancellation = cancel.cloned();
-    let workflow =
-        kept_workflow(handle).workflow_id(request["workflow_id"].as_str().unwrap_or_default());
+    let workflow = rebind_workflow(
+        &kept_workflow(handle),
+        request["workflow_id"].as_str().unwrap_or_default(),
+    );
     Ok((workflow, graph, initial_state, run))
 }
 
@@ -161,7 +164,10 @@ pub fn run_graph(
     cancel: Option<&Cancellation>,
 ) -> Result<Value, Error> {
     let (workflow, graph, initial_state, run) = prepared(handle, request, handlers, cancel)?;
-    to_json(workflow.run_graph_with(graph, initial_state, run)?)
+    let ran = workflow.run_graph_with(graph.clone(), initial_state, run);
+    // The graph the runner built is closed when the call ends, whatever its outcome.
+    let _ = graph.close();
+    to_json(ran?)
 }
 
 /// The asynchronous form of [`run_graph`].
@@ -172,11 +178,22 @@ pub async fn run_graph_async(
     cancel: Option<&Cancellation>,
 ) -> Result<Value, Error> {
     let (workflow, graph, initial_state, run) = prepared(handle, request, handlers, cancel)?;
-    to_json(
-        workflow
-            .run_graph_with_async(graph, initial_state, run)
-            .await?,
-    )
+    // Closed when the call ends, also when its future is dropped before it finished (a cancelled host task).
+    let closing = ClosedOnDrop(graph.clone());
+    let ran = workflow
+        .run_graph_with_async(graph, initial_state, run)
+        .await;
+    drop(closing);
+    to_json(ran?)
+}
+
+/// The graph a runner built, closed when this is dropped.
+struct ClosedOnDrop(Graph);
+
+impl Drop for ClosedOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.close();
+    }
 }
 
 /// `Workflow::run_step_with` of `request` (step_name, step_key and the request members) over the store `handle`.
@@ -195,8 +212,10 @@ pub fn run_step(handle: &str, request: &Value, step: &Step) -> Result<Value, Err
     rest.insert("step_key".to_string(), json!(key));
     let run: WorkflowCallbackStepRunRequest = typed(Value::Object(rest))?;
     let (step, called) = (step.clone(), name.clone());
-    let workflow =
-        kept_workflow(handle).workflow_id(request["workflow_id"].as_str().unwrap_or_default());
+    let workflow = rebind_workflow(
+        &kept_workflow(handle),
+        request["workflow_id"].as_str().unwrap_or_default(),
+    );
     to_json(workflow.run_step_with(
         name,
         key,

@@ -16,49 +16,64 @@ categories = ["api-bindings", "asynchronous", "development-tools"]
 crate-type = ["rlib", "cdylib"]
 
 [features]
-default = ["wasm", "server"]
+default = ["wasm", "server", "native-tls", "node-api"]
 wasm = ["ish-caps/wasm"]
 # The ish-server control plane behind the control_plane.* operations. Without it those operations
 # fail with the stable code `feature_disabled`.
-server = ["dep:ish-server"]
+server = ["dep:ish-server", "dep:dunce"]
+# The TLS stack of the HTTPS calls (model providers, MCP over HTTP, webhooks): the platform library through reqwest. A build with neither
+# TLS feature is for tests that make no HTTPS calls.
+native-tls = ["reqwest/native-tls", "ish-caps/native-tls", "ish-engine/native-tls", "ish-models/native-tls", "ish-testkit/native-tls", "ish-server?/native-tls"]
+rustls-tls = ["reqwest/rustls-tls", "ish-caps/rustls-tls", "ish-engine/rustls-tls", "ish-models/rustls-tls", "ish-testkit/rustls-tls", "ish-server?/rustls-tls"]
+# The TLS stack of the Linux libraries the SDK packages bundle (scripts/build_native_library.py): rustls (ring, compiled in) with the
+# system's root certificates, read by rustls-native-certs from the usual locations or from SSL_CERT_FILE / SSL_CERT_DIR. The library
+# then needs no system TLS library (no libssl or libcrypto), so it loads on any glibc Linux from the manylinux baseline on. Every HTTPS
+# call of the build goes through the one reqwest, so the crates below need no TLS feature of their own.
+rustls-tls-native-roots = ["reqwest/rustls-tls-native-roots"]
+# Only for the conformance sweeps, never for a released library: `ISH_ABI_FAULT_INJECT` makes Rust fail an operation and `ISH_ABI_MUTATE`
+# alters its answer, to prove that an SDK's results are Rust's (sdks/conformance/hooked_library.py builds it, in a folder of its own).
+abi-mutation-hook = []
+# The library as a Node-API module (src/ffi/node_api.rs), which the TypeScript SDK needs: on in every libish_core that is built as a library.
+# The Rust SDK leaves it out: a program that links ish-core may itself be a Node-API module, and only one can have the entry point.
+node-api = []
 
 [dependencies]
-dunce = "1.0.5"
-ish-caps = { version = "0.2.0", path = "../ish-caps", default-features = false }
-ish-context = { version = "0.2.0", path = "../ish-context" }
-ish-data-plane = { version = "0.2.0", path = "../ish-data-plane" }
-ish-engine = { version = "0.2.0", path = "../ish-engine" }
-ish-eval = { version = "0.2.0", path = "../ish-eval" }
-ish-models = { version = "0.2.0", path = "../ish-models" }
-ish-server = { version = "0.2.0", path = "../ish-server", optional = true, default-features = false }
-ish-storage = { version = "0.2.0", path = "../ish-storage" }
-ish-testkit = { version = "0.2.0", path = "../ish-testkit" }
-ish-workflows = { version = "0.2.0", path = "../ish-workflows" }
+dunce = { version = "1.0.5", optional = true }
+ish-caps = { version = "0.2.1", path = "../ish-caps", default-features = false }
+ish-context = { version = "0.2.1", path = "../ish-context" }
+ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
+ish-engine = { version = "0.2.1", path = "../ish-engine", default-features = false }
+ish-eval = { version = "0.2.1", path = "../ish-eval" }
+ish-models = { version = "0.2.1", path = "../ish-models", default-features = false }
+ish-server = { version = "0.2.1", path = "../ish-server", optional = true, default-features = false }
+ish-storage = { version = "0.2.1", path = "../ish-storage" }
+ish-workflows = { version = "0.2.1", path = "../ish-workflows" }
 base64.workspace = true
 serde.workspace = true
-serde_json.workspace = true
-serde_yaml.workspace = true
+# `unbounded_depth` only for `read_wrapped`, which checks the nesting itself before it lifts the reader's limit.
+serde_json = { workspace = true, features = ["unbounded_depth"] }
 tokio.workspace = true
 tokio-util.workspace = true
 rusqlite.workspace = true
 uuid.workspace = true
 chrono.workspace = true
-sha2.workspace = true
 hex.workspace = true
 dashmap.workspace = true
 parking_lot.workspace = true
 libc.workspace = true
-thiserror.workspace = true
 async-trait.workspace = true
 futures.workspace = true
 reqwest.workspace = true
 url.workspace = true
-eventsource-stream.workspace = true
 encoding_rs.workspace = true
 regex.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# With the job supervisor's test switches.
+ish-caps = { path = "../ish-caps", default-features = false, features = ["test-hooks"] }
+ish-testkit = { version = "0.2.1", path = "../ish-testkit", default-features = false }
+sha2.workspace = true
 tempfile = "3.10"
 # Tests close a client socket with a reset (linger 0), which std cannot do.
 socket2 = "0.6"

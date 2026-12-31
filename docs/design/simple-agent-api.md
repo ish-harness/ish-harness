@@ -1016,7 +1016,7 @@ client and the request API are not public any more (D1, D7); the kernel operatio
 | `ish-code` | Its agent loop moves from `client.agent_run` to `Agent` (D7: the request API is not public); its facade calls and docs examples move to the new forms. | 3 files use the agent request API |
 | `ish-benchmarks` | Adapters return to roughly the 0.1.0 length: `Agent(...)`, `Tool(fn.__name__, doc, {p: "string" for p in params}, ...)`, `context=Context()`. Tool schemas stay byte-identical, so parity is unaffected. The change happens only after the 0.1.8 runs finish. | 18 files in the 0.1.8 port |
 
-The release gate is unchanged: `verify_siblings.py` with `ish-examples`, the docs site and `ish-code` synced to 0.2.0 must
+The release gate is unchanged: `verify_siblings.py` with `ish-examples` and the docs site synced to 0.2.0 must
 print `RESULT: PASS`.
 
 ## 11. Rejected alternatives

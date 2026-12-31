@@ -4,14 +4,31 @@ pub(crate) use ish_data_plane::{barrier, crypto, interceptors, permissions, type
 pub(crate) use ish_models as models;
 pub(crate) use ish_storage::wal as persistence;
 
+pub mod access;
 pub mod agent;
 pub mod agent_presets;
 pub use agent::{Agent, AgentBuilder};
 pub mod async_delegation;
 pub use async_delegation::AsyncDelegationFleet;
+pub mod acp;
 pub mod approval_resume;
+pub mod blocking;
+pub(crate) mod changes;
+pub mod http_api;
+#[cfg(test)]
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+pub mod session;
+pub mod settings;
 pub mod speculative;
+pub mod sse;
+pub mod steering;
+#[cfg(test)]
+mod stream_attempt_tests;
 pub mod subagents;
+#[cfg(test)]
+mod test_python;
+pub mod usage_scopes;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -24,9 +41,11 @@ use crate::models::CostRateRequirement;
 pub use crate::models::ModelBackend;
 use crate::permissions::SecurityPolicyError;
 pub use crate::persistence::SqliteWalLogger;
-use crate::types::{AgentResult, ChatMessage, ModelUsage, ToolCall};
+use crate::types::{AgentResult, ChatMessage, MessagePart, ModelUsage, ToolCall};
 
 pub mod errors;
+#[cfg(test)]
+mod event_schemas;
 pub use errors::{
     ApprovalRequiredDetails, BudgetExceededDetails, CoreRunnerError, GuardrailViolationDetails,
     HostHandleAccessError, ModelUsageError, RunnerCheckpointError, SecurityPolicyViolationDetails,
@@ -41,12 +60,28 @@ pub use plan::{
 };
 pub mod transcript;
 
+pub mod atif;
 pub mod compaction;
+pub mod configuration;
 pub mod context_archive;
+pub mod counting;
+pub(crate) mod history_shape;
+#[cfg(test)]
+mod loop_acceptance;
 pub mod loop_engine;
+pub mod model_adapter;
 pub mod native_agent_tools;
-pub use native_agent_tools as agent_tools;
+pub mod presets;
+pub mod replies;
+pub mod request_members;
 pub mod resumable;
+pub mod schedule;
+pub mod stuck;
+pub mod tool_args;
+#[cfg(test)]
+mod tool_order_tests;
+pub mod window;
+pub mod window_runtime;
 use context_archive::{
     context_archive_tool_schema, is_context_archive_key, read_context_archive, ContextArchiveTool,
     CONTEXT_ARCHIVE_TOOL_NAME,
@@ -60,8 +95,10 @@ pub use crate::data_plane::tool_backend::{
 pub mod batch;
 pub(crate) use batch::*;
 pub mod turn_loop;
+pub use turn_loop::{CompactReport, CompactRequest};
 
 pub mod config;
+pub mod workplace;
 pub use config::*;
 
 mod data_plane;
@@ -82,26 +119,50 @@ pub struct CoreRunner {
     pub config: RunnerConfig,
 }
 
+/// A text prompt as parts: one text part, or none for an empty prompt (no new user message).
+pub(crate) fn prompt_parts(text: impl Into<String>) -> Vec<MessagePart> {
+    let text = text.into();
+    if text.is_empty() {
+        Vec::new()
+    } else {
+        vec![MessagePart::text(text)]
+    }
+}
+
+/// A prompt as it is stored and sent: each image within the model's image limits (`None`: the
+/// limits of an unknown model), no empty text. The first image that cannot be decoded, or that
+/// stays over the byte limit after scaling, is an error with its place among `parts`.
+pub fn prepare_prompt(
+    parts: Vec<MessagePart>,
+    image_limits: Option<ish_models::limits::ImageLimits>,
+) -> Result<Vec<MessagePart>, CoreRunnerError> {
+    let policy = ish_models::images::ImagePolicy::new(true, image_limits);
+    let mut prepared = Vec::with_capacity(parts.len());
+    for (index, part) in parts.into_iter().enumerate() {
+        match part {
+            MessagePart::Text { text } if text.is_empty() => {}
+            MessagePart::Image { media_type, data } => {
+                let (media_type, data) =
+                    ish_models::images::prepare_image(&media_type, &data, &policy)
+                        .map_err(|reason| CoreRunnerError::InvalidPromptImage { index, reason })?;
+                prepared.push(MessagePart::Image { media_type, data });
+            }
+            part => prepared.push(part),
+        }
+    }
+    Ok(prepared)
+}
+
 impl CoreRunner {
     pub(crate) fn validate_run_configuration(&self) -> Result<(), CoreRunnerError> {
-        if let Some(error) = self.config.guardrail_config_error.as_deref() {
-            return Err(CoreRunnerError::GuardrailConfiguration(error.to_string()));
-        }
-        if let Some(error) = self.config.cost_validation_error() {
-            return Err(CoreRunnerError::CostConfiguration(error.clone()));
-        }
+        self.config.refused_members()?;
         if let Some(error) = self
             .config
             .cost_budget_provenance_error(self.model.as_ref())
         {
             return Err(CoreRunnerError::CostConfiguration(error));
         }
-        if let Some(error) = self.config.structured_output_config_error.as_deref() {
-            return Err(CoreRunnerError::StructuredOutputConfiguration(
-                error.to_string(),
-            ));
-        }
-        Ok(())
+        self.config.refused_output_schema()
     }
 
     pub fn new(
@@ -132,6 +193,7 @@ impl CoreRunner {
         mut config: RunnerConfig,
     ) -> Self {
         config.max_turns = max_turns;
+        config.keep_original_caps();
         config.artifact_barrier = Some(artifact_barrier);
         let mut tool_map = HashMap::new();
         for t in tools {
@@ -208,6 +270,60 @@ impl CoreRunner {
         parent_trace_id: Option<String>,
         parent_span_id: Option<String>,
     ) -> Result<AgentResult, String> {
+        self.run_with_source_data_parented_events(
+            trace_id,
+            system_prompt,
+            user_prompt,
+            source_data,
+            cancellation,
+            parent_trace_id,
+            parent_span_id,
+            None,
+        )
+        .await
+    }
+
+    /// [`Self::run_with_source_data_parented_cancellable`] reporting the
+    /// nested run's events.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn run_with_source_data_parented_events(
+        &self,
+        trace_id: String,
+        system_prompt: Option<String>,
+        user_prompt: String,
+        source_data: HashMap<String, String>,
+        cancellation: Option<CancellationToken>,
+        parent_trace_id: Option<String>,
+        parent_span_id: Option<String>,
+        on_event: Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
+    ) -> Result<AgentResult, String> {
+        self.run_child(
+            trace_id,
+            system_prompt,
+            user_prompt,
+            source_data,
+            cancellation,
+            parent_trace_id,
+            parent_span_id,
+            on_event,
+        )
+        .await
+        .map_err(|error| error.to_string())
+    }
+
+    /// [`Self::run_with_source_data_parented_events`] with the failure as its type.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn run_child(
+        &self,
+        trace_id: String,
+        system_prompt: Option<String>,
+        user_prompt: String,
+        source_data: HashMap<String, String>,
+        cancellation: Option<CancellationToken>,
+        parent_trace_id: Option<String>,
+        parent_span_id: Option<String>,
+        on_event: Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
+    ) -> Result<AgentResult, CoreRunnerError> {
         let mut config = self.config.clone();
         config.initial_source_data = source_data.clone();
         config.inherited_source_data = source_data;
@@ -222,14 +338,15 @@ impl CoreRunner {
         );
         let trace_id = parent_trace_id.unwrap_or(trace_id);
         child
-            .run_with_history_events_parented(
+            .run_with_history_events_typed_parented(
                 trace_id,
                 system_prompt,
-                user_prompt,
+                prompt_parts(user_prompt),
                 None,
                 None,
-                None,
+                on_event,
                 cancellation,
+                None,
                 None,
                 parent_span_id,
             )
@@ -246,7 +363,7 @@ impl CoreRunner {
         self.run_with_history_events(
             trace_id,
             system_prompt,
-            user_prompt,
+            prompt_parts(user_prompt),
             existing_history,
             None,
             None,
@@ -276,7 +393,7 @@ impl CoreRunner {
         self.run_with_history_events(
             trace_id,
             system_prompt,
-            user_prompt,
+            prompt_parts(user_prompt),
             existing_history,
             session_id,
             on_event,
@@ -322,7 +439,7 @@ impl CoreRunner {
         self.run_with_history_events(
             trace_id,
             system_prompt,
-            user_prompt,
+            prompt_parts(user_prompt),
             existing_history,
             session_id,
             None,
@@ -344,7 +461,7 @@ impl CoreRunner {
         self.run_with_history_events(
             trace_id,
             system_prompt,
-            user_prompt,
+            prompt_parts(user_prompt),
             existing_history,
             None,
             Some(on_event),
@@ -369,7 +486,7 @@ impl CoreRunner {
         self.run_with_history_events(
             trace_id,
             system_prompt,
-            user_prompt,
+            prompt_parts(user_prompt),
             existing_history,
             session_id,
             Some(on_event),
@@ -392,11 +509,39 @@ impl CoreRunner {
         self.run_with_history_events(
             trace_id,
             system_prompt,
+            prompt_parts(user_prompt),
+            existing_history,
+            None,
+            Some(on_event),
+            Some(cancellation),
+            None,
+            None,
+        )
+        .await
+    }
+
+    /// A streaming, cancellable run whose prompt is made of parts: text and images. Each image is
+    /// held to the model's image limits first; one that cannot be sent refuses the run
+    /// ([`CoreRunnerError::InvalidPromptImage`]) before anything is sent or stored. The text of
+    /// the parts is what the input guardrail checks.
+    pub async fn run_with_parts_streaming_cancellable(
+        &self,
+        trace_id: String,
+        system_prompt: Option<String>,
+        user_prompt: Vec<MessagePart>,
+        existing_history: Option<Vec<ChatMessage>>,
+        on_event: &mut (dyn FnMut(crate::types::StreamEvent) + Send),
+        cancellation: CancellationToken,
+    ) -> Result<AgentResult, CoreRunnerError> {
+        self.run_with_history_events_typed_parented(
+            trace_id,
+            system_prompt,
             user_prompt,
             existing_history,
             None,
             Some(on_event),
             Some(cancellation),
+            None,
             None,
             None,
         )
@@ -417,7 +562,7 @@ impl CoreRunner {
         self.run_with_history_events(
             trace_id,
             system_prompt,
-            user_prompt,
+            prompt_parts(user_prompt),
             existing_history,
             None,
             None,
@@ -443,7 +588,7 @@ impl CoreRunner {
         self.run_with_history_events(
             trace_id,
             system_prompt,
-            user_prompt,
+            prompt_parts(user_prompt),
             existing_history,
             None,
             Some(on_event),
@@ -491,7 +636,7 @@ impl CoreRunner {
         self.run_with_history_events(
             trace_id,
             system_prompt,
-            user_prompt,
+            prompt_parts(user_prompt),
             existing_history,
             session_id,
             None,
@@ -518,7 +663,7 @@ impl CoreRunner {
         self.run_with_history_events(
             trace_id,
             system_prompt,
-            user_prompt,
+            prompt_parts(user_prompt),
             existing_history,
             session_id,
             Some(on_event),
@@ -534,41 +679,13 @@ impl CoreRunner {
         &self,
         trace_id: String,
         system_prompt: Option<String>,
-        user_prompt: String,
+        user_prompt: Vec<MessagePart>,
         existing_history: Option<Vec<ChatMessage>>,
         session_id: Option<String>,
         on_event: Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
         cancellation: Option<CancellationToken>,
         checkpoint: Option<RunnerCheckpointOptions>,
         parent_context: Option<crate::interceptors::TraceContext>,
-    ) -> Result<AgentResult, String> {
-        self.run_with_history_events_typed(
-            trace_id,
-            system_prompt,
-            user_prompt,
-            existing_history,
-            session_id,
-            on_event,
-            cancellation,
-            checkpoint,
-            parent_context,
-        )
-        .await
-        .map_err(|error| error.to_string())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn run_with_history_events_parented(
-        &self,
-        trace_id: String,
-        system_prompt: Option<String>,
-        user_prompt: String,
-        existing_history: Option<Vec<ChatMessage>>,
-        session_id: Option<String>,
-        on_event: Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
-        cancellation: Option<CancellationToken>,
-        checkpoint: Option<RunnerCheckpointOptions>,
-        parent_span_id: Option<String>,
     ) -> Result<AgentResult, String> {
         self.run_with_history_events_typed_parented(
             trace_id,
@@ -579,8 +696,8 @@ impl CoreRunner {
             on_event,
             cancellation,
             checkpoint,
+            parent_context,
             None,
-            parent_span_id,
         )
         .await
         .map_err(|error| error.to_string())
@@ -605,7 +722,7 @@ impl CoreRunner {
         self.run_with_history_events_typed_parented(
             trace_id,
             system_prompt,
-            user_prompt,
+            prompt_parts(user_prompt),
             existing_history,
             session_id,
             on_event,
@@ -622,7 +739,7 @@ impl CoreRunner {
         &self,
         trace_id: String,
         system_prompt: Option<String>,
-        user_prompt: String,
+        user_prompt: Vec<MessagePart>,
         existing_history: Option<Vec<ChatMessage>>,
         session_id: Option<String>,
         on_event: Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
@@ -631,6 +748,20 @@ impl CoreRunner {
         parent_context: Option<crate::interceptors::TraceContext>,
         parent_span_id: Option<String>,
     ) -> Result<AgentResult, CoreRunnerError> {
+        // Before anything runs, is stored or is sent. From here on the prompt is the prepared one.
+        let image_limits = self.model.resolved_limits().image_limits;
+        let has_image = |part: &MessagePart| matches!(part, MessagePart::Image { .. });
+        let user_prompt = if user_prompt.iter().any(has_image) {
+            // Decoding and scaling an image takes the processor for a while: not on a worker that
+            // other runs share.
+            tokio::task::spawn_blocking(move || prepare_prompt(user_prompt, image_limits))
+                .await
+                .map_err(|error| {
+                    CoreRunnerError::Other(format!("preparing the prompt: {error}"))
+                })??
+        } else {
+            prepare_prompt(user_prompt, image_limits)?
+        };
         // Drafting changes the effective prompt, initial source data, and
         // remaining budgets. Keep checkpoint creation and resume identities
         // stable by disabling drafting for every checkpointed invocation.

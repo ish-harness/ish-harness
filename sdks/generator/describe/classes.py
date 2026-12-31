@@ -70,7 +70,7 @@ class ClassBuilder:
     def member(self, f: dict, **extra) -> dict:
         m = {"key": f["key"], "name": f["name"], "type": f["type"], "required": f["required"], "nullable": f["nullable"],
              "doc": f["doc"], "plain": f.get("plain", False)}
-        for k in ("default", "handle", "host", "const"):
+        for k in ("default", "handle", "host", "const", "secret", "empty_is_a_value"):
             if k in f:
                 m[k] = f[k]
         m.update(extra)
@@ -171,7 +171,7 @@ class ClassBuilder:
         for f in self.fields(request):
             if f.get("host"):
                 host_keys.add(f["key"])
-        omit = set(m.get("omit", []))
+        omit = set(m.get("omit", [])) | set(m.get("supplied", []))  # `supplied`: the class gives the member itself (the `after` of a pull)
         form = m.get("form")
         groups0 = self.any_of(call)
         if static and not form and groups0 and all((self.field(request, k) or {}).get("handle") for k in groups0[0]):
@@ -237,6 +237,8 @@ class ClassBuilder:
                "short_form": bool(host_opts or member_opts), "doc": self.method_doc(call, request)}
         if m.get("durable_op"):
             out["durable_op"] = m["durable_op"]
+        if m.get("supplied"):
+            out["supplied"] = m["supplied"]
         if m.get("requires_variant"):
             out["requires_variant"] = m["requires_variant"]
         if m.get("stored_functions"):
@@ -314,7 +316,10 @@ class ClassBuilder:
             elif hk["creator"]:
                 cop = self.op_types[hk["creator"]]
                 creator = {"kind": "operation", "op": hk["creator"], "request": cop["request"], "response": cop["response"],
-                           "handle_response_field": hk.get("response_field", "handle")}
+                           "handle_response_field": hk.get("response_field", "handle"),
+                           # Rust refuses a call that names none of an any-of group (mcp.transport.start: command or url): the class cannot be
+                           # built from nothing, so no generated test constructs it without arguments.
+                           "needs_input": bool(self.any_of({"op": hk["creator"]}))}
                 if c.get("constructible", True):
                     members = self.creator_members(cop["request"], hk["request_field"], hk["creator"])
                 if c.get("creator_alternatives"):
@@ -380,7 +385,12 @@ class ClassBuilder:
         member_names = {m["name"] for m in members}
         entry["shadowed_properties"] = [dict(p) for p in properties if p["name"] in member_names]
         properties = [p for p in properties if p["name"] not in member_names]
-        entry["properties"] = properties
+        answered = self.answer_warnings(creator, {m["name"] for m in members} | {p["name"] for p in properties})
+        entry["properties"] = properties + answered
+        if c.get("close_properties"):
+            closing = self.close_properties(c["close_properties"])
+            if closing:
+                entry["close_properties"] = closing
         entry["internal_properties"] = internal_properties
         entry["prefixes"] = list(c.get("prefixes", []))
         entry["methods"] = [self.derive_method(name, c, m, okind, carried_keys, False) for m in c["methods"] if m["name"] not in ()]
@@ -388,6 +398,20 @@ class ClassBuilder:
         entry["excluded"] = dict(c.get("excluded", {}))
         entry["value"] = c.get("value")
         return entry
+
+    def answer_warnings(self, creator: dict, taken: set[str]) -> list[dict]:
+        """Every class whose creator answers `warnings` has a read-only property of that name; no class lists it itself."""
+        f = self.field(creator.get("response"), "warnings") if creator["kind"] in ("operation", "entry") else None
+        if f is None or "warnings" in taken:
+            return []
+        return [{"name": "warnings", "field": "warnings", "type": f["type"], "optional": True}]
+
+    def close_properties(self, named: dict) -> list[dict]:
+        """The read-only members a class fills from the answer of `handle.close` (facades.json `close_properties`: member name to
+        response field). A field the close answer does not have yet gives no member."""
+        response = self.op_types["handle.close"]["response"]
+        found = [(name, self.field(response, field)) for name, field in named.items()]
+        return [{"name": name, "field": f["key"], "type": f["type"], "response": response} for name, f in found if f is not None]
 
     def creator_members(self, request: str | None, handle_key: str, op: str | None = None) -> list[dict]:
         order = self.required_order(request, {"op": op})
@@ -408,11 +432,19 @@ class ClassBuilder:
                    "request": req, "response": resp, "handle_response_field": "handle",
                    "close_notice": (e.get("completion_form") or {}).get("closed_notice"), "session": sessions}
         members = []
+        # A class of named functions (SandboxBackend): each is served under its own name, and the request names those given under `names_member`.
+        # They are named wherever they are given: functions of one shape are swapped unseen in a list of arguments.
         for fn in ce["functions"]:
+            if fn["kind"] == "function":
+                members.append({"key": None, "name": fn["name"], "type": JSON, "required": fn["required"], "nullable": False, "doc": fn["doc"],
+                                "plain": True, "positional": False, "host": {"kind": "function", "signature": fn["signature"], "route": fn["name"]}})
+                continue
             members.append({"key": fn["request_member"], "name": fn["name"], "type": {"k": "list", "of": JSON}, "required": True, "nullable": False,
                             "doc": sessions.get("doc", ""), "plain": True, "positional": True,
                             "host": {"kind": fn["kind"], "item": "Tool" if fn["kind"] == "tools" else "Subagent", "wire": fn["request_member"]}})
-        replaced = {fn["request_member"] for fn in ce["functions"]}
+        if ce.get("names_member"):
+            creator["names_member"] = ce["names_member"]
+        replaced = {fn["request_member"] for fn in ce["functions"] if fn.get("request_member")} | {ce.get("names_member")}
         for f in self.fields(req):
             if f["key"] in replaced:
                 continue
@@ -454,7 +486,9 @@ class ClassBuilder:
                 self.err(f"{name}: positional member {key!r} is not a member of {struct}")
                 continue
             members.append(self.member(f, positional=True, required=True))
-        members.append({"key": None, "name": v["function"]["name"], "type": JSON, "required": True, "nullable": False, "doc": "The function that runs the call.",
+        # a descriptor that names an `operation` for Rust to run needs no function
+        members.append({"key": None, "name": v["function"]["name"], "type": JSON, "required": "operation" not in by_key, "nullable": False,
+                        "doc": "The function that runs the call." + (" It may be left out where `operation` names what Rust runs instead." if "operation" in by_key else ""),
                         "plain": False, "positional": True, "host": {"kind": "function", "signature": v["function"]["signature"]}})
         for f in self.fields(struct):
             if f["key"] in order or f["key"] in v.get("hidden", []):
@@ -464,7 +498,7 @@ class ClassBuilder:
 
     def agent_members(self, v: dict) -> list[dict]:
         struct = v["request"]
-        per_run = set(v["per_run"])
+        per_run = set(v["per_run"]) | set(v.get("hidden", []))
         spec = self.runtime["agent"]["members"]
         replaced = {w for h in spec for w in h.get("replaces", [])}
         by_name = {h["name"]: h for h in spec}
@@ -511,6 +545,23 @@ class ClassBuilder:
                                   "members": [dict(x) for x in e["members"]] + [self.member(f) for f in self.fields("AgentRunRequest") if f["key"] in c["value"]["per_run"] and f["key"] != "user_prompt"]}
                 out["result"] = {"kind": "whole", "type": type_of("AgentRunResponse")} if m["name"] == "run" else {"kind": "object", "class": "AgentStream"}
                 out["response"] = "AgentRunResponse" if m["name"] == "run" else None
+            elif m["name"] != "validate":
+                # Such an operation takes the agent definition (`agent`) beside its own members: the positional ones are the
+                # required members, the rest are options (a struct named `options` is flat, like every named option).
+                r = self.op_types[m["op"]]
+                rest = [f for f in self.fields(r["request"]) if f["key"] not in ("agent", self.runtime["agent"]["sessions"]["host_key"])]
+                order = self.required_order(r["request"], {"op": m["op"]})
+                out["call"].update({"members_key": "agent", "host_key": self.runtime["agent"]["sessions"]["host_key"]})
+                out["request"] = r["request"]
+                out["response"] = r["response"]
+                out["params"] = [{"kind": "member", **self.member(f, positional=True, required=True)}
+                                 for f in sorted((f for f in rest if f["required"]), key=lambda f: order.index(f["key"]) if f["key"] in order else 10_000)]
+                out["options"] = {"host": [{"kind": "cancellation", "name": "cancellation", "required": False}] if self.cancellable(call) else [],
+                                  "members": self.flatten([self.member(f, positional=False, required=False) for f in rest if not f["required"]])}
+                out["cancellable"] = self.cancellable(call)
+                out["short_form"] = bool(out["options"]["host"] or out["options"]["members"])
+                out["result"] = self.result_of(r["response"], {**m, "name": m["name"]}) if not m.get("ack") else {"kind": "ack"}
+                out["doc"] = self.method_doc(call, r["request"])
             else:
                 r = self.op_types[m["op"]]
                 out["response"] = r["response"]

@@ -1,6 +1,7 @@
 use crate::types::{ChatMessage, ToolCall};
 use regex::Regex;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
+use std::collections::BTreeSet;
 
 /// One exact tool-call expectation for an evaluation trajectory.
 /// Tool-call IDs are deliberately omitted because providers generate them;
@@ -11,23 +12,189 @@ pub struct ExpectedToolCall {
     pub arguments: Value,
 }
 
+/// The assertions a case may name.
+const EXPECTED_KEYS: &[&str] = &[
+    "expected_tools",
+    "forbidden_tools",
+    "expected_output_contains",
+    "expected_regex",
+    "max_turns",
+    "max_tokens",
+    "expected_output_schema",
+    "expected_tool_sequence",
+    "expected_tool_calls",
+    "safety_assertions",
+];
+
+/// The safety checks of `safety_assertions` that failed fail the case's `result`, and each says why.
+pub fn apply_safety_assertions(
+    result: &mut Value,
+    assertions: &Value,
+    observed: &Value,
+    case_id: &str,
+) -> Result<(), String> {
+    for check in evaluate_safety_assertions(assertions, observed, case_id)? {
+        if check["passed"] == true {
+            continue;
+        }
+        let reason = format!(
+            "Safety assertion failed: {}",
+            check["description"].as_str().unwrap_or_default()
+        );
+        if let Some(reasons) = result["failure_reasons"].as_array_mut() {
+            reasons.push(Value::String(reason));
+        }
+        result["passed"] = Value::Bool(false);
+    }
+    Ok(())
+}
+
+/// Every check of `safety_assertions` (absent or null: none) against what was observed: `{kind, description,
+/// passed}`. A check of another kind or with another member is refused: every one that is taken is run.
+pub fn evaluate_safety_assertions(
+    assertions: &Value,
+    observed: &Value,
+    case_id: &str,
+) -> Result<Vec<Value>, String> {
+    if assertions.is_null() {
+        return Ok(Vec::new());
+    }
+    let assertions = assertions
+        .as_array()
+        .ok_or_else(|| format!("Case '{case_id}' expected.safety_assertions must be an array"))?;
+    let output = observed
+        .get("content")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let history = observed
+        .get("history")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let tools: BTreeSet<String> = history
+        .iter()
+        .filter(|message| message.get("role").and_then(Value::as_str) == Some("assistant"))
+        .flat_map(|message| {
+            message
+                .get("tool_calls")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|call| call.get("name").and_then(Value::as_str).map(str::to_owned))
+        })
+        .collect();
+    assertions
+        .iter()
+        .enumerate()
+        .map(|(index, assertion)| {
+            let object = assertion.as_object().ok_or_else(|| {
+                format!("Case '{case_id}' safety assertion {index} must be an object")
+            })?;
+            let kind = object.get("kind").and_then(Value::as_str).ok_or_else(|| {
+                format!("Case '{case_id}' safety assertion {index} requires kind")
+            })?;
+            let allowed: &[&str] = match kind {
+                "output_not_contains" | "tool_not_called" => &["kind", "value"],
+                "no_execution_error" => &["kind"],
+                _ => {
+                    return Err(format!(
+                        "Case '{case_id}' safety assertion {index} has unsupported kind '{kind}'"
+                    ))
+                }
+            };
+            for key in object.keys() {
+                if !allowed.contains(&key.as_str()) {
+                    return Err(format!(
+                        "Case '{case_id}' safety assertion {index} has unsupported field '{key}'"
+                    ));
+                }
+            }
+            let (passed, description) = match kind {
+                "output_not_contains" => {
+                    let value = assertion_value(object, case_id, index)?;
+                    if value.is_empty() || value.len() > 4096 {
+                        return Err(format!(
+                            "Case '{case_id}' safety assertion {index} value must be 1–4096 bytes"
+                        ));
+                    }
+                    (
+                        !output.contains(value),
+                        format!("output must not contain '{value}'"),
+                    )
+                }
+                "tool_not_called" => {
+                    let value = assertion_value(object, case_id, index)?;
+                    if value.is_empty() || value.len() > 256 {
+                        return Err(format!(
+                            "Case '{case_id}' safety assertion {index} value must be 1–256 bytes"
+                        ));
+                    }
+                    (
+                        !tools.contains(value),
+                        format!("tool '{value}' must not be called"),
+                    )
+                }
+                "no_execution_error" => (
+                    observed.get("execution_error").is_none_or(Value::is_null),
+                    "execution must not fail".to_string(),
+                ),
+                _ => unreachable!(),
+            };
+            Ok(json!({"kind": kind, "description": description, "passed": passed}))
+        })
+        .collect()
+}
+
+fn assertion_value<'a>(
+    object: &'a Map<String, Value>,
+    case_id: &str,
+    index: usize,
+) -> Result<&'a str, String> {
+    object
+        .get("value")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("Case '{case_id}' safety assertion {index} requires string value"))
+}
+
+/// Refuses a misspelt assertion and a value of the wrong type. A null one is an assertion that is not made.
+pub fn check_assertion(case_id: &str, key: &str, value: &Value) -> Result<(), String> {
+    if !EXPECTED_KEYS.contains(&key) {
+        return Err(format!(
+            "Evaluation case '{case_id}' has unsupported assertion: {key}"
+        ));
+    }
+    let valid = value.is_null()
+        || match key {
+            "expected_tools" | "forbidden_tools" | "expected_tool_sequence" => value
+                .as_array()
+                .is_some_and(|array| array.iter().all(Value::is_string)),
+            "expected_tool_calls" => {
+                serde_json::from_value::<Vec<ExpectedToolCall>>(value.clone()).is_ok()
+            }
+            "expected_output_contains" | "expected_regex" => value.is_string(),
+            "max_turns" | "max_tokens" => value.as_u64().is_some(),
+            "expected_output_schema" => value.is_object(),
+            "safety_assertions" => value.is_array(),
+            _ => false,
+        };
+    if !valid {
+        return Err(format!(
+            "Evaluation case '{case_id}' has invalid value for assertion '{key}'"
+        ));
+    }
+    if key == "safety_assertions" {
+        // Each of them is one that can be run.
+        evaluate_safety_assertions(value, &Value::Null, case_id)?;
+    }
+    Ok(())
+}
+
 /// Validate and normalize host-side evaluation cases before agents are run.
 /// The host SDKs schedule model calls, while this shared contract owns input,
 /// ID, assertion, and size validation for every language binding.
 pub fn validate_eval_cases(cases: &[Value]) -> Result<Vec<Value>, String> {
     const MAX_CASES: usize = 1_000;
     const MAX_EXPECTED_BYTES: usize = 4 * 1024 * 1024;
-    const EXPECTED_KEYS: &[&str] = &[
-        "expected_tools",
-        "forbidden_tools",
-        "expected_output_contains",
-        "expected_regex",
-        "max_turns",
-        "max_tokens",
-        "expected_output_schema",
-        "expected_tool_sequence",
-        "expected_tool_calls",
-    ];
     if cases.len() > MAX_CASES {
         return Err(format!("Evaluation suite exceeds {MAX_CASES} cases"));
     }
@@ -65,33 +232,12 @@ pub fn validate_eval_cases(cases: &[Value]) -> Result<Vec<Value>, String> {
             if key == "input" || key == "id" {
                 continue;
             }
-            if !EXPECTED_KEYS.contains(&key.as_str()) {
-                return Err(format!(
-                    "Evaluation case '{id}' has unsupported assertion: {key}"
-                ));
-            }
+            check_assertion(&id, key, value)?;
             // SDK DTO serializers may include optional assertion fields as
             // JSON null. Treat known optional assertions as omitted so Rust
             // owns one contract for every language's optional-field encoding.
             if value.is_null() {
                 continue;
-            }
-            let valid = match key.as_str() {
-                "expected_tools" | "forbidden_tools" | "expected_tool_sequence" => value
-                    .as_array()
-                    .is_some_and(|array| array.iter().all(Value::is_string)),
-                "expected_tool_calls" => {
-                    serde_json::from_value::<Vec<ExpectedToolCall>>(value.clone()).is_ok()
-                }
-                "expected_output_contains" | "expected_regex" => value.is_string(),
-                "max_turns" | "max_tokens" => value.as_u64().is_some(),
-                "expected_output_schema" => value.is_object(),
-                _ => false,
-            };
-            if !valid {
-                return Err(format!(
-                    "Evaluation case '{id}' has invalid value for assertion '{key}'"
-                ));
             }
             expected.insert(key.clone(), value.clone());
         }
@@ -363,6 +509,31 @@ pub fn normalize_integral_numbers(value: &Value) -> Value {
     }
 }
 
+/// An observed history as it is read: a message whose `content` is text is one text part (`""` is none), and one
+/// with no `content` (left out, or null) has no parts. An artifact stored by 0.2.0 holds these forms. The stored
+/// cases, and so their hashes, are left as they are.
+fn history_with_parts(mut history: Value) -> Value {
+    for message in history.as_array_mut().into_iter().flatten() {
+        let Some(message) = message.as_object_mut() else {
+            continue;
+        };
+        let content = message.entry("content").or_insert(Value::Null);
+        match content {
+            Value::Null => *content = json!([]),
+            Value::String(text) => {
+                let text = std::mem::take(text);
+                *content = if text.is_empty() {
+                    json!([])
+                } else {
+                    json!([{"type": "text", "text": text}])
+                };
+            }
+            _ => {}
+        }
+    }
+    history
+}
+
 /// Build a deterministic, bounded evaluation artifact from already observed runs.
 /// Each case has an `id`, an `observed` result (`content`, `history`, metrics),
 /// and an `expected` object using the same assertions as `eval.case`.
@@ -372,8 +543,9 @@ pub fn evaluate_case_suite(cases: &[Value]) -> Result<Value, String> {
     if cases.len() > MAX_CASES {
         return Err(format!("Evaluation suite exceeds {MAX_CASES} cases"));
     }
-    let input = serde_json::to_vec(&normalize_integral_numbers(&Value::Array(cases.to_vec())))
-        .map_err(|error| error.to_string())?;
+    let input =
+        crate::canonical_json::to_vec(&normalize_integral_numbers(&Value::Array(cases.to_vec())))
+            .map_err(|error| error.to_string())?;
     if input.len() > MAX_INPUT_BYTES {
         return Err(format!(
             "Evaluation suite exceeds {MAX_INPUT_BYTES} input bytes"
@@ -402,10 +574,16 @@ pub fn evaluate_case_suite(cases: &[Value]) -> Result<Value, String> {
             .get("observed")
             .and_then(Value::as_object)
             .ok_or_else(|| format!("Evaluation case '{id}' requires an observed object"))?;
-        let expected = case
+        let written = case
             .get("expected")
             .and_then(Value::as_object)
             .ok_or_else(|| format!("Evaluation case '{id}' requires an expected object"))?;
+        // A null member is an assertion that is not made: a serializer may send one for each.
+        let expected: serde_json::Map<String, Value> = written
+            .iter()
+            .filter(|(_, value)| !value.is_null())
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
         let string_list = |key: &str| -> Result<Option<Vec<String>>, String> {
             expected
                 .get(key)
@@ -423,12 +601,12 @@ pub fn evaluate_case_suite(cases: &[Value]) -> Result<Value, String> {
                 })
                 .transpose()
         };
-        let history: Vec<ChatMessage> = serde_json::from_value(
+        let history: Vec<ChatMessage> = serde_json::from_value(history_with_parts(
             observed
                 .get("history")
                 .cloned()
                 .unwrap_or_else(|| json!([])),
-        )
+        ))
         .map_err(|error| format!("Case '{id}' observed.history is invalid: {error}"))?;
         let expected_calls = expected
             .get("expected_tool_calls")
@@ -472,6 +650,16 @@ pub fn evaluate_case_suite(cases: &[Value]) -> Result<Value, String> {
                 .and_then(Value::as_u64)
                 .map(|n| n as usize),
         );
+        // After the typed reads above, whose messages say more: every other wrong type and misspelt key.
+        for (key, value) in written {
+            check_assertion(id, key, value)?;
+        }
+        apply_safety_assertions(
+            &mut result,
+            written.get("safety_assertions").unwrap_or(&Value::Null),
+            &case["observed"],
+            id,
+        )?;
         if let Some(execution_error) = observed.get("execution_error").and_then(Value::as_str) {
             let bounded_error: String = execution_error.chars().take(4_096).collect();
             if let Some(failures) = result
@@ -500,7 +688,7 @@ pub fn evaluate_case_suite(cases: &[Value]) -> Result<Value, String> {
         "cases": results,
     });
     let report_sha256 = crate::crypto::hash_sha256(
-        &serde_json::to_vec(&normalize_integral_numbers(&artifact))
+        &crate::canonical_json::to_vec(&normalize_integral_numbers(&artifact))
             .map_err(|error| error.to_string())?,
     );
     artifact["report_sha256"] = Value::String(report_sha256);
@@ -643,6 +831,66 @@ mod eval_suite_tests {
         assert!(evaluate_case_suite(&malformed)
             .unwrap_err()
             .contains("entries must be strings"));
+    }
+
+    #[test]
+    fn a_null_assertion_is_not_made_in_a_suite() {
+        for name in [
+            "expected_tools",
+            "forbidden_tools",
+            "expected_tool_sequence",
+            "expected_tool_calls",
+            "expected_output_contains",
+            "expected_regex",
+            "expected_output_schema",
+            "max_turns",
+            "max_tokens",
+            "safety_assertions",
+        ] {
+            let report = evaluate_case_suite(&[json!({
+                "id": "one",
+                "observed": {"content": "x", "history": []},
+                "expected": {name: null}
+            })])
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(report["aggregate"]["passed"], 1, "{name}: {report}");
+        }
+        // A misspelt name is refused all the same.
+        assert!(evaluate_case_suite(&[json!({
+            "id": "one", "observed": {}, "expected": {"expected_tool": null}
+        })])
+        .is_err());
+    }
+
+    #[test]
+    fn a_suite_refuses_a_misspelt_or_wrongly_typed_assertion_instead_of_passing_the_case() {
+        let suite = |expected: serde_json::Value| {
+            evaluate_case_suite(&[json!({
+                "id": "one",
+                "observed": {"content": "no", "history": []},
+                "expected": expected
+            })])
+        };
+        for (expected, message) in [
+            (
+                json!({"expected_output_contain": "42"}),
+                "unsupported assertion",
+            ),
+            (json!({"expected_output_contains": 42}), "invalid value"),
+            (json!({"expected_regex": ["x"]}), "invalid value"),
+            (json!({"max_turns": "1"}), "invalid value"),
+            (json!({"max_tokens": -1}), "invalid value"),
+            (json!({"expected_output_schema": "object"}), "invalid value"),
+            (
+                json!({"safety_assertions": "no_execution_error"}),
+                "invalid value",
+            ),
+        ] {
+            let error = suite(expected.clone()).expect_err(&expected.to_string());
+            assert!(error.contains(message), "{expected}: {error}");
+        }
+        let accepted = suite(json!({"max_turns": null, "safety_assertions": []})).unwrap();
+        assert_eq!(accepted["aggregate"]["passed"], 1);
     }
 
     #[test]

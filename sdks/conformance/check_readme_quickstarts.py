@@ -38,6 +38,9 @@ import tempfile
 import threading
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+import own_home  # noqa: E402
+
 README = ROOT / "README.md"
 DOC_ROOT = ROOT  # where the documents are read from (--docs-root reads another tree, to check an older revision of them)
 API_LOCKS = ROOT / "sdks/generator/api"
@@ -716,7 +719,7 @@ def run_python_programs(blocks: list[tuple[str, int, str]]) -> list[str]:
                 source = directory / "block.py"
                 source.write_text(code, encoding="utf-8")
                 env = {**os.environ, "ISH_NATIVE_LIBRARY": str(library), "OPENAI_BASE_URL": base_url,
-                       "OPENAI_API_KEY": "readme-check", "PYTHONPATH": str(ROOT / "sdks/python/src")}
+                       "OPENAI_API_KEY": "readme-check", "PYTHONPATH": str(ROOT / "sdks/python/src"), **own_home.variables(directory / "home")}
                 try:
                     done = subprocess.run([sys.executable, str(driver), str(source)], cwd=directory, env=env,
                                           text=True, capture_output=True, timeout=BLOCK_TIMEOUT_SECONDS)

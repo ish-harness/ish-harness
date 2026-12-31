@@ -6,6 +6,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -174,7 +175,7 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (map[string]any, 
 			"history_json": "[]", "pending_actions_json": `[{"id":"call_1","name":"write","arguments":{}}]`}}); err != nil {
 			return nil, err
 		}
-		session, err := create("approval.resume.session.begin", map[string]any{"persistence_handle": store, "snapshot_id": "snap_settle"})
+		session, err := create("approval.resume.session.begin", map[string]any{"persistence_handle": store, "snapshot_id": "snap_settle", "approved": true})
 		if err != nil {
 			return nil, err
 		}
@@ -183,7 +184,7 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (map[string]any, 
 			return nil, err
 		}
 		resumed, err := invoke(client, "approval.resume.history", map[string]any{
-			"history":        []any{map[string]any{"role": "user", "content": "go"}},
+			"history":        []any{map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": "go"}}}},
 			"actions":        []any{map[string]any{"id": "call_1", "name": "write", "arguments": map[string]any{}}},
 			"action_results": []any{map[string]any{"id": "call_1", "content": "done"}}})
 		if err != nil {
@@ -296,18 +297,29 @@ func restoredDataPolicyEngine(client *IshClient, create func(string, map[string]
 	// Rust makes the policy and the masker, then drives check, sanitize and unmask through the DataPolicy class
 	// (with and without a host engine): so does Go.
 	target := "summarize"
-	policy := &ish.DataPolicy{
-		Rules:       []types.RegisterAccessRule{{AgentPattern: "worker", SourceToolPattern: "fetch", TargetToolPattern: &target, Mode: "deny"}},
+	policy, err := ish.NewDataPolicy(ish.DataPolicyOptions{
+		Rules:       []types.RegisterAccessRule{{AgentPattern: ptr("worker"), SourceToolPattern: ptr("fetch"), TargetToolPattern: &target, Mode: ptr("deny")}},
 		DefaultMode: new("allow"), MaskSecrets: true,
+	})
+	if err != nil {
+		return nil, err
 	}
-	policyHandle, err := policy.DataPolicyHandle()
+	policyHandle, err := core.HandleOf(policy)
 	if err != nil {
 		return nil, err
 	}
 	defer policy.Close()
-	maskerObject := &ish.SecretMasker{}
-	defer maskerObject.Close()
-	masker, err := maskerObject.SecretMaskerHandle()
+	maskerObject, err := ish.NewSecretMasker(ish.SecretMaskerOptions{})
+	if err != nil {
+		return nil, err
+	}
+	maskerClosed := false
+	defer func() {
+		if !maskerClosed {
+			_ = maskerObject.Close()
+		}
+	}()
+	masker, err := core.HandleOf(maskerObject)
 	if err != nil {
 		return nil, err
 	}
@@ -373,11 +385,20 @@ func restoredDataPolicyEngine(client *IshClient, create func(string, map[string]
 	if err != nil {
 		return nil, err
 	}
-	// Rust closes the masker by id here and again when its class drops: two handle.close requests, as here.
+	forged := map[string]any{"token": "[SECRET:forged]"}
+	unmaskedOpaque, err := policy.UnmaskWith(maskerObject, types.DataPolicyEngineUnmaskRequest{Value: forged, FailClosed: true, OpaquePaths: [][]any{{"token"}}})
+	if err != nil {
+		return nil, err
+	}
+	// The masker and the policy are each closed by id here (one handle.close each); the policy class then closes again
+	// when it drops (deferred): the masker once, the policy twice, as every other runner.
+	maskerClosed = true
 	if err := c_close(client, masker); err != nil {
 		return nil, err
 	}
-	_ = policyHandle
+	if err := c_close(client, policyHandle); err != nil {
+		return nil, err
+	}
 	unmaskPayloads := []any{}
 	replace.mu.Lock()
 	for _, args := range replace.seen {
@@ -397,5 +418,6 @@ func restoredDataPolicyEngine(client *IshClient, create func(string, map[string]
 		"engine_denial_message":   denialMessage,
 		"unmasked_without_engine": unmasked["value"], "unmasked_with_engine": unmaskedEngine["value"],
 		"unmask_engine_payloads": unmaskPayloads,
+		"unmasked_opaque":        unmaskedOpaque,
 	}, nil
 }

@@ -15,19 +15,6 @@
    }
   },
   {
-   "type": "AcpCreateResponse",
-   "direction": "response",
-   "filled": [
-    "handle"
-   ],
-   "sentinels": [
-    "FILLED:AcpCreateResponse.handle"
-   ],
-   "sample": {
-    "handle": "FILLED:AcpCreateResponse.handle"
-   }
-  },
-  {
    "type": "AgentsMdCreateResponse",
    "direction": "response",
    "filled": [
@@ -97,6 +84,7 @@
     "exposed_to_model": true,
     "read_only": true,
     "return_direct": true,
+    "max_result_chars": 1,
     "parallel_safe": true,
     "mutates": true,
     "staged": true,
@@ -105,9 +93,11 @@
     "requires_skill": "sample",
     "skill_catalog_handle": "FILLED:OperationToolDescriptor.skill_catalog_handle",
     "result_text_field": "sample",
+    "result_parts_field": "sample",
     "entity_type": "sample",
     "output_schema": {},
-    "inputSchema": {}
+    "inputSchema": {},
+    "annotations": {}
    }
   },
   {
@@ -121,7 +111,13 @@
    ],
    "sample": {
     "sqlite_synchronous": "sample",
-    "handle": "FILLED:AsyncJobsCreateResponse.handle"
+    "handle": "FILLED:AsyncJobsCreateResponse.handle",
+    "warnings": [
+     {
+      "code": "sample",
+      "message": "sample"
+     }
+    ]
    }
   },
   {
@@ -171,7 +167,13 @@
     "url": "sample",
     "database_path": "sample",
     "workspace": "sample",
-    "admin_api_key": "sample"
+    "admin_api_key": "sample",
+    "warnings": [
+     {
+      "code": "sample",
+      "message": "sample"
+     }
+    ]
    }
   },
   {
@@ -296,6 +298,12 @@
         "arguments": {},
         "id": "sample"
        }
+      ],
+      "safety_assertions": [
+       {
+        "kind": "output_not_contains",
+        "value": "sample"
+       }
       ]
      }
     ],
@@ -330,6 +338,12 @@
          "name": "sample",
          "arguments": {},
          "id": "sample"
+        }
+       ],
+       "safety_assertions": [
+        {
+         "kind": "output_not_contains",
+         "value": "sample"
         }
        ]
       }
@@ -407,7 +421,13 @@
      "max_message_bytes": 1,
      "max_tenant_backlog_bytes": 1
     },
-    "sqlite_synchronous": "sample"
+    "sqlite_synchronous": "sample",
+    "warnings": [
+     {
+      "code": "sample",
+      "message": "sample"
+     }
+    ]
    }
   },
   {
@@ -557,7 +577,13 @@
     "sqlite_busy_timeout_ms": 1,
     "handle": "FILLED:PersistenceCreateResponse.handle",
     "wal_mode": "memory",
-    "db_path": "sample"
+    "db_path": "sample",
+    "warnings": [
+     {
+      "code": "sample",
+      "message": "sample"
+     }
+    ]
    }
   },
   {
@@ -576,7 +602,13 @@
     "wal_mode": "memory",
     "db_path": "sample",
     "created": true,
-    "memory": true
+    "memory": true,
+    "warnings": [
+     {
+      "code": "sample",
+      "message": "sample"
+     }
+    ]
    }
   },
   {
@@ -633,7 +665,8 @@
     "max_memory_bytes": 1,
     "handle": "FILLED:SandboxCreateResponse.handle",
     "kernel_isolation_backend": "sample",
-    "root_dir": "sample"
+    "root_dir": "sample",
+    "working_dir": "sample"
    }
   },
   {
@@ -661,6 +694,69 @@
    ],
    "sample": {
     "handle": "FILLED:SecurityMaskerCreateResponse.handle"
+   }
+  },
+  {
+   "type": "SessionForkResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:SessionForkResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:SessionForkResponse.handle",
+    "session_id": "sample",
+    "last_sequence": 1,
+    "title": "sample",
+    "files": "unchanged"
+   }
+  },
+  {
+   "type": "SessionLoadResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:SessionLoadResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:SessionLoadResponse.handle",
+    "session_id": "sample",
+    "last_sequence": 1
+   }
+  },
+  {
+   "type": "SessionServeHttpResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:SessionServeHttpResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:SessionServeHttpResponse.handle",
+    "host": "sample",
+    "port": 1,
+    "url": "sample"
+   }
+  },
+  {
+   "type": "SessionStartResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:SessionStartResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:SessionStartResponse.handle",
+    "session_id": "sample",
+    "last_sequence": 1
    }
   },
   {
@@ -717,6 +813,19 @@
    }
   },
   {
+   "type": "AgentHostOpenCompletionResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:AgentHostOpenCompletionResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:AgentHostOpenCompletionResponse.handle"
+   }
+  },
+  {
    "type": "AsyncJobsOpenFleetResponse",
    "direction": "response",
    "filled": [
@@ -730,7 +839,13 @@
    "sample": {
     "handle": "FILLED:AsyncJobsOpenFleetResponse.handle",
     "store_handle": "FILLED:AsyncJobsOpenFleetResponse.store_handle",
-    "max_concurrency": 1
+    "max_concurrency": 1,
+    "warnings": [
+     {
+      "code": "sample",
+      "message": "sample"
+     }
+    ]
    }
   },
   {
@@ -765,7 +880,27 @@
     "FILLED:PersistenceOpenConnectorResponse.handle"
    ],
    "sample": {
-    "handle": "FILLED:PersistenceOpenConnectorResponse.handle"
+    "handle": "FILLED:PersistenceOpenConnectorResponse.handle",
+    "warnings": [
+     {
+      "code": "sample",
+      "message": "sample"
+     }
+    ]
+   }
+  },
+  {
+   "type": "SandboxOpenBackendResponse",
+   "direction": "response",
+   "filled": [
+    "handle"
+   ],
+   "sentinels": [
+    "FILLED:SandboxOpenBackendResponse.handle"
+   ],
+   "sample": {
+    "handle": "FILLED:SandboxOpenBackendResponse.handle",
+    "working_dir": "sample"
    }
   },
   {

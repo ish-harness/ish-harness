@@ -7,28 +7,39 @@ from __future__ import annotations
 
 import json
 
-from go_util import BANNER, camel_words, doc, pascal_words
+from go_native import retained_entries
+from go_util import BANNER, doc, pascal_words
 
 MODULE = "github.com/ish-harness/ish-harness/sdks/go"
 
 
-COMPOSE_HEAD = '''type composeReply struct {
+COMPOSE_HEAD = '''type chosenPrimitive struct {
+    Name string `json:"name"`
+    Member string `json:"member"`
+    Layer int `json:"layer"`
+    Index int `json:"index"`
+}
+type composeReply struct {
 	HostMembers []struct {
 		Member string `json:"member"`
 		Layer  int    `json:"layer"`
 	} `json:"host_members"`
-	HostPrimitives []struct {
-		Name   string `json:"name"`
-		Member string `json:"member"`
-		Layer  int    `json:"layer"`
-		Index  int    `json:"index"`
-	} `json:"host_primitives"`
+	HostPrimitives []chosenPrimitive `json:"host_primitives"`
+	HostSubagents []chosenPrimitive `json:"host_subagents"`
+	Subagent struct {
+        Active bool `json:"active"`
+        Callback string `json:"callback"`
+        Selector string `json:"selector"`
+        Subject string `json:"subject"`
+    } `json:"host_subagent_route"`
 	Request json.RawMessage `json:"request"`
+	Mask uint32 `json:"handler_mask"`
 }
 
 // hostLayer is the host members one layer (the agent's own, or the run's own) carries: the facts reported to `agent.request.compose`, and the routes
 // that serve each member. A layer reports every member it carries; Rust chooses the layer that serves each member.
 type hostLayer struct {
+	err error
 	members []any
 	tables  map[string][]core.Route
 	routes  map[string]core.Route
@@ -37,81 +48,108 @@ type hostLayer struct {
 // hostCallback is the reserved callback name a function member is served under and the bit that names it to Rust.
 type hostCallback struct {
 	name string
-	mask uint32
 }
 
-// hostFunctions is the host functions of the two layers of a run: the agent's own (layer 0) and the run's own (layer 1).
+// hostFunctions is the host functions of the layers of a call: the agent's own (layer 0) and, for a run, the run's own (layer 1).
 type hostFunctions struct {
-	layers [2]hostLayer
+	layers []hostLayer
 }
 
 func newHostLayer() hostLayer {
 	return hostLayer{members: []any{}, tables: map[string][]core.Route{}, routes: map[string]core.Route{}}
 }
 
-'''
-
-COMPOSE_TAIL = '''// layer lays the agent, the run's request and the prompt over each other through Rust (`agent.request.layer`).
-func (a Agent) layered(prompt string, options types.AgentRunRequest) (any, error) {
-	definition, err := core.OwnMembers(a, a.objects)
-	if err != nil {
-		return nil, err
-	}
-	run, err := core.OwnMembers(options, func() (map[string]any, error) { return optionObjects(options) })
-	if err != nil {
-		return nil, err
-	}
-	return core.Layer(definition, run, map[string]any{PROMPT_KEY: prompt})
+// MarshalJSON reports only the facts of a host layer, or its native binding error.
+func (l hostLayer) MarshalJSON() ([]byte, error) {
+	if l.err != nil { return nil, l.err }
+	return json.Marshal(map[string]any{"members": l.members})
 }
 
-// compose lays the agent, the run's request and the prompt over each other through Rust (`agent.request.layer`), reports the host functions of both layers
-// to `agent.request.compose`, and returns the request Rust composed, the routes serving the host functions Rust chose and their handler mask.
-func (a Agent) compose(prompt string, options types.AgentRunRequest) (json.RawMessage, map[string]core.Route, uint32, error) {
-	layered, err := a.layered(prompt, options)
+'''
+
+COMPOSE_TAIL = '''// layered lays the agent and, for a run, its request and the prompt over each other through Rust (`agent.request.layer`); with it the host functions of each layer.
+func (a Agent) layered(prompt string, run *types.AgentRunRequest) (any, []hostLayer, error) {
+	own, err := core.OwnMembers(a, a.objects)
+	if err != nil {
+		return nil, nil, err
+	}
+	layers, hosts := []any{own}, []hostLayer{a.hosts()}
+	if run != nil {
+		members, err := core.OwnMembers(*run, func() (map[string]any, error) { return optionObjects(*run) })
+		if err != nil {
+			return nil, nil, err
+		}
+		layers, hosts = append(layers, members, map[string]any{PROMPT_KEY: prompt}), append(hosts, runHosts(*run))
+	}
+	layered, err := core.Layer(layers...)
+	return layered, hosts, err
+}
+
+// compose reports the host functions of the layers to `agent.request.compose`, and returns the request Rust composed, the routes serving the host functions
+// Rust chose and their handler mask. Without a run (sessions) the agent is the one layer.
+func (a Agent) compose(prompt string, run *types.AgentRunRequest) (json.RawMessage, map[string]core.Route, uint32, error) {
+	layered, hosts, err := a.layered(prompt, run)
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	h := hostFunctions{layers: [2]hostLayer{newHostLayer(), newHostLayer()}}
-HOST_CALLS	reply, err := core.Call[composeReply]("agent.request.compose", map[string]any{"request": layered, "host": map[string]any{"layers": []any{map[string]any{"members": h.layers[0].members}, map[string]any{"members": h.layers[1].members}}}})
+	reply, err := core.Call[composeReply]("agent.request.compose", map[string]any{"request": layered, "host": map[string]any{"layers": hosts}})
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	routes, mask := h.serve(reply)
-	return reply.Request, routes, mask, nil
+	routes := (&hostFunctions{layers: hosts}).serve(reply)
+	return reply.Request, routes, reply.Mask, nil
+}
+
+// openHost opens the functions of the composed agent (`SESSIONS_ENTRY`) for the sessions of one call: the members that
+// carry the agent and its functions are added to the call's request `top`, which holds the rest. Rust releases the handle when the call ends, and calls the
+// functions until its closed notice.
+func (a Agent) openHost(top map[string]any) error {
+	request, routes, mask, err := a.compose("", nil)
+	if err != nil {
+		return err
+	}
+	top[SESSIONS_MEMBERS] = request
+	library, err := core.LoadedLibrary()
+	if err != nil { return err }
+	raw, err := core.OpenPreflightOn[core.Raw](library.SESSIONS_METHOD, map[string]any{"handlers": mask}, top,
+		func() *core.Session { return core.NewSession(nil, routes, nil, true, []string{SESSIONS_NOTICE}) })
+	id, err := core.Created(raw, err, nil, "handle")
+	if err != nil {
+		return err
+	}
+	top[SESSIONS_HOST] = id
+	return nil
 }
 
 // serve is the routes of the run once Rust chose the layer of each host member: a function or hook member is served under its callback name, a tool or a
 // workflow under its name, a subagent through the one callback that selects it by name.
-func (h *hostFunctions) serve(reply composeReply) (map[string]core.Route, uint32) {
+func (h *hostFunctions) serve(reply composeReply) map[string]core.Route {
 	routes := map[string]core.Route{}
-	mask := h.serveMembers(reply, routes)
+	h.serveMembers(reply, routes)
 	hosted := h.servePrimitives(reply, routes)
-	_ = core.Offer(routes, nil, []core.Offered{{Name: SUBAGENT_CALLBACK, Given: core.Set(hosted), Route: core.SelectedHosted(hosted, SUBAGENT_SELECT, "subagent")}})
-	return routes, mask
+	if reply.Subagent.Active {
+		routes[reply.Subagent.Callback] = core.SelectedHosted(hosted, reply.Subagent.Selector, reply.Subagent.Subject)
+	}
+	return routes
 }
 
 // serveMembers adds the route of each function or hook member Rust chose, under its callback name, and returns the handler mask of those members.
-func (h *hostFunctions) serveMembers(reply composeReply, routes map[string]core.Route) uint32 {
-	var mask uint32
+func (h *hostFunctions) serveMembers(reply composeReply, routes map[string]core.Route) {
 	for _, chosen := range reply.HostMembers {
 		if route, ok := h.layers[chosen.Layer].routes[chosen.Member]; ok {
 			routes[hostCallbacks[chosen.Member].name] = route
-			mask |= hostCallbacks[chosen.Member].mask
 		}
 	}
-	return mask
 }
 
 // servePrimitives adds the route of each tool and workflow Rust named, under its name, and returns the host subagents Rust named by name.
 func (h *hostFunctions) servePrimitives(reply composeReply, routes map[string]core.Route) map[string]core.Route {
 	hosted := map[string]core.Route{}
 	for _, chosen := range reply.HostPrimitives {
-		route := h.layers[chosen.Layer].tables[chosen.Member][chosen.Index]
-		if chosen.Member == SUBAGENT_MEMBER {
-			hosted[chosen.Name] = route
-		} else {
-			routes[chosen.Name] = route
-		}
+		routes[chosen.Name] = h.layers[chosen.Layer].tables[chosen.Member][chosen.Index]
+	}
+	for _, chosen := range reply.HostSubagents {
+		hosted[chosen.Name] = h.layers[chosen.Layer].tables[chosen.Member][chosen.Index]
 	}
 	return hosted
 }
@@ -125,9 +163,6 @@ class AgentMixin:
 
     def agent_runtime(self) -> dict:
         return self.d["runtime"]["agent"]
-
-    def agent_member(self, name: str) -> dict | None:
-        return next((m for m in self.agent_class()["members"] if m["name"] == name), None)
 
     def run_method(self, name: str) -> dict:
         return next(m for m in self.agent_class()["methods"] if m["name"] == name)
@@ -148,15 +183,15 @@ class AgentMixin:
 
     @staticmethod
     def handle_getter(cls: str, interface: bool) -> str:
-        """The method expression answering the handle id of an object member: of the class itself, or of its interface in core (a member of a types struct)."""
-        return f"core.{cls}.{cls}Handle" if interface else f"(*{cls}).{cls}Handle"
+        """The function answering the handle id of an object member: of the class itself, or of its interface in core (a member of a types struct)."""
+        return f"core.HandleOfAs[core.{cls}]" if interface else f"core.HandleOfAs[*{cls}]"
 
     # ---- host functions ----
     def agent_host_methods(self) -> tuple[str, str, str]:
         """The methods of `hostLayer` that collect the host functions one layer carries, one per runtime member (primitives: tools, workflows,
-        subagents; persistence hooks; callbacks), the statements of `compose` calling them for the agent's layer and the run's layer, and the table of
+        subagents; persistence hooks; callbacks), the functions building the agent's layer and the run's layer with them, and the table of
         the reserved callback each function member is served under."""
-        methods, calls, callbacks = [], [], []
+        methods, own, run, callbacks = [], [], [], []
         for member in self.agent_runtime()["members"]:
             name = member["name"]
             field = pascal_words(name)
@@ -169,24 +204,27 @@ class AgentMixin:
                     f"\tl.members = append(l.members, map[string]any{{\"member\": {json.dumps(name)}, {json.dumps(member['fact_field'])}: core.Names(value)}})\n"
                     f"\tl.routes[{json.dumps(name)}] = core.SelectedRoute(value, func(hook {fn}) core.Route {{\n"
                     f"\t\treturn {self.function_route(member['signature'], 'hook')}\n\t}}, {json.dumps(member['select'])}, \"host_persistence\")\n")
-                callbacks.append(f"\t{json.dumps(name)}: {{{json.dumps(member['callback'])}, 0}},\n")
+                callbacks.append(f"\t{json.dumps(name)}: {{{json.dumps(member['callback'])}}},\n")
             elif kind == "function":
                 ty, body = self.function_ty(member["signature"], "types."), self.callback_block(member)
-                callbacks.append(f"\t{json.dumps(name)}: {{{json.dumps(member['callback'])}, {member['mask']}}},\n")
+                callbacks.append(f"\t{json.dumps(name)}: {{{json.dumps(member['callback'])}}},\n")
             else:
                 continue
             methods.append(f"// add{field} collects the {name} the layer carries (a member the layer does not set is not carried).\n"
-                           f"func (l *hostLayer) add{field}(value {ty}) {{\n\tif !core.Set(value) {{\n\t\treturn\n\t}}\n{body}}}\n\n")
-            calls.append(f"\th.layers[0].add{field}(a.{field})\n\th.layers[1].add{field}(options.{field})\n")
+                           f'func (l *hostLayer) add{field}(value {ty}) {{\n\tplan, err := core.MarkedUnionAs[struct {{ Bindings []json.RawMessage `json:"bindings"` }}]("HostBindings", []map[string]any{{{{"name": {json.dumps(name)}, "given": value != nil}}}})\n\tif err != nil {{ l.err = err; return }}\n\tfor range plan.Bindings {{\n{body}\t}}\n}}\n\n')
+            own.append(f"\tl.add{field}(a.{field})\n")
+            run.append(f"\tl.add{field}(options.{field})\n")
         table = "// hostCallbacks is the reserved callback name each function member is served under, and the bit that names it to Rust.\nvar hostCallbacks = map[string]hostCallback{\n" + "".join(callbacks) + "}\n\n"
-        return "".join(methods), "".join(calls), table
+        layers = ("// hosts is the host functions the agent carries.\nfunc (a Agent) hosts() hostLayer {\n\tl := newHostLayer()\n" + "".join(own) + "\treturn l\n}\n\n"
+                  "// runHosts is the host functions the options of a run carry.\nfunc runHosts(options types.AgentRunRequest) hostLayer {\n\tl := newHostLayer()\n" + "".join(run) + "\treturn l\n}\n\n")
+        return "".join(methods), layers, table
 
     def primitive_block(self, member: dict) -> str:
         fact = member["fact"]
         name = json.dumps(member["name"])
         return (f"\tprimitives := []any{{}}\n\troutes := []core.Route{{}}\n\tfor _, item := range value {{\n"
                 f"\t\tprimitive := map[string]any{{\"kind\": {json.dumps(fact)}, \"has_executor\": item.Function != nil, \"descriptor\": item}}\n"
-                f"\t\tcore.SetMember(primitive, \"name\", {self.item_name()})\n\t\tprimitives = append(primitives, primitive)\n"
+                f"\t\tprimitive[\"name\"] = {self.item_name()}\n\t\tprimitives = append(primitives, primitive)\n"
                 f"\t\troutes = append(routes, core.FunctionRoute(item.Function, item.IsAsync))\n\t}}\n"
                 f"\tl.members = append(l.members, map[string]any{{\"member\": {name}, \"primitives\": primitives}})\n\tl.tables[{name}] = routes\n")
 
@@ -197,8 +235,7 @@ class AgentMixin:
         name = json.dumps(member["name"])
         extra = ""
         if member["handler_kind"] == "model":
-            provider = "draft_model_provider" if "draft" in member["name"] else "model_provider"
-            extra = f", \"model_arguments\": []any{{map[string]any{{\"field\": {json.dumps(provider)}, \"host_provider\": true}}}}"
+            extra = ', "host_model": true'
         return f"\tl.members = append(l.members, map[string]any{{\"member\": {name}{extra}}})\n\tl.routes[{name}] = {route}\n"
 
     def function_route(self, signature: str, expr: str, asynchronous: bool = False) -> str:
@@ -241,27 +278,31 @@ class AgentMixin:
         return "".join(out)
 
     def compose_go(self) -> str:
-        methods, calls, table = self.agent_host_methods()
+        methods, layers, table = self.agent_host_methods()
+        sessions = self.agent_runtime()["sessions"]
+        members_key = self.run_method("start_session")["call"]["members_key"]
         subagents = next(m for m in self.agent_runtime()["members"] if m["kind"] == "subagents")
         prompt_key = json.dumps(self.run_method("run")["call"].get("prompt_key", "user_prompt"))
-        return (COMPOSE_HEAD + methods + table
+        return (COMPOSE_HEAD + methods + layers + table
                 + COMPOSE_TAIL.replace("SUBAGENT_CALLBACK", json.dumps(subagents["callback"])).replace("SUBAGENT_SELECT", json.dumps(subagents["select"]))
-                .replace("SUBAGENT_MEMBER", json.dumps(subagents["name"]))
-                .replace("PROMPT_KEY", prompt_key).replace("HOST_CALLS", calls))
+
+                .replace("PROMPT_KEY", prompt_key).replace("SESSIONS_ENTRY", sessions["entry"]).replace("SESSIONS_NOTICE", json.dumps(sessions["closed_notice"]))
+                .replace("SESSIONS_METHOD", retained_entries(self.d)[sessions["entry"]]).replace("SESSIONS_MEMBERS", json.dumps(members_key))
+                .replace("SESSIONS_HOST", json.dumps(sessions["host_key"])))
 
     def agent_call_go(self, m: dict) -> str:
         name = m["name"]
         go = pascal_words(name)
         entry = m["call"]["entry"]
-        with_options = True
         result = "types.AgentRunResponse" if name == "run" else "*AgentStream"
         impl = f"{name}Impl"
         docs = doc(m.get("doc") or f"{go} runs the agent on the prompt.")
+        keep = "\tdefer core.KeepAlive(a, options)\n"  # the agent and what it borrows stay reachable for the whole run
         if name == "run":
-            body = (f"\tpayload, routes, mask, err := a.compose(prompt, options)\n\tif err != nil {{\n\t\treturn result, err\n\t}}\n"
+            body = (keep + f"\tpayload, routes, mask, err := a.compose(prompt, &options)\n\tif err != nil {{\n\t\treturn result, err\n\t}}\n"
                     f"\treturn core.RunEntryAs[types.AgentRunResponse](options.Cancellation, {json.dumps(entry)}, payload, nil, routes, allowAsync, mask)\n")
         else:
-            body = (f"\tpayload, routes, mask, err := a.compose(prompt, options)\n\tif err != nil {{\n\t\treturn result, err\n\t}}\n"
+            body = (keep + f"\tpayload, routes, mask, err := a.compose(prompt, &options)\n\tif err != nil {{\n\t\treturn result, err\n\t}}\n"
                     f"\treturn openStream(payload, routes, mask, options.Cancellation, allowAsync, {json.dumps(self.agent_runtime()['run']['entry'])})\n")
         out = [f"func (a Agent) {impl}(prompt string, options types.AgentRunRequest, allowAsync bool) (result {result}, err error) {{\n{body}}}\n\n"]
         out.append(docs + f"func (a Agent) {go}(prompt string) (result {result}, err error) {{\n\treturn a.{impl}(prompt, types.AgentRunRequest{{}}, false)\n}}\n\n")
@@ -272,18 +313,10 @@ class AgentMixin:
 
     # ---- the stream ----
     def stream_go(self) -> str:
-        adv = "AgentStreamAdvanceResponse"
-        event_field = next(f for f in self.T[adv]["fields"] if f["key"] == "event")
-        event_name = self.go_field(event_field["name"])
-        event_ty, _ = self.field_ty(self.T[adv], event_field)
-        pointer = event_ty.startswith("*")
         stream_key = lambda struct: self.fname(struct, "stream")  # noqa: E731
         n_field = self.fname("AgentStreamDemandRequest", "n")
         n_value = "n" if self.plain_member(self.struct_field("AgentStreamDemandRequest", "n")) else "core.Ptr(n)"
         ev = "types.StreamEvent"
-        nxt = (f"\tif response.{event_name} == nil {{\n\t\ts.ended.Store(true)\n\t\treturn nil, nil\n\t}}\n\treturn response.{event_name}, nil\n" if pointer
-               else f"\treturn &response.{event_name}, nil\n")
-        ptr_stream = lambda struct, arg: f"{stream_key(struct)}: {arg}"  # noqa: E731
         sid = lambda struct: self.field_ty(self.T[struct], self.struct_field(struct, "stream"))[0].startswith("*")  # noqa: E731
         sval = lambda struct: f"core.Ptr(id)" if sid(struct) else "id"  # noqa: E731
         opened_stream = "opened." + self.fname("AgentStreamOpenResponse", "stream")
@@ -293,80 +326,54 @@ class AgentMixin:
 // AgentStream is one Rust pull stream of an agent run: its events (Events, Next), Demand, Result and Close.
 type AgentStream struct {{
 	stream  *core.HandleCell
+	pulls   *core.Pulls
 	session *core.Session
-	ended   atomic.Bool
 }}
 
-// streamPayload is the run's request with the stream it runs on, as JSON text.
-func streamPayload(payload json.RawMessage, id string) (string, error) {{
-	members, err := core.WithMembers(payload, map[string]any{{"stream_handle": id}})
-	if err != nil {{
-		return "", err
-	}}
-	return core.Encode(members)
+func newAgentStream(stream *core.HandleCell) *AgentStream {{
+	return &AgentStream{{stream: stream, pulls: core.NewPulls("agent.stream.advance", stream)}}
 }}
 
 // openStream opens the stream (`agent.stream.open`), starts the run on it and returns at once: the run starts with the first pull.
 func openStream(payload json.RawMessage, routes map[string]core.Route, mask uint32, cancellation *core.Cancellation, allowAsync bool, entry string) (*AgentStream, error) {{
-	opened, err := core.Call[types.AgentStreamOpenResponse]("agent.stream.open", types.AgentStreamOpenRequest{{}})
-	if err != nil {{
-		return nil, err
-	}}
-	id := {opened_stream}
-	stream := core.NewSubjectCell(id, true, nil, "stream")
-	text, err := streamPayload(payload, id)
-	if err != nil {{
-		_ = stream.Close()
-		return nil, err
-	}}
+	raw, err := core.Encode(map[string]any{{"action": "start", "request": payload}})
+	if err != nil {{ return nil, err }}
+	opened, err := core.UnionAs[struct {{
+		Stream string `json:"stream"`
+		Request json.RawMessage `json:"request"`
+	}}]("HostStream", []byte(raw))
+	if err != nil {{ return nil, err }}
+	stream := core.NewSubjectCell(opened.Stream, true, nil, "stream", nil)
+	text := string(opened.Request)
 	session := core.NewSession(cancellation, routes, nil, allowAsync, nil)
 	if err := core.Launch(entry, text, session, cancellation, mask); err != nil {{
-		_ = stream.Close()
+		core.Report(stream.Close())
 		return nil, err
 	}}
-	return &AgentStream{{stream: stream, session: session}}, nil
+	opening := newAgentStream(stream)
+	opening.session, stream.Settle = session, session.Settle
+	return opening, nil
 }}
 
-// Next takes the next event; nil at the end (`agent.stream.advance`). The first call starts the run.
-func (s *AgentStream) Next() (*{ev}, error) {{
-	id, err := s.stream.ID()
-	if err != nil {{
-		return nil, err
-	}}
-	response, err := core.CallCause[types.{adv}](s.session, "agent.stream.advance", types.AgentStreamAdvanceRequest{{{ptr_stream("AgentStreamAdvanceRequest", sval("AgentStreamAdvanceRequest"))}}})
-	if err != nil {{
-		s.ended.Store(true)
-		return nil, err
-	}}
-{nxt}}}
-
-// NextAsync is the async form of Next.
-func (s *AgentStream) NextAsync() *Future[*{ev}] {{
-	return core.Spawn(s.Next)
-}}
-
-// Events is the events of the stream, in order, until its end or its first error; Result then reports the run's error, if it had one.
-func (s *AgentStream) Events() iter.Seq[{ev}] {{
-	return func(yield func({ev}) bool) {{
-		for !s.ended.Load() {{
-			if !yielded(s.Next, yield) {{
-				return
-			}}
-		}}
+{self.next_go("AgentStream", ev, "types.AgentStreamAdvanceRequest", "nil at the end (`agent.stream.advance`). The first call starts the run.")}// Events is the events of the stream, in order, each with a nil error, until its end; Result then returns the run's response. An error from a pull
+// is yielded once, with the zero event, and closes the stream, after which Result fails with Rust's stream_closed. Leaving the loop early closes
+// the stream too (an agent's run ends; a session's turn goes on).
+func (s *AgentStream) Events() iter.Seq2[{ev}, error] {{
+	return func(yield func({ev}, error) bool) {{
+		core.Pull(s.stream, s.step, yield)
 	}}
 }}
 
-// yielded is whether the next event was taken and the consumer wants more: false at the end, on an error or when the consumer stops.
-func yielded(next func() (*{ev}, error), yield func({ev}) bool) bool {{
-	event, err := next()
-	if err != nil || event == nil {{
-		return false
-	}}
-	return yield(*event)
+// step is a loop's pull: its failure closes the stream, in Rust, and what the session kept for it is released.
+func (s *AgentStream) step() (*{ev}, error) {{
+	item, err := s.advance(s.pulls.Loop(), nil, false)
+	if err != nil {{ s.stream.Outcome("iteration_error") }}
+	return item, err
 }}
 
 // Demand adds n to the outstanding demand (`agent.stream.demand`).
 func (s *AgentStream) Demand(n int) (types.AgentStreamDemandResponse, error) {{
+	defer core.KeepAlive(s)
 	id, err := s.stream.ID()
 	if err != nil {{
 		return types.AgentStreamDemandResponse{{}}, err
@@ -382,6 +389,7 @@ func (s *AgentStream) DemandAsync(n int) *Future[types.AgentStreamDemandResponse
 // Result waits for the run and returns its response (`agent.stream.result`); before the end of the stream it fails with Rust's stream_not_finished.
 func (s *AgentStream) Result() (types.AgentRunResponse, error) {{
 	var zero types.AgentRunResponse
+	defer core.KeepAlive(s)
 	id, err := s.stream.ID()
 	if err != nil {{
 		return zero, err
@@ -390,7 +398,7 @@ func (s *AgentStream) Result() (types.AgentRunResponse, error) {{
 	if err != nil {{
 		return zero, err
 	}}
-	return response, nil
+	return response, s.session.Settle("result")
 }}
 
 // ResultAsync is the async form of Result.
@@ -398,30 +406,93 @@ func (s *AgentStream) ResultAsync() *Future[types.AgentRunResponse] {{
 	return core.Spawn(s.Result)
 }}
 
-func (s *AgentStream) stop() error {{
-	if s.stream.IsClosed() {{
-		return nil
-	}}
-	id, err := s.stream.ID()
-	if err != nil {{
-		return err
-	}}
-	_, err = core.Call[types.AgentStreamCloseResponse]("agent.stream.close", types.AgentStreamCloseRequest{{{stream_key("AgentStreamCloseRequest")}: {sval("AgentStreamCloseRequest")}}})
-	return err
-}}
-
-// Close stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent.
+// Close stops the stream early and releases it. Idempotent.
 func (s *AgentStream) Close() error {{
-	err := s.stop()
-	closeErr := s.stream.Close()
-	if err != nil {{
-		return err
-	}}
-	return closeErr
+	return s.stream.Close()
 }}
 
 // CloseAsync is the async form of Close.
 func (s *AgentStream) CloseAsync() *Future[struct{{}}] {{
+	return core.Spawn(func() (struct{{}}, error) {{ return struct{{}}{{}}, s.Close() }})
+}}
+
+'''
+
+    def next_go(self, n: str, item: str, request: str, ends: str) -> str:
+        """The four forms of `Next` of a pull stream, the same in every stream class."""
+        ignored = ", ".join(f"`{f['key']}`" for f in self.T[request.removeprefix("types.")]["fields"] if f["key"])
+        ended = 'if item == nil && err == nil { s.stream.Outcome("end") }\n\t' if n == "AgentStream" else ""
+        return f'''// Next takes the next event; {ends}
+func (s *{n}) Next() (*{item}, error) {{
+	return s.advance(s.pulls.Turn(), nil, false)
+}}
+
+// NextAsync is the async form of Next. A Future that is no longer waited for still gets its event: wait for it again, or cancel the call (NextWithAsync).
+func (s *{n}) NextAsync() *Future[*{item}] {{
+	return s.NextWithAsync({request}{{}})
+}}
+
+// NextWith is Next with its options: cancelling the call (Cancellation) ends only the wait. The stream fills the other members ({ignored}): what is
+// given there is ignored.
+func (s *{n}) NextWith(options {request}) (*{item}, error) {{
+	return s.advance(s.pulls.Turn(), options.Cancellation, false)
+}}
+
+// NextWithAsync is the async form of NextWith.
+func (s *{n}) NextWithAsync(options {request}) *Future[*{item}] {{
+	turn := s.pulls.Turn()
+	return core.Spawn(func() (*{item}, error) {{ return s.advance(turn, options.Cancellation, true) }})
+}}
+
+func (s *{n}) advance(turn core.Turn, cancellation *core.Cancellation, allowAsync bool) (*{item}, error) {{
+	defer core.KeepAlive(s)
+	item, err := core.NextEvent[{item}](s.pulls, turn, cancellation, allowAsync)
+	{ended}return item, err
+}}
+
+'''
+
+    def event_streams_go(self) -> str:
+        """The pull streams other than the agent's own (a session's event stream): `Next`, `NextAsync`, `Events` and `Close`, read from the description."""
+        out = []
+        for c in self.public_classes():
+            if c["kind"] != "stream" or c["name"] == "AgentStream":
+                continue
+            out.append(self.event_stream_go(c))
+        return "".join(out)
+
+    def event_stream_go(self, c: dict) -> str:
+        n = c["name"]
+        m = next(x for x in c["methods"] if x["name"] == "next")
+        op, response = m["call"]["op"], m["response"]
+        field = next(f for f in self.T[response]["fields"] if f["key"] == m["result"]["field"])
+        event_ty, _ = self.field_ty(self.T[response], field)
+        item = self.qualify(event_ty.lstrip("*"))
+        return f'''
+{doc(c["doc"])}type {n} struct {{
+	stream *core.HandleCell
+	pulls  *core.Pulls
+}}
+
+func new{n}(stream *core.HandleCell) *{n} {{
+	return &{n}{{stream: stream, pulls: core.NewPulls("{op}", stream)}}
+}}
+
+{self.next_go(n, item, "types." + m["request"], f"nil at the end (`{op}`): the stream ended, its session closed or the stream was closed.")}// Events is the events of the stream, in order, each with a nil error, until its end. An error from a pull is yielded once, with the zero event,
+// and closes the stream. Leaving the loop early closes the stream too.
+func (s *{n}) Events() iter.Seq2[{item}, error] {{
+	return func(yield func({item}, error) bool) {{
+		core.Pull(s.stream, func() (*{item}, error) {{ return s.advance(s.pulls.Loop(), nil, false) }}, yield)
+	}}
+}}
+
+// Close releases the stream (`handle.close`); a pull waiting on it ends. Idempotent.
+func (s *{n}) Close() error {{
+	return s.stream.Close()
+}}
+
+// CloseAsync is the async form of Close.
+func (s *{n}) CloseAsync() *Future[struct{{}}] {{
 	return core.Spawn(func() (struct{{}}, error) {{ return struct{{}}{{}}, s.Close() }})
 }}
 
@@ -435,16 +506,15 @@ import (
 	"encoding/json"
 	"iter"
 	"reflect"
-	"sync/atomic"
 
 	"{MODULE}/internal/core"
+	_ "{MODULE}/ish/errors" // the error classes: a failure is raised as one without the program importing them
 	"{MODULE}/ish/types"
 )
 
 var _ = reflect.ValueOf
 var _ iter.Seq[int]
 var _ json.RawMessage
-var _ atomic.Bool
 
 '''
-        return head + self.agent_value_go() + self.stream_go()
+        return head + self.agent_value_go() + self.stream_go() + self.event_streams_go()

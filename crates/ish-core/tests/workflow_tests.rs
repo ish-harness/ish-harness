@@ -1,3 +1,6 @@
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use async_trait::async_trait;
 use serde_json::json;
 use std::sync::Arc;
@@ -26,8 +29,8 @@ async fn test_workflow_pipeline_execution() {
     assert_eq!(result.get("num").unwrap().as_i64().unwrap(), 42);
 }
 
-#[test]
-fn test_artifact_barrier_verification_and_healing() {
+#[tokio::test]
+async fn test_artifact_barrier_verification_and_healing() {
     let tmp = tempfile::tempdir().unwrap();
     let expected = vec![
         tmp.path().join("README.md").to_str().unwrap().to_string(),
@@ -35,7 +38,7 @@ fn test_artifact_barrier_verification_and_healing() {
     ];
 
     let barrier = ArtifactBarrierConfig::new(expected.clone(), 2);
-    let missing = barrier.find_missing();
+    let missing = barrier.find_missing().await.unwrap();
     assert_eq!(missing.len(), 2);
 
     let healing_prompt = ArtifactBarrierConfig::format_barrier_prompt(&missing);
@@ -46,7 +49,7 @@ fn test_artifact_barrier_verification_and_healing() {
     std::fs::write(tmp.path().join("README.md"), "# Title").unwrap();
     std::fs::write(tmp.path().join("Cargo.toml"), "[package]").unwrap();
 
-    let after_create = barrier.find_missing();
+    let after_create = barrier.find_missing().await.unwrap();
     assert!(after_create.is_empty());
 }
 
@@ -92,55 +95,8 @@ async fn test_workflow_error_handling() {
 }
 
 #[test]
-fn test_acp_protocol_and_eval_assertions() {
-    use ish_core::protocols::{evaluate_case_assertions, AcpSessionManager};
-
-    let acp = AcpSessionManager::new();
-    let (needs_agent, init_resp, _, _) =
-        acp.handle_rpc(r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#);
-    assert!(!needs_agent);
-    assert!(init_resp.contains("ish-acp"));
-
-    let (_, create_resp, sid_opt, _) =
-        acp.handle_rpc(r#"{"jsonrpc":"2.0","id":2,"method":"session/create"}"#);
-    let sid = sid_opt.unwrap();
-    assert!(create_resp.contains(&sid));
-    assert_eq!(acp.get_session_status(&sid).unwrap(), "ready");
-
-    let (needs_agent, unknown_prompt, _, _) = acp.handle_rpc(
-        r#"{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":"sess_missing","prompt":"hello"}}"#,
-    );
-    assert!(
-        !needs_agent,
-        "unknown sessions must not reach the agent runner"
-    );
-    let unknown_prompt: serde_json::Value = serde_json::from_str(&unknown_prompt).unwrap();
-    assert_eq!(unknown_prompt["error"]["code"], -32001);
-
-    let (_, unknown_cancel, _, _) = acp.handle_rpc(
-        r#"{"jsonrpc":"2.0","id":4,"method":"session/cancel","params":{"sessionId":"sess_missing"}}"#,
-    );
-    let unknown_cancel: serde_json::Value = serde_json::from_str(&unknown_cancel).unwrap();
-    assert_eq!(unknown_cancel["error"]["code"], -32001);
-
-    let cancel = format!(
-        r#"{{"jsonrpc":"2.0","id":5,"method":"session/cancel","params":{{"sessionId":"{sid}"}}}}"#
-    );
-    let (_, cancel_resp, _, _) = acp.handle_rpc(&cancel);
-    let cancel_resp: serde_json::Value = serde_json::from_str(&cancel_resp).unwrap();
-    assert_eq!(cancel_resp["result"]["cancelled"], true);
-    assert_eq!(acp.get_session_status(&sid).as_deref(), Some("cancelled"));
-
-    let cancelled_prompt = format!(
-        r#"{{"jsonrpc":"2.0","id":6,"method":"session/prompt","params":{{"sessionId":"{sid}","prompt":"again"}}}}"#
-    );
-    let (needs_agent, cancelled_prompt, _, _) = acp.handle_rpc(&cancelled_prompt);
-    assert!(
-        !needs_agent,
-        "cancelled sessions must not reach the agent runner"
-    );
-    let cancelled_prompt: serde_json::Value = serde_json::from_str(&cancelled_prompt).unwrap();
-    assert_eq!(cancelled_prompt["error"]["code"], -32002);
+fn test_eval_assertions() {
+    use ish_core::protocols::evaluate_case_assertions;
 
     let failures = evaluate_case_assertions(
         "The result is 42.",
@@ -495,14 +451,6 @@ fn portable_host_helpers_are_owned_by_rust_abi_operations() {
         message["data"]["text"],
         "Error: Unknown subagent 'reviewer'. Available: a, z"
     );
-
-    let turn: Value = serde_json::from_str(&ish_invoke_json(
-        "acp.complete_turn",
-        r#"{"id":7,"response":"ok","session_id":"s"}"#,
-    ))
-    .unwrap();
-    assert_eq!(turn["data"]["id"], 7);
-    assert_eq!(turn["data"]["result"]["sessionId"], "s");
 }
 
 #[test]

@@ -1,0 +1,1510 @@
+{
+  "abi_version_type": {
+    "kind": "struct",
+    "name": "AbiVersion",
+    "doc": "The ABI version of the native core.",
+    "open": false,
+    "root": null,
+    "string_shorthand": null,
+    "all_optional": false,
+    "direction": "response",
+    "fields": [
+      {
+        "key": "major",
+        "name": "major",
+        "type": {
+          "k": "integer"
+        },
+        "required": true,
+        "nullable": false,
+        "doc": "",
+        "plain": false
+      },
+      {
+        "key": "minor",
+        "name": "minor",
+        "type": {
+          "k": "integer"
+        },
+        "required": true,
+        "nullable": false,
+        "doc": "",
+        "plain": false
+      }
+    ]
+  },
+  "filled_members": {
+    "A2aClearRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "A2aCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "A2aEndpointRegisterRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "A2aEndpointUnregisterRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "A2aHistoryRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "A2aMessageAppendRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "A2aMessageCreateRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "A2aMessageRouteRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "A2aMessageSendRequest": {
+      "handle": "the class that holds the handle",
+      "registered_handlers": "the functions the call registered"
+    },
+    "A2aStatsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AgentConfigurationRequest": {
+      "agent": "the agent definition the class holds",
+      "agent_host": "the functions of the agent the class holds"
+    },
+    "AgentHostRunnerPrepareRequest": {
+      "handles": "the class that holds the handle"
+    },
+    "RunnerHandles": {
+      "secret_masker_handle": "the class that holds the handle",
+      "data_policy_handle": "the class that holds the handle",
+      "blob_table_handle": "the class that holds the handle",
+      "object_table_handle": "the class that holds the handle",
+      "persistence_handle": "the class that holds the handle",
+      "context_handle": "the class that holds the handle"
+    },
+    "HostDescription": {
+      "handles": "the class that holds the handle"
+    },
+    "ToolDescriptor": {
+      "skill_catalog_handle": "the class that holds the handle"
+    },
+    "AgentsMdAppendRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AgentsMdAppendPitfallRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AgentsMdCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "AgentsMdLoadRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AguiStreamCloseRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AguiStreamCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "AguiStreamEmitRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AguiStreamReceiveRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ApprovalResumeBeginRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ApprovalResumeFinishRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ApprovalResumeInspectRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ApprovalResumePersistReapprovalRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ApprovalResumeSaveProgressRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ApprovalResumeSessionBeginResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "ApprovalResumeSessionFinishRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ApprovalResumeSessionInspectRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ApprovalResumeSessionSaveProgressRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ApprovalResumeSessionSettleRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ApprovalResumeSessionStateRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ApprovalResumeSettleRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncFleetCancelRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncFleetCloseRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncFleetDrainRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncFleetGetRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncFleetLaunchRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncFleetListRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncFleetRegisterSubagentRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncFleetToolActionRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncFleetToolDefinitionsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "OperationToolDescriptor": {
+      "skill_catalog_handle": "the class that holds the handle"
+    },
+    "AsyncJobsCallbackResultRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncJobsCancelRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncJobsCancelClaimedRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncJobsClaimRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncJobsCompleteRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncJobsCompleteClaimedRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncJobsCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncJobsFailRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncJobsFailClaimedRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncJobsGetRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncJobsLaunchRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncJobsListRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncJobsReconcileRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncJobsReleaseRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncJobsRenewRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncJobsToolActionRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncJobsUpdateRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncJobsUpdateClaimedRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "Bm25AddRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "Bm25CreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "Bm25NumDocsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "Bm25SearchRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "Bm25TokenizeRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextAgentToolsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextAppendRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextBlackboardActionRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextCheckStoragePathRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextClearRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextDeleteRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextDocumentCompareRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextDocumentInspectRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextDocumentReadRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextDocumentSearchRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextDocumentStatsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextFileReadRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextFileWriteRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextGetRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextGrepRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextHasRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextListRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextListFormattedRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextPatchRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextProjectRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextPromptRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextReadBytesRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextReadFormattedRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextReadLinesRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextReplaceLinesRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextSearchFormattedRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextSectionRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextSectionsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextSetRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ContextToolActionRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ControlPlaneStartResult": {
+      "handle": "the class that holds the handle"
+    },
+    "ControlPlaneStatusRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ControlPlaneStatus": {
+      "handle": "the class that holds the handle"
+    },
+    "ControlPlaneStopRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "CycleDetectorBeforeToolRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "CycleDetectorCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "CycleDetectorHistoryRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "CycleDetectorRecordRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DataBlobCacheStatsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DataBlobClearRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DataBlobClearCacheRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DataBlobContainsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DataBlobCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "DataBlobDeleteRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DataBlobGetRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DataBlobLenRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DataBlobMetadataRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DataBlobPathRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DataBlobStoreRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DataObjectClearRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DataObjectContainsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DataObjectCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "DataObjectDeleteRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DataObjectGetRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DataObjectGetStrRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DataObjectLenRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DataObjectStoreRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DataPolicyCheckRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DataPolicyCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "DataPolicyDescribeRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DataPolicyEngineCheckRequest": {
+      "handle": "the class that holds the handle",
+      "registered_handlers": "the functions the call registered"
+    },
+    "DataPolicyEngineSanitizeRequest": {
+      "handle": "the class that holds the handle",
+      "registered_handlers": "the functions the call registered"
+    },
+    "DataPolicyEngineUnmaskRequest": {
+      "handle": "the class that holds the handle",
+      "registered_handlers": "the functions the call registered"
+    },
+    "DataPolicySanitizeRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DataPolicySanitizeNestedRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DocumentIndexCompareRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DocumentIndexCreateRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DocumentIndexCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "DocumentIndexInspectRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DocumentIndexReadRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DocumentIndexSearchRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "DocumentIndexStatsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EvalRunClaimRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EvalRunFinishRequest": {
+      "run_handle": "the class that holds the handle"
+    },
+    "EvalRunPrepareResponse": {
+      "run_handle": "the class that holds the handle"
+    },
+    "EvalRunRecordCaseRequest": {
+      "run_handle": "the class that holds the handle"
+    },
+    "EvalRunRecordCaseResponse": {
+      "timer_handle": "the class that holds the handle"
+    },
+    "EvalRunSaveClaimedRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsAgentToolsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsCallbackFailureRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsCallbackPlanRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsCallbackRegisterRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsCallbackUnregisterRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsClearFailuresRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsClearHistoryRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsDurableMailboxAckRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsDurableMailboxClaimRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsFailuresRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsHistoryRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsInboxRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsMailboxCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsMailboxDeliveryGapsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsMailboxPopRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsMailboxSendRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsMailboxStatsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsMatchesTopicRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsPollRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsPublishRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsPublishBatchRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsRecordFailureRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsSubscribeRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsToolActionRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "EventsUnsubscribeRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "GuardrailCheckRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "GuardrailCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "HandleCloseRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "HandleReleaseRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "HttpServerAddressRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "HttpServerStartRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "HttpServerStopRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "McpServerConfigureRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "McpServerCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "McpServerHandleRequest": {
+      "handle": "the class that holds the handle",
+      "registered_handlers": "the functions the call registered"
+    },
+    "McpServerRegisterRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "McpServerServeStdioRequest": {
+      "handle": "the class that holds the handle",
+      "registered_handlers": "the functions the call registered"
+    },
+    "McpTransportAgentToolsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "McpTransportCallRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "McpTransportCallToolRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "McpTransportGetPromptRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "McpTransportListPromptsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "McpTransportListResourcesRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "McpTransportListToolsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "McpTransportNotifyRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "McpTransportReadResourceRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "McpTransportRequestRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "McpTransportStartResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "McpTransportStartHttpResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "McpTransportStartStdioResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "MemoryAgentToolsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "MemoryClearRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "MemoryCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "MemoryGetRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "MemoryPromptRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "MemoryRecallRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "MemorySearchRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "MemoryStoreRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "MetricsCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "MetricsObserverRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "MetricsOnLifecycleRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "MetricsRecordCallRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "MetricsRecordErrorRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "MetricsSnapshotRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "OtelExporterCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "OtelExporterDescribeRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "OtelExporterObserverRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "OtelExporterOnLifecycleRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "OtelExporterSpansRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PermissionsCheckRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PermissionsCheckFileToolRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PermissionsCheckToolCallRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PermissionsCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "PermissionsDescribeRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceAwaitDurableAckRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceFlushRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceInfoRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceIntentClaimIrreversibleRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceIntentGetRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceIntentGetByKeyRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceIntentSaveRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceIntentUpdateRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceLatencySamplesRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceResolveRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceResolveResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceRingBufferStatsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceSessionGetMessagesRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceSessionSaveMessageRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceSideEffectFinishRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceSideEffectPrepareRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceSideEffectResolveStatusRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceSnapshotClaimResumeRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceSnapshotFinishResumeRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceSnapshotGetRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceSnapshotGetResumeClaimRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceSnapshotReconcileResumeRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceSnapshotSaveRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceSnapshotSaveClaimedRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceSpanListRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceSpanListAllRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceSpanLogRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceStepGetRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceStepResultRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceStepSaveRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceTelemetryRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceTraceFinishRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceTraceListRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceTraceStartRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceWorkflowListRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceWorkflowStepsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PlanAgentToolsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PlanCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "PlanMarkdownRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PlanStepsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "PlanUpdateRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "RunnerCheckpointGetRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "RunnerCheckpointReconcileRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "RunnerRegistersCloneRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "RunnerRegistersCloneResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "RunnerRegistersCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "RunnerRegistersDeferRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "RunnerRegistersFinishRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "RunnerRegistersGetRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "RunnerRegistersPublishRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "RunnerRegistersSetRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SandboxBashRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SandboxCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "SandboxDeleteRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SandboxDownloadFilesRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SandboxEditRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SandboxEditFileRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SandboxExecuteRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SandboxGlobRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SandboxGrepRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SandboxLsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SandboxProcessExecuteRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SandboxReadRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SandboxReadFileRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SandboxResolveRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SandboxToolsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SandboxUploadFilesRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SandboxWriteRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SandboxWriteFileRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ScratchpadCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "ScratchpadExportRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ScratchpadGetRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ScratchpadMergeRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "ScratchpadSetRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SecurityMaskerCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "SecurityMaskerHasRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SecurityMaskerInfoRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SecurityMaskerMaskRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SecurityMaskerRegisterRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SecurityMaskerRegisterCapabilityRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SecurityMaskerResolveRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SecurityMaskerRevokeRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SecurityMaskerUnmaskRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SecurityMaskerUnmaskNestedRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SecurityMaskerUnmaskNestedHostRequest": {
+      "handle": "the class that holds the handle",
+      "policy_handle": "the class that holds the handle"
+    },
+    "SecurityMaskerValidRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionAddFolderRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionAnswerPermissionRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionAnswerPlanRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionAnswerQuestionRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionCancelRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionChangesRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionCheckpointsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionClearCheckpointFilesRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionCompactRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionConfigRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionDeleteRequest": {
+      "agent": "the agent definition the class holds",
+      "agent_host": "the functions of the agent the class holds"
+    },
+    "SessionEndJobRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionEnqueueRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionEventsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionForkRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionForkResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionHistoryRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionHttpAddressRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionInfoRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionJobOutputRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionJobsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionListRequest": {
+      "agent": "the agent definition the class holds",
+      "agent_host": "the functions of the agent the class holds"
+    },
+    "SessionLoadRequest": {
+      "agent": "the agent definition the class holds",
+      "agent_host": "the functions of the agent the class holds"
+    },
+    "SessionLoadResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionPreviewCheckpointRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionPromptRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionPromptPartsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionQueueRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionRemoveFolderRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionRemoveQueuedRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionRemoveRuleRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionRestoreCheckpointRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionResumeQueueRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionRulesRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionSearchRequest": {
+      "agent": "the agent definition the class holds",
+      "agent_host": "the functions of the agent the class holds"
+    },
+    "SessionServeAcpRequest": {
+      "agent": "the agent definition the class holds",
+      "agent_host": "the functions of the agent the class holds"
+    },
+    "SessionServeHttpRequest": {
+      "agent": "the agent definition the class holds",
+      "agent_host": "the functions of the agent the class holds"
+    },
+    "SessionServeHttpResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionSetConfigRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionSetModeRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionSetTitleRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionSetTrustRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionStartRequest": {
+      "agent": "the agent definition the class holds",
+      "agent_host": "the functions of the agent the class holds"
+    },
+    "SessionStartResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionTrajectoryRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionTrustRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SessionUpdateQueuedRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SkillsActivateRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SkillsActivateStatelessRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SkillsActiveRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SkillsAddSearchPathRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SkillsAgentToolsRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SkillsBindToolRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SkillBinding": {
+      "skill_catalog_handle": "the class that holds the handle"
+    },
+    "SkillsCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "SkillsDeactivateRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SkillsGetRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SkillsListRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SkillsPromptRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SkillsRegisterRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SkillsRemoveRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SkillsSearchRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "SubagentTaskVirtualizedReferenceRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "WorkflowApproveRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "WorkflowCallbackStepFinishRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "WorkflowCallbackStepPrepareRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "WorkflowGraphAddConditionalRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "WorkflowGraphAddEdgeRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "WorkflowGraphAddNodeRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "WorkflowGraphAddParallelRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "WorkflowGraphBuildRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "WorkflowGraphConfigureRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "WorkflowGraphCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "WorkflowGraphSetReducerRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "WorkflowGraphValidateRequest": {
+      "registered_handlers": "the functions the call registered",
+      "handle": "the class that holds the handle"
+    },
+    "WorkflowPositionsCreateResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "WorkflowPositionsNextRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "WorkflowReconcileClaimRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "WorkflowRejectRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "WorkflowRunStepRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "AgentHostOpenCompletionResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "AsyncJobsOpenFleetResponse": {
+      "handle": "the class that holds the handle",
+      "store_handle": "the class that holds the handle"
+    },
+    "HttpServerOpenResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "PersistenceOpenConnectorResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "SandboxOpenBackendResponse": {
+      "handle": "the class that holds the handle"
+    },
+    "TransactionalSideEffectRunRequest": {
+      "handle": "the class that holds the handle",
+      "registered_handlers": "the functions the call registered"
+    },
+    "WorkflowCallbackStepRunRequest": {
+      "handle": "the class that holds the handle"
+    },
+    "WorkflowGraphRunRequest": {
+      "handle": "the class that holds the handle",
+      "registered_handlers": "the functions the call registered"
+    },
+    "PersistentStateOptions": {
+      "persistence_handle": "the class that holds the handle"
+    }
+  },
+  "constructor_required": {
+    "HostModelArgument": [
+      "host_provider",
+      "config"
+    ],
+    "AgentResumePlanRequest": [
+      "approved"
+    ],
+    "AgentSubagentRequireExecutorRequest": [
+      "execute",
+      "agent"
+    ],
+    "ApprovalResumeBeginRequest": [
+      "approved"
+    ],
+    "ApprovalResumeSaveProgressRequest": [
+      "approved"
+    ],
+    "ApprovalResumeSessionBeginRequest": [
+      "approved"
+    ],
+    "McpServerRegisterRequest": [
+      "has_handler"
+    ],
+    "ModelArgumentCheckRequest": [
+      "host_provider",
+      "config"
+    ],
+    "PersistenceSnapshotReconcileResumeRequest": [
+      "process_stopped"
+    ],
+    "ExecutorSupport": [
+      "execute",
+      "agent"
+    ],
+    "ConditionalBranch": [
+      "when"
+    ],
+    "ConditionNot": [
+      "not"
+    ]
+  },
+  "nonempty_string_constraints": [
+    {
+      "minLength": 1
+    },
+    {
+      "default": "query"
+    },
+    {
+      "const": "resumed"
+    },
+    {
+      "default": "agent"
+    },
+    {
+      "default": "read_only"
+    },
+    {
+      "minLength": 55
+    },
+    {
+      "default": "You are a helpful AI assistant."
+    },
+    {
+      "default": "gpt-4o-mini"
+    },
+    {
+      "default": "system"
+    },
+    {
+      "default": "127.0.0.1"
+    },
+    {
+      "default": "ish-control-plane.sqlite3"
+    },
+    {
+      "minLength": 32
+    },
+    {
+      "const": "SHA-256"
+    },
+    {
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    {
+      "default": "application/octet-stream"
+    },
+    {
+      "default": "allow"
+    },
+    {
+      "default": "*"
+    },
+    {
+      "default": "."
+    },
+    {
+      "minLength": 64
+    },
+    {
+      "const": "2.0"
+    },
+    {
+      "default": "ish"
+    },
+    {
+      "default": "ish-mcp-server"
+    },
+    {
+      "const": "text"
+    },
+    {
+      "const": "ephemeral"
+    },
+    {
+      "default": "openai"
+    },
+    {
+      "default": "ish-agent"
+    },
+    {
+      "default": "digest"
+    },
+    {
+      "default": "tr_0"
+    },
+    {
+      "default": "sp_0"
+    },
+    {
+      "default": "tool"
+    },
+    {
+      "default": "op"
+    },
+    {
+      "default": "read"
+    },
+    {
+      "default": "user"
+    },
+    {
+      "default": "completed"
+    },
+    {
+      "default": "default_tenant"
+    },
+    {
+      "default": "unknown"
+    },
+    {
+      "const": "close"
+    },
+    {
+      "const": "OK"
+    },
+    {
+      "const": "no-cache"
+    },
+    {
+      "default": "references"
+    },
+    {
+      "minLength": 16
+    },
+    {
+      "const": "00"
+    },
+    {
+      "minLength": 2
+    },
+    {
+      "default": "01"
+    },
+    {
+      "default": "step"
+    },
+    {
+      "pattern": "^[A-Za-z0-9._-]{1,128}$"
+    },
+    {
+      "const": "cancelled"
+    }
+  ],
+  "default_error_codes": {
+    "NativeLibrary": "library_not_found",
+    "NativeCall": "native_null",
+    "Codec": "encode_failed",
+    "ChunkRefused": "chunk_refused",
+    "ApprovalRequired": "approval_required",
+    "BudgetExceeded": "budget_exceeded",
+    "GuardrailViolation": "guardrail_violation",
+    "CostConfiguration": "cost_configuration",
+    "StructuredOutputConfiguration": "structured_output_configuration",
+    "StructuredOutputInvalid": "structured_output_invalid",
+    "SessionPersistence": "session_history",
+    "Trace": "trace_error",
+    "ToolExecution": "tool_execution",
+    "ToolDispatch": "tool_dispatch_error",
+    "ModelUsage": "model_usage_error",
+    "ModelFailure": "model_failure",
+    "Checkpoint": "checkpoint_error",
+    "RecursionDepthExceeded": "subagent_depth_exceeded",
+    "CircularDelegation": "subagent_cycle",
+    "InvalidDelegation": "invalid_delegation",
+    "DataPlanePolicyViolation": "host_handle_access_denied",
+    "MissingHandle": "source_register_missing",
+    "Ambiguity": "source_register_ambiguous_local",
+    "DataPlanePolicy": "source_register_policy_error",
+    "SecurityPolicy": "security_policy_violation",
+    "Cancelled": "stream_cancelled",
+    "HandlerTimeout": "handler_timeout",
+    "AsyncHandlerInSyncCall": "async_handler_in_sync_call",
+    "StreamHandlerFailed": "stream_handler_failed",
+    "HostCallbackFailed": "host_callback_failed",
+    "HostCallbackNotRegistered": "host_callback_not_registered",
+    "RunnerClosed": "runner_closed",
+    "StreamClosed": "stream_closed",
+    "StreamNotFinished": "stream_not_finished",
+    "StreamNotOpen": "stream_not_open",
+    "HandleClosed": "handle_closed",
+    "StatusLookupNotProvided": "status_lookup_not_provided",
+    "McpCatalog": "catalog_page_limit",
+    "LifecycleHookFailed": "lifecycle_hook_failed",
+    "ManualReconciliationRequired": "manual_reconciliation_required",
+    "InvalidArgument": "invalid_argument",
+    "InvalidType": "invalid_type",
+    "RevisionConflict": "revision_conflict",
+    "BlobNotFound": "blob_not_found",
+    "ContextKeyNotFound": "context_key_not_found",
+    "FileNotFound": "file_not_found",
+    "PermissionDenied": "permission_denied",
+    "Unimplemented": "not_implemented",
+    "FeatureDisabled": "feature_disabled",
+    "Unclassified": "unclassified_error",
+    "ContextOverflow": "context_overflow",
+    "JobNotFound": "job_not_found",
+    "JobNotEnded": "job_not_ended",
+    "SandboxUnavailable": "sandbox_unavailable",
+    "SandboxGone": "sandbox_gone",
+    "SessionNotFound": "session_not_found",
+    "UnknownOption": "unknown_option",
+    "InvalidOptionValue": "invalid_option_value",
+    "UnknownPermissionOption": "unknown_permission_option",
+    "InvalidRequest": "invalid_request",
+    "AuthRequired": "auth_required",
+    "Interrupted": "interrupted",
+    "TurnRunning": "turn_running",
+    "ItemNotFound": "item_not_found",
+    "Conflict": "conflict",
+    "Unavailable": "unavailable",
+    "Forbidden": "forbidden"
+  }
+}

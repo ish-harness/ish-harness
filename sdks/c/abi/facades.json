@@ -31,6 +31,14 @@
       "request_field": "handle",
       "class": "Sandbox"
     },
+    "sandbox_backend": {
+      "creator": null,
+      "creator_entry": "ish_ffi_sandbox_open_backend",
+      "close": "handle.close",
+      "owned_prefix": "sandbox_backend.",
+      "request_field": "handle",
+      "class": "SandboxBackend"
+    },
     "data_policy": {
       "creator": "data_policy.create",
       "close": "handle.close",
@@ -213,13 +221,6 @@
       "request_field": "handle",
       "class": "A2aRouter"
     },
-    "acp": {
-      "creator": "acp.create",
-      "close": "handle.close",
-      "owned_prefix": "acp.",
-      "request_field": "handle",
-      "class": "AcpServer"
-    },
     "async_fleet": {
       "creator": null,
       "creator_entry": "ish_ffi_async_jobs_open_fleet",
@@ -243,6 +244,28 @@
       "request_field": "run_handle",
       "class": "EvalRun",
       "response_field": "run_handle"
+    },
+    "agent_session": {
+      "creator": "session.start",
+      "close": "handle.close",
+      "owned_prefix": "session.",
+      "request_field": "handle",
+      "class": "AgentSession"
+    },
+    "agent_http_server": {
+      "creator": "session.serve_http",
+      "close": "handle.close",
+      "owned_prefix": "session.http.",
+      "request_field": "handle",
+      "class": "AgentHttpServer"
+    },
+    "session_events": {
+      "creator": "session.events",
+      "close": "handle.close",
+      "owned_prefix": "session.events.",
+      "request_field": "stream",
+      "response_field": "stream",
+      "class": "SessionEventStream"
     }
   },
   "member_renames": {
@@ -388,43 +411,6 @@
       "excluded": {},
       "doc": "An agent-to-agent message log and router: endpoints are tools served by the host."
     },
-    "AcpServer": {
-      "kind": "handle",
-      "internal": false,
-      "prefixes": [
-        "acp."
-      ],
-      "handle_kind": "acp",
-      "methods": [
-        {
-          "op": "acp.complete_turn",
-          "name": "complete_turn"
-        },
-        {
-          "op": "acp.session_status",
-          "name": "session_status"
-        },
-        {
-          "name": "serve_rpc",
-          "op": "acp.serve_rpc",
-          "functions": [
-            {
-              "name": "tools",
-              "kind": "tools",
-              "required": true
-            }
-          ]
-        }
-      ],
-      "internal_methods": [
-        {
-          "op": "acp.handle_rpc",
-          "name": "handle_rpc"
-        }
-      ],
-      "excluded": {},
-      "doc": "An Agent Client Protocol server: Rust owns the session state, the host serves the tools."
-    },
     "Agent": {
       "kind": "value",
       "internal": false,
@@ -438,9 +424,11 @@
           "approved_actions",
           "resume_checkpoint",
           "checkpoint_run_id",
-          "stream_handle",
           "trace_id",
           "trace_context"
+        ],
+        "hidden": [
+          "stream_handle"
         ]
       },
       "methods": [
@@ -458,6 +446,59 @@
           "name": "validate",
           "call": "self_request",
           "op": "agent.options.validate"
+        },
+        {
+          "name": "configuration",
+          "call": "self_request",
+          "op": "agent.configuration"
+        },
+        {
+          "name": "start_session",
+          "call": "self_request",
+          "op": "session.start",
+          "returns": {
+            "class": "AgentSession",
+            "field": "handle"
+          }
+        },
+        {
+          "name": "load_session",
+          "call": "self_request",
+          "op": "session.load",
+          "returns": {
+            "class": "AgentSession",
+            "field": "handle"
+          }
+        },
+        {
+          "name": "sessions",
+          "call": "self_request",
+          "op": "session.list"
+        },
+        {
+          "name": "search_sessions",
+          "call": "self_request",
+          "op": "session.search"
+        },
+        {
+          "name": "delete_session",
+          "call": "self_request",
+          "op": "session.delete"
+        },
+        {
+          "name": "serve_acp",
+          "call": "self_request",
+          "op": "session.serve_acp",
+          "ack": true
+        },
+        {
+          "name": "serve_http",
+          "call": "self_request",
+          "op": "session.serve_http",
+          "returns": {
+            "class": "AgentHttpServer",
+            "field": "handle"
+          }
         }
       ],
       "internal_methods": [],
@@ -537,7 +578,7 @@
           "positional": false
         }
       ],
-      "doc": "One AG-UI event value: validate it or format it as a server-sent event."
+      "doc": "One event of an agent in ish's own format, not the AG-UI protocol's: validate it or format it as a server-sent event."
     },
     "AguiStream": {
       "kind": "handle",
@@ -562,7 +603,7 @@
       ],
       "internal_methods": [],
       "excluded": {},
-      "doc": "An AG-UI event stream."
+      "doc": "A queue of agent events in ish's own format, not the AG-UI protocol's."
     },
     "ApprovalSession": {
       "kind": "handle",
@@ -881,7 +922,10 @@
         "workspace": "workspace",
         "admin_api_key": "admin_api_key"
       },
-      "doc": "The Control Plane server started in process."
+      "doc": "The Control Plane server started in process.",
+      "properties": {
+        "warnings": "warnings"
+      }
     },
     "CycleDetector": {
       "kind": "handle",
@@ -1134,6 +1178,10 @@
         {
           "name": "finish_run",
           "op": "eval.run.finish"
+        },
+        {
+          "op": "eval.run.release",
+          "name": "release_run_claim"
         }
       ],
       "internal_methods": [
@@ -1144,10 +1192,6 @@
         {
           "op": "eval.run.claim",
           "name": "claim_run"
-        },
-        {
-          "op": "eval.run.release",
-          "name": "release_run_claim"
         },
         {
           "op": "eval.run.save_claimed",
@@ -1314,7 +1358,7 @@
           }
         ]
       },
-      "doc": "A fleet of asynchronous subagent jobs run by host functions."
+      "doc": "A fleet of asynchronous subagent jobs run by host functions. It is the application's, not a session's: a job a session's turn launched ends when that session is closed or deleted; the fleet and other jobs go on."
     },
     "Graph": {
       "kind": "handle",
@@ -1476,7 +1520,10 @@
         }
       ],
       "excluded": {},
-      "doc": "A mailbox of messages; durable (stored in SQLite) when `path` is set."
+      "doc": "A mailbox of messages; durable (stored in SQLite) when `path` is set.",
+      "properties": {
+        "warnings": "warnings"
+      }
     },
     "McpClient": {
       "kind": "handle",
@@ -1595,7 +1642,7 @@
         "mcp.server.dispatch": "Rust calls it inside mcp.server.handle (dispatch, completion and error answers); hosts never sequence an MCP request themselves.",
         "mcp.server.error": "Rust calls it inside mcp.server.handle (dispatch, completion and error answers); hosts never sequence an MCP request themselves."
       },
-      "doc": "An MCP server whose tools are host functions."
+      "doc": "An MCP server whose tools are host functions. An MCP client asks and decides itself, so a tool that sets requires_approval, requires_skill or skills is refused with invalid_argument. So is one with exposed_to_model false: a tool an MCP client must not see is not registered. These members of a tool have no effect on a served one: operation, base_payload, arguments_field, secret_inputs, raw_handles, read_only, return_direct, max_result_chars, parallel_safe, mutates, staged, unfoldable, unfold_strategy, result_text_field, result_parts_field, entity_type, output_schema."
     },
     "Memory": {
       "kind": "handle",
@@ -2013,7 +2060,8 @@
         "persistence.argument.check": "a host-reported kind of a persistence argument judged by Rust (the generated client operation), not a method of an open store"
       },
       "properties": {
-        "db_path": "db_path"
+        "db_path": "db_path",
+        "warnings": "warnings"
       },
       "doc": "Durable storage of snapshots, steps, spans, intents and sessions.",
       "creator_alternatives": [
@@ -2125,6 +2173,14 @@
           "name": "delete"
         },
         {
+          "op": "sandbox.upload_files",
+          "name": "upload_files"
+        },
+        {
+          "op": "sandbox.download_files",
+          "name": "download_files"
+        },
+        {
           "op": "sandbox.ls",
           "name": "list"
         },
@@ -2173,14 +2229,80 @@
         {
           "op": "sandbox.tools",
           "name": "agent_tools"
+        },
+        {
+          "op": "sandbox.bash",
+          "name": "tool_bash"
+        },
+        {
+          "op": "sandbox.read",
+          "name": "tool_read"
+        },
+        {
+          "op": "sandbox.edit",
+          "name": "tool_edit"
+        },
+        {
+          "op": "sandbox.write",
+          "name": "tool_write"
         }
       ],
       "excluded": {},
+      "close_properties": {
+        "close_warnings": "warnings"
+      },
       "properties": {
         "kernel_isolation_backend": "kernel_isolation_backend",
-        "root_dir": "root_dir"
+        "root_dir": "root_dir",
+        "working_dir": "working_dir"
       },
-      "doc": "A sandbox that executes commands and reads and writes files under a root."
+      "doc": "A sandbox that executes commands and reads and writes files: a folder of this machine, a container on it (`container`), or a place the application supplies (`backend`)."
+    },
+    "SandboxBackend": {
+      "kind": "handle",
+      "internal": false,
+      "prefixes": [
+        "sandbox_backend."
+      ],
+      "handle_kind": "sandbox_backend",
+      "methods": [],
+      "internal_methods": [],
+      "excluded": {},
+      "creator_entry": {
+        "entry": "ish_ffi_sandbox_open_backend",
+        "names_member": "functions",
+        "functions": [
+          {
+            "name": "execute",
+            "kind": "function",
+            "signature": "sandbox_execute",
+            "required": true,
+            "doc": "Runs one command to its end and answers with its output and status. The function has to take a second command while one runs, because ish ends a command with another one; where it cannot, a command past its time fails the tool call with \"ran past its timeout and could not be ended\" and runs on until the function's own timeout."
+          },
+          {
+            "name": "upload_files",
+            "kind": "function",
+            "signature": "sandbox_upload",
+            "required": true,
+            "doc": "Writes files, with the folders they lie in, and answers with the files that failed; an empty list when none did."
+          },
+          {
+            "name": "download_files",
+            "kind": "function",
+            "signature": "sandbox_download",
+            "required": true,
+            "doc": "Reads files and answers with one entry per path, in the same order."
+          },
+          {
+            "name": "close",
+            "kind": "function",
+            "signature": "sandbox_close",
+            "required": false,
+            "doc": "Told when a sandbox is not needed any more: with a session's id when that session is over, and with null when the `Sandbox` was closed; nothing made for it is needed then, sessions that were never closed included. A `Sandbox` that is dropped without being closed tells nothing. Two of them made with one backend both tell null: where that matters, a backend serves one `Sandbox`."
+          }
+        ]
+      },
+      "doc": "A sandbox the application supplies: its functions run the commands and carry the files of a `Sandbox`."
     },
     "Scratchpad": {
       "kind": "handle",
@@ -2506,11 +2628,15 @@
         {
           "name": "format",
           "op": "trace.context.format"
+        },
+        {
+          "name": "trajectory",
+          "op": "trace.trajectory"
         }
       ],
       "internal_methods": [],
       "excluded": {},
-      "doc": "W3C trace context helpers (static)."
+      "doc": "W3C trace context helpers, and a finished run as an ATIF trajectory (static)."
     },
     "Web": {
       "kind": "static",
@@ -3081,6 +3207,223 @@
       ],
       "excluded": {},
       "doc": ""
+    },
+    "AgentSession": {
+      "kind": "handle",
+      "internal": false,
+      "prefixes": [
+        "session."
+      ],
+      "handle_kind": "agent_session",
+      "methods": [
+        {
+          "op": "session.prompt",
+          "name": "prompt",
+          "returns": {
+            "class": "AgentStream",
+            "field": "stream"
+          }
+        },
+        {
+          "op": "session.prompt_parts",
+          "name": "prompt_parts",
+          "returns": {
+            "class": "AgentStream",
+            "field": "stream"
+          }
+        },
+        {
+          "op": "session.cancel",
+          "name": "cancel",
+          "ack": true
+        },
+        {
+          "op": "session.answer_permission",
+          "name": "answer_permission",
+          "ack": true
+        },
+        {
+          "op": "session.set_mode",
+          "name": "set_mode"
+        },
+        {
+          "op": "session.set_config",
+          "name": "set_config"
+        },
+        {
+          "op": "session.config",
+          "name": "config"
+        },
+        {
+          "op": "session.jobs",
+          "name": "jobs"
+        },
+        {
+          "op": "session.end_job",
+          "name": "end_job"
+        },
+        {
+          "op": "session.events",
+          "name": "events",
+          "returns": {
+            "class": "SessionEventStream",
+            "field": "stream"
+          }
+        },
+        {
+          "op": "session.enqueue",
+          "name": "enqueue"
+        },
+        {
+          "op": "session.queue",
+          "name": "queue"
+        },
+        {
+          "op": "session.update_queued",
+          "name": "update_queued"
+        },
+        {
+          "op": "session.remove_queued",
+          "name": "delete_queued",
+          "ack": true
+        },
+        {
+          "op": "session.resume_queue",
+          "name": "resume_queue"
+        },
+        {
+          "op": "session.answer_question",
+          "name": "answer_question"
+        },
+        {
+          "op": "session.answer_plan",
+          "name": "answer_plan"
+        },
+        {
+          "op": "session.rules",
+          "name": "rules"
+        },
+        {
+          "op": "session.remove_rule",
+          "name": "delete_rule",
+          "ack": true
+        },
+        {
+          "op": "session.trust",
+          "name": "trust"
+        },
+        {
+          "op": "session.set_trust",
+          "name": "set_trust"
+        },
+        {
+          "op": "session.add_folder",
+          "name": "register_folder"
+        },
+        {
+          "op": "session.remove_folder",
+          "name": "unregister_folder"
+        },
+        {
+          "op": "session.checkpoints",
+          "name": "checkpoints"
+        },
+        {
+          "op": "session.preview_checkpoint",
+          "name": "preview_checkpoint"
+        },
+        {
+          "op": "session.restore_checkpoint",
+          "name": "restore_checkpoint"
+        },
+        {
+          "op": "session.clear_checkpoint_files",
+          "name": "clear_checkpoint_files"
+        },
+        {
+          "op": "session.changes",
+          "name": "changes"
+        },
+        {
+          "op": "session.set_title",
+          "name": "set_title"
+        },
+        {
+          "op": "session.info",
+          "name": "info"
+        },
+        {
+          "op": "session.history",
+          "name": "history"
+        },
+        {
+          "op": "session.fork",
+          "name": "fork",
+          "returns": {
+            "class": "AgentSession",
+            "field": "handle"
+          }
+        },
+        {
+          "op": "session.compact",
+          "name": "compact"
+        },
+        {
+          "op": "session.job_output",
+          "name": "job_output"
+        },
+        {
+          "op": "session.trajectory",
+          "name": "trajectory"
+        }
+      ],
+      "internal_methods": [],
+      "excluded": {},
+      "constructible": false,
+      "properties": {
+        "id": "session_id"
+      },
+      "doc": "A running or loaded session of an agent: a durable event log, turns, waiting messages, controls that act on a running turn, modes, config options, permission rules, checkpoints and background jobs. Agent.start_session, Agent.load_session and fork return it; closing it ends the session in the host (its stored log stays loadable). A call on a closed one fails with invalid_argument."
+    },
+    "AgentHttpServer": {
+      "kind": "handle",
+      "internal": false,
+      "prefixes": [
+        "session.http."
+      ],
+      "handle_kind": "agent_http_server",
+      "methods": [
+        {
+          "op": "session.http.address",
+          "name": "address"
+        }
+      ],
+      "internal_methods": [],
+      "excluded": {},
+      "constructible": false,
+      "doc": "The session routes of an agent over HTTP with Server-Sent Events, returned by Agent.serve_http; closing it stops the listener and frees the port."
+    },
+    "SessionEventStream": {
+      "kind": "stream",
+      "internal": false,
+      "prefixes": [
+        "session.events."
+      ],
+      "handle_kind": "session_events",
+      "methods": [
+        {
+          "op": "session.events.advance",
+          "name": "next",
+          "result_member": "event",
+          "supplied": [
+            "after"
+          ]
+        }
+      ],
+      "internal_methods": [],
+      "excluded": {},
+      "constructible": false,
+      "doc": "A pull stream over a session's event log: stored events after a sequence, then live ones, as CoreEvent records, until the session closes."
     }
   }
 }

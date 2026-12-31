@@ -100,7 +100,7 @@ fn call(op: &str, payload: Value) -> Value {
 /// The typed details of a raised ApprovalRequired error as the probes compare them across SDKs.
 fn approval_details(error: Option<&Error>) -> Value {
     let details = error.and_then(|error| match error {
-        Error::ApprovalRequired(approval) => Some(approval.details.clone()),
+        Error::ApprovalRequired(approval) => approval.details.clone(),
         _ => None,
     });
     let Some(details) = details else {
@@ -110,6 +110,7 @@ fn approval_details(error: Option<&Error>) -> Value {
         "reason": details.reason,
         "snapshot_id_present": !details.snapshot_id.is_empty(),
         "action": details.action.as_ref().map_or(Value::Null, |action| json!({"name": action.name, "id": action.id, "arguments": action.arguments})),
+        "spent": details.spent.as_ref().map_or(Value::Null, |spent| json!({"turns": spent.turns, "tool_calls": spent.tool_calls})),
     })
 }
 
@@ -146,11 +147,58 @@ pub fn host_tool_approval() -> Value {
         &paused_request,
         None,
     );
+    let unreadable: ToolFn = Box::new(|_, _| {
+        let mut spent = ish_harness::types::RunSpent::default();
+        spent.turns = 1;
+        spent.tool_calls = 1;
+        spent.cost_usd = -1.0;
+        spent.cost_estimate_complete = true;
+        Err(ApprovalRequiredError::new(
+            "Approval required: needs sign-off",
+            ApprovalRequiredDetails {
+                reason: "needs sign-off".into(),
+                spent: Some(spent),
+                ..Default::default()
+            },
+        )
+        .into())
+    });
+    // a resume claim settled as `failed` ends `uncertain`. The claim is of an earlier pause, held while this
+    // run is made: Rust does not tie the two, so this shows the outcome a host may give, not one Rust chose
+    let store = call("persistence.create", json!({"mode": "memory"}))["data"]["handle"].clone();
+    call(
+        "persistence.snapshot.save",
+        json!({"handle": store, "snapshot_id": "snap_unreadable", "payload": {
+            "snapshot_id": "snap_unreadable", "trace_id": "tr_unreadable", "status": "pending_approval",
+            "step_index": 0, "history_json": "[]",
+            "pending_actions_json": r#"[{"id":"call_1","name":"ship","arguments":{}}]"#}}),
+    );
+    let session = call(
+        "approval.resume.session.begin",
+        json!({"persistence_handle": store, "snapshot_id": "snap_unreadable", "approved": true}),
+    )["data"]["handle"]
+        .clone();
+    let probe = Probe::new(tool_call_script("ship"), unreadable);
+    let refused = host::envelope(run_raw(&probe, &tool_request("ship"), None));
+    let names_member = refused["error"].to_string().contains("`spent`");
+    let model_calls = probe.model_calls.load(Ordering::SeqCst);
+    let settled = call(
+        "approval.resume.session.settle",
+        json!({"handle": session, "outcome": "failed"}),
+    );
+    let claim = call(
+        "persistence.snapshot.get_resume_claim",
+        json!({"handle": store, "snapshot_id": "snap_unreadable"}),
+    );
+    call("handle.close", json!({"handle": session}));
+    call("handle.close", json!({"handle": store}));
     json!({
         "error_type": error_type(envelope_code(&envelope)),
         "code": envelope["code"],
         "message": envelope["error"],
         "cause_is_original": caused,
+        "unreadable_spent": {"code": refused["code"], "names_member": names_member, "model_calls": model_calls,
+            "settled_status": settled["data"]["status"], "claim_status": claim["data"]["claim"]["status"]},
         "typed_details": {"host_raised": approval_details(raised.as_ref()), "runner_paused": approval_details(paused.as_ref().err())},
     })
 }
@@ -160,7 +208,7 @@ pub fn host_tool_approval() -> Value {
 /// or stream handler, and the failure texts Rust itself classifies (`HandlerTimeout:`, a missing status lookup).
 pub fn host_failure_codes() -> Value {
     // (result key, failing callback, code the host reports, failure message)
-    let scenarios: [(&str, &str, Option<&str>, &str); 7] = [
+    let scenarios: [(&str, &str, Option<&str>, &str); 8] = [
         ("ambiguity", "tool", Some("ambiguity"), "host refused"),
         (
             "source_register_policy_error",
@@ -182,6 +230,12 @@ pub fn host_failure_codes() -> Value {
             "lifecycle",
             None,
             "Status lookup required but not provided",
+        ),
+        (
+            "policy_callback",
+            "policy",
+            Some("ambiguity"),
+            "host refused",
         ),
     ];
     let mut results = serde_json::Map::new();
@@ -217,6 +271,12 @@ pub fn host_failure_codes() -> Value {
                     "stream" => {
                         handlers.stream = Some(StreamHandler::blocking(move |_, _| Err(failure())))
                     }
+                    // the policy is asked about the tool call's literal argument before the tool runs
+                    "policy" => {
+                        request["sanitize_literal_arguments"] = json!(true);
+                        handlers.policy_decision =
+                            Some(host::policy_handler(move |_| Err(failure())))
+                    }
                     _ => {}
                 }
                 host::run_agent(request, handlers, None)
@@ -227,6 +287,43 @@ pub fn host_failure_codes() -> Value {
         results.insert(
             name.into(),
             json!({"code": code, "error_type": error_type(code.as_deref())}),
+        );
+    }
+    // the host's model reports a code with details: the run's error is the SDK's variant of that code, with typed details
+    for (code, details) in [
+        (
+            "auth_required",
+            json!({"variables": ["OPENAI_API_KEY", "AZURE_AI_KEY"]}),
+        ),
+        ("interrupted", json!({"stop_reason": "interrupted"})),
+        ("job_not_ended", json!({"job_id": "job-7"})),
+    ] {
+        let members = details.as_object().cloned().unwrap_or_default();
+        let failure = move || Error::new("host refused", Some(code), members.clone(), None);
+        let mut request = tool_request("lookup");
+        let mut handlers = AgentHandlers::default();
+        let tool = ToolHandler::blocking(|_name, _arguments, _cancel| Ok(Value::Null));
+        let raised = host::host_primitives(&mut request, &mut handlers, &tool, &tool)
+            .and_then(|()| {
+                handlers.model = Some(host::model_handler(move |_request| Err(failure())));
+                host::run_agent(request, handlers, None)
+            })
+            .err();
+        let reported = raised
+            .as_ref()
+            .and_then(|error| error.code().map(str::to_string));
+        results.insert(
+            code.into(),
+            json!({
+                "code": reported,
+                "error_type": error_type(reported.as_deref()),
+                "typed_details": match &raised {
+                    Some(Error::AuthRequired(error)) => json!({"variables": error.details.as_ref().map(|d| &d.variables)}),
+                    Some(Error::Interrupted(error)) => json!({"stop_reason": error.details.as_ref().map(|d| &d.stop_reason)}),
+                    Some(Error::JobNotEnded(error)) => json!({"job_id": error.details.as_ref().map(|d| &d.job_id)}),
+                    _ => Value::Null,
+                },
+            }),
         );
     }
     Value::Object(results)
@@ -285,6 +382,8 @@ pub fn stream_pull() -> Value {
     while let Ok(Some(event)) = stream.next() {
         event_types.push(json!(event.event_type));
     }
+    // A loop over an ended stream has nothing left.
+    let events_after_end = stream.clone().into_iter().count();
     let _ = stream.result();
     let _ = stream.close();
 
@@ -303,6 +402,7 @@ pub fn stream_pull() -> Value {
     let code = |error: Option<Error>| error.and_then(|e| e.code().map(str::to_string));
     let next_after_close = code(stream.next().err());
     let result_after_close = code(stream.result().err());
+    let loop_after_close = code(Iterator::next(&mut stream.clone()).and_then(Result::err));
     // Opening does not start the run: a close before any pull never does; a result() before any pull never does; the first pull does.
     let lazy_probe = Probe::new(
         tool_call_script("lookup"),
@@ -337,9 +437,72 @@ pub fn stream_pull() -> Value {
                        "model_calls_after_result_before_pull": model_calls_after_result_before_pull,
                        "run_started_by_pull": run_started_by_pull},
         "event_types": event_types,
+        "events_after_end": events_after_end,
         "early_stop": {"events_seen": events_seen, "closed": closed,
-                       "next_after_close": next_after_close, "result_after_close": result_after_close},
+                       "next_after_close": next_after_close, "result_after_close": result_after_close,
+                       "loop_after_close": loop_after_close},
     })
+}
+
+/// `queued_tool_after_cancel`: a blocking run is cancelled while the first of two calls that change something runs; the second never starts.
+pub fn queued_tool_after_cancel() -> Value {
+    let started = Arc::new(Mutex::new(Vec::new()));
+    let token = Cancellation::new();
+    let write = |path: &str| json!({"id": format!("call_{path}"), "name": "write", "arguments": {"path": path}});
+    let script = vec![
+        json!({"tool_calls": [write("a"), write("b")]}),
+        json!({"content": "done"}),
+    ];
+    let tool = {
+        let (started, token) = (started.clone(), token.clone());
+        move |arguments: &Value, _cancel: Option<&Cancellation>| {
+            started.lock().push(arguments["path"].clone());
+            // The second call is asked for meanwhile.
+            std::thread::sleep(Duration::from_millis(300));
+            token.cancel();
+            Ok("written".to_string())
+        }
+    };
+    // Declared parallel, so Rust asks for both calls at once.
+    let request = json!({
+        "user_prompt": "go",
+        "tools": [{"name": "write", "description": "Write a file.", "parallel_safe": true,
+                   "schema": {"type": "object", "properties": {"path": {"type": "string"}}}}],
+    });
+    let envelope = run(&Probe::new(script, Box::new(tool)), &request, Some(&token));
+    let started = started.lock().len();
+    json!({
+        "started": started,
+        "stop_reason": envelope["data"]["stop_reason"],
+        "tool_calls_count": envelope["data"]["tool_calls_count"],
+    })
+}
+
+/// `tool_timeout_code`: a tool misses the deadline of its request (the case has the core give it one): the run that raises tool errors
+/// ends with `handler_timeout`, the model of the other one reads the error and goes on.
+pub fn tool_timeout_code() -> Value {
+    let outcome = |tool_errors: &str| {
+        let mut request = tool_request("slow");
+        request["tool_errors"] = json!(tool_errors);
+        let probe = Probe::new(
+            tool_call_script("slow"),
+            Box::new(|_, _| {
+                std::thread::sleep(Duration::from_secs(3));
+                Ok("late".into())
+            }),
+        );
+        let (code, content) = match run_raw(&probe, &request, None) {
+            Ok(response) => (None, response["content"].clone()),
+            Err(error) => (error.code().map(str::to_string), Value::Null),
+        };
+        let code = code.as_deref();
+        json!({
+            "code": code,
+            "error_type": code.map(|code| error_type(Some(code))),
+            "content": content,
+        })
+    };
+    json!({"raise": outcome("raise"), "report": outcome("report")})
 }
 
 /// `cancel_code`: a host tool blocks until its own cancellation fires; the caller cancels mid-run.
@@ -397,10 +560,9 @@ pub fn cancel_code() -> Value {
         Some(&token),
     );
     json!({
-        "code": envelope["code"],
-        "error_type": error_type(envelope_code(&envelope)),
+        "stop_reason": envelope["data"]["stop_reason"],
         "tool_saw_cancel": saw_cancel.load(Ordering::SeqCst),
-        "precancelled_code": precancelled["code"],
+        "precancelled_stop_reason": precancelled["data"]["stop_reason"],
     })
 }
 
@@ -455,14 +617,15 @@ pub fn event_bus_wait() -> Value {
         std::thread::sleep(Duration::from_millis(100));
         trigger.cancel();
     });
-    let polled = ish_harness::conformance::attach_event_bus(bus.as_str().unwrap_or_default())
-        .poll_with(
-            subscription.unwrap_or_default(),
-            ish_harness::types::EventsPollRequest::new()
-                .wait_ms(10_000)
-                .cancellation(cancel.clone()),
-        );
+    let events = ish_harness::conformance::attach_event_bus(bus.as_str().unwrap_or_default());
+    let polled = events.poll_with(
+        subscription.unwrap_or_default(),
+        ish_harness::types::EventsPollRequest::new()
+            .wait_ms(10_000)
+            .cancellation(cancel.clone()),
+    );
     let _ = canceller.join();
+    let _ = events.close();
     call("handle.close", json!({"handle": bus}));
     json!({"code": polled.err().and_then(|error| error.code().map(str::to_string))})
 }
@@ -512,7 +675,7 @@ pub fn cancellation_wait(test_case: &Value) -> Value {
 
 /// `json_numbers`: the case's numbers (integers of any size, a fraction) through untyped members, to Rust and back: as an event
 /// payload, and merged by Rust (`agent.request.layer`) into the request the typed response hands back. A payload with a NaN
-/// (the SDK's non-finite marker, which it sends as a bare NaN).
+/// (this runner's own marker, which it sends as a bare NaN).
 pub fn json_numbers(test_case: &Value) -> Value {
     let integers = test_case["numbers"]["integers"]
         .as_object()
@@ -571,7 +734,7 @@ pub fn json_numbers(test_case: &Value) -> Value {
             );
         }
     }
-    let nan_marker = Value::String("\u{0}ish:NaN\u{0}".to_string());
+    let nan_marker = Value::String("$runner:NaN".to_string());
     let nan = call(
         "events.publish",
         json!({"handle": bus, "topic": "n", "payload": {"n": nan_marker}}),
@@ -589,7 +752,13 @@ pub fn json_numbers(test_case: &Value) -> Value {
 /// the same), and an error prints as Rust's message, the same text in every SDK.
 pub fn wire_contract() -> Value {
     fn attempt(operation: &str, payload: Value) -> Result<Value, Value> {
-        host::call(operation, payload).map_err(|error| {
+        let answer =
+            host::invoke_step(operation, payload.clone(), false).or_else(|failed| match failed {
+                // the typed request cannot hold a message with a member missing: Rust is asked with it as written
+                host::Failed::Unholdable(_) => crate::dispatch::raw(operation, &payload),
+                sent => Err(sent.into()),
+            });
+        answer.map_err(|error| {
             json!({
                 "refused": true,
                 "code": error.code(),
@@ -668,8 +837,8 @@ pub fn wire_contract() -> Value {
     );
     let action = paused
         .details
-        .action
-        .clone()
+        .as_ref()
+        .and_then(|d| d.action.clone())
         .expect("the action the error was built with");
     let approves = host::call(
         "approval.actions.validate",

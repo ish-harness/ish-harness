@@ -362,6 +362,8 @@ int main(int argc, char **argv) {
         return 1;
     }
     free_response(response);
+    snprintf(mailbox_request, sizeof(mailbox_request), "{\"handle\":\"%s\"}",
+             mailbox_handle);
     response = call("events.durable_mailbox.claim", mailbox_request);
     char *token_field = response == NULL ? NULL : strstr(response, "\"lease_token\":\"");
     if (response == NULL || strstr(response, "\"seq\":1") == NULL ||
@@ -471,7 +473,8 @@ int main(int argc, char **argv) {
     response = stream_policy_cancelable("{}", ignore_event, allow_policy,
                                         &policy_calls, token);
     cancellation_free(token);
-    if (response == NULL || strstr(response, "\"stream_cancelled\"") == NULL ||
+    if (response == NULL || strstr(response, "\"ok\":true") == NULL ||
+        strstr(response, "\"stop_reason\":\"cancelled\"") == NULL ||
         policy_calls != 0) {
         fprintf(stderr, "expected pre-cancelled policy stream response: %s\n",
                 response == NULL ? "(null)" : response);
@@ -492,7 +495,8 @@ int main(int argc, char **argv) {
     cancellation_cancel(token);
     response = stream_cancelable("{}", ignore_event, NULL, token);
     cancellation_free(token);
-    if (response == NULL || strstr(response, "\"stream_cancelled\"") == NULL) {
+    if (response == NULL || strstr(response, "\"ok\":true") == NULL ||
+        strstr(response, "\"stop_reason\":\"cancelled\"") == NULL) {
         fprintf(stderr, "expected pre-cancelled stream response: %s\n",
                 response == NULL ? "(null)" : response);
         if (response != NULL) {

@@ -125,7 +125,7 @@ public final class UErrors {
     return probeHandlers(probe, request, "", null);
   }
 
-  /** The handlers of a probe's run: the probe's model, with the handler named by `via` ("model", "lifecycle" or "stream") replaced by `failing`. */
+  /** The handlers of a probe's run: the probe's model, with the handler named by `via` ("model", "lifecycle" or "stream") replaced by `failing`; "policy" adds a failing policy, asked about the tool call's literal argument. */
   static AgentHandlers probeHandlers(Probe probe, ObjectNode request, String via, java.util.function.Supplier<RuntimeException> failing) {
     ToolHandler tool = ToolHandler.blocking((name, arguments, cancel) -> Host.F.textNode(probe.tool.apply(arguments, cancel)));
     ModelHandler model = "model".equals(via) ? Host.modelHandler(ignored -> {
@@ -140,7 +140,13 @@ public final class UErrors {
     StreamHandler stream = "stream".equals(via) ? StreamHandler.blocking((event, cancel) -> {
       throw failing.get();
     }) : null;
-    return Host.hostPrimitives(request, Host.handlers(stream, lifecycle, model, null), new ArrayList<>(), new ArrayList<>(), tool, tool);
+    PolicyDecisionHandler policy = "policy".equals(via) ? Host.policyHandler(ignored -> {
+      throw failing.get();
+    }) : null;
+    if (policy != null) {
+      request.put("sanitize_literal_arguments", true);
+    }
+    return Host.hostPrimitives(request, Host.handlers(stream, lifecycle, model, policy), new ArrayList<>(), new ArrayList<>(), tool, tool);
   }
 
   /** Run `request` with the probe's model and tool; the SDK error of a failed run is raised. */
@@ -178,6 +184,12 @@ public final class UErrors {
             shown.set("arguments", action.getArguments());
             return shown;
           }).orElse(Host.F.nullNode()));
+          out.set("spent", Optional.ofNullable(details.getSpent()).<JsonNode>map(spent -> {
+            ObjectNode shown = obj();
+            shown.put("turns", spent.getTurns());
+            shown.put("tool_calls", spent.getToolCalls());
+            return shown;
+          }).orElse(Host.F.nullNode()));
           return out;
         }).orElse(Host.F.nullNode());
   }
@@ -210,11 +222,34 @@ public final class UErrors {
         throw error;
       }
     });
+    ToolFn unreadable = (arguments, cancel) -> {
+      RunSpent spent = new RunSpent().withTurns(1L).withToolCalls(1L).withPromptTokens(0L).withCompletionTokens(0L)
+          .withReasoningTokens(0L).withCostUsd(-1.0).withCostEstimateComplete(true).withDurationMs(0.0);
+      throw new ApprovalRequiredError("Approval required: needs sign-off", new ApprovalRequiredDetails().withReason("needs sign-off").withSpent(spent));
+    };
+    // a resume claim settled as `failed` ends `uncertain`. The claim is of an earlier pause, held while this
+    // run is made: Rust does not tie the two, so this shows the outcome a host may give, not one Rust chose
+    JsonNode store = at(at(call("persistence.create", obj().put("mode", "memory")), "data"), "handle");
+    ObjectNode snapshot = obj().put("snapshot_id", "snap_unreadable").put("trace_id", "tr_unreadable").put("status", "pending_approval")
+        .put("step_index", 0).put("history_json", "[]").put("pending_actions_json", "[{\"id\":\"call_1\",\"name\":\"ship\",\"arguments\":{}}]");
+    ObjectNode save = obj().<ObjectNode>set("handle", store).put("snapshot_id", "snap_unreadable");
+    save.set("payload", snapshot);
+    call("persistence.snapshot.save", save);
+    ObjectNode begin = obj().<ObjectNode>set("persistence_handle", store).put("snapshot_id", "snap_unreadable").put("approved", true);
+    JsonNode session = at(at(call("approval.resume.session.begin", begin), "data"), "handle");
+    Probe refusing = new Probe(toolCallScript("ship"), unreadable);
+    ObjectNode refused = Host.envelope(() -> runRaw(refusing, toolRequest("ship"), null));
     ObjectNode out = obj();
+    JsonNode settled = call("approval.resume.session.settle", obj().<ObjectNode>set("handle", session).put("outcome", "failed"));
+    JsonNode claim = call("persistence.snapshot.get_resume_claim", obj().<ObjectNode>set("handle", store).put("snapshot_id", "snap_unreadable"));
+    call("handle.close", obj().set("handle", session));
+    call("handle.close", obj().set("handle", store));
     out.put("error_type", errorType(envelopeCode(envelope)));
     out.set("code", at(envelope, "code"));
     out.set("message", at(envelope, "error"));
     out.put("cause_is_original", caused);
+    out.set("unreadable_spent", obj().<ObjectNode>set("code", at(refused, "code")).put("names_member", String.valueOf(at(refused, "error")).contains("`spent`")).put("model_calls", refusing.modelCalls.get())
+        .<ObjectNode>set("settled_status", at(at(settled, "data"), "status")).set("claim_status", at(at(at(claim, "data"), "claim"), "status")));
     ObjectNode typed = obj();
     typed.set("host_raised", approvalDetails(failure[0]));
     typed.set("runner_paused", approvalDetails(paused[0]));
@@ -274,6 +309,7 @@ public final class UErrors {
       }
       eventTypes.add(event.get().getEventType());
     }
+    int eventsAfterEnd = stream.loop(); // a loop over an ended stream has nothing left
     try {
       stream.result();
     } catch (IshError ignored) {
@@ -316,6 +352,12 @@ public final class UErrors {
     } catch (IshError failure) {
       resultAfterClose = failure.getCode();
     }
+    String loopAfterClose = null;
+    try {
+      early.loop();
+    } catch (IshError failure) {
+      loopAfterClose = failure.getCode();
+    }
     // Opening does not start the run: a close before any pull never does; a result() before any pull never does; the first pull does.
     Probe lazyProbe = new Probe(toolCallScript("lookup"), (arguments, cancel) -> "found");
     Raw.RunnerStream lazy = streamRequest(lazyProbe);
@@ -352,11 +394,57 @@ public final class UErrors {
     lazyStart.put("model_calls_after_result_before_pull", modelCallsAfterResultBeforePull);
     lazyStart.put("run_started_by_pull", runStartedByPull);
     out.set("event_types", eventTypes);
+    out.put("events_after_end", eventsAfterEnd);
     ObjectNode earlyStop = out.putObject("early_stop");
     earlyStop.put("events_seen", eventsSeen);
     earlyStop.put("closed", closed);
     earlyStop.put("next_after_close", nextAfterClose);
     earlyStop.put("result_after_close", resultAfterClose);
+    earlyStop.put("loop_after_close", loopAfterClose);
+    return out;
+  }
+
+  /** `queued_tool_after_cancel`: a blocking run is cancelled while the first of two calls that change something runs; the second never starts. */
+  public static JsonNode queuedToolAfterCancel() {
+    ObjectNode out = obj();
+    ArrayNode started = Host.F.arrayNode();
+    Cancellation token = new Cancellation();
+    ObjectNode first = obj();
+    ArrayNode calls = first.putArray("tool_calls");
+    for (String path : List.of("a", "b")) {
+      calls.addObject().put("id", "call_" + path).put("name", "write").putObject("arguments").put("path", path);
+    }
+    ObjectNode request = obj().put("user_prompt", "go");
+    // Declared parallel, so Rust asks for both calls at once.
+    ObjectNode tool = request.putArray("tools").addObject().put("name", "write").put("description", "Write a file.").put("parallel_safe", true);
+    tool.putObject("parameters").put("type", "object").putObject("properties").putObject("path").put("type", "string");
+    ObjectNode envelope = run(new Probe(List.of(first, obj().put("content", "done")), (arguments, cancel) -> {
+      synchronized (started) {
+        started.add(arguments.path("path").asText());
+      }
+      Thread.sleep(300); // the second call is asked for meanwhile
+      token.cancel();
+      return "written";
+    }), request, token);
+    out.put("started", started.size());
+    out.set("stop_reason", at(envelope, "data", "stop_reason"));
+    out.set("tool_calls_count", at(envelope, "data", "tool_calls_count"));
+    return out;
+  }
+
+  /** `tool_timeout_code`: a tool misses the deadline of its request (the case has the core give it one): the run that raises tool errors ends
+   * with `handler_timeout`, the model of the other one reads the error and goes on. */
+  public static JsonNode toolTimeoutCode() {
+    ObjectNode out = obj();
+    for (String toolErrors : List.of("raise", "report")) {
+      ObjectNode envelope = run(new Probe(toolCallScript("slow"), (arguments, cancel) -> {
+        Thread.sleep(3000);
+        return "late";
+      }), toolRequest("slow").put("tool_errors", toolErrors), null);
+      String code = envelope.path("code").asText(null);
+      ObjectNode outcome = out.putObject(toolErrors).put("code", code).put("error_type", code == null ? null : errorType(code));
+      outcome.set("content", at(envelope, "data", "content"));
+    }
     return out;
   }
 
@@ -402,10 +490,9 @@ public final class UErrors {
     // A token already cancelled when the call starts.
     ObjectNode precancelled = run(new Probe(toolCallScript("x"), (arguments, cancel) -> "x"), obj().put("user_prompt", "go"), token);
     ObjectNode out = obj();
-    out.set("code", at(envelope, "code"));
-    out.put("error_type", errorType(envelopeCode(envelope)));
+    out.set("stop_reason", at(envelope, "data", "stop_reason"));
     out.put("tool_saw_cancel", sawCancel.get());
-    out.set("precancelled_code", at(precancelled, "code"));
+    out.set("precancelled_stop_reason", at(precancelled, "data", "stop_reason"));
     return out;
   }
 
@@ -422,6 +509,7 @@ public final class UErrors {
       {"stream_handler_failed", "stream", "", "host refused"},
       {"handler_timeout", "lifecycle", "", "HandlerTimeout: host callback 'hook' did not complete within 5 ms"},
       {"status_lookup_not_provided", "lifecycle", "", "Status lookup required but not provided"},
+      {"policy_callback", "policy", "ambiguity", "host refused"},
     };
     ObjectNode results = obj();
     for (String[] scenario : scenarios) {
@@ -439,7 +527,58 @@ public final class UErrors {
       result.put("error_type", errorType(envelopeCode(envelope)));
       results.set(scenario[0], result);
     }
+    // the host's model reports a code with details: the run's error is the SDK's class of that code, with typed details
+    ObjectNode auth = obj();
+    auth.putArray("variables").add("OPENAI_API_KEY").add("AZURE_AI_KEY");
+    Map<String, ObjectNode> typed = new LinkedHashMap<>();
+    typed.put("auth_required", auth);
+    typed.put("interrupted", obj().put("stop_reason", "interrupted"));
+    typed.put("job_not_ended", obj().put("job_id", "job-7"));
+    for (Map.Entry<String, ObjectNode> entry : typed.entrySet()) {
+      Map<String, JsonNode> details = new LinkedHashMap<>();
+      entry.getValue().fields().forEachRemaining(member -> details.put(member.getKey(), member.getValue()));
+      IshError[] raised = {null};
+      Probe probe = new Probe(toolCallScript("lookup"), (arguments, cancel) -> {
+        throw new IshError("host refused", Optional.of(entry.getKey()), details, null);
+      });
+      ObjectNode request = (ObjectNode) toolRequest("lookup").deepCopy();
+      AgentHandlers handlers = probeHandlers(probe, request, "model", () -> new IshError("host refused", Optional.of(entry.getKey()), details, null));
+      ObjectNode envelope = Host.envelope(() -> {
+        try {
+          return Host.runAgent(request, handlers, null);
+        } catch (IshError error) {
+          raised[0] = error;
+          throw error;
+        }
+      });
+      ObjectNode result = obj();
+      result.set("code", at(envelope, "code"));
+      result.put("error_type", errorType(envelopeCode(envelope)));
+      result.set("typed_details", typedFailureDetails(raised[0]));
+      results.set(entry.getKey(), result);
+    }
     return results;
+  }
+
+  /** The documented member of an auth_required, interrupted or job_not_ended error, read from the typed details of its own class;
+   * null for any other error. */
+  private static JsonNode typedFailureDetails(IshError error) {
+    ObjectNode out = obj();
+    if (error instanceof AuthRequiredError) {
+      ArrayNode variables = out.putArray("variables");
+      List<JsonNode> names = ((AuthRequiredError) error).getDetails().getVariables();
+      if (names != null) {
+        variables.addAll(names);
+      }
+      return out;
+    }
+    if (error instanceof InterruptedError) {
+      return out.put("stop_reason", ((InterruptedError) error).getDetails().getStopReason());
+    }
+    if (error instanceof JobNotEndedError) {
+      return out.put("job_id", ((JobNotEndedError) error).getDetails().getJobId());
+    }
+    return NullNode.getInstance();
   }
 
   /** `workflow_pending_raise`: a durable step needing approval, by default and with `raise_on_pending_approval`. */
@@ -508,7 +647,7 @@ public final class UErrors {
   }
 
   /**
-   * `cancellation_wait`: `Cancellation.wait(timeout)` for each timeout of the case. Rust decides how long a wait lasts (a negative or non-finite
+   * `cancellation_wait`: `Cancellation.await(timeout)` for each timeout of the case. Rust decides how long a wait lasts (a negative or non-finite
    * timeout is its invalid_argument error, a huge one waits the longest wait); a timeout with `cancel_after` is cancelled that many seconds in, so a
    * wait that would last days ends at once.
    */
@@ -529,9 +668,10 @@ public final class UErrors {
       }
       ObjectNode outcome = obj();
       try {
-        boolean cancelled = cancellation.wait(timeout);
+        boolean cancelled = cancellation.await(timeout);
         outcome.put("cancelled", cancelled);
-        outcome.put("waited", io.github.ishharness.internal.Wire.waitMilliseconds(timeout) > 0);
+        outcome.put("waited", io.github.ishharness.internal.Wire.readEnvelope(io.github.ishharness.internal.Kernel.load().unionVariant("WaitTimeout",
+            io.github.ishharness.internal.Wire.text(io.github.ishharness.internal.Wire.real(timeout)))).path("milliseconds").longValue() > 0);
         outcome.putNull("code");
         outcome.putNull("message");
       } catch (IshError error) {
@@ -590,7 +730,8 @@ public final class UErrors {
     ObjectNode nanPublish = obj().put("topic", "n");
     nanPublish.set("handle", bus);
     nanPublish.putObject("payload").put("n", Double.NaN);
-    ObjectNode nan = call("events.publish", nanPublish);
+    // as JSON: the typed request's conversion here would refuse NaN before the operation is asked
+    ObjectNode nan = Host.envelope(() -> Raw.nativeCall("events.publish", nanPublish));
     ObjectNode close = obj();
     close.set("handle", bus);
     call("handle.close", close);

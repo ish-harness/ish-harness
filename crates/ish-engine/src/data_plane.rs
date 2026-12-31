@@ -19,12 +19,25 @@ fn denied_by(decision: Result<bool, String>) -> Option<Option<u64>> {
 }
 
 fn is_data_handle(value: &str) -> bool {
+    names_stored_data(value) || contains_secret_reference(value)
+}
+
+fn names_stored_data(value: &str) -> bool {
     value == "$SOURCE_DATA"
         || value.starts_with("$SOURCE_DATA:")
         || value.starts_with("$REF:")
         || value.starts_with("$BLOB:")
         || value.starts_with("$DATA:")
-        || contains_secret_reference(value)
+}
+
+/// Whether a value of `arguments` is a handle for data the run stored.
+pub(crate) fn holds_data_handle(arguments: &serde_json::Value) -> bool {
+    match arguments {
+        serde_json::Value::String(text) => names_stored_data(text),
+        serde_json::Value::Array(items) => items.iter().any(holds_data_handle),
+        serde_json::Value::Object(items) => items.values().any(holds_data_handle),
+        _ => false,
+    }
 }
 
 fn contains_secret_reference(value: &str) -> bool {
@@ -302,11 +315,11 @@ pub fn compact_and_tombstone_messages_recoverable(
         archive = compacted.archive;
         if let Some(archived) = &archive {
             let key = format!("context_archive_{}", archived.archive_id);
-            if let Some(anchor) = msgs.get_mut(2).and_then(|message| message.content.as_mut()) {
-                *anchor = format!(
+            if let Some(message) = msgs.get_mut(2) {
+                message.content = vec![crate::types::MessagePart::text(format!(
                     "### [Dual-Horizon Context Compaction Digest]\n{} messages are archived under `$SOURCE_DATA:{key}`. To restore them, call `ish_read_context_archive` with `archive_id` set to `$SOURCE_DATA:{key}` and request pages with `offset` as needed.",
                     archived.messages.len()
-                );
+                ))];
             }
         }
     }
@@ -318,7 +331,8 @@ pub fn compact_and_tombstone_messages_recoverable(
             .collect();
         if tool_indices.len() > 1 {
             for &i in &tool_indices[..tool_indices.len() - 1] {
-                let content_ref = msgs[i].content.as_deref().unwrap_or("");
+                let content_text = msgs[i].text();
+                let content_ref = content_text.as_str();
                 // Do not tombstone already virtualized handles -- they are already O(1) compact envelopes.
                 // Silently replacing them would remove the usable reference structure.
                 if content_ref.contains("$DATA:") || content_ref.contains("$BLOB:") {
@@ -327,10 +341,10 @@ pub fn compact_and_tombstone_messages_recoverable(
                 let len = content_ref.chars().count();
                 if len > tombstone_threshold {
                     let tname = msgs[i].name.as_deref().unwrap_or("tool");
-                    msgs[i].content = Some(format!(
+                    msgs[i].content = vec![crate::types::MessagePart::text(format!(
                         "[Output of tool '{}' ({} chars) retained in storage -> $SOURCE_DATA:{}]",
                         tname, len, tname
-                    ));
+                    ))];
                 }
             }
         }
@@ -1281,7 +1295,7 @@ mod host_handle_access_error_tests {
         let blobs = BlobTable::new(Some(directory.path().join("blobs")));
         let blob_ref = blobs.store(&[255, 0]).unwrap();
         let objects = ObjectTable::new();
-        let object_ref = objects.store(&[255, 0]);
+        let object_ref = objects.store(&[255, 0]).unwrap();
         let empty = HashMap::new();
 
         let blob = dereference_json_value_with_access_control(
@@ -1515,7 +1529,7 @@ mod host_handle_access_error_tests {
         let blobs = BlobTable::new(Some(directory.path().join("blobs")));
         let blob_handle = blobs.store(&[255, 0]).unwrap();
         let objects = ObjectTable::new();
-        let object_handle = objects.store(&[255, 0]);
+        let object_handle = objects.store(&[255, 0]).unwrap();
         let empty = HashMap::new();
         let blob_result = super::dereference_json_value_with_async_access_control(
             &serde_json::json!({"payload": blob_handle}),

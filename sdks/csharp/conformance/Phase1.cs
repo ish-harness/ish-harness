@@ -82,6 +82,20 @@ internal static partial class Runner
                 ("abi", Host.Invoke("abi.schema", Js.Obj()))));
         }
 
+        if (c.Kind == "session_functions")
+        {
+            var results = SessionCases.Results(c.TestCase);
+            throw new Return(Js.Obj(
+                ("content", null),
+                ("stream_summary", null),
+                ("error", false),
+                ("events", Js.Arr()),
+                ("tool_arguments", Js.Arr()),
+                ("tool_calls", 0),
+                ("session_functions_results", results),
+                ("abi", Host.Invoke("abi.schema", Js.Obj()))));
+        }
+
         if (c.Kind == "http_server_host_decisions")
         {
             // Rust owns the HTTP server decisions hosts used to make: bind defaults and the stable
@@ -121,45 +135,6 @@ internal static partial class Runner
                 ("tool_calls", 0),
                 ("http_server_policy_results", results),
                 ("abi", abi)));
-        }
-
-        // Build history
-        if (c.Kind is "context_compaction" or "context_compaction_boundary" or "context_compaction_window")
-        {
-            var h = new List<JsonNode?>
-            {
-                Js.Obj(("role", "system"), ("content", "System instruction anchor")),
-                Js.Obj(("role", "user"), ("content", "Turn 1: Root objective")),
-            };
-            if (c.Kind is "context_compaction" or "context_compaction_window")
-            {
-                var turns = Js.U64(Js.At(c.TestCase, "history_turns")) ?? 0;
-                for (ulong idx = 0; idx < turns; idx++)
-                {
-                    h.Add(Js.Obj(("role", "assistant"), ("content", $"Step {idx} completed")));
-                    h.Add(Js.Obj(("role", "tool"), ("name", "read_doc"), ("content", $"Document snippet {idx}")));
-                }
-                h.Add(Js.Obj(("role", "user"), ("content", "Turn 22: What is the current summary?")));
-            }
-            else
-            {
-                h.Add(Js.Obj(("role", "assistant"), ("content", "Prior step")));
-                h.Add(Js.Obj(("role", "tool"), ("name", "read_doc"), ("content", "Prior observation")));
-            }
-            c.History = h;
-        }
-        else
-        {
-            c.History = null;
-        }
-        if (c.Kind is "observation_tombstone" or "nano_preset")
-        {
-            c.History = new List<JsonNode?>
-            {
-                Js.Obj(("role", "tool"), ("name", "heavy_query"), ("content", $"old-result:{new string('x', 120)}")),
-                Js.Obj(("role", "assistant"), ("content", "Next query")),
-                Js.Obj(("role", "tool"), ("name", "heavy_query"), ("content", $"latest-result:{new string('y', 120)}")),
-            };
         }
 
         // Build model object
@@ -449,12 +424,6 @@ internal static partial class Runner
             }
             c.BlobTableHandle = h;
         }
-        else if (c.Kind == "auto_virtualize_large_tool_output")
-        {
-            var h = Js.Str(Js.At(Host.Invoke("data.blob.create", Js.Obj()), "handle")) ?? "";
-            c.OwnedHandles.Add(h);
-            c.BlobTableHandle = h;
-        }
 
         // Tools list
         c.ConfiguredTools = new List<JsonNode?>();
@@ -516,13 +485,6 @@ internal static partial class Runner
                 ("name", "flaky_query"),
                 ("description", "Look up a record."),
                 ("parameters", Js.Obj(("type", "object"), ("properties", Js.Obj(("query", Js.Obj(("type", "string"))))), ("required", Js.Arr("query"))))));
-        }
-        if (c.Kind is "auto_virtualize_large_tool_output" or "context_offload_tool_output")
-        {
-            c.ConfiguredTools.Add(Js.Obj(
-                ("name", "large_output"),
-                ("description", "Return a long record body."),
-                ("parameters", Js.Obj(("type", "object"), ("properties", Js.Obj(("value", Js.Obj(("type", "string"))))), ("required", Js.Arr("value"))))));
         }
         if (c.Kind is "tool_array_strategies" or "tool_array_zip_unequal" or "tool_array_empty")
         {
@@ -749,10 +711,6 @@ internal static partial class Runner
         if (c.ConfiguredTools.Count != 0)
         {
             c.AgentReq["tools"] = Js.ArrOf(c.ConfiguredTools);
-        }
-        if (c.History is { } history)
-        {
-            c.AgentReq["history"] = new JsonArray(history.Select(item => item?.DeepClone()).ToArray());
         }
         if (c.Kind == "speculative_prefetch")
         {

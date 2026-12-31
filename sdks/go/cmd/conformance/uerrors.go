@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"math/big"
 	"strconv"
@@ -136,7 +137,11 @@ func approvalDetails(err error) any {
 	if details.Action != nil {
 		action = map[string]any{"name": details.Action.Name, "id": details.Action.ID, "arguments": plain(details.Action.Arguments)}
 	}
-	return map[string]any{"reason": details.Reason, "snapshot_id_present": details.SnapshotID != nil && *details.SnapshotID != "", "action": action}
+	var spent any
+	if details.Spent != nil {
+		spent = map[string]any{"turns": details.Spent.Turns, "tool_calls": details.Spent.ToolCalls}
+	}
+	return map[string]any{"reason": details.Reason, "snapshot_id_present": details.SnapshotID != nil && *details.SnapshotID != "", "action": action, "spent": spent}
 }
 
 // hostToolApproval: a host tool raises the SDK's ApprovalRequired error with details {reason: "needs sign-off"}; the typed
@@ -154,7 +159,28 @@ func hostToolApproval() any {
 	pausedRequest := toolRequest("ship")
 	pausedRequest["tools"].([]any)[0].(map[string]any)["requires_approval"] = true
 	_, paused := newUProbe(toolCallScript("ship"), ship).runRaw(context.Background(), pausedRequest)
+	unreadable := func(context.Context, any) (string, error) {
+		return "", iserrors.NewApprovalRequiredError("Approval required: needs sign-off", iserrors.ApprovalRequiredDetails{
+			Reason: "needs sign-off", Spent: &types.RunSpent{Turns: 1, ToolCalls: 1, CostUsd: -1, CostEstimateComplete: true}})
+	}
+	// a resume claim settled as `failed` ends `uncertain`. The claim is of an earlier pause, held while this
+	// run is made: Rust does not tie the two, so this shows the outcome a host may give, not one Rust chose
+	store := a_call("persistence.create", map[string]any{"mode": "memory"})
+	storeHandle := a_get(store, "data", "handle")
+	a_call("persistence.snapshot.save", map[string]any{"handle": storeHandle, "snapshot_id": "snap_unreadable", "payload": map[string]any{
+		"snapshot_id": "snap_unreadable", "trace_id": "tr_unreadable", "status": "pending_approval", "step_index": 0,
+		"history_json": "[]", "pending_actions_json": `[{"id":"call_1","name":"ship","arguments":{}}]`}})
+	session := a_get(a_call("approval.resume.session.begin", map[string]any{"persistence_handle": storeHandle, "snapshot_id": "snap_unreadable", "approved": true}), "data", "handle")
+	refusing := newUProbe(toolCallScript("ship"), unreadable)
+	refusedData, refusal := refusing.runRaw(context.Background(), toolRequest("ship")) // err stays the first run's
+	refused := a_envelope(refusedData, refusal)
+	settled := a_call("approval.resume.session.settle", map[string]any{"handle": session, "outcome": "failed"})
+	claim := a_call("persistence.snapshot.get_resume_claim", map[string]any{"handle": storeHandle, "snapshot_id": "snap_unreadable"})
+	a_call("handle.close", map[string]any{"handle": session})
+	a_call("handle.close", map[string]any{"handle": storeHandle})
 	return map[string]any{
+		"unreadable_spent": map[string]any{"code": refused["code"], "names_member": strings.Contains(fmt.Sprint(refused["error"]), "`spent`"), "model_calls": refusing.modelCalls.Load(),
+			"settled_status": a_get(settled, "data", "status"), "claim_status": a_get(claim, "data", "claim", "status")},
 		"error_type":        errorTypeOfCode(envelope["code"]),
 		"code":              envelope["code"],
 		"message":           envelope["error"],
@@ -199,6 +225,10 @@ func streamPull() any {
 		}
 		eventTypes = append(eventTypes, event.EventType)
 	}
+	eventsAfterEnd := 0 // a loop over an ended stream has nothing left
+	for range stream.Events() {
+		eventsAfterEnd++
+	}
 	_, _ = stream.Result()
 	_ = stream.Close()
 
@@ -218,6 +248,10 @@ func streamPull() any {
 	closed := stream.Close() == nil
 	_, nextErr := stream.Next()
 	_, resultErr := stream.Result()
+	var loopErr error
+	for _, err := range stream.Events() {
+		loopErr = err
+	}
 	// Opening does not start the run: a close before any pull never does; a Result() before any pull never does; the first pull does.
 	lazyProbe := newUProbe(toolCallScript("lookup"), func(context.Context, any) (string, error) { return "found", nil })
 	lazy, err := open(lazyProbe)
@@ -250,9 +284,10 @@ func streamPull() any {
 		"lazy_start": map[string]any{"model_calls_after_close_before_pull": modelCallsAfterCloseBeforePull,
 			"model_calls_before_result": modelCallsBeforeResult, "result_before_pull": resultBeforePull,
 			"model_calls_after_result_before_pull": modelCallsAfterResultBeforePull, "run_started_by_pull": runStartedByPull},
-		"event_types": eventTypes,
+		"event_types":      eventTypes,
+		"events_after_end": eventsAfterEnd,
 		"early_stop": map[string]any{"events_seen": eventsSeen, "closed": closed,
-			"next_after_close": errorCode(nextErr), "result_after_close": errorCode(resultErr)},
+			"next_after_close": errorCode(nextErr), "result_after_close": errorCode(resultErr), "loop_after_close": errorCode(loopErr)},
 	}
 }
 
@@ -297,11 +332,59 @@ func cancelCode() any {
 	precancelled := a_envelope(newUProbe(toolCallScript("x"), func(context.Context, any) (string, error) { return "x", nil }).
 		runRaw(ctx, map[string]any{"user_prompt": "go"}))
 	return map[string]any{
-		"code":              envelope["code"],
-		"error_type":        errorTypeOfCode(envelope["code"]),
-		"tool_saw_cancel":   sawCancel.Load(),
-		"precancelled_code": precancelled["code"],
+		"stop_reason":              asMap(envelope["data"])["stop_reason"],
+		"tool_saw_cancel":          sawCancel.Load(),
+		"precancelled_stop_reason": asMap(precancelled["data"])["stop_reason"],
 	}
+}
+
+// queuedToolAfterCancel: a blocking run is cancelled while the first of two calls that change something runs; the second never starts.
+func queuedToolAfterCancel() any {
+	var mu sync.Mutex
+	started := []any{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	calls := []any{}
+	for _, path := range []string{"a", "b"} {
+		calls = append(calls, map[string]any{"id": "call_" + path, "name": "write", "arguments": map[string]any{"path": path}})
+	}
+	// Declared parallel, so Rust asks for both calls at once.
+	request := map[string]any{"user_prompt": "go", "tools": []any{map[string]any{"name": "write", "description": "Write a file.", "parallel_safe": true,
+		"schema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string"}}}}}}
+	envelope := a_envelope(newUProbe([]map[string]any{{"tool_calls": calls}, {"content": "done"}}, func(own context.Context, arguments any) (string, error) {
+		mu.Lock()
+		started = append(started, asMap(arguments)["path"])
+		mu.Unlock()
+		time.Sleep(300 * time.Millisecond) // the second call is asked for meanwhile
+		cancel()
+		select {
+		case <-own.Done():
+		case <-time.After(10 * time.Second):
+		}
+		return "written", nil
+	}).runRaw(ctx, request))
+	mu.Lock()
+	defer mu.Unlock()
+	data := asMap(envelope["data"])
+	return map[string]any{"started": len(started), "stop_reason": data["stop_reason"], "tool_calls_count": data["tool_calls_count"]}
+}
+
+// toolTimeoutCode: a tool misses the deadline of its request (the case has the core give it one): the run that raises tool errors ends with
+// handler_timeout, the model of the other one reads the error and goes on.
+func toolTimeoutCode() any {
+	outcome := func(toolErrors string) any {
+		request := toolRequest("slow")
+		request["tool_errors"] = toolErrors
+		data, err := newUProbe(toolCallScript("slow"), func(context.Context, any) (string, error) {
+			time.Sleep(3 * time.Second)
+			return "late", nil
+		}).runRaw(context.Background(), request)
+		if err != nil {
+			return map[string]any{"code": errorCode(err), "error_type": errorType(err), "content": nil}
+		}
+		return map[string]any{"code": nil, "error_type": nil, "content": asMap(data)["content"]}
+	}
+	return map[string]any{"raise": outcome("raise"), "report": outcome("report")}
 }
 
 // hostFailureCodes: one host callback fails and the run ends with the catalogue code Rust decides from the failure: a
@@ -317,6 +400,7 @@ func hostFailureCodes() any {
 		{"stream_handler_failed", "stream", "", "host refused"},
 		{"handler_timeout", "lifecycle", "", "HandlerTimeout: host callback 'hook' did not complete within 5 ms"},
 		{"status_lookup_not_provided", "lifecycle", "", "Status lookup required but not provided"},
+		{"policy_callback", "policy", "ambiguity", "host refused"},
 	}
 	results := map[string]any{}
 	for _, scenario := range scenarios {
@@ -334,11 +418,50 @@ func hostFailureCodes() any {
 			handlers.Lifecycle = func(types.LifecycleRequest) (any, error) { return nil, failure() }
 		case "stream":
 			handlers.OnEvent = func(types.StreamEvent) error { return failure() }
+		case "policy": // the policy is asked about the tool call's literal argument before the tool runs
+			request["sanitize_literal_arguments"] = true
+			handlers.Policy = func(any) (any, error) { return nil, failure() }
 		}
 		envelope := a_envelope(a_runAgent(context.Background(), request, handlers, false))
 		results[name] = map[string]any{"code": envelope["code"], "error_type": errorTypeOfCode(envelope["code"])}
 	}
+	// the host's model reports a code with details: the run's error is the SDK's type of that code, with typed details
+	for code, details := range map[string]map[string]any{
+		"auth_required": {"variables": []any{"OPENAI_API_KEY", "AZURE_AI_KEY"}},
+		"interrupted":   {"stop_reason": "interrupted"},
+		"job_not_ended": {"job_id": "job-7"},
+	} {
+		failure := func() error { return iserrors.NewError("host refused", codeOf(code), details, nil) }
+		probe := newUProbe(toolCallScript("lookup"), func(context.Context, any) (string, error) { return "", failure() })
+		request, handlers, err := probe.handlers(toolRequest("lookup"))
+		if err != nil {
+			return map[string]any{"error": err.Error()}
+		}
+		handlers.Model = mapModel(func(context.Context, map[string]any) (map[string]any, error) { return nil, failure() })
+		data, raised := a_runAgent(context.Background(), request, handlers, false)
+		envelope := a_envelope(data, raised)
+		results[code] = map[string]any{
+			"code": envelope["code"], "error_type": errorTypeOfCode(envelope["code"]), "typed_details": typedFailureDetails(raised),
+		}
+	}
 	return results
+}
+
+// typedFailureDetails reads the documented member of an auth_required, interrupted or job_not_ended error from the typed
+// details of its own Go type; nil for any other error.
+func typedFailureDetails(err error) any {
+	var auth *iserrors.AuthRequiredError
+	var interrupted *iserrors.InterruptedError
+	var job *iserrors.JobNotEndedError
+	switch {
+	case errors.As(err, &auth) && auth.Details != nil:
+		return map[string]any{"variables": auth.Details.Variables}
+	case errors.As(err, &interrupted) && interrupted.Details != nil && interrupted.Details.StopReason != nil:
+		return map[string]any{"stop_reason": *interrupted.Details.StopReason}
+	case errors.As(err, &job) && job.Details != nil:
+		return map[string]any{"job_id": job.Details.JobID}
+	}
+	return nil
 }
 
 // workflowPendingRaise: a durable step needing approval, by default and with raise_on_pending_approval. Rust runs both
@@ -370,13 +493,16 @@ func workflowPendingRaise() any {
 
 // eventBusWait: a poll waiting on an empty subscription, cancelled mid-wait through the public Cancellation.
 func eventBusWait() any {
-	events := &ish.EventBus{}
-	bus, err := events.EventBusHandle()
+	events, err := ish.NewEventBus(ish.EventBusOptions{})
+	if err != nil {
+		return map[string]any{"error": err.Error()}
+	}
+	bus, err := core.HandleOf(events)
 	if err != nil {
 		return map[string]any{"error": err.Error()}
 	}
 	subscription := asString(a_get(a_call("events.subscribe", map[string]any{"handle": bus, "pattern": "n"}), "data", "subscription"))
-	cancellation := ish.NewCancellation()
+	cancellation := must(ish.NewCancellation())
 	cancelled := make(chan struct{})
 	go func() {
 		defer close(cancelled)
@@ -404,10 +530,10 @@ func cancellationWait(testCase map[string]any) any {
 			nan := math.NaN()
 			timeout = &nan
 		}
-		cancellation := ish.NewCancellation()
+		cancellation := must(ish.NewCancellation())
 		var timer *time.Timer
 		if after, ok := asFloat64(item["cancel_after"]); ok {
-			timer = time.AfterFunc(time.Duration(after*float64(time.Second)), cancellation.Cancel)
+			timer = time.AfterFunc(time.Duration(after*float64(time.Second)), func() { cancellation.Cancel() })
 		}
 		limit, _ := core.WaitLimit(timeout) // the wait Rust decided, never the elapsed wall-clock time
 		cancelled, err := cancellation.Wait(timeout)
@@ -473,7 +599,9 @@ func jsonNumbers(testCase map[string]any) any {
 			typedRoundTrip[name] = strconv.FormatInt(int64(*resp.WorkerID), 10)
 		}
 	}
-	nan := a_call("events.publish", map[string]any{"handle": bus, "topic": "n", "payload": map[string]any{"n": "\x00ish:NaN\x00"}})
+	// The typed request holds a NaN, which JSON cannot: it is handed to the call, not written as a payload first.
+	_, refused := callOn[types.EventsPublishResponse]("events.publish", asString(bus), types.EventsPublishRequest{Topic: "n", Payload: map[string]any{"n": math.NaN()}})
+	nan := a_envelope(nil, refused)
 	a_call("handle.close", map[string]any{"handle": bus})
 	return map[string]any{
 		"big_integer_exact": exact,
@@ -569,7 +697,7 @@ func wireContract() any {
 // uErrorResults runs the probe of a u-errors case kind (nil for every other kind).
 func uErrorResults(client *IshClient, kind string, testCase map[string]any) map[string]any {
 	probes := map[string]func() any{
-		"host_tool_approval": hostToolApproval, "stream_pull": streamPull, "cancel_code": cancelCode, "host_failure_codes": hostFailureCodes,
+		"host_tool_approval": hostToolApproval, "stream_pull": streamPull, "cancel_code": cancelCode, "queued_tool_after_cancel": queuedToolAfterCancel, "tool_timeout_code": toolTimeoutCode, "host_failure_codes": hostFailureCodes,
 		"workflow_pending_raise": workflowPendingRaise, "event_bus_wait": eventBusWait, "json_numbers": func() any { return jsonNumbers(testCase) },
 		"cancellation_wait": func() any { return cancellationWait(testCase) }, "wire_contract": wireContract,
 	}

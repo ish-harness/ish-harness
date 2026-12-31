@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"sync"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
@@ -38,11 +39,17 @@ func a_asCoded(err error) (a_coded, bool) {
 	return coded, ok
 }
 
-// a_details is the details object of an SDK error (every class carries the base error's).
+// a_details is the details object of an SDK error (every class carries the base error's); a reading Rust refuses shows as
+// {"refused": code}, never as no details.
 func a_details(err error) map[string]any {
 	var base *iserrors.Error
 	if errors.As(err, &base) {
-		return base.Details
+		raw, refused := base.RawDetails()
+		if refused != nil {
+			coded, _ := a_asCoded(refused)
+			return map[string]any{"refused": coded.Code()}
+		}
+		return raw
 	}
 	return nil
 }
@@ -447,4 +454,17 @@ func a_eventTypes(events []map[string]any) []any {
 		out = append(out, event["event_type"])
 	}
 	return out
+}
+
+// messageText is the text of a chat message: its text parts joined.
+func messageText(message types.ChatMessage) string {
+	var text []string
+	if message.Content != nil {
+		for _, part := range *message.Content {
+			if part, ok := part.(types.TextPart); ok {
+				text = append(text, part.Text)
+			}
+		}
+	}
+	return strings.Join(text, "")
 }

@@ -1,6 +1,7 @@
 """sdks/generator/check_template_decisions.py: every rule fires on a minimal example and stays quiet on plumbing."""
 
 import importlib.util
+import os
 import json
 import re
 import sys
@@ -41,6 +42,273 @@ class Case(unittest.TestCase):
 
     def quiet(self, rule: str, lang: str, source: str) -> None:
         self.assertNotIn(rule, rules(lang, source), f"{rule} must stay quiet for {lang}: {source!r}")
+
+
+class DroppedErrorTests(Case):
+    def test_an_error_of_rust_bound_to_nothing_is_a_finding(self):
+        self.fires("DROPPED", "go", 'func (c *Cell) release() {\n\t_, _ = listenerCommand[any]("dispose", c.id, nil)\n}\n')
+        self.fires("DROPPED", "go", 'func (c *Cell) cancel() {\n\treply, _ := askHandle[reply](c.state, "cancel", nil)\n}\n')
+        self.fires("DROPPED", "go", 'func stop(close func() error) {\n\t_ = close()\n}\n')
+        self.fires("DROPPED", "rust", "fn drop_it(id: &str) {\n    let _ = native_call(RELEASE, id);\n}\n")
+        self.fires("DROPPED", "rust", 'fn read(text: &str) {\n    let id = union_answer("Id", text).ok();\n}\n')
+        self.fires("DROPPED", "rust", 'fn read(text: &str) {\n    let Ok(plan) = union_answer("Plan", text) else { return };\n}\n')
+
+    def test_an_error_answered_as_an_ordinary_value_is_a_finding(self):
+        self.fires("DROPPED", "go", 'func closed(c *Cell) bool {\n\tclosed, err := askHandle[bool](c.state, "closed", nil)\n\treturn err == nil && closed\n}\n')
+        self.fires("DROPPED", "go", 'func add() func() {\n\t_, err := ask[int]("Add", nil)\n\tif err != nil { return func() {} }\n\treturn nil\n}\n')
+
+    def test_a_handler_that_swallows_what_rust_raised_is_a_finding(self):
+        self.fires("DROPPED", "python", "def __del__(self):\n    with contextlib.suppress(Exception):\n        _forget_causes(self.id)\n")
+        self.fires("DROPPED", "python", "def closed(self):\n    try:\n        native_call('x', {})\n    except Exception:\n        pass\n")
+        self.fires("DROPPED", "typescript", 'function release(id) {\n  try { hostHandle("finalize", { id }); } catch { }\n}\n')
+        self.fires("DROPPED", "csharp", "~Session()\n{\n    try { Causes(\"forget\", id); }\n    catch { }\n}\n")
+        self.fires("DROPPED", "java", 'void release() {\n  try { Kernel.load().unionVariant("HostCauses", text); } catch (RuntimeException ignored) { }\n}\n')
+
+    def test_a_handler_of_several_lines_with_nothing_in_it_swallows_too(self):
+        self.fires("DROPPED", "java", "public void run() {\n  try {\n    call(action);\n  } catch (RuntimeException ignored) {\n    // never raises\n  }\n}\n")
+        self.fires("DROPPED", "python", "def __del__(self):\n    with contextlib.suppress(Exception):\n        self._command('dispose')\n")
+
+    def test_a_notice_handler_and_debug_text_that_hide_rusts_error_are_findings(self):
+        self.fires("DROPPED", "typescript", "notice(session, name) {\n  try {\n    NOTICES[name]?.(this);\n  } catch {\n    // no caller\n  }\n}\n")
+        self.fires("DROPPED", "csharp", "void Notify()\n{\n    try\n    {\n        session.Receive(id);\n    }\n    catch\n    {\n    }\n}\n")
+        self.fires("DROPPED", "python", "def __del__(self):\n    try:\n        self._native('dispose')\n    except Exception:\n        return None\n")
+        self.fires("DROPPED", "go", 'func shown(text []byte) string {\n\tif data, failure := wire.UnionAnswer(nil, "D", text); failure == nil && ok(data) { return "" }\n\treturn "x"\n}\n')
+        self.fires("DROPPED", "rust", 'fn show(value: &str) {\n    match redacted("D", value) {\n        Ok(shown) => write(shown),\n        Err(_) => placeholder(),\n    }\n}\n')
+
+    def test_a_go_call_of_a_package_or_a_method_bound_to_nothing_is_a_finding(self):
+        self.fires("DROPPED", "go", 'func read() {\n\t_, _ = core.UnionAs[reply]("HostStream", nil)\n}\n')
+        self.fires("DROPPED", "go", 'func read() int {\n\tvalue, _ := wire.UnionAnswer(nil, "D", nil)\n\treturn value\n}\n')
+        self.fires("DROPPED", "go", "func stop(s *Stream) {\n\t_ = s.Close()\n}\n")
+
+    def test_a_close_or_release_whose_error_nobody_reads_is_a_finding(self):
+        self.fires("DROPPED", "go", "func stop(s *Stream) {\n\ts.Close()\n}\n")
+        self.fires("DROPPED", "go", "func stop(s *Stream) {\n\tdefer s.Close()\n}\n")
+        self.quiet("DROPPED", "go", "func owner() {\n\ttoken, err := syscall.OpenCurrentProcessToken()\n\tfail(err)\n\tdefer token.Close()\n}\n")
+
+    def test_a_close_that_is_caught_and_ignored_is_a_finding(self):
+        self.fires("DROPPED", "python", "def stop(s):\n    try:\n        s.close()\n    except IshError:\n        pass\n")
+        self.fires("DROPPED", "typescript", "function stop(s) {\n  try { s.close(); } catch { }\n}\n")
+        self.fires("DROPPED", "csharp", "class A {\n    ~A() { try { Finish(); } catch { } }\n}\n")
+        self.fires("DROPPED", "java", "class A {\n  void stop() {\n    try { stream.release(); } catch (IshError refused) { }\n  }\n}\n")
+        self.quiet("DROPPED", "csharp", "class A {\n    Task Stop() {\n        try { Close(); return Task.CompletedTask; }\n        catch (Exception error) { return Task.FromException(error); }\n    }\n}\n")
+
+    def test_a_future_nobody_observes_is_a_finding(self):
+        self.fires("DROPPED", "java", "class A {\n  void cancel() {\n    found.ifPresent(first -> closeAsync());\n  }\n}\n")
+        self.fires("DROPPED", "csharp", "class A {\n    void Stop() {\n        stream.DisposeAsync();\n    }\n}\n")
+        self.fires("DROPPED", "csharp", "class A {\n    void Stop(Action close) {\n        Task.Run(close);\n    }\n}\n")
+        self.fires("DROPPED", "typescript", "function stop(s) {\n  void s.closeAsync();\n}\n")
+        self.fires("DROPPED", "python", "def stop(s):\n    s.close_async()\n")
+        self.quiet("DROPPED", "typescript", "async function stop(s) {\n  await s.closeAsync();\n}\n")
+        self.quiet("DROPPED", "typescript", "function stop(s) {\n  return s.closeAsync();\n}\n")
+
+    def test_a_value_of_the_sdks_own_in_place_of_a_failed_answer_is_a_finding(self):
+        self.fires("DROPPED", "go", 'func shown() string {\n\tdata, err := wire.UnionAnswer(nil, "D", nil)\n'
+                                    '\tif err != nil { report(Lift(err)); return "<hidden>" }\n\treturn data\n}\n')
+        self.fires("DROPPED", "go", 'func shown(fallback string) string {\n\tdata, err := wire.UnionAnswer(nil, "D", nil)\n'
+                                    '\tif err != nil { report(err); return fallback }\n\treturn data\n}\n')
+        self.quiet("DROPPED", "go", 'func read() (string, error) {\n\tdata, err := wire.UnionAnswer(nil, "D", nil)\n'
+                                    '\tif err != nil { return "", err }\n\treturn data, nil\n}\n')
+
+    def test_quiet_for_an_error_that_goes_on_and_for_a_hosts_own(self):
+        self.quiet("DROPPED", "go", 'func read() (int, error) {\n\tvalue, err := ask[int]("Read", nil)\n\tif err != nil { return 0, err }\n\treturn value, nil\n}\n')
+        self.quiet("DROPPED", "go", "func same(path string) bool {\n\tcontent, err := os.ReadFile(path)\n\treturn err == nil && len(content) > 0\n}\n")
+        self.quiet("DROPPED", "python", "def serve(self):\n    try:\n        native_call('x', {})\n    except _Settled:\n        pass\n")
+        self.quiet("DROPPED", "typescript", "function ready(later) {\n  later.catch(() => undefined);\n}\n")
+        self.quiet("DROPPED", "typescript", "function text(error) {\n  try { message = error.message; } catch { }\n}\n")
+
+
+class ExcuseTests(Case):
+    def test_a_function_of_the_go_core_asks_rust(self):
+        self.fires("DROPPED", "go", 'func (c *Skills) names() []string {\n\tlisted, err := core.Call[types.SkillsListResponse]("skills.list", request)\n'
+                                    '\tif err != nil { return []string{"default"} }\n\treturn listed.Names\n}\n')
+
+    def test_a_close_is_the_operating_systems_only_when_a_call_of_it_made_the_value(self):
+        self.fires("DROPPED", "go", "func stop(s *Stream) {\n\tif s.verbose { out := os.Stderr; _ = out }\n\ts.Close()\n}\n")
+        self.fires("DROPPED", "go", "func stop(s *Stream) {\n\tvar err error\n\ts.path, err = os.Getwd()\n\t_ = err\n\ts.Close()\n}\n")
+        self.quiet("DROPPED", "go", "func owner() error {\n\ttoken, err := syscall.OpenCurrentProcessToken()\n\tif err != nil { return err }\n"
+                                    "\tdefer token.Close()\n\treturn nil\n}\n")
+
+    def test_a_handler_hands_an_error_on_only_as_itself_or_to_a_function_that_raises(self):
+        for lang in ("csharp", "java"):
+            for body in ("return Log(error);", "return error is null;"):
+                self.fires("DROPPED", lang, f"class A {{ bool Stop() {{ try {{ Close(); return true; }} catch (IshError error) {{ {body} }} }} }}\n")
+            for body in ("return error;", "return Task.FromException(error);", "return HostErrors.Raise<T>(code, error);",
+                         "return CompletableFuture.failedFuture(error);"):
+                self.quiet("DROPPED", lang, f"class A {{ object Stop() {{ try {{ Close(); return null; }} catch (IshError error) {{ {body} }} }} }}\n")
+        self.fires("DROPPED", "typescript", "function stop() {\n  try { close(); return true; } catch (error) { return log(error); }\n}\n")
+
+    def test_an_error_reported_and_then_answered_for_is_a_finding(self):
+        go = "func f() int {\n\tn, err := ask()\n\tif err != nil { Report(err); n = 100 }\n\treturn n\n}\n"
+        self.fires("DROPPED", "go", go)
+        self.fires("DROPPED", "go", "func f() func() {\n\tstop, err := watch()\n\tif err != nil { Report(err); return func() {} }\n\treturn stop\n}\n")
+        self.fires("DROPPED", "go", "func f(closed bool) bool {\n\tif _, err := ask(); err != nil { Report(err); return closed }\n\treturn true\n}\n")
+        self.fires("DROPPED", "go", "func f(s *Session) {\n\tstate, err := s.causes()\n\tReport(err)\n\tif state.Close { s.close() }\n}\n")
+        self.fires("DROPPED", "go", "func f() {\n\tdefer func() { _ = recover() }()\n\tcallback()\n}\n")
+        self.fires("DROPPED", "csharp", "class A { bool F() { var closed = false; try { closed = Ask(); } catch (Exception failed) { Unheard(failed); } return closed; } }\n")
+        self.fires("DROPPED", "java", "class A { int f() { try { return ask(); } catch (RuntimeException failed) { Errors.unheard(failed); return 100; } } }\n")
+        self.fires("DROPPED", "typescript", "function f() {\n  try { return ask(); } catch (error) { unheard(error); return 100; }\n}\n")
+        self.fires("DROPPED", "python", "def f():\n    with unheard():\n        return native_union_answer('Ask', {})\n    return 100\n")
+        self.fires("DROPPED", "rust", "fn f() -> i64 {\n    match ask() {\n        Ok(n) => n,\n        Err(error) => {\n            tell(&error);\n            100\n        }\n    }\n}\n")
+        self.quiet("DROPPED", "go", "func f() {\n\tif err := stop(); err != nil { Report(err) }\n}\n")
+        self.quiet("DROPPED", "csharp", 'class A { string F() { try { return Ask(); } catch (Exception failed) { Unheard(failed); return "<redacted>"; } } }\n')
+
+    def test_a_go_report_before_a_later_return(self):
+        self.fires("DROPPED", "go", 'func f() int {\n\tn, err := ask()\n\tif err != nil {\n\t\tReport(err)\n\t}\n\treturn n\n}\n')
+        self.quiet("DROPPED", "go", 'func f() (int, error) {\n\tn, err := ask()\n\tif err != nil {\n\t\tReport(err)\n\t\treturn 0, err\n\t}\n\treturn n, nil\n}\n')
+
+    def test_a_go_report_of_a_wrapped_error_before_a_later_return(self):
+        self.fires("DROPPED", "go", 'func f() int {\n\tn, err := ask()\n\tif err != nil {\n\t\tReport(Lift(err))\n\t}\n\treturn n\n}\nfunc Lift(err error) error { return wrapped{err} }\n')
+        self.quiet("DROPPED", "go", 'func f() {\n\tif err := stop(); err != nil {\n\t\tReport(Lift(err))\n\t}\n}\nfunc Lift(err error) error { return wrapped{err} }\n')
+
+    def test_a_value_written_into_a_go_named_return_after_a_print(self):
+        self.fires("DROPPED", "go", 'func f() (n int) {\n\tn, err := ask()\n\tif err != nil {\n\t\tfmt.Fprintln(os.Stderr, err)\n\t\tn = 100\n\t}\n\treturn\n}\n')
+        self.quiet("DROPPED", "go", 'func f() (n int, failed error) {\n\tn, err := ask()\n\tif err != nil {\n\t\tfmt.Fprintln(os.Stderr, err)\n\t\tfailed = err\n\t}\n\treturn\n}\n')
+
+    def test_a_go_recover_that_keeps_nothing(self):
+        self.fires("DROPPED", "go", 'func f() {\n\tdefer func() {\n\t\tif recover() != nil {\n\t\t}\n\t}()\n\tg()\n}\n')
+        self.quiet("DROPPED", "go", 'func f() (err error) {\n\tdefer func() {\n\t\tif caught := recover(); caught != nil {\n\t\t\terr = panicked(caught)\n\t\t}\n\t}()\n\tg()\n\treturn nil\n}\n')
+
+    def test_a_rust_inspect_err_followed_by_a_filling_value(self):
+        self.fires("DROPPED", "rust", 'fn f() -> bool {\n    ask().inspect_err(tell).unwrap_or_default()\n}\n')
+        self.quiet("DROPPED", "rust", 'fn f() {\n    let _n = ask().inspect_err(tell).ok();\n}\n')
+
+    def test_a_rust_reporting_helper_or_let_else_followed_by_a_value(self):
+        self.fires("DROPPED", "rust", 'fn f() -> bool {\n    let closed = false;\n    report(ask());\n    closed\n}\nfn report(answer: Result<Json, Error>) { if let Err(error) = answer { tell(&error); } }\nfn g() -> i64 {\n    let Ok(n) = ask().inspect_err(tell) else { return 100 };\n    n\n}\n')
+        self.quiet("DROPPED", "rust", 'fn g() -> Result<i64, Error> {\n    let Ok(n) = ask().inspect_err(tell) else { return Err(Error::closed()) };\n    Ok(n)\n}\n')
+
+    def test_a_rust_match_arm_that_returns_its_own_value(self):
+        self.fires("DROPPED", "rust", 'fn g() -> i64 {\n    match ask() {\n        Ok(n) => n,\n        Err(error) => {\n            tell(&error);\n            return 100;\n        }\n    }\n}\n')
+        self.quiet("DROPPED", "rust", 'fn g() -> Result<i64, Error> {\n    match ask() {\n        Ok(n) => Ok(n),\n        Err(error) => {\n            tell(&error);\n            Err(error)\n        }\n    }\n}\n')
+
+    def test_a_csharp_closure_of_a_helper_that_keeps_the_failure(self):
+        self.fires("DROPPED", "csharp", 'class A { bool F() { var closed = false; Runtime.Leave(() => closed = Ask()); return closed; } }\nclass Runtime { internal static void Leave(Action leave) { try { leave(); } catch (Exception error) { Unheard(error); } } }\n')
+        self.quiet("DROPPED", "csharp", 'class A { bool F() { var closed = false; Runtime.Run(() => closed = Ask()); return closed; } }\nclass Runtime { internal static void Run(Action leave) { try { leave(); } catch (Exception error) { throw Lift(error); } } }\n')
+
+    def test_a_java_closure_of_a_helper_that_keeps_the_failure(self):
+        self.fires("DROPPED", "java", 'class A { int f() { int[] n = {0}; Errors.unheard(() -> n[0] = ask()); return n[0]; } }\nclass Errors { static void unheard(Runnable run) { try { run.run(); } catch (Throwable error) { warn(error); } } }\n')
+        self.quiet("DROPPED", "java", 'class A { void f() { int[] n = {0}; Errors.unheard(() -> n[0] = ask()); } }\nclass Errors { static void unheard(Runnable run) { try { run.run(); } catch (Throwable error) { warn(error); } } }\n')
+
+    def test_a_python_closure_of_a_helper_that_keeps_the_failure(self):
+        self.fires("DROPPED", "python", 'def close_left(close):\n    try:\n        close()\n    except Exception as failed:\n        _tell_unheard(failed)\ndef f():\n    n = []\n    close_left(lambda: n.append(ask()))\n    return n\n')
+        self.quiet("DROPPED", "python", 'def close_left(close):\n    try:\n        close()\n    except Exception as failed:\n        _tell_unheard(failed)\ndef f(n):\n    close_left(lambda: n.close())\n    return True\n')
+
+    def test_a_promise_handler_that_answers_a_value(self):
+        self.fires("DROPPED", "typescript", 'function f() { return ask().catch((error) => { unheard(error); return 100; }); }\n')
+        self.quiet("DROPPED", "typescript", 'function f() { return ask().catch((error) => { unheard(error); throw error; }); }\n')
+
+    def test_a_promise_handler_named_and_used(self):
+        self.fires("DROPPED", "typescript", 'function f() { return ask().catch(unheard); }\n')
+        self.quiet("DROPPED", "typescript", 'function f() { void ask().catch(unheard); }\n')
+        self.quiet("DROPPED", "typescript", 'const f = (ask) => void ask().catch(unheard);\n')
+        self.fires("DROPPED", "typescript", 'const f = (ask) => ask().catch(unheard);\n')
+        self.fires("DROPPED", "typescript", 'const f = (ask) => !ask().catch(unheard);\n')
+
+    def test_a_typescript_variable_set_in_a_catch(self):
+        self.fires("DROPPED", "typescript", 'function f() {\n  let n = 0;\n  try { n = ask(); } catch (error) { console.error(error); n = 100; }\n  return n;\n}\n')
+        self.quiet("DROPPED", "typescript", 'function f(reject) {\n  try { return ask(); } catch (error) { console.error(error); reject(error); }\n}\n')
+
+    def test_a_csharp_variable_set_after_a_print(self):
+        self.fires("DROPPED", "csharp", 'class A { int F() { int n = 0; try { n = Ask(); } catch (Exception error) { Console.Error.WriteLine(error.Message); n = 100; } return n; } }\n')
+        self.quiet("DROPPED", "csharp", 'class A { int F() { try { return Ask(); } catch (Exception error) { Console.Error.WriteLine(error.Message); throw; } } }\n')
+
+    def test_a_java_future_handler_that_answers_a_value(self):
+        self.fires("DROPPED", "java", 'class A { CompletableFuture<Integer> f() { return ask().exceptionally(error -> { Errors.unheard(error); return 100; }); } }\n')
+        self.quiet("DROPPED", "java", 'class A { CompletableFuture<Integer> f() { return ask().exceptionally(error -> { Errors.unheard(error); throw new CompletionException(error); }); } }\n')
+
+    def test_a_python_variable_used_after_a_print(self):
+        self.fires("DROPPED", "python", 'def f():\n    n = 0\n    try:\n        n = ask()\n    except Exception as failed:\n        print(failed)\n    return n\n')
+        self.quiet("DROPPED", "python", 'def f():\n    try:\n        return ask()\n    except Exception as failed:\n        print(failed)\n        raise\n')
+
+    def test_a_recover_answered_with_a_value_not_of_the_failure(self):
+        self.fires("DROPPED", "go", 'func f(err error) (text string) {\n\tname := func() string { return "x" }\n\tdefer func() {\n\t\tif recover() != nil {\n\t\t\ttext = name()\n\t\t}\n\t}()\n\treturn err.Error()\n}\n')
+        self.quiet("DROPPED", "go", 'func f(err error) (text string) {\n\tname := func() string { return fmt.Sprintf("%T", err) }\n\tdefer func() {\n\t\tif recover() != nil {\n\t\t\ttext = name()\n\t\t}\n\t}()\n\treturn err.Error()\n}\n')
+
+    def test_a_synchronous_callable_that_answers_nothing_is_no_future_whatever_its_name(self):
+        self.fires("DROPPED", "python", "def stop(s):\n    s.close_async()\n")
+        self.quiet("DROPPED", "python", "def refuse_async(rid):\n    reject(rid)\ndef route(rid):\n    refuse_async(rid)\n")
+
+    def test_a_java_helper_that_takes_a_call_of_the_library_and_answers(self):
+        self.fires("DROPPED", 'java', 'class A { static <T> T answer(Call<T> call, T otherwise) { try { return call.make(); } catch (Throwable error) { return otherwise; } }\n boolean closed(long key) { return answer(() -> Wire.readEnvelope(Ish.library().unionVariant("HostHandle", action(key, "closed"))).path("closed").asBoolean(), true); } }\n')
+        self.quiet("DROPPED", 'java', 'class A { static <T> T answer(Call<T> call, T otherwise) { try { return call.make(); } catch (Throwable error) { return otherwise; } }\n boolean closed(long key) { return answer(() -> Files.isRegularFile(path), true); } }\n')
+
+    def test_a_csharp_helper_that_takes_a_call_of_the_library_and_answers(self):
+        self.fires("DROPPED", 'csharp', 'class A { static T Answer<T>(Func<T> call, T otherwise) { try { return call(); } catch (Exception) { return otherwise; } }\n bool Closed(ulong key) => Answer(() => Runtime.OpenEnvelope(Library.UnionVariant("HostHandle", key)).GetBoolean(), true); }\n')
+        self.quiet("DROPPED", 'csharp', 'class A { static T Answer<T>(Func<T> call, T otherwise) { try { return call(); } catch (Exception) { return otherwise; } }\n bool Closed(ulong key) => Answer(() => File.Exists(path), true); }\n')
+
+    def test_a_typescript_helper_that_takes_a_call_of_the_library_and_answers(self):
+        self.fires("DROPPED", 'typescript', 'function answer<T>(call: () => T, otherwise: T): T { try { return call(); } catch { return otherwise; } }\nfunction limit(id: string) { return answer(() => unionAnswer("Limit", id) as number, 100); }\n')
+        self.quiet("DROPPED", 'typescript', 'function answer<T>(call: () => T, otherwise: T): T { try { return call(); } catch { return otherwise; } }\nfunction limit(id: string) { return answer(() => statSync(id).size, 100); }\n')
+
+    def test_a_rust_helper_that_takes_a_call_of_the_library_and_answers(self):
+        self.fires("DROPPED", 'rust', 'fn answer<T>(call: impl FnOnce() -> Result<T, Error>, otherwise: T) -> T { match call() { Ok(v) => v, Err(_) => otherwise } }\nfn closed(id: u64) -> bool { answer(|| union_answer("HostHandle", &id.to_string()).and_then(decode::<bool>), true) }\n')
+        self.quiet("DROPPED", 'rust', 'fn answer<T>(call: impl FnOnce() -> Result<T, Error>, otherwise: T) -> T { match call() { Ok(v) => v, Err(_) => otherwise } }\nfn closed(id: u64) -> bool { answer(|| std::fs::metadata(path).map(|m| m.is_file()), true) }\n')
+
+    def test_a_number_answered_in_silence_for_a_failed_call(self):
+        self.fires("DROPPED", 'python', 'def limit(id):\n    try:\n        return native_union_answer("HostHandle", id)["limit"]\n    except Exception:\n        return 100\n')
+        self.quiet("DROPPED", 'python', 'def limit(id):\n    try:\n        return os.stat(id).st_size\n    except Exception:\n        return 100\n')
+
+    def test_a_record_answered_in_silence_for_a_failed_call(self):
+        self.fires("DROPPED", 'python', 'def state(id):\n    try:\n        return native_union_answer("HostHandle", id)\n    except Exception:\n        return {"closed": True}\n')
+        self.quiet("DROPPED", 'python', 'def state(id):\n    try:\n        return native_union_answer("HostHandle", id)\n    except Exception as failed:\n        return native_union_answer("HostFailureReport", {"unreadable": True})\n')
+
+    def test_an_exception_filter_that_tells_and_a_handler_that_answers(self):
+        self.fires("DROPPED", 'csharp', 'class A { int F(ulong id) { try { return Ask(id); } catch (Exception error) when (Told(error)) { return 100; } } static bool Told(Exception e) { Runtime.Unheard(e); return true; } }\n')
+        self.quiet("DROPPED", 'csharp', 'class A { int F(ulong id) { try { return Ask(id); } catch (Exception error) when (Told(error)) { throw; } } static bool Told(Exception e) { Runtime.Unheard(e); return true; } }\n')
+
+    def test_a_rust_arm_that_answers_in_silence_for_a_failed_call(self):
+        self.fires("DROPPED", 'rust', 'fn f(id: &str) -> i64 {\n    match union_answer("Limit", id) {\n        Ok(n) => n,\n        Err(_) => 100,\n    }\n}\n')
+        self.quiet("DROPPED", 'rust', 'fn f(id: &str) -> i64 {\n    match std::fs::metadata(id) {\n        Ok(n) => n,\n        Err(_) => 100,\n    }\n}\n')
+
+    def test_a_typescript_handler_that_answers_in_silence_for_a_failed_call(self):
+        self.fires("DROPPED", 'typescript', 'function f(id: string) { try { return unionAnswer("Limit", id); } catch { return 100; } }\n')
+        self.quiet("DROPPED", 'typescript', 'function f(id: string) { try { return statSync(id).size; } catch { return 100; } }\n')
+
+    def test_a_java_handler_that_answers_in_silence_for_a_failed_call(self):
+        self.fires("DROPPED", 'java', 'class A { int f(String id) { try { return Wire.readEnvelope(Kernel.load().unionVariant("Limit", id)).asInt(); } catch (RuntimeException e) { return 100; } } }\n')
+        self.quiet("DROPPED", 'java', 'class A { int f(String id) { try { return Integer.parseInt(id); } catch (RuntimeException e) { return 100; } } }\n')
+
+    def test_a_record_answered_where_the_library_would_have_answered(self):
+        self.fires("DROPPED", 'python', 'def plan(id):\n    try:\n        return native_union_answer("HostHandle", id)\n    except Exception:\n        return {"closed": True}\ndef notify(id):\n    answer = plan(id)\n    return native_union_answer("HostNotify", answer)\n')
+        self.quiet("DROPPED", 'python', 'def host_member(value):\n    try:\n        return {"value": wire(value)}\n    except Exception:\n        return {"unavailable": True}\ndef shown(values):\n    members = [host_member(v) for v in values]\n    return native_union_answer("DebugObject", members)\n')
+
+    def test_a_record_from_a_callable_also_called_elsewhere(self):
+        self.fires("DROPPED", 'python', 'def host_member(value):\n    try:\n        return {"value": wire(value)}\n    except Exception:\n        return {"unavailable": True}\ndef shown(value):\n    native_union_answer("DebugObject", host_member(value))\n    return host_member(value)\n')
+        self.quiet("DROPPED", 'python', 'def host_member(value):\n    try:\n        return {"value": wire(value)}\n    except Exception:\n        return {"unavailable": True}\ndef shown(value):\n    return native_union_answer("DebugObject", host_member(value))\n')
+
+    def test_a_value_class_member_that_shares_a_name_with_a_call_of_the_library(self):
+        self.fires("DROPPED", 'rust', 'fn f(held: &Held) -> String { match held.id() { Ok(id) => id, Err(_) => String::new() } }\n')
+        self.quiet("DROPPED", 'rust', 'fn f(held: &str) -> u64 { match held.parse::<u64>() { Ok(id) => id, Err(_) => 0 } }\n')
+
+    def test_the_second_handler_of_a_then(self):
+        self.fires("DROPPED", 'typescript', 'function f() { return runAsync("x").then((v) => v, () => 100); }\nfunction runAsync(x: string) { return loadNative().ish_ffi_union_variant(x, x); }\n')
+        self.quiet("DROPPED", 'typescript', 'function f() { return runAsync("x").then((v) => v, (error) => { throw error; }); }\nfunction runAsync(x: string) { return loadNative().ish_ffi_union_variant(x, x); }\n')
+
+    def test_a_branch_of_a_ternary_that_is_a_statement_answers_no_one(self):
+        self.fires("DROPPED", "typescript", 'function f(a: boolean) { const n = a ? 1 : runAsync("x").then((v) => v, () => 100); return n; }\nfunction runAsync(x: string) { return loadNative().ish_ffi_union_variant(x, x); }\n')
+        self.quiet("DROPPED", "typescript", 'function f(a: boolean) { a ? done() : runAsync("x").then(done, done); }\nfunction runAsync(x: string) { return loadNative().ish_ffi_union_variant(x, x); }\n')
+
+    def test_a_killed_worker_ends_the_check_with_an_error(self):
+        import concurrent.futures.process
+
+        import check_template_decisions as gate
+
+        self.assertEqual(gate.forked(abs, [-1, -2]), [1, 2])
+        if hasattr(os, "fork") and (os.cpu_count() or 1) > 1:
+            with self.assertRaises(concurrent.futures.process.BrokenProcessPool):
+                gate.forked(os._exit, [1, 1])
+
+    def test_an_error_built_with_words_of_its_own_is_not_excused_by_the_name_of_its_function(self):
+        self.fires("ERR-TEXT", "typescript", 'function fromEnvelope(envelope: Failure) {\n  return new IshError("no words of Rust", "made_up", {});\n}\n')
+        self.quiet("ERR-TEXT", "typescript", "function fromEnvelope(envelope: Failure) {\n  return new IshError(envelope.error, envelope.code, envelope.details);\n}\n")
+
+    def test_only_the_handler_of_a_parse_of_the_answer_and_of_nothing_else_is_excused(self):
+        import decision_syntax
+
+        excused = decision_syntax.parse_handler_lines
+        self.assertIn(5, excused("typescript", "function read(answer) {\n  try {\n    return JSON.parse(answer);\n  }\n  catch (error) { fail(error); }\n}\n"))
+        self.assertIn(2, excused("go", "func read(answer []byte) {\n\tif err := json.Unmarshal(answer, &value); err != nil { fail(err) }\n}\n"))
+        self.assertFalse(excused("typescript", "function read(answer) {\n  try {\n    return decide(JSON.parse(answer));\n  }\n  catch (error) { fail(error); }\n}\n"))
+        self.assertFalse(excused("python", "def read(answer):\n    value = json.loads(answer)\n    try:\n        decide(value)\n    except ValueError:\n        fail()\n"))
 
 
 class LexerTests(Case):
@@ -100,13 +368,32 @@ class ErrTextTests(Case):
         self.quiet("ERR-TEXT", "typescript", "throw fromEnvelope(envelope, cause);")
         self.quiet("ERR-TEXT", "go", "return nil, fromEnvelope(parsed.Code, parsed.Error, details)")
         self.quiet("ERR-TEXT", "csharp", "Errors.Fail(code, message);")
-        self.quiet("ERR-TEXT", "java", 'throw Ish.require(subject, "closed", label);')
+        self.quiet("ERR-TEXT", "java", 'throw Ish.require(subject, "stopped", label);')
         self.quiet("ERR-TEXT", "rust", "Error::from_envelope(&envelope)")
         self.quiet("ERR-TEXT", "python", 'raise host_error("native_null")')
         self.quiet("ERR-TEXT", "java", 'throw HostErrors.raise("native_null", Map.of(), null);')
 
 
 class ErrCodeTests(Case):
+    def test_a_state_only_rust_can_find_is_a_finding_however_it_is_asked(self):
+        for lang, source in (
+            ("python", 'return refuse("handler", "not_registered", name)'),
+            ("typescript", 'return requireState(native, "handler", "not_registered", name);'),
+            ("go", 'return Work{err: Require("handler", "not_registered", &name)}'),
+            ("csharp", '_ => Runtime.Require<Route>("handler", "not_registered", name)'),
+            ("java", 'throw Ish.require("handler", "not_registered", name);'),
+            ("rust", 'let handler = table(&name).ok_or_else(|| require("handler", "not_registered", Some(&name)))?;'),
+            ("java", 'library().unionVariant("HostRequire", Wire.text(state("not_registered")));'),
+            ("java", 'throw Ish.require(subject, "closed", label);'),
+            ("python", 'return refuse(subject, "closed", name)'),
+            ("python", 'return refuse("event_loop", "stopped")'),
+        ):
+            self.fires("ERR-CODE", lang, source)
+
+    def test_quiet_for_a_state_the_host_observes(self):
+        self.quiet("ERR-CODE", "rust", 'fn run() {\n    tokio::task::spawn_blocking(work).await.map_err(|e| require("blocking task", "failed", None));\n}\n')
+        self.quiet("ERR-CODE", "csharp", 'var answer = Entries.TryGetValue(entry, out var open) ? open(entry) : Runtime.Require<string?>("open_entry", "unknown", null);')
+
     def test_fires_for_a_code_literal_and_for_classification_by_code(self):
         self.fires("ERR-CODE", "go", 'return fromEnvelope("invalid_argument", text, nil)')
         self.fires("ERR-CODE", "csharp", 'return Errors.Host<T>("invalid_argument", error.Message);')
@@ -142,12 +429,18 @@ class DefaultTests(Case):
         self.fires("DEFAULT", "java", 'String variant = node.path("variant").asText("");')
         self.fires("DEFAULT", "java", "long limit = node.path(\"limit\").asLong(5);")
 
+    def test_a_default_is_a_finding_whatever_the_member_is_called(self):
+        # no word on the line sets it aside: a member called `extra`, or a line that mentions one, is judged like any other
+        self.fires("DEFAULT", "python", "extra: dict[str, Any] = field(default_factory=dict)")
+        self.fires("DEFAULT", "python", "limit = options.get('limit', 10)  # beside extra\nextra = given or [1]")
+        self.fires("DEFAULT", "typescript", "const extra = options.extra ?? 5;")
+        self.fires("DEFAULT", "rust", "let extra = given.extra.unwrap_or(5);")
+
     def test_quiet_for_absent_values_and_optional_members(self):
         self.quiet("DEFAULT", "python", "value = options.get('timeout')\nother = given or None")
         self.quiet("DEFAULT", "typescript", "const limit = options.limit ?? null;")
         self.quiet("DEFAULT", "rust", "let v = x.unwrap_or(Json::Null);")
         self.quiet("DEFAULT", "rust", '#[serde(rename = "tools", default, skip_serializing_if = "Option::is_none")]\npub tools: Option<Vec<Tool>>,')
-        self.quiet("DEFAULT", "python", "extra: dict[str, Any] = field(default_factory=dict)")
         self.quiet("DEFAULT", "typescript", "export class Session {\n  private raised: string[] = [];\n}\n")
         self.quiet("DEFAULT", "typescript", "function f() {\n  const out: string[] = [];\n  this.items = [];\n}\n")
         self.quiet("DEFAULT", "java", "class Cancellation {\n  private final List<Runnable> listeners = new ArrayList<>();\n}\n")
@@ -328,21 +621,25 @@ class RewriteTests(Case):
     def test_a_slot_made_from_nothing_is_a_lazy_resource_and_one_read_from_a_source_is_a_finding(self):
         quiet = {
             "typescript": ["registerKoffi ??= (() => {\n  return koffi.disposable(\"a\", (ptr: unknown) => free(ptr));\n})();\n",
-                           "this.port ??= new MessageChannel().port1.on(\"m\", () => undefined);\n", "return (shared ??= new Host(native));\n",
-                           "this.pending ??= this.createAsync!().then((id) => id);\n", "this.items ??= [];\n"],
+                           "this.keeper ??= new MessageChannel().port1.on(\"m\", () => undefined);\n", "return (shared ??= new Host(native));\n",
+                           "this.scratch ??= [];\n"],
             "csharp": ["return _cell ??= Create();\n", "_gate ??= new Lock();\n"],
-            "python": ["if self._cell is None:\n    self._cell = HandleCell(handle)\n", "if self._items is None:\n    self._items = {}\n"],
-            "go": ["if c.core == nil {\n\tc.core = &Core{}\n}\n", "if c.core == nil {\n\tc.core = NewCore()\n}\n", "if c.token == nil {\n\tc.token = c.mint()\n}\n",
+            "python": ["if self._cell is None:\n    self._cell = HandleCell(handle)\n", "if self._scratch is None:\n    self._scratch = {}\n"],
+            "go": ["if c.core == nil {\n\tc.core = &Core{}\n}\n", "if c.core == nil {\n\tc.core = NewCore()\n}\n",
                    "if out == nil {\n\tout = map[string]bool{}\n}\n", "if c.done == nil {\n\tc.done = make(chan struct{})\n}\n"],
             "java": ["if (core == null) {\n    core = new Core();\n}\n"],
             "rust": ["let pull = slot.get_or_insert_with(|| {\n    let s = this.clone();\n    Box::pin(async move { s.next_async().await })\n});\n",
                      "let rt = cell.get_or_init(|| Builder::new_multi_thread().build().unwrap());\n"],
         }
         fires = {
-            "typescript": ["registerKoffi ??= (() => {\n  return pick(answer.root);\n})();\n", "this.root ??= answer.root();\n", "this.root ??= answer.root;\n", "this.root ??= new Foo(answer.root);\n", "this.root ??= pick(given, answer);\n"],
+            "typescript": ["registerKoffi ??= (() => {\n  return pick(answer.root);\n})();\n", "this.root ??= answer.root();\n", "this.root ??= answer.root;\n", "this.root ??= new Foo(answer.root);\n", "this.root ??= pick(given, answer);\n",
+                           "this.pending ??= this.createAsync!().then((id) => id);\n",
+                           "this.items ??= [];\n", "this.port ??= new MessageChannel();\n"],  # a member is not the SDK's to fill
             "csharp": ["_root ??= answer.Root;\n"],
-            "python": ["if self.root is None:\n    self.root = created.root\n", "if self.root is None:\n    self.root = getattr(created, name)\n"],
-            "go": ["if root == nil {\n\troot = answer.Root\n}\n", "if err == nil {\n\terr = encodeErr\n}\n", "if c.token == nil {\n\tc.token = other.mint()\n}\n"],
+            "python": ["if self.root is None:\n    self.root = created.root\n", "if self.root is None:\n    self.root = getattr(created, name)\n",
+                       "if self._items is None:\n    self._items = {}\n"],
+            "go": ["if root == nil {\n\troot = answer.Root\n}\n", "if err == nil {\n\terr = encodeErr\n}\n", "if c.token == nil {\n\tc.token = other.mint()\n}\n",
+                   "if c.token == nil {\n\tc.token = c.mint()\n}\n"],
             "java": ["if (root == null) {\n    root = answer.getRoot();\n}\n"],
             "rust": ["let r = slot.get_or_insert_with(|| {\n    answer.root.clone()\n});\n", "let r = slot.get_or_insert_with(|| answer.root.clone());\n"],
         }
@@ -594,8 +891,12 @@ class CancellationWaitTests(Case):
         self.fires("POLICY", "python", "def normalize_delay(ms):\n    return min(ms, 60000)\ndef wait(self, timeout=None):\n    return self._event.wait(normalize_delay(timeout))\n")
 
     def test_the_same_arithmetic_outside_a_wait_callable_is_not_a_wait_clamp(self):
-        self.quiet("POLICY", "typescript", "function pad(value) {\n  return Math.min(value, 4);\n}\n")
-        self.quiet("POLICY", "go", "func pad(value float64) float64 {\n\treturn math.Min(value, 4)\n}\n")
+        self.quiet("POLICY", "typescript", "function pad(value, width) {\n  return Math.min(value, width);\n}\n")
+        self.quiet("POLICY", "go", "func pad(value float64, width float64) float64 {\n\treturn math.Min(value, width)\n}\n")
+
+    def test_a_clamp_against_a_number_is_a_limit_the_sdk_chooses_wherever_it_stands(self):
+        self.fires("POLICY", "typescript", "function pad(value) {\n  return Math.min(value, 4);\n}\n")
+        self.fires("POLICY", "go", "func pad(value float64) float64 {\n\treturn math.Min(value, 4)\n}\n")
 
 
 class BranchTests(Case):
@@ -618,25 +919,309 @@ def lexed(lang: str, text: str):
     return [("template", "<memory>", gate.lex(lang, textwrap.dedent(text)))]
 
 
+class ForgottenCauseTests(unittest.TestCase):
+    """A failure handler that drops a session's causes without Rust's disposition; one correct call elsewhere in the file excuses none."""
+
+    def found(self, lang: str, source: str) -> bool:
+        return any(f.rule == "DROPPED" for f in gate.line_findings(lang, gate.lex(lang, source), "template", "x", text=source))
+
+    def test_a_handler_that_forgets_the_causes_is_a_finding(self):
+        wrapper = ("class A {\n  *run() {\n    try { yield this.pull(); } catch (error) { this.abandon(%s); throw error; }\n  }\n"
+                   "  private abandon(cleanup?: unknown) { this.session.forget(); }\n}\n")
+        self.assertTrue(self.found("typescript", wrapper % ""))
+        self.assertFalse(self.found("typescript", wrapper % 'streamCursor("disposition", { outcome: "iteration_error" })'))
+        step = "func (s *S) step() error {\n\terr := s.advance()\n\tif err != nil {\n\t\t%s\n\t}\n\treturn err\n}\n"
+        self.assertTrue(self.found("go", step % "s.session.Forget()"))
+        self.assertFalse(self.found("go", step % 'core.Report(s.session.Settle("iteration_error"))'))
+
+    def test_reading_another_member_of_the_details_answer_is_a_finding(self):
+        read = 'def typed(error):\n    return error_details(error.code, error.raw)["%s"]\n'
+        for member, finding in (("required", True), ("members", True), ("details", False)):
+            found = gate.unruled_details("python", gate.lex("python", read % member))
+            self.assertEqual(bool(found), finding, member)
+
+
+class EveryCallableByItselfTests(unittest.TestCase):
+    """One callable that does it right excuses no other in the same file."""
+
+    def found(self, judge, sdk: str, *arguments: str, source: str) -> list:
+        return [name for *_, name in judge([("template", "x", gate.lex(sdk, source))], *arguments, sdk)]
+
+    SENDER = ('function checkStatus(native, status) {\n  const { failure } = open(native.ish_ffi_union_variant("HostStatus:chunk", encode(status)));\n'
+              '  if (failure !== undefined) throw fromEnvelope(failure);\n}\n'
+              'function send(native, id, text) {\n  const status = native.ish_ffi_callback_chunk(id, text);\n  checkStatus(native, status);\n}\n')
+
+    def lost(self, second: str) -> list:
+        return self.found(gate.lost_statuses, "typescript", "chunk_refused", source=self.SENDER + second)
+
+    def test_a_second_sender_that_drops_the_status(self):
+        self.assertEqual(self.lost(""), [])
+        self.assertEqual(self.lost('function again(native, id, text) {\n  native.ish_ffi_callback_chunk(id, text);\n'
+                                   '  const { failure } = open(native.ish_ffi_union_variant("HostStatus:chunk", encode(0)));\n'
+                                   '  if (failure) throw fromEnvelope(failure);\n}\n'), ["again"])
+
+    def test_a_second_sender_that_reads_accepted_and_answers_true(self):
+        self.assertEqual(self.lost('function again(native, id, text) {\n  const status = native.ish_ffi_callback_chunk(id, text);\n'
+                                   '  const accepted = open(native.ish_ffi_union_variant("HostStatus:chunk", encode(status))).accepted;\n'
+                                   '  return true;\n}\n'), ["again"])
+
+    def test_a_second_sender_that_returns_a_comparison_of_the_status(self):
+        self.assertEqual(self.lost('function again(native, id, text) {\n  return native.ish_ffi_callback_chunk(id, text) === 0;\n}\n'), ["again"])
+
+    def test_a_returned_status_that_is_judged_in_any_way_is_lost(self):
+        call = "native.ish_ffi_callback_chunk(id, text)"
+        for returned in (f"0 === {call}", f"{call} > 0", f"0 < {call}", f"!{call}", f"Boolean({call})", f'{call} ? "x" : "y"', f"{call}\n    === 0", f"{call}\n    || 0"):
+            with self.subTest(returned):
+                self.assertEqual(self.lost(f"function again(native, id, text) {{\n  return {returned};\n}}\n"), ["again"])
+        self.assertEqual(self.lost("const again = (native, id, text) => native.ish_ffi_callback_chunk(id, text);\n"), [])
+
+    def test_a_second_opener_without_the_normaliser(self):
+        opener = 'function %s(text) {\n  const answer = %s;\n  if (!answer.ok) throw fromEnvelope(answer);\n  return answer.data;\n}\n'
+        both = opener % ("openText", "JSON.parse(native.ish_ffi_envelope_normalize(text))") + opener % ("again", "JSON.parse(text)")
+        self.assertEqual(self.found(gate.unnormalised_openers, "typescript", source=both), ["again"])
+
+    def test_a_second_loader_without_the_abi_check(self):
+        both = ("def load_native(path):\n    library = C.CDLL(path)\n    library.ish_ffi_abi_check(1, 0)\n    return library\n\n\n"
+                "def again(path):\n    library = C.CDLL(path)\n    return library\n")
+        self.assertEqual(self.found(gate.unchecked_loads, "python", source=both), ["again"])
+
+
 def sources(**per_sdk: str) -> dict:
     return {sdk: lexed(sdk, text) for sdk, text in per_sdk.items()}
 
 
+# The kinds Rust answers itself: each SDK asks the union function and raises the answer. Per SDK: the helper that raises the failure
+# of a completion status, the one that only reads `accepted`, and a callable with one statement.
+ANSWERED = {
+    "python": {
+        "helpers": 'def _check_status(kind, status):\n    failure = native_union_answer("HostStatus:" + kind, status).get("failure")\n    if failure is not None:\n        raise IshError._from_envelope(failure)\n'
+                   'def _host_accepted(kind, status):\n    return native_union_answer("HostStatus:" + kind, status)["accepted"]\n',
+        "site": "def {name}(status, data):\n    {body}\n",
+        "spawn_failed": '_check_status("spawn", status)', "chunk_refused": '_check_status("chunk", status)',
+        "no_handle": 'return native_union_answer("OpenedHandle", data)["handle"]',
+        "accepted": '_host_accepted("{status}", status)', "discarded": 'native_union_answer("OpenedHandle", data)',
+        "own": 'raise RuntimeError("refused")', "named": 'raise _host_error("{kind}")', "built": 'raise IshError("x", "{kind}")',
+        "worded": 'raise RuntimeError("{text}")',
+    },
+    "typescript": {
+        "helpers": 'function checkStatus(kind: string, status: number): void {\n  const { failure } = openEnvelope(native.ish_ffi_union_variant("HostStatus:" + kind, encode(status)));\n  if (failure !== undefined) throw fromEnvelope(failure);\n}\n'
+                   'function hostAccepted(kind: string, status: number): boolean {\n  return openEnvelope(native.ish_ffi_union_variant("HostStatus:" + kind, encode(status))).accepted;\n}\n',
+        "site": "function {name}(status: number, data: unknown): unknown {{\n  {body}\n}}\n",
+        "spawn_failed": 'checkStatus("spawn", status);', "chunk_refused": 'checkStatus("chunk", status);',
+        "no_handle": 'return unionAnswer("OpenedHandle", data).handle;',
+        "accepted": 'hostAccepted("{status}", status);', "discarded": 'unionAnswer("OpenedHandle", data);',
+        "own": 'throw new Error("refused");', "named": 'throw hostError("{kind}");', "built": 'throw new IshError("x", "{kind}");',
+        "worded": 'throw new Error("{text}");',
+    },
+    "go": {
+        "helpers": 'func refusedStatus(kind string, status int32) error {\n\tanswer, err := UnionAs[reply]("HostStatus:"+kind, encode(status))\n\tif err != nil || answer.Failure == nil {\n\t\treturn err\n\t}\n\treturn Raise(answer.Failure)\n}\n'
+                   'func hostAccepted(kind string, status int32) (bool, error) {\n\tanswer, err := UnionAs[reply]("HostStatus:"+kind, encode(status))\n\treturn answer.Accepted, err\n}\n',
+        "site": "func {name}(status int32, data []byte) error {{\n\t{body}\n\treturn nil\n}}\n",
+        "spawn_failed": 'if err := refusedStatus("spawn", status); err != nil {\n\t\treturn err\n\t}', "chunk_refused": 'return refusedStatus("chunk", status)',
+        "no_handle": 'opened, err := UnionAs[reply]("OpenedHandle", data)\n\tuse(opened, err)',
+        "accepted": 'hostAccepted("{status}", status)', "discarded": '_, _ = UnionVariant("OpenedHandle", data)',
+        "own": 'return errors.New("refused")', "named": 'return HostError("{kind}", nil, nil)', "built": 'return &IshError{{Code: "{kind}"}}',
+        "worded": 'return errors.New("{text}")',
+    },
+    "csharp": {
+        "helpers": 'class H {\n  static void CheckStatus(string kind, int status) {\n    if (Open(Library.UnionVariant("HostStatus:" + kind, Encode(status))).TryGetProperty("failure", out var failure))\n      ErrorTable.Raise<object>(failure);\n  }\n'
+                   '  static bool HostAccepted(string kind, int status) {\n    return Open(Library.UnionVariant("HostStatus:" + kind, Encode(status))).GetProperty("accepted").GetBoolean();\n  }\n}\n',
+        "site": "class A {{\n  static object {name}(int status, string data) {{\n    {body}\n  }}\n}}\n",
+        "spawn_failed": 'Runtime.CheckStatus("spawn", status);', "chunk_refused": 'Runtime.CheckStatus("chunk", status);',
+        "no_handle": 'return Open(Library.UnionVariant("OpenedHandle", data)).GetString();',
+        "accepted": 'Runtime.HostAccepted("{status}", status);', "discarded": 'Library.UnionVariant("OpenedHandle", data);',
+        "own": 'throw new InvalidOperationException("refused");', "named": 'HostErrors.Fail("{kind}", null);',
+        "built": 'throw new IshError("x", "{kind}");', "worded": 'throw new InvalidOperationException("{text}");',
+    },
+    "java": {
+        "helpers": 'class H {\n  static void checkStatus(String kind, int status) {\n    Wire.field(Wire.readEnvelope(library.unionVariant("HostStatus:" + kind, text(status))), "failure").ifPresent(failure -> {\n      throw Errors.fromEnvelope(failure);\n    });\n  }\n'
+                   '  static boolean hostAccepted(String kind, int status) {\n    return Wire.readEnvelope(library.unionVariant("HostStatus:" + kind, text(status))).path("accepted").booleanValue();\n  }\n}\n',
+        "site": "class A {{\n  static Object {name}(int status, String data) {{\n    {body}\n  }}\n}}\n",
+        "spawn_failed": 'HostErrors.checkStatus("spawn", status);', "chunk_refused": 'HostErrors.checkStatus("chunk", status);',
+        "no_handle": 'return Wire.readEnvelope(library.unionVariant("OpenedHandle", data)).asText();',
+        "accepted": 'Wire.hostAccepted("{status}", status);', "discarded": 'library.unionVariant("OpenedHandle", data);',
+        "own": 'throw new IllegalStateException("refused");', "named": 'throw HostErrors.raise("{kind}", Map.of(), null);',
+        "built": 'throw new IshError("x", "{kind}", Map.of());', "worded": 'throw new IllegalStateException("{text}");',
+    },
+    "rust": {
+        "helpers": 'fn refused(answer: &Json) -> Result<(), Error> {\n    match answer.get("failure") {\n        Some(failure) => Err(from_envelope(failure)),\n        None => Ok(()),\n    }\n}\n'
+                   'fn check_status(kind: &str, status: i32) -> Result<(), Error> {\n    refused(&union_answer(&format!("HostStatus:{kind}"), status)?)\n}\n'
+                   'fn host_accepted(kind: &str, status: i32) -> bool {\n    union_answer(&format!("HostStatus:{kind}"), status)["accepted"] == true\n}\n',
+        "site": "fn {name}(status: i32, data: &str) -> Result<(), Error> {{\n    {body}\n    Ok(())\n}}\n",
+        "spawn_failed": 'union_answer("HostStatus:spawn", status).and_then(|answer| refused(&answer))?;',
+        "chunk_refused": 'refused(&union_answer("HostStatus:chunk", status)?)?;',
+        "no_handle": 'let handle = union_answer("OpenedHandle", data)?;',
+        "accepted": 'host_accepted("{status}", status);', "discarded": 'let _ = union_answer("OpenedHandle", data);',
+        "own": 'return Err(Error::local("refused"));', "named": 'return Err(host_error("{kind}", None, None));',
+        "built": 'return Err(Error::new("x", Some("{kind}")));', "worded": 'return Err(Error::local("{text}"));',
+    },
+}
+SITE_NAMES = {"spawn_failed": ("spawn", "spawn"), "chunk_refused": ("send", "chunk"), "no_handle": ("handle_of", "")}
+ANSWER_TEXTS = {"spawn_failed": "ish_ffi_spawn_completion failed with status 6", "chunk_refused": "the model stream chunk was refused",
+                "no_handle": "the call answered no handle"}
+
+
+def answered_site(sdk: str, kind: str, form: str) -> str:
+    """The callable that meets `kind` in `sdk`, with the statement of `form` (`good`, or a fault)."""
+    spec, (name, status) = ANSWERED[sdk], SITE_NAMES[kind]
+    body = spec[kind] if form == "good" else spec[form]
+    if form != "good":
+        body = body.replace("{kind}", kind).replace("{status}", status).replace("{text}", ANSWER_TEXTS[kind]).replace("{{", "{").replace("}}", "}")
+    return spec["site"].format(name=name, body=body)
+
+
+RELAYED = {
+    "library_abi_mismatch": {
+        "python": "def _check_abi(opened, major, minor):\n    pointer = opened.ish_ffi_abi_check(major, minor)\n",
+        "typescript": "export function checkAbi(native: Native, major: number, minor: number): void {\n  openText(native.ish_ffi_abi_check(major, minor) as string | null, normalize, JSON.parse);\n}\n",
+        "go": "func checkAbi(lib *Lib, major, minor uint32) error {\n\tanswer, ok := lib.AbiCheck(major, minor)\n\treturn nil\n}\n",
+        "csharp": "class N {\n  private static void CheckAbi() {\n    Runtime.OpenEnvelope(Take(_abi_check(4u, 0u)));\n  }\n}\n",
+        "java": "class K {\n  private static Native ready(Native library) {\n    return answered((MemorySegment) invoke(abiCheck, ABI_MAJOR, ABI_MINOR));\n  }\n}\n",
+    },
+    "envelope_malformed": {
+        "python": "def _open_envelope(raw, library):\n    pointer = library.ish_ffi_envelope_normalize(raw)\n",
+        "typescript": "export function openEnvelope(text: string) {\n  return openText(text, (raw) => native.ish_ffi_envelope_normalize(raw), parseJson);\n}\n",
+        "go": "func openEnvelopeOn(library *native.Lib, text string, answered bool) ([]byte, error) {\n\tnormalised, ok := library.EnvelopeNormalize(text, answered)\n\treturn nil, nil\n}\n",
+        "csharp": "class R {\n  public static object OpenEnvelope(string text) {\n    var envelope = ReadEnvelope(Library.EnvelopeNormalize(text));\n    return envelope;\n  }\n}\n",
+        "java": "class N {\n  String normalize(String raw) {\n    return take((MemorySegment) invoke(envelopeNormalize, cString(scope, raw)));\n  }\n}\n",
+        "rust": "fn decode_envelope(raw: *const c_char) -> Result<(), Error> {\n    let answer = unsafe { take(ish_core::ffi::c_api::ish_ffi_envelope_normalize(raw)) };\n    Ok(())\n}\n",
+    },
+}
+
+
+def answered_use(sdk: str, faults: "dict[str, str] | None" = None) -> str:
+    """All three kinds as `sdk` meets them; `faults` names the form of a kind that is not met well (`absent`: no callable)."""
+    forms = {kind: (faults or {}).get(kind, "good") for kind in SITE_NAMES}
+    asked = "".join(answered_site(sdk, kind, form) for kind, form in forms.items() if form != "absent")
+    return ANSWERED[sdk]["helpers"] + asked + "".join(per_sdk.get(sdk, "") for per_sdk in RELAYED.values())
+
+
+# a kind Rust decides is not named: its entry point is called (RELAYED), or its question asked (ANSWERED)
+NAMED_KINDS = [k for k in gate.HOST_KINDS if k not in gate.DECIDED_BY_RUST]
 CATALOGUE_USE = {
-    "python": "\n".join(f'raise host_error("{k}")' for k in gate.HOST_KINDS),
-    "typescript": "\n".join(f'throw hostError("{k}");' for k in gate.HOST_KINDS),
-    "go": "\n".join(f'return hostError("{k}")' for k in gate.HOST_KINDS),
-    "csharp": "\n".join(f'HostErrors.Raise("{k}");' for k in gate.HOST_KINDS),
-    "java": "\n".join(f'throw HostErrors.raise("{k}", Map.of(), null);' for k in gate.HOST_KINDS),
-    "rust": "\n".join(f'host_error("{k}");' for k in gate.HOST_KINDS),
+    "python": "\n".join(f'raise host_error("{k}")' for k in NAMED_KINDS) + "\n" + answered_use("python"),
+    "typescript": "\n".join(f'throw hostError("{k}");' for k in NAMED_KINDS) + "\n" + answered_use("typescript"),
+    "go": "\n".join(f'return hostError("{k}")' for k in NAMED_KINDS) + "\n" + answered_use("go"),
+    "csharp": "\n".join(f'HostErrors.Raise("{k}");' for k in NAMED_KINDS) + "\n" + answered_use("csharp"),
+    "java": "\n".join(f'throw HostErrors.raise("{k}", Map.of(), null);' for k in NAMED_KINDS) + "\n" + answered_use("java"),
+    "rust": "\n".join(f'host_error("{k}");' for k in NAMED_KINDS) + "\n" + answered_use("rust"),
 }
 
 
-HELPER_RAISE = {
-    "python": 'raise _host_error("no_handle")', "typescript": 'throw hostError("no_handle");', "go": 'return hostError("no_handle", nil, nil)',
-    "csharp": 'HostErrors.Raise<string>("no_handle", null);', "java": 'throw HostErrors.raise("no_handle", Map.of(), null);',
-    "rust": 'host_error("no_handle", None, None);',
-}
+class TighterExcuseTests(Case):
+    def test_an_observed_state_is_the_two_first_arguments_of_the_question(self):
+        self.fires("ERR-CODE", "rust", 'let failure = require("stream", "failed", Some("blocking task"));')
+        self.quiet("ERR-CODE", "rust", 'fn run() {\n    tokio::task::spawn_blocking(work).await.map_err(|e| require("blocking task", "failed", None));\n}\n')
+
+    def test_a_text_comparison_is_judged_whatever_the_value_was_bound_to(self):
+        self.fires("VALIDATE", "java", 'class C {\n  void pick(String raw) {\n    String kind = unionVariant("Kind", raw);\n    if (kind.equals("tool")) { throw new IllegalStateException(); }\n  }\n}\n')
+
+    def test_an_empty_value_put_into_a_member_is_a_default(self):
+        self.assertFalse(gate.made_from_nothing("[]", "this.tools", None, 0))
+        self.assertTrue(gate.made_from_nothing("[]", "scratch", None, 0))
+        self.assertFalse(gate.made_from_nothing("new ArrayList<>()", "this.tools", None, 0))
+
+    def test_an_empty_text_or_length_is_a_guard_of_a_lazy_slot(self):
+        for guard in ('c.name == ""', "len(c.name) == 0"):
+            self.fires("REWRITE", "go", "func (c *Cell) label() string {\n\tif %s {\n\t\tc.name = c.choose()\n\t}\n\treturn c.name\n}\n" % guard)
+
+    def test_the_handler_of_a_rust_parse_of_the_answer_words_a_malformed_one(self):
+        import decision_syntax
+
+        excused = decision_syntax.parse_handler_lines
+        self.assertIn(2, excused("rust", "fn read(answer: Json) {\n    serde_json::from_value(answer).map_err(|error| host_error(error))\n}\n"))
+        self.assertFalse(excused("rust", "fn read(given: Json) {\n    decide(given).map_err(|error| host_error(error))\n}\n"))
+
+    def test_a_result_the_loader_keeps_is_judged_as_any_other(self):
+        source = "var handle *Lib\n\nfunc pick() *Lib {\n\tif handle != nil {\n\t\treturn handle\n\t}\n\thandle = ask()\n\treturn handle\n}\n"
+        from targets import native_library
+
+        found = gate.scan_code("go", source, "generated", native_library.LOADER_FILES["go"])
+        self.assertEqual({("REWRITE", 4), ("CACHE", 7)}, {(f.rule, f.line) for f in found})
+
+    def test_a_helper_that_answers_a_value_in_spite_of_its_error_is_a_finding(self):
+        self.fires("DROPPED", "go", "func reported[T any](value T, err error) T { Report(err); return value }\n")
+        self.quiet("DROPPED", "go", "func reported[T any](_ T, err error) { Report(err) }\n")
+
+    def test_an_answer_of_rust_whose_error_is_thrown_away_is_a_finding(self):
+        helper = 'func hostAccepted(kind string, status int32) (bool, error) {\n\treturn ask("HostStatus:"+kind, status)\n}\n'
+        def lost(site: str) -> list:
+            return gate.swallowed_answers(sources(go=helper + "func serve(id uint64) {\n\t" + site + "\n}\n")["go"], "spawn_failed", "go")
+        self.assertTrue(lost('if reported(hostAccepted("spawn", 1)) { done() }'))
+        self.assertTrue(lost('accepted, _ := hostAccepted("spawn", 1)'))
+        self.assertEqual(lost('accepted, err := hostAccepted("spawn", 1)'), [])
+
+    def test_only_a_subject_and_state_the_host_finds_may_be_worded_by_the_sdk(self):
+        self.fires("ERR-CODE", "rust", 'let failure = require("stream", "failed", None);')
+        self.fires("ERR-CODE", "csharp", 'Runtime.Require<string?>("runner", "unknown", null);')
+
+    def test_a_local_that_was_assigned_again_is_no_longer_rusts_answer(self):
+        self.fires("VALIDATE", "java", 'class C {\n  void pick(String raw) {\n    String kind = unionVariant("Kind", raw);\n    kind = raw;\n    if (kind.equals("tool")) { }\n  }\n}\n')
+
+    def test_a_kept_value_handed_back_early_is_a_lazy_slot_too(self):
+        self.fires("REWRITE", "go", "func (c *Cell) label() string {\n\tif c.name != nil { return c.name }\n\tc.name = c.choose()\n\treturn c.name\n}\n")
+
+    def test_an_empty_container_for_an_unset_member_is_a_default(self):
+        self.fires("DEFAULT", "java", "class Names {\n  static List<String> of(Map<String, ?> tools) {\n    if (tools == null) {\n      return List.of();\n    }\n    return List.copyOf(tools.keySet());\n  }\n}\n")
+
+    def test_malformed_is_worded_only_where_the_answer_was_asked_for_or_parsed(self):
+        def found(source: str) -> list:
+            return [f.text for f in gate.plumbing_findings(sources(**{**CATALOGUE_USE, "go": CATALOGUE_USE["go"] + source})) if "envelope_malformed" in f.text]
+
+        self.assertTrue(found('func failureOf(text []byte) error {\n\treturn hostError("envelope_malformed")\n}\n'))
+        asked = 'func openData(library *Lib, text string) error {\n\tif _, ok := library.EnvelopeNormalize(text, true); !ok {\n\t\treturn hostError("envelope_malformed")\n\t}\n\treturn nil\n}\n'
+        self.assertTrue(found(asked))  # asking excuses no line: only the handler of the parse of the answer words it
+
+    def test_the_loader_words_no_failure_of_an_answer_once_a_library_is_loaded(self):
+        def found(lang: str, source: str) -> list:
+            return [f.text for f in gate.plumbing_findings(sources(**{**CATALOGUE_USE, lang: CATALOGUE_USE[lang] + source})) if "with a library loaded" in f.text]
+
+        for lang, old in {
+            "rust": 'fn words(code: &str) -> bool {\n    matches!(code, "native_null" | "envelope_malformed")\n}\n',
+            "python": 'def normalized(text, library):\n    if not library.ish_ffi_envelope_normalize(text):\n        raise _loader_host_error("native_null", {})\n',
+            "typescript": 'function open(answer: string | null): void {\n  if (answer === null) throw loader.hostError("native_null", {});\n}\n',
+            "go": 'func openData(library *Lib, text string) error {\n\tif _, ok := library.EnvelopeNormalize(text, true); !ok {\n\t\treturn native.HostError("native_null", nil, nil)\n\t}\n\treturn nil\n}\n',
+            "csharp": 'IshException Make(string code)\n{\n    return code is "native_null" or "envelope_malformed" ? Loader(code) : FromRust(code);\n}\n',
+            "java": 'class Kernel {\n  private static final Set<String> UNANSWERED = Set.of("native_null", "envelope_malformed");\n}\n',
+        }.items():
+            with self.subTest(lang):
+                self.assertTrue(found(lang, old), old)
+                other = old.replace("native_null", "library_not_found").replace("envelope_malformed", "decode_failed")
+                # a call of the loader's wording is a finding whatever it is given; a choice between codes only for those of an answer
+                self.assertEqual(bool(found(lang, other)), lang in ("python", "typescript", "go"), other)
+
+    def test_every_callable_that_makes_a_status_or_open_call_asks_rust(self):
+        silent = 'func push(lib *Lib, id uint64, text string) int32 {\n\tstatus := lib.CallbackChunk(id, text)\n\treturn status + 1\n}\n'
+        found = [f.text for f in gate.plumbing_findings(sources(**{**CATALOGUE_USE, "go": CATALOGUE_USE["go"] + silent}))]
+        self.assertTrue(any(text.startswith("chunk_refused") and "push" in text for text in found), found)
+        opened = 'func retain(open func(string, uintptr, uint32) (string, bool), text string, handle uintptr) {\n\tanswer, _ := open(text, handle, 0)\n\tkeep(answer)\n}\n'
+        found = [f.text for f in gate.plumbing_findings(sources(**{**CATALOGUE_USE, "go": CATALOGUE_USE["go"] + opened}))]
+        self.assertTrue(any(text.startswith("no_handle") and "retain" in text for text in found), found)
+
+
+    def test_an_open_call_that_invokes_the_entry_it_is_given_asks_rust(self):
+        opened = 'class Calls {\n  void retain(String entry, String payload) {\n    String answer = invoke(entry, payload, notifier);\n    keep(answer);\n  }\n}\n'
+        found = [f.text for f in gate.plumbing_findings(sources(**{**CATALOGUE_USE, "java": CATALOGUE_USE["java"] + opened}))]
+        self.assertTrue(any(text.startswith("no_handle") and "retain" in text for text in found), found)
+
+    def test_the_status_of_work_that_answers_later_is_handed_to_rusts_await_question(self):
+        bare = {"csharp": "Library.CallbackAnswersLater(id);", "java": "library.callbackAnswersLater(id);", "go": "native.Loaded().CallbackAnswersLater(id)",
+                "python": "native.ish_ffi_callback_answers_later(id)", "typescript": "this.native.ish_ffi_callback_answers_later(id);",
+                "rust": "ish_core::ffi::ish_ffi_callback_answers_later(id);"}
+        for sdk, line in bare.items():
+            with self.subTest(sdk=sdk):
+                found = gate.plumbing_findings(sources(**{**CATALOGUE_USE, sdk: CATALOGUE_USE[sdk] + "\n" + line + "\n"}))
+                self.assertEqual([(f.sdk, f.text.split(":")[0]) for f in found], [(sdk, "async_handler_in_sync_call")], found)
+        wrapper = CATALOGUE_USE["go"] + "\nreturn int32(C.ish_go_callback_answers_later(l.p, C.uint64_t(id)))\n"
+        self.assertEqual(gate.plumbing_findings(sources(**{**CATALOGUE_USE, "go": wrapper})), [])
+        judged = CATALOGUE_USE["go"] + "\nreturn int32(C.ish_go_callback_answers_later(l.p, C.uint64_t(id))) == 0\n"
+        self.assertEqual([f.text.split(":")[0] for f in gate.plumbing_findings(sources(**{**CATALOGUE_USE, "go": judged}))], ["async_handler_in_sync_call"])
+        read = {"java": 'return Wire.hostAccepted("await", library.callbackAnswersLater(id));', "rust": "host_completion_accepted(ish_ffi_callback_answers_later(id)).then(start)",
+                "go": "return lib.CallbackAnswersLater(id)", "csharp": "return _callback_answers_later(id);",
+                "typescript": 'return this.hostAccepted("await", this.native.ish_ffi_callback_answers_later(id));'}
+        for sdk, line in read.items():
+            with self.subTest(sdk=sdk, form="read"):
+                self.assertEqual(gate.plumbing_findings(sources(**{**CATALOGUE_USE, sdk: CATALOGUE_USE[sdk] + "\n" + line + "\n"})), [])
 
 
 class GeneratedSourcesTests(Case):
@@ -656,46 +1241,122 @@ class PlumbingTests(Case):
         found = gate.plumbing_findings(sources(**words))
         self.assertTrue(any(f.sdk == "python" and "native_null" in f.text for f in found), found)
         missing = dict(CATALOGUE_USE)
-        missing["go"] = missing["go"].replace('return hostError("spawn_failed")', "return nil")
+        missing["go"] = missing["go"].replace(answered_site("go", "spawn_failed", "good"), "")
         found = gate.plumbing_findings(sources(**missing))
         self.assertEqual([(f.sdk, f.text.split(":")[0]) for f in found], [("go", "spawn_failed")])
 
     def test_go_host_error_on_is_the_catalogue_and_a_worded_text_beside_it_is_still_a_finding(self):
         on = dict(CATALOGUE_USE)
-        on["go"] = "\n".join(f'return HostErrorOn(library, "{k}", nil, nil)' for k in gate.HOST_KINDS)
+        on["go"] = "\n".join(f'return HostErrorOn(library, "{k}", nil, nil)' for k in NAMED_KINDS) + "\n" + answered_use("go")
         self.assertEqual(gate.plumbing_findings(sources(**on)), [])
         on["go"] += '\nreturn errors.New("native call returned NULL")'
         found = gate.plumbing_findings(sources(**on))
         self.assertTrue(any(f.sdk == "go" and "native_null" in f.text for f in found), found)
 
+    def loader_worded(self, lang: str, source: str) -> list:
+        return [f for f in gate.plumbing_findings(sources(**{**CATALOGUE_USE, lang: CATALOGUE_USE[lang] + source})) if "with a library loaded" in f.text]
+
+    def test_outside_the_loader_every_call_of_its_wording_is_a_finding_unless_it_stands_where_no_library_is_loaded(self):
+        allowed = {
+            "go": 'func words(code string) error {\n\tif native.Loaded() == nil {\n\t\treturn native.HostError(code, nil, nil)\n\t}\n\treturn ofRust(code)\n}\n',
+            "python": 'def words(code):\n    library = loaded()\n    if library is None:\n        return _loader_host_error(code, {})\n    return _of_rust(library, code)\n',
+            "typescript": 'function words(code: string): Error {\n  if (loader.loaded() === undefined) {\n    return loader.hostError(code, {});\n  }\n  return ofRust(code);\n}\n',
+        }
+        for lang, source in allowed.items():
+            with self.subTest(lang):
+                self.assertEqual(self.loader_worded(lang, source), [])
+        self.assertEqual(self.loader_worded("go", 'func words(code string) error {\n\tif library := native.Loaded(); library == nil {\n\t\treturn native.HostError(code, nil, nil)\n\t}\n\treturn nil\n}\n'), [])
+        refused = {
+            "the test goes the wrong way, inside its block": 'if native.Loaded() != nil {\n\t\treturn native.HostError(code, nil, nil)\n\t}\n\treturn ofRust(code)',
+            "the test goes the wrong way, after its block": 'if native.Loaded() == nil {\n\t\treturn ofRust(code)\n\t}\n\treturn native.HostError(code, nil, nil)',
+            "only a nested branch leaves": 'if native.Loaded() != nil {\n\t\tif code == "" {\n\t\t\treturn nil\n\t\t}\n\t}\n\treturn native.HostError(code, nil, nil)',
+            "the other branch of the test": 'if native.Loaded() == nil {\n\t\tnote()\n\t} else {\n\t\treturn native.HostError(code, nil, nil)\n\t}\n\treturn nil',
+            "a code of a map": 'return native.HostError(kinds["a"], nil, nil)',
+            "a code a function answers": 'return native.HostError(kind(), nil, nil)',
+            "a code of a member": 'failure.Code = "native_null"\n\treturn native.HostError(failure.Code, nil, nil)',
+            "a code that is a literal": 'return native.HostError("library_not_found", nil, nil)',
+            "no call, the wording handed on": 'word := native.HostError\n\treturn word(code, nil, nil)',
+        }
+        for name, body in refused.items():
+            with self.subTest(name):
+                self.assertTrue(self.loader_worded("go", f"func words(code string) error {{\n\t{body}\n}}\n"), body)
+        plain = {
+            "python": ['def words(code):\n    if not loaded():\n        return _loader_host_error(code, {})\n    return of_rust(code)\n',
+                       'def words(code):\n    return _loader_host_error(code, {}) if loaded() is None else of_rust(code)\n',
+                       'def words(code):\n    return of_rust(code) if loaded() is not None else _loader_host_error(code, {})\n'],
+            "typescript": ['function words(code: string): Error {\n  if (loader.loadedNative() === undefined) {\n    return loader.hostError(code, {});\n  }\n  return ofRust(code);\n}\n',
+                           'function words(code: string): Error {\n  return loaded() === undefined ? loader.hostError(code, {}) : ofRust(code);\n}\n',
+                           'function words(code: string): Error {\n  return loaded() !== undefined ? ofRust(code) : loader.hostError(code, {});\n}\n'],
+        }
+        for lang, samples in plain.items():
+            for source in samples:
+                with self.subTest(source):
+                    self.assertEqual(self.loader_worded(lang, source), [])
+        for lang, source in (("python", 'def words(code):\n    return of_rust(code) if loaded() is None else _loader_host_error(code, {})\n'),
+                             ("typescript", 'function words(code: string): Error {\n  return loaded() === undefined ? ofRust(code) : loader.hostError(code, {});\n}\n')):
+            with self.subTest("the loaded side", lang=lang):
+                self.assertTrue(self.loader_worded(lang, source), source)
+
+    def test_the_wording_under_another_name_or_by_a_string_key_is_a_finding(self):
+        for lang, source in (("python", 'from ._loader import _host_error as other\n'),
+                             ("python", 'from ._loader import _host_error\n'),
+                             ("python", 'def words():\n    return _loader._host_error("native_null", {}, None)\n'),
+                             ("python", 'def words():\n    return getattr(_loader, "_host_error")\n'),
+                             ("typescript", 'import { hostError as word } from "./native.js";\n'),
+                             ("typescript", 'function words(): Error {\n  return loader["hostError"]("native_null");\n}\n'),
+                             ("go", 'import other "example.com/ish/internal/native"\n')):
+            with self.subTest(source):
+                self.assertTrue(self.loader_worded(lang, source), source)
+        self.assertEqual(self.loader_worded("python", 'from ._loader import _host_error as _loader_host_error\n'), [])
+        self.assertEqual(self.loader_worded("go", 'import "example.com/ish/internal/native"\n'), [])
+
+    def test_a_function_of_the_loaders_own_file_that_hands_any_code_to_the_wording_is_the_wording(self):
+        def found(own: str) -> list:
+            loader = ("template", gate.loader_template("go"), gate.lex("go", own))
+            caller = ("file", "sdks/go/internal/core/words.go", gate.lex("go", 'func words() error {\n\treturn native.Words("native_null")\n}\n'))
+            return gate.unguarded_wordings("go", caller[0], caller[1], caller[2], gate.loader_wrappers("go", [loader, caller]))
+
+        self.assertTrue(found('func Words(code string) *Failure {\n\treturn HostError(code, nil, nil)\n}\n'))
+        twice = 'func inner(code string) *Failure {\n\treturn HostError(code, nil, nil)\n}\n\nfunc Words(code string) *Failure {\n\treturn inner(code)\n}\n'
+        self.assertTrue(found(twice))
+        self.assertTrue(found('func Words(code string) *Failure { return HostError(code, nil, nil) }\n'))
+        self.assertEqual(found('func Words(code string) *Failure {\n\tif Loaded() == nil {\n\t\treturn HostError(code, nil, nil)\n\t}\n\treturn ofRust(code)\n}\n'), [])
+
+    def test_the_emitter_of_the_loader_is_judged_as_the_loader_is(self):
+        line = gate.lex("go", 'return HostError("native_null", nil, nil)')[0]
+        self.assertEqual(gate.loader_wording("go", "emitter", "sdks/generator/emit/go_native_loader.py", line), "native_null")
+        self.assertIsNone(gate.loader_wording("go", "emitter", "sdks/generator/emit/go_classes.py", line))
+        self.assertTrue(gate.own_loader_file("go", "emitter", "sdks/generator/emit/go_native_loader.py"))
+        self.assertFalse(gate.own_loader_file("go", "emitter", "sdks/generator/emit/go_classes.py"))
+        self.assertFalse(gate.own_loader_file("go", "emitter", "sdks/generator/emit/go_native.py"))
+        self.assertTrue(gate.own_loader_file("typescript", "emitter", "sdks/generator/emit/typescript_native.py"))
+
+    def test_an_observed_state_is_asked_only_where_its_failure_is_handled(self):
+        ask = 'let failure = require("blocking task", "failed", None);'
+        handled = "async fn run() {\n    tokio::task::spawn_blocking(work).await.map_err(|e| {\n        %s\n    });\n}\n" % ask
+        helper = "fn unfinished() {\n    %s\n}\nasync fn run() {\n    tokio::task::spawn_blocking(work).await.map_err(|e| unfinished());\n}\n" % ask
+        self.quiet("ERR-CODE", "rust", handled)
+        self.quiet("ERR-CODE", "rust", helper)
+        self.fires("ERR-CODE", "rust", "fn run() {\n    %s\n}\n" % ask)
+        self.fires("ERR-CODE", "rust", helper + "fn other() {\n    unfinished();\n}\n")
+        lookup = 'class C {\n  string Open(string entry) => Entries.TryGetValue(entry, out var open) ? %s : %s;\n}\n'
+        asked = 'Require<string>("open_entry", "unknown", null)'
+        self.quiet("ERR-CODE", "csharp", lookup % ("open(entry)", asked))
+        self.fires("ERR-CODE", "csharp", lookup % (asked, "null"))
+        self.fires("ERR-CODE", "csharp", "class C {\n  string Open() => %s;\n}\n" % asked)
+
     def test_the_rust_crate_has_no_loader_so_every_library_kind_does_not_apply_to_it(self):
         library = {k for k in gate.HOST_KINDS if k.startswith("library_")}
         self.assertTrue(library, "the catalogue has library_* kinds")
         self.assertEqual(gate.NOT_APPLICABLE["rust"], library)
-        rust = {**CATALOGUE_USE, "rust": "\n".join(f'host_error("{k}");' for k in gate.HOST_KINDS if k not in library)}
+        rust = {**CATALOGUE_USE, "rust": "\n".join(f'host_error("{k}");' for k in NAMED_KINDS if k not in library) + "\n" + answered_use("rust")}
         self.assertEqual(gate.plumbing_findings(sources(**rust)), [])
         # the exemption is for the loader kinds only: a kind the crate has to raise is still required of it
-        rust["rust"] = rust["rust"].replace('host_error("spawn_failed");', "")
+        rust["rust"] = rust["rust"].replace(answered_site("rust", "spawn_failed", "good"), "")
         self.assertEqual([(f.sdk, f.text.split(":")[0]) for f in gate.plumbing_findings(sources(**rust))], [("rust", "spawn_failed")])
 
     # a kind Rust decides (its entry point answers the envelope): the SDK must really call the entry point on the error path
-    CALLS = {
-        "library_abi_mismatch": {
-            "python": "def _check_abi(opened, major, minor):\n    pointer = opened.ish_ffi_abi_check(major, minor)\n",
-            "typescript": "export function checkAbi(native: Native, major: number, minor: number): void {\n  openText(native.ish_ffi_abi_check(major, minor) as string | null, normalize, JSON.parse);\n}\n",
-            "go": "func checkAbi(lib *Lib, major, minor uint32) error {\n\tanswer, ok := lib.AbiCheck(major, minor)\n\treturn nil\n}\n",
-            "csharp": "class N {\n  private static void CheckAbi() {\n    Runtime.OpenEnvelope(Take(_abi_check(4u, 0u)));\n  }\n}\n",
-            "java": "class K {\n  private static Native ready(Native library) {\n    return answered((MemorySegment) invoke(abiCheck, ABI_MAJOR, ABI_MINOR));\n  }\n}\n",
-        },
-        "envelope_malformed": {
-            "python": "def _open_envelope(raw, library):\n    pointer = library.ish_ffi_envelope_normalize(raw)\n",
-            "typescript": "export function openEnvelope(text: string) {\n  return openText(text, (raw) => native.ish_ffi_envelope_normalize(raw), parseJson);\n}\n",
-            "go": "func openEnvelopeOn(library *native.Lib, text string, answered bool) ([]byte, error) {\n\tnormalised, ok := library.EnvelopeNormalize(text, answered)\n\treturn nil, nil\n}\n",
-            "csharp": "class R {\n  public static object OpenEnvelope(string text) {\n    var envelope = ReadEnvelope(Library.EnvelopeNormalize(text));\n    return envelope;\n  }\n}\n",
-            "java": "class N {\n  String normalize(String raw) {\n    return take((MemorySegment) invoke(envelopeNormalize, cString(scope, raw)));\n  }\n}\n",
-            "rust": "fn decode_envelope(raw: *const c_char) -> Result<(), Error> {\n    let answer = unsafe { take(ish_core::ffi::c_api::ish_ffi_envelope_normalize(raw)) };\n    Ok(())\n}\n",
-        },
-    }
+    CALLS = RELAYED
     NOT_CALLS = {
         "python": ['PROTOTYPES = {"ish_ffi_envelope_normalize": (C.c_void_p, [C.c_char_p])}', 'NAME = "ish_ffi_envelope_normalize"', "# pointer = library.ish_ffi_envelope_normalize(raw)",
                    "def ish_ffi_envelope_normalize(raw):", "def dead_helper(raw):\n    return library.ish_ffi_envelope_normalize(raw)\n", "def open_envelope(raw):\n    library.ish_ffi_envelope_normalize(raw)\n"],
@@ -715,7 +1376,8 @@ class PlumbingTests(Case):
     def without(sdk: str, kind: str) -> dict:
         """The catalogue use of all six, except that `sdk` does not read `kind` from the catalogue."""
         use = dict(CATALOGUE_USE)
-        use[sdk] = "\n".join(line for line in use[sdk].splitlines() if f'"{kind}"' not in line)
+        kept = use[sdk].replace(RELAYED.get(kind, {}).get(sdk, "\0"), "")
+        use[sdk] = "\n".join(line for line in kept.splitlines() if f'"{kind}"' not in line)
         return use
 
     def test_a_kind_rust_decides_is_satisfied_by_a_real_call_of_its_entry_point(self):
@@ -738,22 +1400,64 @@ class PlumbingTests(Case):
                         found = gate.plumbing_findings(sources(**use))
                         self.assertEqual([(f.sdk, f.text.split(":")[0]) for f in found], [(sdk, kind)])
 
-    def test_no_handle_is_raised_by_one_generated_helper_in_every_sdk(self):
+    def test_no_handle_is_named_by_no_generated_source_and_asked_by_every_sdk(self):
         def generated(**per_sdk: str) -> dict:
             return {sdk: [("generated", "<memory>", gate.lex(sdk, textwrap.dedent(text)))] for sdk, text in per_sdk.items()}
 
-        one = {sdk: text + f"\n{HELPER_RAISE[sdk]}" for sdk, text in self.without_all("no_handle").items()}
+        one = dict(CATALOGUE_USE)
         self.assertEqual(gate.plumbing_findings(generated(**one)), [])
         many = dict(one)
-        many["csharp"] += f"\n{HELPER_RAISE['csharp']}"  # a second raising site (an inline `?? Raise`, as the old classes had)
+        many["csharp"] += answered_site("csharp", "no_handle", "named")  # a second raising site (an inline `?? Raise`)
         none = dict(one)
-        none["python"] = self.without_all("no_handle")["python"]
+        none["python"] = none["python"].replace(answered_site("python", "no_handle", "good"), "")
         found = gate.plumbing_findings(generated(**many)) + gate.plumbing_findings(generated(**none))
-        self.assertEqual({f.sdk for f in found if "no_handle" in f.text and "generated sites" in f.text}, {"csharp", "python"})
+        self.assertEqual({(f.sdk, f.text.split(":")[0]) for f in found}, {("csharp", "no_handle"), ("python", "no_handle")})
 
-    @staticmethod
-    def without_all(kind: str) -> dict:
-        return {sdk: "\n".join(line for line in text.splitlines() if f'"{kind}"' not in line) for sdk, text in CATALOGUE_USE.items()}
+    def test_a_code_compared_returned_or_raised_outside_the_class_table_is_a_finding(self):
+        # the C# code -> class table is the one line that may write the code: it picks the type of what Rust answered
+        entry = '["{k}"] = (code, message, details, cause) => new SpawnFailedError(code, message, details, cause),'
+        outside = {
+            "compared": 'void F(string code) {{\n    if (code == "{k}") G();\n  }}',
+            "compared by method": 'bool F(string code) => code.Equals("{k}");',
+            "matched": 'void F(string code) {{\n    switch (code) {{ case "{k}": G(); break; }}\n  }}',
+            "returned": 'string F() {{\n    return "{k}";\n  }}',
+            "given by an arrow": 'string F() => "{k}";',
+            "raised": 'void F() {{\n    throw new IshError("{k}", "x");\n  }}',
+            "thrown in a table": '["{k}"] = (code, message, details, cause) => throw new SpawnFailedError(code, message, details, cause),',
+            "written in a table": '["{k}"] = (code, message, details, cause) => new SpawnFailedError("{k}", message, details, cause),',
+            "beside a table entry": entry + ' ["x"] = Raise(),',
+        }
+        for kind in gate.UNION_QUESTIONS:
+            for body, wanted in [(entry, set())] + [(body, {("csharp", kind)}) for body in outside.values()]:
+                body = body.format(k=kind)
+                with self.subTest(kind=kind, body=body):
+                    use = dict(CATALOGUE_USE)
+                    use["csharp"] += "class Z {\n  " + body + "\n}\n"
+                    found = gate.plumbing_findings(sources(**use))
+                    self.assertEqual({(f.sdk, f.text.split(":")[0]) for f in found}, wanted, found)
+
+    def test_an_sdk_that_names_rust_answers_raises_without_asking_or_does_not_relay_is_a_finding(self):
+        # per fault: the forms of it, and what the gate must say
+        faults = {
+            "names the code or the text": (("named", "built", "worded"), ("names a code Rust answers", "answered", "ish_ffi", "chunk was")),
+            "raises without asking": (("own",), ("does not ask Rust",)),
+            "does not relay": (("absent", "unread"), ("does not ask Rust", "thrown away")),
+        }
+        for sdk in ANSWERED:
+            self.assertEqual(gate.plumbing_findings(sources(**CATALOGUE_USE)), [])
+            for kind in gate.UNION_QUESTIONS:
+                for fault, (forms, said) in faults.items():
+                    for form in forms:
+                        form = ("discarded" if kind == "no_handle" else "accepted") if form == "unread" else form
+                        with self.subTest(sdk=sdk, kind=kind, fault=fault, form=form):
+                            use = dict(CATALOGUE_USE)
+                            faulty = answered_use(sdk, {kind: form})
+                            if form in ("named", "built", "worded"):  # beside a site that does ask: the naming alone is the fault
+                                faulty = answered_use(sdk) + answered_site(sdk, kind, form)
+                            use[sdk] = use[sdk].replace(answered_use(sdk), faulty)
+                            found = gate.plumbing_findings(sources(**use))
+                            self.assertEqual({(f.sdk, f.text.split(":")[0]) for f in found}, {(sdk, kind)}, found)
+                            self.assertTrue(all(any(word in f.text for word in said) for f in found), found)
 
     def test_the_six_texts_of_one_kind_must_be_the_catalogues(self):
         # the same kind worded differently in two SDKs is two findings, whatever the wording
@@ -1270,7 +1974,7 @@ class NonVacuityTests(Case):
     def test_no_pattern_names_a_class_that_no_sdk_defines(self):
         # a pattern naming an error class by name must name one the SDK defines (the Java IshException rename disabled four rules silently)
         sources = {lang: "\n".join(p.read_text(errors="replace") for p in (gate.ROOT / gate.SDK_ROOTS[lang]).rglob("*")
-                                   if p.suffix in gate.SOURCE_SUFFIXES[lang] and not (set(p.parts) & gate.SKIPPED_DIRS)) for lang in ("java", "csharp")}
+                                   if p.suffix in gate.SOURCE_SUFFIXES[lang] and not gate.build_output(lang, p.relative_to(gate.ROOT / gate.SDK_ROOTS[lang]))) for lang in ("java", "csharp")}
         for name in PATTERN_FIXTURES:
             for lang in ("java", "csharp"):
                 for cls in set(re.findall(r"\b([A-Z]\w*(?:Exception|Error)s?)\b", str(getattr(gate, name)[lang]))):

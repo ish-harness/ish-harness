@@ -17,6 +17,10 @@ pub struct AgentBuilder {
     config: RunnerConfig,
     instructions: String,
     tools: Vec<Arc<dyn ToolBackend>>,
+    /// The sandbox apart from this machine the agent works in.
+    apart: Option<ish_caps::backend::SeparateSandbox>,
+    /// How many sandboxes it was given: it works in one.
+    sandboxes: usize,
     context: Option<ContextStore>,
     memory: Option<MemoryStore>,
     skills: Option<(SkillCatalog, Option<usize>)>,
@@ -30,6 +34,8 @@ impl AgentBuilder {
             config: RunnerConfig::default(),
             instructions: String::new(),
             tools: Vec::new(),
+            apart: None,
+            sandboxes: 0,
             context: None,
             memory: None,
             skills: None,
@@ -70,16 +76,25 @@ impl AgentBuilder {
         self
     }
 
-    /// Attach the standard Rust-local filesystem and process sandbox tools.
-    pub fn sandbox(mut self, sandbox: &ish_caps::os_sandbox::LocalSandbox) -> Self {
+    /// Attach the built-in tools (`bash`, `read`, `edit`, `write`, `grep`, `glob`, `ls`, `delete`)
+    /// bound to `sandbox`. An agent works in one sandbox: a second one is an error of [`Self::build`].
+    pub fn sandbox(mut self, sandbox: impl Into<ish_caps::Sandbox>) -> Self {
+        let sandbox = self.works_in(sandbox.into());
         self.tools.extend(sandbox.agent_tools());
         self
     }
 
-    /// Attach filesystem and process sandbox tools plus restricted `eval_code`.
-    pub fn sandbox_with_eval(mut self, sandbox: &ish_caps::os_sandbox::LocalSandbox) -> Self {
+    /// Attach the built-in tools of [`sandbox`](Self::sandbox) plus restricted `eval_code`.
+    pub fn sandbox_with_eval(mut self, sandbox: impl Into<ish_caps::Sandbox>) -> Self {
+        let sandbox = self.works_in(sandbox.into());
         self.tools.extend(sandbox.agent_tools_with_eval());
         self
+    }
+
+    fn works_in(&mut self, sandbox: ish_caps::Sandbox) -> ish_caps::Sandbox {
+        self.sandboxes += 1;
+        self.apart = sandbox.separate().cloned();
+        sandbox
     }
 
     /// Attach shared JSON context and mount its model-callable Blackboard
@@ -110,11 +125,14 @@ impl AgentBuilder {
         self
     }
 
-    pub fn build(self) -> Result<Agent, String> {
+    pub fn build(mut self) -> Result<Agent, String> {
+        if self.sandboxes > 1 {
+            return Err("an agent works in one sandbox, and a second one was given".into());
+        }
         let context = self.context.or_else(|| self.config.context_store.clone());
         let mut tools = self.tools;
         if let Some(context) = context {
-            tools.extend(crate::agent_tools::context_agent_tools(
+            tools.extend(crate::native_agent_tools::context_agent_tools(
                 context,
                 self.config.agent_name.clone(),
             ));
@@ -126,7 +144,9 @@ impl AgentBuilder {
             self.instructions
         };
         if let Some(memory) = self.memory {
-            tools.extend(crate::agent_tools::memory_agent_tools(memory.clone()));
+            tools.extend(crate::native_agent_tools::memory_agent_tools(
+                memory.clone(),
+            ));
             let memory_block = memory.get_system_prompt_block();
             if !memory_block.is_empty() {
                 instructions.push_str("\n\n");
@@ -134,7 +154,7 @@ impl AgentBuilder {
             }
         }
         if let Some((catalog, max_active)) = self.skills {
-            tools.extend(crate::agent_tools::skill_agent_tools(
+            tools.extend(crate::native_agent_tools::skill_agent_tools(
                 catalog.clone(),
                 max_active,
             ));
@@ -158,7 +178,10 @@ impl AgentBuilder {
             }
         }
 
-        let system_prompt = assemble_system_prompt(&instructions, &[], &[], None);
+        let mut system_prompt = assemble_system_prompt(&instructions, &[], &[], None);
+        if let Some(sandbox) = &self.apart {
+            crate::workplace::work_apart(sandbox, &mut self.config, &mut system_prompt);
+        }
         let runner = CoreRunner::with_config(
             self.model,
             tools,
@@ -290,11 +313,15 @@ mod tests {
         let requests = requests.lock().unwrap();
         assert_eq!(requests.len(), 2);
         assert_eq!(
-            requests[0].messages.last().unwrap().content.as_deref(),
+            Some(requests[0].messages.last().unwrap().text())
+                .filter(|t| !t.is_empty())
+                .as_deref(),
             Some("Rust callback run")
         );
         assert_eq!(
-            requests[1].messages.last().unwrap().content.as_deref(),
+            Some(requests[1].messages.last().unwrap().text())
+                .filter(|t| !t.is_empty())
+                .as_deref(),
             Some("Rust callback stream")
         );
         assert!(requests.iter().all(|request| request.tools.is_empty()));
@@ -395,7 +422,7 @@ mod tests {
                 None,
                 vec![ToolCall {
                     id: "read-1".into(),
-                    name: "read_file".into(),
+                    name: "read".into(),
                     arguments: json!({"path":"notes.txt"}),
                 }],
             ),

@@ -11,8 +11,8 @@ SDKs.
 ## How it works
 
 1. The host registers one `ish_completion_callback`, the notify function, with
-   `ish_ffi_call_with_completion_handlers`, `ish_ffi_agent_run_completion` or
-   `ish_ffi_agent_stream_completion`.
+   `ish_ffi_call_with_completion_handlers`, `ish_ffi_agent_run_completion_v2` or
+   `ish_ffi_agent_stream_completion_v2`.
 2. When Rust needs a handler or tool it allocates an id (process-wide, from 1,
    never reused), calls `notify(id, name, args_json, user_data)` and waits on
    that id only. `name` and `args_json` are borrowed for the call; copy them.
@@ -33,6 +33,26 @@ SDKs.
      the host rejects the request instead of waiting, and Rust ends the call
      with code `async_handler_in_sync_call` and its own message. Every SDK
      applies this rule; the asynchronous form of a call awaits such handlers.
+     The function may run already, so Rust also sends the request's
+     `__ish_cancel` notice: keep the function's cancellation until its work ends.
+   - `ish_ffi_callback_answers_later(id)` asks Rust instead of deciding in the
+     host: call it when the function is asynchronous (before it starts) or
+     answered with an awaitable. `0` says that the call waits for the answer.
+     Any other answer says that the request is over, in a blocking call because
+     Rust refused it now as `ish_ffi_callback_reject_async` does: do not start
+     the function; one that runs already keeps its cancellation until it ends.
+   - `ish_ffi_callback_on_loop(id, event_loop)` is for a host that serves the
+     request on an event loop. The host also says which loop a thread runs
+     (`ish_ffi_thread_loop(event_loop)`). When a blocking operation on that
+     thread cannot end before the request is answered, Rust refuses the request
+     as `ish_ffi_callback_reject_async` does and sends its `__ish_cancel`
+     notice, whichever of the two came first. A nonzero answer means that the
+     request is over: do not start the function. If it runs already (it returned
+     a promise or a future), keep its cancellation until it ends: the request's
+     `__ish_cancel` notice may still be on its way. A host that starts its
+     functions on threads of its own calls it with `event_loop` 0 right before
+     the start: `2` says that Rust gave the request up while the thread was
+     starting.
 5. Any number of requests of one call can be outstanding at once, so async
    handlers run concurrently and one handler can wait on another.
 
@@ -50,7 +70,7 @@ timed out or abandoned), `3` a NULL or non-UTF-8 string.
   is the default. A missed deadline fails the request with
   `HandlerTimeout: ...` (error code `handler_timeout`), and `server.handle_request`
   answers its existing `handler_timeout` response.
-- When Rust abandons a pending id (cancelled or timed out) it calls
+- When Rust abandons a pending id (cancelled or timed out) or refuses it, it calls
   `notify(0, "__ish_cancel", {"id": N, "reason": "cancelled"|"timeout"}, ...)`
   so the host can stop the work. Id 0 expects no completion. A later completion
   of the abandoned id returns `2`.
@@ -68,7 +88,7 @@ ish_ffi_cancellation_token_fail(token, "on_event raised: ...");
 This cancels the run. The call returns the error envelope with code
 `stream_handler_failed` and text `StreamHandlerFailed: <message>` (the first
 reported message wins) instead of a plain cancellation. It works with every
-`*_cancelable` entry point, `ish_ffi_agent_stream_completion` and
+`*_cancelable` entry point, `ish_ffi_agent_stream_completion_v2` and
 `ish_ffi_call_with_completion_handlers`. In completion mode a failing named
 stream handler (`server.handle_request` `stream`) is simply
 `ish_ffi_callback_fail`.
@@ -93,6 +113,14 @@ plain text through its result pointer.
   `notify` of a call that returned (not even `__ish_cancel` for a request a
   detached Rust thread abandons afterwards); a persistence connector's `notify`
   stays in use until `__ish_storage_closed`.
+- A persistence connector gets one request `__ish_storage_close` when its store
+  closes, unless its open options say `"close_function": false` (the host has
+  nothing to do at the close; Rust then sends only `__ish_storage_closed`). Answer it like any other request (`null` when the close succeeded, or
+  the failure). Only a `handle.close` that dropped the last reference waits for
+  the answer, at most `callback_timeout_ms` where that is set, and reports the
+  failure. A `handle.release`, or a released object that held the store, returns
+  at once: the request comes from a thread of Rust's own, a failure is only
+  logged, and it can arrive after the call that dropped the store returned.
 - Rust threads outlive every call (the shared runtime, the WASI epoch ticker),
   so libish_core pins itself in memory on the first `ish_ffi_abi_version` or
   `ish_ffi_call`: a host that unloads it (koffi does at every Node.js exit and
@@ -113,6 +141,15 @@ const notify = koffi.register((id, name, args) => {
 }, koffi.pointer(Notify));
 const out = await call.async(request, notify, null, null);   // ish_ffi_call_with_completion_handlers
 ```
+
+This pattern is for the main thread and for calls that end before their environment does. A koffi
+callback that a Rust thread calls while a Node worker ends, or is terminated, crashes the process:
+Node unloads koffi under that thread. The TypeScript SDK therefore gives Rust no JavaScript callback.
+It loads the library as a Node-API module too (`process.dlopen`, cargo feature `node-api`) and routes
+its sessions to a pump: `module.exports.notify` is the `notify` its sessions name, and
+`module.exports.watch(pump, wake)` has the event loop call `wake()` when the pump holds something for
+`ish_ffi_pump_next(0, pump)`. Node ends the wake-up with the environment, Rust then releases the pump,
+and the requests nobody can answer any more fail.
 
 Python with ctypes: run the call in an executor thread; complete from asyncio.
 

@@ -6,13 +6,19 @@ mod dispatch;
 mod filled;
 mod host;
 mod leftovers;
+mod public_runs;
+mod public_surface;
+mod sandboxes;
+mod session_entries;
+mod session_functions;
 mod simple;
 mod uerrors;
+mod usage_021;
 mod wf;
 
 use crate::host::{AgentHandlers, ToolHandler};
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
-use host::{invoke, tool_handler, typed, InvokeError};
+use host::{invoke, to_json, tool_handler, typed, InvokeError};
 use ish_harness::errors::Error;
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
@@ -168,7 +174,7 @@ fn facade_method_results(kind: &str) -> Result<Value, InvokeError> {
                 "snapshot_id": "snap_session", "trace_id": "tr_session", "status": "pending_approval", "step_index": 0,
                 "history_json": "[]", "pending_actions_json": r#"[{"id":"call_1","name":"write","arguments":{}}]"#}}),
             )?;
-            let begin = json!({"persistence_handle": store, "snapshot_id": "snap_session"});
+            let begin = json!({"persistence_handle": store, "snapshot_id": "snap_session", "approved": true});
             let session = invoke("approval.resume.session.begin", begin.clone())?["handle"]
                 .as_str()
                 .unwrap_or_default()
@@ -812,7 +818,7 @@ fn facade_surface_results(kind: &str) -> Result<Value, InvokeError> {
         }
         "facade_surface_prompt_context_subagent" => {
             let messages: Vec<Value> = (0..6)
-                .map(|i| json!({"role": "user", "content": format!("m{i}")}))
+                .map(|i| json!({"role": "user", "content": [{"type": "text", "text": format!("m{i}")}]}))
                 .collect();
             let compacted = invoke(
                 "context.compact_messages",
@@ -924,6 +930,8 @@ fn facade_surface_results(kind: &str) -> Result<Value, InvokeError> {
             pending("i4", "k4")?;
             let unregistered = run("i4-retry", "k4", "status_lookup", None);
             close(&store)?;
+            // The object's own close follows the handle's (the handle is already closed).
+            let _ = store_object.close();
             json!({"first": first, "replay": replay, "lookup_found": found, "lookup_missed": missed,
                 "lookup_unregistered": unregistered, "execute_inputs": executed, "lookup_inputs": looked_up})
         }
@@ -1088,6 +1096,27 @@ fn observability_mcp_facade_results(test_case: &Value) -> Result<Value, InvokeEr
                 "observer_handle_matches": observer["handle"] == json!(exporter),
                 "preset_name": preset["preset"], "preset_endpoint": preset["endpoint"], "preset_headers": preset_headers,
             })
+        }
+        "otel_exporter_memory_limit" => {
+            // More tool spans than an exporter keeps in memory: the oldest are dropped and counted.
+            let opened = invoke(
+                "otel.exporter.create",
+                json!({"service_name": "conformance-otel-limit", "export_to_memory": true}),
+            )?;
+            for number in 0..test_case["span_count"].as_u64().unwrap_or(0) {
+                let context = json!({"trace_id": "0123456789abcdef0123456789abcdef", "span_id": "0123456789abcdef",
+                    "entity_type": "tool", "entity_name": format!("tool-{number}"), "duration_ms": 1});
+                invoke(
+                    "otel.exporter.on_lifecycle",
+                    json!({"handle": opened["handle"], "request": {"event": "after_tool", "context": context}}),
+                )?;
+            }
+            let answer = invoke("otel.exporter.spans", json!({"handle": opened["handle"]}))?;
+            invoke("handle.close", json!({"handle": opened["handle"]}))?;
+            let spans = answer["spans"].as_array().cloned().unwrap_or_default();
+            json!({"kept": spans.len(), "dropped": answer["dropped"],
+                "first_name": spans.first().map(|span| &span["name"]),
+                "last_name": spans.last().map(|span| &span["name"])})
         }
         "otel_exporter_telemetry" => {
             // Model and tool success/error spans, in the standard and the GenAI convention, kept in memory; and one span
@@ -1340,7 +1369,7 @@ fn restored_surface_results(kind: &str) -> Result<Value, InvokeError> {
             )?;
             let session = handle_of(invoke(
                 "approval.resume.session.begin",
-                json!({"persistence_handle": store, "snapshot_id": "snap_settle"}),
+                json!({"persistence_handle": store, "snapshot_id": "snap_settle", "approved": true}),
             )?);
             let inspected = invoke(
                 "approval.resume.session.inspect",
@@ -1348,7 +1377,7 @@ fn restored_surface_results(kind: &str) -> Result<Value, InvokeError> {
             )?;
             let history = invoke(
                 "approval.resume.history",
-                json!({"history": [{"role": "user", "content": "go"}],
+                json!({"history": [{"role": "user", "content": [{"type": "text", "text": "go"}]}],
                     "actions": [{"id": "call_1", "name": "write", "arguments": {}}],
                     "action_results": [{"id": "call_1", "content": "done"}]}),
             )?["history"]
@@ -1458,9 +1487,17 @@ fn restored_surface_results(kind: &str) -> Result<Value, InvokeError> {
                 json!({"handle": policy, "masker_handle": masker, "value": {"a": reference}}),
                 Some(&replace),
             )?;
+            let unmasked_opaque = invoke_with_engine(
+                "data_policy.engine.unmask",
+                json!({"handle": policy, "masker_handle": masker, "value": {"token": "[SECRET:forged]"},
+                       "fail_closed": true, "opaque_paths": [["token"]]}),
+                None,
+            )?;
             for handle in [&masker, &policy] {
                 invoke("handle.close", json!({"handle": handle}))?;
             }
+            // The facade object's own close follows the handle's (the handle is already closed).
+            let _ = policy_facade.close();
             let first = |probe: &EngineProbe| probe.seen.lock().first().cloned();
             let unmask_payloads = replace
                 .seen
@@ -1477,6 +1514,7 @@ fn restored_surface_results(kind: &str) -> Result<Value, InvokeError> {
                 "engine_denial_message": denial.map(|error| error.message),
                 "unmasked_without_engine": unmasked["value"], "unmasked_with_engine": unmasked_engine["value"],
                 "unmask_engine_payloads": unmask_payloads,
+                "unmasked_opaque": unmasked_opaque["value"],
             })
         }
         "policy_rule_json" => {
@@ -1606,8 +1644,8 @@ impl AgentCallbackState {
 /// CRLF framing, a blank line, a malformed line, a notification and a final line without a newline.
 const PROTOCOL_STDIO_INPUT: &str = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\r\n\n{bad\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"dup\",\"arguments\":{}}}";
 
-/// The protocol probes every SDK runs through its McpServer, A2ARouter and ACPServer. The SDK has no A2A router or
-/// ACP server host method, so only the MCP probes run here (a2a_send_response and acp_turn_result are a generator gap).
+/// The protocol probes every SDK runs through its McpServer and A2ARouter. The SDK has no A2A router
+/// host method, so only the MCP probes run here (a2a_send_response is a generator gap).
 /// An McpServer given host tools through the SDK's public surface (McpServer and Tool): Rust keeps the catalog, so the
 /// tools are listed, one is run, and the list stays the same after the tools are given again on a later call.
 fn mcp_server_host_tools() -> Result<Value, InvokeError> {
@@ -1629,9 +1667,11 @@ fn mcp_server_host_tools() -> Result<Value, InvokeError> {
         ]
     };
     let listing = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
-    let server = ish_harness::McpServer::new()
-        .server_name("host-tools")
-        .server_version("1.0.0");
+    let server = ish_harness::McpServer::new(
+        ish_harness::McpServerOptions::new()
+            .server_name("host-tools")
+            .server_version("1.0.0"),
+    )?;
     let listed = server.handle(listing.clone(), tools());
     let called = server.handle(
         json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "add", "arguments": {"a": 40, "b": 2}}}),
@@ -1809,9 +1849,9 @@ fn on_lifecycle(state: &AgentCallbackState, req: &Value) -> Result<Value, Error>
     let event = req["event"].as_str().unwrap_or_default().to_string();
     state.events.lock().push(event.clone());
     let mut ctx = req.get("context").cloned().unwrap_or(Value::Null);
-    if state.kind == "model_lifecycle" && event == "before_model" {
+    if state.kind == "model_lifecycle" && event == "before_model" && req["chunk"].is_null() {
         if let Some(arr) = ctx.get_mut("input_payload").and_then(Value::as_array_mut) {
-            arr.push(json!({"role": "system", "content": "conformance-before-model"}));
+            arr.push(json!({"role": "system", "content": [{"type": "text", "text": "conformance-before-model"}]}));
         }
         return Ok(ctx);
     }
@@ -1972,11 +2012,6 @@ fn tool_call(state: &AgentCallbackState, name: &str, args: &Value) -> Result<Str
             let q = args["query"].as_str().unwrap_or_default().to_string();
             state.tool_arguments.lock().push(Value::String(q));
             Ok("Not found".to_string())
-        }
-        "large_output" => {
-            let value = args["value"].as_str().unwrap_or_default().to_string();
-            state.tool_arguments.lock().push(Value::String(value));
-            Ok(format!("large-output:{}", "x".repeat(128)))
         }
         "zip_pairs" | "cartesian_pairs" | "invalid_pairs" => {
             let left = args["left"].as_str().unwrap_or_default();
@@ -2140,9 +2175,6 @@ fn copy_agent_fields(test_case: &Value, req: &mut Map<String, Value>) {
         "tool_errors",
         "max_depth",
         "pass_by_reference",
-        "auto_virtualize",
-        "virtualize_threshold",
-        "context_offload",
         "initial_source_data",
         "inherited_source_data",
         "max_total_tokens",
@@ -2152,10 +2184,6 @@ fn copy_agent_fields(test_case: &Value, req: &mut Map<String, Value>) {
         "structured_output_schema",
         "structured_output_retries",
         "max_artifact_retries",
-        "context_compaction",
-        "compaction_turn_threshold",
-        "tombstone_observations",
-        "tombstone_threshold",
         "enable_circuit_breaker",
         "resolve_source_data_in_rust",
         "skip_rust_deref",
@@ -2292,10 +2320,72 @@ fn open_sequence_fleet(spec: &Value) -> Result<(ish_harness::Fleet, Value), Invo
         };
         subagents.push(host::subagent(name, handler));
     }
-    let fleet = ish_harness::Fleet::new(subagents);
+    let fleet = ish_harness::Fleet::new(subagents, ish_harness::FleetOptions::new())
+        .map_err(|error| InvokeError::new(error.message()))?;
     let handle = ish_harness::conformance::handle_of_fleet(&fleet)
         .map_err(|error| InvokeError::new(error.message()))?;
     Ok((fleet, json!({"handle": handle})))
+}
+
+/// What Python's runner makes primitives of: the members of `payload.get(name) or []`, which of a text are its characters and
+/// of an object its names; Python cannot walk a number or `true`, and its runner stops there.
+fn descriptors(held: &Value) -> Result<Vec<Value>, Error> {
+    Ok(match held {
+        held if !host::truthy(held) => Vec::new(),
+        Value::Array(items) => items.clone(),
+        Value::String(text) => text.chars().map(|one| json!(one.to_string())).collect(),
+        Value::Object(members) => members.keys().map(|name| json!(name)).collect(),
+        _ => panic!("the descriptors of a run are no list"),
+    })
+}
+
+/// Sends a payload the typed request cannot hold as Python's runner sends it: a run is layered by Rust (`agent.request.layer`),
+/// composed with the descriptors it holds (`agent.request.compose`) and run through the completion entry point.
+fn as_written(operation: &str, payload: &Value) -> Result<Value, Error> {
+    if operation != "agent.run" {
+        return dispatch::raw(operation, payload);
+    }
+    let Some(given) = payload.as_object() else {
+        return host::refused_as_request(payload);
+    };
+    let mut members = if host::expressible(given) {
+        host::run_members(given)
+    } else {
+        given.clone()
+    };
+    let prompt = members
+        .shift_remove("user_prompt")
+        .unwrap_or_else(|| json!(""));
+    let mut run_members = Vec::new();
+    for (member, kind) in [("tools", "tool"), ("workflows", "workflow")] {
+        let held = members.shift_remove(member).unwrap_or_default();
+        let primitives: Vec<Value> = descriptors(&held)?
+            .into_iter()
+            .map(|descriptor| {
+                let mut primitive = json!({"kind": kind, "has_executor": false});
+                if !descriptor["name"].is_null() {
+                    primitive["name"] = descriptor["name"].clone();
+                }
+                if !descriptor.is_null() {
+                    primitive["descriptor"] = descriptor;
+                }
+                primitive
+            })
+            .collect();
+        if !primitives.is_empty() {
+            run_members.push(json!({"member": member, "primitives": primitives}));
+        }
+    }
+    let layered = dispatch::raw(
+        "agent.request.layer",
+        &json!({"layers": [{}, members, {"user_prompt": prompt}]}),
+    )?;
+    let composed = dispatch::raw(
+        "agent.request.compose",
+        &json!({"request": layered["request"], "host": {"layers": [{"members": []}, {"members": run_members}]}}),
+    )?;
+    let answer = host::run_composed(&composed["request"])?;
+    to_json(host::from_json::<ish_harness::AgentRunResponse>(answer)?)
 }
 
 /// Calls each operation_sequence step through the ABI and records its answer. `expect_error`
@@ -2318,6 +2408,52 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
         if let Some(spec) = step.get("open_async_fleet") {
             let (fleet, answer) = open_sequence_fleet(spec)?;
             opened.push(fleet);
+            if step.get("record").and_then(Value::as_bool) != Some(false) {
+                recorded.insert(key.clone(), answer.clone());
+            }
+            results.insert(key, answer);
+            continue;
+        }
+        if let Some(signal) = step.get("mock_signal").filter(|signal| !signal.is_null()) {
+            // `mock_signal`: tells the mock that this point was reached (a scripted answer with `wait_for_signal` waits for it).
+            let name = signal
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| signal.to_string());
+            let url = format!("{}/__signal/{name}", env_str("ISH_CONFORMANCE_MOCK_URL"));
+            http_get_body(&url).map_err(InvokeError::new)?;
+            results.insert(key, json!({}));
+            continue;
+        }
+        if let Some(spec) = step.get("socket_exchange").filter(|spec| !spec.is_null()) {
+            // `socket_exchange`: {port, request, held}: `held` idle connections are opened first, then the raw request is sent on a new
+            // one and the answer read until the server closes it. A `request` that is a list is its parts joined (so a part can be a
+            // `$ref`); a `body`, a list of parts too, follows it after its Content-Length and the empty line. With `contains`, the answer is which of those texts the response holds.
+            let spec = sequence_ref(spec, &results, test_case);
+            let port = spec["port"].as_u64().unwrap_or(0);
+            let held = held_connections(port, &spec["held"]);
+            let mut request = match &spec["request"] {
+                Value::Array(parts) => parts.iter().filter_map(Value::as_str).collect(),
+                request => request.as_str().unwrap_or_default().to_string(),
+            };
+            // `fill`: what an earlier step answered (a session id), put where the request names it.
+            for (name, value) in spec["fill"].as_object().into_iter().flatten() {
+                request = request.replace(name, value.as_str().unwrap_or_default());
+            }
+            if let Some(parts) = spec["body"].as_array() {
+                let body: String = parts.iter().filter_map(Value::as_str).collect();
+                let length = latin1(&body).len();
+                request += &format!("Content-Length: {length}\r\n\r\n{body}");
+            }
+            let response = socket_exchange(port, &latin1(&request));
+            drop(held);
+            let answer = match spec["contains"].as_array() {
+                None => json!({"response": response}),
+                Some(wanted) => json!({"contains": wanted
+                    .iter()
+                    .filter(|text| text.as_str().is_some_and(|text| response.contains(text)))
+                    .collect::<Vec<_>>()}),
+            };
             if step.get("record").and_then(Value::as_bool) != Some(false) {
                 recorded.insert(key.clone(), answer.clone());
             }
@@ -2352,12 +2488,55 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
         let expect = step
             .get("expect_error")
             .filter(|value| !value.is_null() && value.as_bool() != Some(false));
-        let called = if step.get("raw").and_then(Value::as_bool) == Some(true) {
-            // One operation as the wire has it: the payload goes to Rust as written, below the typed request.
-            dispatch::raw(operation, &payload).map_err(InvokeError::from)
-        } else {
-            invoke(operation, payload)
+        // `poll_seconds`: an outcome that does not match the step's expectation yet (a success where an error is expected, or the
+        // other way round) is tried again every 20 ms until that many seconds have passed (work Rust finishes on a thread of its own).
+        let deadline = Instant::now()
+            + Duration::from_secs_f64(
+                step.get("poll_seconds")
+                    .and_then(Value::as_f64)
+                    .filter(|seconds| *seconds > 0.0)
+                    .unwrap_or(0.0),
+            );
+        let polls = step.get("poll_seconds").and_then(Value::as_f64) > Some(0.0);
+        if polls {
+            mark_poll("~poll", &json!({"step": key}));
+        }
+        // A run the typed request does not surely hold goes as written, as in Python's runner.
+        let is_run =
+            operation == "agent.run" && step.get("raw").and_then(Value::as_bool) != Some(true);
+        let untyped = is_run && !host::held_run(&payload);
+        let typed = match payload.as_object() {
+            Some(given) if is_run => Value::Object(host::run_members(given)),
+            _ => payload.clone(),
         };
+        let called = loop {
+            let attempt = if step.get("raw").and_then(Value::as_bool) == Some(true) {
+                // One operation as the wire has it: the payload goes to Rust as written, below the typed request.
+                dispatch::raw(operation, &payload).map_err(InvokeError::from)
+            } else if untyped {
+                as_written(operation, &payload).map_err(InvokeError::from)
+            } else {
+                match host::invoke_step(operation, typed.clone(), expect.is_some()) {
+                    // The typed request cannot hold a value a case is about: Rust is asked with the payload as written.
+                    Err(host::Failed::Unholdable(_))
+                        if is_run
+                            || expect.is_some()
+                            || step.get("as_written_if_unholdable").is_some() =>
+                    {
+                        as_written(operation, &payload).map_err(InvokeError::from)
+                    }
+                    answer => answer.map_err(|failed| InvokeError::from(Error::from(failed))),
+                }
+            };
+            if attempt.is_ok() == expect.is_none() || Instant::now() >= deadline {
+                break attempt;
+            }
+            thread::sleep(Duration::from_millis(20));
+        };
+        if polls {
+            let answered = called.is_ok() == expect.is_none();
+            mark_poll("~polled", &json!({"answered": answered, "step": key}));
+        }
         let value = match (called, expect) {
             (Ok(value), None) => value,
             (Ok(_), Some(_)) => {
@@ -2373,6 +2552,15 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
                 };
                 shown["code"] = json!(error.code);
                 shown["error_type"] = json!(uerrors::error_type(error.code.as_deref()));
+                // `fields` of a failed step names members of the error's details, as `details.<path>`.
+                let of_error = json!({"details": error.details});
+                let named = step.get("fields").and_then(Value::as_array);
+                for name in named.into_iter().flatten().filter_map(Value::as_str) {
+                    let found = sequence_field(&of_error, name);
+                    if !found.is_null() {
+                        shown[name] = found;
+                    }
+                }
                 shown
             }
         };
@@ -2400,6 +2588,20 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
         let _ = fleet.close();
     }
     Ok(Value::Object(recorded))
+}
+
+/// A note in Rust's ABI trace around the tries of a `poll_seconds` step: how many there are depends on the machine's speed
+/// (operation_exercise.py counts them as one call).
+fn mark_poll(mark: &str, note: &Value) {
+    use std::io::Write;
+    if let Some(path) = std::env::var_os("ISH_ABI_TRACE_FILE") {
+        fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .and_then(|mut trace| trace.write_all(format!("{mark}\t{note}\n").as_bytes()))
+            .expect("the ABI trace takes a note");
+    }
 }
 
 /// "A filled member is never shown": every case of filled_members.json (the only input; nothing per type here). The sample is decoded as the
@@ -2441,6 +2643,10 @@ fn run_case() -> Result<Value, InvokeError> {
         .unwrap_or_else(|_| env_str("ISH_CONFORMANCE_CASE_JSON"));
     let test_case: Value = serde_json::from_str(&case_json).expect("invalid case json");
     let kind = test_case["kind"].as_str().unwrap_or_default().to_string();
+    if kind == "session_entries" {
+        // it answers run.py on standard output itself
+        return session_entries::run(&test_case).map(|()| Value::Null);
+    }
     let mock_url = env_str("ISH_CONFORMANCE_MOCK_URL");
     let mut owned_handles: Vec<String> = Vec::new();
     let mut temp_guards: Vec<TempDirGuard> = Vec::new();
@@ -2497,6 +2703,20 @@ fn run_case() -> Result<Value, InvokeError> {
         }));
     }
 
+    if kind == "session_functions" {
+        let results = session_functions::results(&test_case)?;
+        return Ok(json!({
+            "content": Value::Null,
+            "stream_summary": Value::Null,
+            "error": false,
+            "events": [],
+            "tool_arguments": [],
+            "tool_calls": 0,
+            "session_functions_results": results,
+            "abi": invoke("abi.schema", json!({}))?,
+        }));
+    }
+
     if kind == "http_server_host_decisions" {
         // Rust owns the HTTP server decisions hosts used to make: bind defaults and the stable
         // error codes. The socket facts are the http_server_socket case.
@@ -2512,9 +2732,11 @@ fn run_case() -> Result<Value, InvokeError> {
             "agent.run",
             json!({"user_prompt": "x", "tools": [{"name": "lookup"}], "registered_tools": []}),
         );
-        let mcp_server = ish_harness::McpServer::new()
-            .server_name("")
-            .server_version("");
+        let mcp_server = ish_harness::McpServer::new(
+            ish_harness::McpServerOptions::new()
+                .server_name("")
+                .server_version(""),
+        )?;
         let mcp_info = mcp_server
             .handle(
                 json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -2541,41 +2763,6 @@ fn run_case() -> Result<Value, InvokeError> {
             "http_server_policy_results": results,
             "abi": abi,
         }));
-    }
-
-    // Build history
-    let mut history: Option<Vec<Value>> = if matches!(
-        kind.as_str(),
-        "context_compaction" | "context_compaction_boundary" | "context_compaction_window"
-    ) {
-        let mut h = vec![
-            json!({"role": "system", "content": "System instruction anchor"}),
-            json!({"role": "user", "content": "Turn 1: Root objective"}),
-        ];
-        if matches!(
-            kind.as_str(),
-            "context_compaction" | "context_compaction_window"
-        ) {
-            let turns = test_case["history_turns"].as_u64().unwrap_or(0);
-            for idx in 0..turns {
-                h.push(json!({"role": "assistant", "content": format!("Step {idx} completed")}));
-                h.push(json!({"role": "tool", "name": "read_doc", "content": format!("Document snippet {idx}")}));
-            }
-            h.push(json!({"role": "user", "content": "Turn 22: What is the current summary?"}));
-        } else {
-            h.push(json!({"role": "assistant", "content": "Prior step"}));
-            h.push(json!({"role": "tool", "name": "read_doc", "content": "Prior observation"}));
-        }
-        Some(h)
-    } else {
-        None
-    };
-    if matches!(kind.as_str(), "observation_tombstone" | "nano_preset") {
-        history = Some(vec![
-            json!({"role": "tool", "name": "heavy_query", "content": format!("old-result:{}", "x".repeat(120))}),
-            json!({"role": "assistant", "content": "Next query"}),
-            json!({"role": "tool", "name": "heavy_query", "content": format!("latest-result:{}", "y".repeat(120))}),
-        ]);
     }
 
     // Build model object
@@ -2936,13 +3123,6 @@ fn run_case() -> Result<Value, InvokeError> {
             )));
         }
         blob_table_handle = Some(h);
-    } else if kind == "auto_virtualize_large_tool_output" {
-        let h = invoke("data.blob.create", json!({}))?["handle"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        owned_handles.push(h.clone());
-        blob_table_handle = Some(h);
     }
 
     // Tools list
@@ -3008,16 +3188,6 @@ fn run_case() -> Result<Value, InvokeError> {
             "name": "flaky_query",
             "description": "Look up a record.",
             "schema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
-        }));
-    }
-    if matches!(
-        kind.as_str(),
-        "auto_virtualize_large_tool_output" | "context_offload_tool_output"
-    ) {
-        configured_tools.push(json!({
-            "name": "large_output",
-            "description": "Return a long record body.",
-            "schema": {"type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"]},
         }));
     }
     if matches!(
@@ -3315,9 +3485,6 @@ fn run_case() -> Result<Value, InvokeError> {
     );
     if !configured_tools.is_empty() {
         agent_req.insert("tools".to_string(), Value::Array(configured_tools));
-    }
-    if let Some(h) = &history {
-        agent_req.insert("history".to_string(), Value::Array(h.clone()));
     }
     if kind == "speculative_prefetch" {
         agent_req.insert(
@@ -4460,7 +4627,10 @@ fn run_case() -> Result<Value, InvokeError> {
             .as_str()
             .unwrap_or_default()
             .to_string();
-        let fs_tools = invoke("sandbox.tools", json!({}))?["tools"]
+        let fs_tools = invoke(
+            "sandbox.tools",
+            json!({"tool_toggles": {"ls": true, "delete": true, "grep": true, "glob": true}}),
+        )?["tools"]
             .as_array()
             .cloned()
             .unwrap_or_default();
@@ -4634,7 +4804,7 @@ fn run_case() -> Result<Value, InvokeError> {
             .to_string();
         let grep_res = invoke(
             "sandbox.grep",
-            json!({"handle": b_h, "query": "gamma", "path": "operations/docs", "case_sensitive": true}),
+            json!({"handle": b_h, "pattern": "gamma", "path": "operations/docs", "case_sensitive": true}),
         )?["output"]
             .as_str()
             .unwrap_or_default()
@@ -4754,7 +4924,7 @@ fn run_case() -> Result<Value, InvokeError> {
         )?;
 
         use ish_harness::types::{A2aEndpointRegisterRequest, A2aMessageInput};
-        let router = ish_harness::A2aRouter::new();
+        let router = ish_harness::A2aRouter::new(ish_harness::A2aRouterOptions::new())?;
         router.register_endpoint_with(
             "worker",
             A2aEndpointRegisterRequest::new().has_handler(true),
@@ -4798,7 +4968,8 @@ fn run_case() -> Result<Value, InvokeError> {
         let a2a_answer = a2a_send["result"].clone();
         router.close()?;
 
-        let limited = ish_harness::A2aRouter::new().max_messages(1);
+        let limited =
+            ish_harness::A2aRouter::new(ish_harness::A2aRouterOptions::new().max_messages(1))?;
         limited.register_endpoint_with(
             "worker",
             A2aEndpointRegisterRequest::new().has_handler(true),
@@ -4809,44 +4980,6 @@ fn run_case() -> Result<Value, InvokeError> {
         let a2a_single_cap =
             lim_hist.len() == 1 && lim_hist[0]["payload"]["task"].as_str() == Some("second");
         limited.close()?;
-
-        let acp = ish_harness::AcpServer::new();
-        let serve = |line: Value| -> Result<Value, InvokeError> {
-            let turn = vec![ish_harness::Tool::new(
-                "agent_prompt",
-                "",
-                "",
-                |args: serde_json::Map<String, Value>, _cancel| {
-                    Ok(json!(format!(
-                        "handled: {}",
-                        args["prompt"].as_str().unwrap_or_default()
-                    )))
-                },
-            )];
-            Ok(acp.serve_rpc(line.to_string(), turn)?)
-        };
-        serve(json!({"jsonrpc": "2.0", "id": 3, "method": "initialize"}))?;
-        let acp_created = serve(json!({"jsonrpc": "2.0", "id": 4, "method": "session/create"}))?;
-        let sid = acp_created["result"]["sessionId"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        let acp_prompted = serve(json!({
-            "jsonrpc": "2.0", "id": 5, "method": "session/prompt",
-            "params": {"sessionId": sid, "prompt": "check build"},
-        }))?;
-        let acp_answer = acp_prompted["result"]["response"].clone();
-        let mut acp_keys: Vec<String> = acp_prompted["result"]
-            .as_object()
-            .map(|o| o.keys().cloned().collect())
-            .unwrap_or_default();
-        acp_keys.sort();
-        let acp_turn_result = json!({
-            "keys": acp_keys,
-            "session_id_echoed": acp_prompted["result"]["sessionId"].as_str() == Some(sid.as_str()),
-        });
-        let acp_status = json!(acp.session_status(sid.clone())?);
-        acp.close()?;
 
         for (et, d) in [("thought", "Analyzing"), ("token", "ok")] {
             invoke(
@@ -4959,9 +5092,6 @@ fn run_case() -> Result<Value, InvokeError> {
             "a2a_history_count": a2a_hist_len,
             "a2a_unknown_recipient_rejected": a2a_unknown_recipient_rejected,
             "a2a_single_capacity_override_enforced": a2a_single_cap,
-            "acp_answer": acp_answer,
-            "acp_turn_result": acp_turn_result,
-            "acp_status": acp_status,
             "agui_events": [["thought", "Analyzing"], ["token", "ok"]],
             "mcp_transport": {
                 "generic_request_pong": st_pong["pong"].as_bool() == Some(true),
@@ -5062,33 +5192,6 @@ fn run_case() -> Result<Value, InvokeError> {
             "mcp.client.request",
             json!({"id": "x", "method": "tools/list", "params": {}, "protocol_version": "2026-07-28", "client_name": "case-client", "client_version": "2"}),
         )?;
-        let acp_h = invoke("acp.create", json!({}))?["handle"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        let acp_c = invoke(
-            "acp.handle_rpc",
-            json!({"handle": acp_h, "request": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/create\"}"}),
-        )?;
-        let sid = acp_c["session_id"].as_str().unwrap_or_default().to_string();
-        let ready = invoke(
-            "acp.session_status",
-            json!({"handle": acp_h, "session_id": sid}),
-        )?["status"]
-            .clone();
-        invoke(
-            "acp.handle_rpc",
-            json!({"handle": acp_h, "request": json!({"jsonrpc": "2.0", "id": 2, "method": "session/cancel", "params": {"sessionId": sid}}).to_string()}),
-        )?;
-        let cancelled = invoke(
-            "acp.session_status",
-            json!({"handle": acp_h, "session_id": sid}),
-        )?["status"]
-            .clone();
-        let invalid_acp = invoke("acp.handle_rpc", json!({"handle": acp_h, "request": "{}"}))?
-            ["response"]
-            .clone();
-
         let a2a_h = invoke("a2a.create", json!({"max_messages": 2}))?["handle"]
             .as_str()
             .unwrap_or_default()
@@ -5152,8 +5255,6 @@ fn run_case() -> Result<Value, InvokeError> {
             "mcp_default_version": mcp_def["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"],
             "mcp_override_client": mcp_ovr["params"]["_meta"]["io.modelcontextprotocol/clientInfo"]["name"],
             "mcp_id_mismatch_rejected": invoke("mcp.client.result", json!({"response": {"jsonrpc": "2.0", "id": 2, "result": {}}, "expected_id": 1})).is_err(),
-            "acp_statuses": [ready, cancelled],
-            "acp_invalid_request_code": invalid_acp["error"]["code"],
             "a2a_retained_payload_order": retained_vals,
             "a2a_correlation_count": a2a_hist.len(),
             "agui_sse": agui_sse,
@@ -5163,7 +5264,6 @@ fn run_case() -> Result<Value, InvokeError> {
             "json_roundtrip_nested": unicode_req["params"]["nested"]["ok"].as_bool() == Some(true),
         });
         invoke("handle.close", json!({"handle": a2a_h}))?;
-        invoke("handle.close", json!({"handle": acp_h}))?;
         invoke("handle.close", json!({"handle": mb_h}))?;
         invoke("handle.close", json!({"handle": ev_h}))?;
     }
@@ -5390,13 +5490,6 @@ fn run_case() -> Result<Value, InvokeError> {
             .as_str()
             .unwrap_or_default()
             .to_string();
-        let dec = invoke(
-            "permissions.check_file_tool",
-            json!({"handle": perm_h, "tool_name": "read", "path": "/safe/config"}),
-        )?;
-        // Note: check permissions.check vs check_file_tool!
-        let _ = dec;
-        // Let's check exact permissions.explain via permissions.check? Wait: TS calls `permissions.explain("read", "/safe/config")` which invokes `permissions.check`? Let's check `decision.source` and `decision.matched_pattern`!
         let perm_def_allow = invoke(
             "permissions.check",
             json!({"handle": def_p, "operation": "read", "path": "/unmatched"}),
@@ -5857,17 +5950,17 @@ fn run_case() -> Result<Value, InvokeError> {
 
         let p_read = invoke(
             "permissions.check_file_tool",
-            json!({"handle": perm_h, "tool_name": "read_file", "path": "secret/api-key"}),
+            json!({"handle": perm_h, "tool_name": "read", "path": "secret/api-key"}),
         )?["decision"]["allowed"]
             .clone();
         let p_exp = invoke(
             "permissions.check_file_tool",
-            json!({"handle": perm_h, "tool_name": "read_file", "path": "secret/api-key"}),
+            json!({"handle": perm_h, "tool_name": "read", "path": "secret/api-key"}),
         )?["decision"]
             .clone();
         let p_write = invoke(
             "permissions.check_file_tool",
-            json!({"handle": perm_h, "tool_name": "write_file", "path": "secret/config"}),
+            json!({"handle": perm_h, "tool_name": "write", "path": "secret/config"}),
         )?["decision"]["allowed"]
             .clone();
         let p_unk = invoke(
@@ -6204,6 +6297,8 @@ fn run_case() -> Result<Value, InvokeError> {
             }
             portable_helper_results = Value::Object(evidence);
             invoke("handle.close", json!({"handle": persistence_handle}))?;
+            // The object's own close follows the handle's (the handle is already closed).
+            let _ = graph_store.close();
         }
         invoke("handle.close", json!({"handle": bm_h}))?;
         invoke("handle.close", json!({"handle": perm_h}))?;
@@ -6676,6 +6771,7 @@ fn run_case() -> Result<Value, InvokeError> {
         "metrics_interceptor_facade"
             | "otel_interceptor_facade"
             | "otel_exporter_telemetry"
+            | "otel_exporter_memory_limit"
             | "mcp_client_facade"
             | "mcp_tool_set_facade"
             | "model_providers_facade"
@@ -6691,7 +6787,7 @@ fn run_case() -> Result<Value, InvokeError> {
             let history = invoke(
                 "approval.resume.history",
                 json!({
-                    "history": [{"role":"assistant","content":"seed"}],
+                    "history": [{"role":"assistant","content":[{"type":"text","text":"seed"}]}],
                     "warning":"[ENVIRONMENT DRIFT WARNING: 1 files modified.]",
                     "actions":[
                         {"id":"call_success","name":"write","arguments":{}},
@@ -6718,7 +6814,7 @@ fn run_case() -> Result<Value, InvokeError> {
                         "payload":{
                             "snapshot_id":snapshot_id,"status":"pending_approval","trace_id":"tr_conformance",
                             "step_index":0,"history_json":"[]",
-                            "pending_actions_json":json!([{"id":action_id,"name":"write","arguments":{}}]).to_string()
+                            "pending_actions_json":json!([{"arguments":{},"id":action_id,"name":"write"}]).to_string()
                         }
                     }),
                 )?;
@@ -6881,6 +6977,8 @@ fn run_case() -> Result<Value, InvokeError> {
         )?;
         let replay = invoke("workflow.callback_step.prepare", request)?;
         invoke("handle.close", json!({"handle":handle}))?;
+        // The object's own close follows the handle's (the handle is already closed).
+        let _ = adapter_store.close();
         workflow_results =
             json!({"first":finished["output"],"replay":replay["output"],"callback_count":1});
     }
@@ -7303,8 +7401,8 @@ fn run_case() -> Result<Value, InvokeError> {
             "eval.suite",
             json!({
                 "cases": [
-                    {"id":"first","input":"one","expected_output_contains":"1"},
-                    {"id":"second","input":"two","expected_output_contains":"2"}
+                    {"id":"first","input":"one","expected":{"expected_output_contains":"1"}},
+                    {"id":"second","input":"two","expected":{"expected_output_contains":"2"}}
                 ],
                 "captures": [
                     {"id":"second","observed":{"content":"2","history":[],"duration_ms":2}},
@@ -7912,6 +8010,8 @@ fn run_case() -> Result<Value, InvokeError> {
         "host_tool_approval" => uerrors::host_tool_approval(),
         "stream_pull" => uerrors::stream_pull(),
         "cancel_code" => uerrors::cancel_code(),
+        "queued_tool_after_cancel" => uerrors::queued_tool_after_cancel(),
+        "tool_timeout_code" => uerrors::tool_timeout_code(),
         "host_failure_codes" => uerrors::host_failure_codes(),
         "workflow_pending_raise" => uerrors::workflow_pending_raise(),
         "event_bus_wait" => uerrors::event_bus_wait(),
@@ -7933,6 +8033,7 @@ fn run_case() -> Result<Value, InvokeError> {
         "agent_stream_forms" => leftovers::agent_stream_forms(),
         "agent_policy_forms" => leftovers::agent_policy_forms(),
         "host_handler_forms" => leftovers::host_handler_forms(),
+        "refused_handler_notice" => leftovers::refused_handler_notice(),
         "callable_requirements" => leftovers::callable_requirements(),
         "host_argument_checks" => leftovers::host_argument_checks(),
         "required_member_missing" => leftovers::required_member_missing(),
@@ -7986,6 +8087,10 @@ fn run_case() -> Result<Value, InvokeError> {
     for h in owned_handles {
         let _ = invoke("handle.close", json!({"handle": h}));
     }
+    // The stores a host connector backs leave scope here (the other SDKs close them as their facade objects die).
+    for store in &connector_stores {
+        let _ = store.close();
+    }
 
     let mut output = json!({
         "content": final_content,
@@ -8005,6 +8110,8 @@ fn run_case() -> Result<Value, InvokeError> {
         "host_tool_approval_results": if kind == "host_tool_approval" { u_error_results.clone() } else { Value::Null },
         "stream_pull_results": if kind == "stream_pull" { u_error_results.clone() } else { Value::Null },
         "cancel_code_results": if kind == "cancel_code" { u_error_results.clone() } else { Value::Null },
+        "queued_tool_after_cancel_results": if kind == "queued_tool_after_cancel" { u_error_results.clone() } else { Value::Null },
+        "tool_timeout_code_results": if kind == "tool_timeout_code" { u_error_results.clone() } else { Value::Null },
         "host_failure_codes_results": if kind == "host_failure_codes" { u_error_results.clone() } else { Value::Null },
         "workflow_pending_raise_results": if kind == "workflow_pending_raise" { u_error_results.clone() } else { Value::Null },
         "event_bus_wait_results": if kind == "event_bus_wait" { u_error_results.clone() } else { Value::Null },
@@ -8022,6 +8129,7 @@ fn run_case() -> Result<Value, InvokeError> {
         "agent_stream_forms_results": leftover_result("agent_stream_forms"),
         "agent_policy_forms_results": leftover_result("agent_policy_forms"),
         "host_handler_forms_results": leftover_result("host_handler_forms"),
+        "refused_handler_notice_results": leftover_result("refused_handler_notice"),
         "callable_requirements_results": leftover_result("callable_requirements"),
         "host_argument_checks_results": leftover_result("host_argument_checks"),
         "required_member_missing_results": leftover_result("required_member_missing"),
@@ -8078,6 +8186,14 @@ fn run_case() -> Result<Value, InvokeError> {
         "fleet_registered_order" => Some(coverage_020::fleet_registered_order(&test_case)),
         "fleet_drains_to_completed" => Some(coverage_020::fleet_drains_to_completed(&test_case)),
         "wasi_module_bytes" => Some(coverage_020::wasi_module_bytes(&test_case)),
+        "host_subagent_usage" => Some(usage_021::host_subagent_usage(&test_case)),
+        "fleet_job_usage" => Some(usage_021::fleet_job_usage(&test_case)),
+        "stream_attempts" => Some(usage_021::stream_attempts(&test_case)),
+        "chunk_refused" => Some(usage_021::chunk_refused(&test_case)),
+        "pinned_close" => Some(usage_021::pinned_close(&test_case)),
+        "sandbox_backend" => Some(sandboxes::sandbox_backend(&test_case)),
+        "sandbox_backend_sessions" => Some(sandboxes::sandbox_backend_sessions(&test_case)),
+        "sandbox_container_options" => Some(sandboxes::sandbox_container_options(&test_case)),
         _ => None,
     };
     if let Some(result) = coverage {
@@ -8091,6 +8207,9 @@ fn run_case() -> Result<Value, InvokeError> {
 
 fn main() {
     let result = run_case();
+    if matches!(result, Ok(Value::Null)) {
+        return;
+    }
     match result {
         Ok(out) => println!("{out}"),
         Err(err) => {
@@ -8200,7 +8319,7 @@ fn open_socket_server(
         .into_iter()
         .map(|(name, handler)| host::tool(&name, handler))
         .collect();
-    let mut server = ish_harness::HttpServer::new(tools);
+    let mut server = ish_harness::HttpServerOptionsInit::new();
     if !options.is_null() {
         let o =
             typed::<ish_harness::types::HttpServerOptions>(options).map_err(InvokeError::from)?;
@@ -8217,8 +8336,9 @@ fn open_socket_server(
         server.webhook_max_redirects = o.webhook_max_redirects;
         server.stream_events = o.stream_events;
         server.allow_private_webhooks = o.allow_private_webhooks;
+        server.max_connections = o.max_connections;
     }
-    Ok(server)
+    Ok(ish_harness::HttpServer::new(tools, server)?)
 }
 
 /// The case's raw requests are strings of code points below 256, one byte each.
@@ -8237,6 +8357,18 @@ fn socket_exchange(port: u64, raw: &[u8]) -> String {
     let mut out = Vec::new();
     let _ = socket.read_to_end(&mut out);
     String::from_utf8_lossy(&out).into_owned()
+}
+
+/// `held_connections`: that many connections opened and kept idle (sending nothing) while the requests are sent, then closed; 200 ms
+/// after they open, so the server has accepted them.
+fn held_connections(port: u64, count: &Value) -> Vec<std::net::TcpStream> {
+    let held: Vec<std::net::TcpStream> = (0..count.as_u64().unwrap_or(0))
+        .filter_map(|_| std::net::TcpStream::connect(("127.0.0.1", port as u16)).ok())
+        .collect();
+    if !held.is_empty() {
+        thread::sleep(Duration::from_millis(200));
+    }
+    held
 }
 
 fn http_server_socket_results(case: &Value) -> Result<Value, InvokeError> {
@@ -8261,19 +8393,31 @@ fn http_server_socket_results(case: &Value) -> Result<Value, InvokeError> {
     let before = invoke("http_server.address", json!({"handle": handle}))?;
     let started = invoke("http_server.start", json!({"handle": handle}))?;
     let port = started["port"].as_u64().unwrap_or_default();
+    let held = held_connections(port, &spec["held_connections"]);
     let mut exchanges = Map::new();
     for (name, raw) in spec["requests"].as_object().into_iter().flatten() {
         let raw = latin1(raw.as_str().unwrap_or_default());
         exchanges.insert(name.clone(), json!(socket_exchange(port, &raw)));
     }
+    drop(held);
     // A client that leaves: its running handler is cancelled (__ish_cancel with its request id).
     let before_cancel = socket_host().cancelled.lock().len();
-    {
-        use std::io::Write;
+    // Its handler never answers; an answer within 200 ms is a refusal, as while the server still counts the held connections: 5 s at most.
+    let admitted_by = Instant::now() + Duration::from_secs(5);
+    loop {
+        use std::io::{ErrorKind, Read, Write};
         let raw = latin1(spec["disconnect"].as_str().unwrap_or_default());
         let mut socket = std::net::TcpStream::connect(("127.0.0.1", port as u16)).unwrap();
-        socket.write_all(&raw).unwrap();
-        thread::sleep(Duration::from_millis(200));
+        socket
+            .set_read_timeout(Some(Duration::from_millis(200)))
+            .unwrap();
+        let silent = socket
+            .write_all(&raw)
+            .and_then(|()| socket.read(&mut [0]))
+            .is_err_and(|e| matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut));
+        if silent || Instant::now() > admitted_by {
+            break;
+        }
     }
     let deadline = Instant::now() + Duration::from_secs(5);
     while socket_host().cancelled.lock().len() == before_cancel && Instant::now() < deadline {
@@ -8282,7 +8426,8 @@ fn http_server_socket_results(case: &Value) -> Result<Value, InvokeError> {
     let disconnect_cancelled = socket_host().cancelled.lock().len() > before_cancel;
     let stopped = invoke("http_server.stop", json!({"handle": handle}))?;
     let stopped_again = invoke("http_server.stop", json!({"handle": handle}))?;
-    Ok(json!({
+    server.close()?;
+    let mut results = json!({
         "default_host": defaults["host"],
         "default_port": defaults["port"],
         "default_max_body_bytes": defaults["max_body_bytes"],
@@ -8293,7 +8438,18 @@ fn http_server_socket_results(case: &Value) -> Result<Value, InvokeError> {
         "client_disconnect_cancelled": disconnect_cancelled,
         "stopped": stopped["stopped"],
         "stopped_again": stopped_again["stopped"],
-    }))
+    });
+    // `refused_options`: an HttpServer opened with these options must be refused; Rust's error code and message.
+    if !spec["refused_options"].is_null() {
+        results["refused"] = match open_socket_server(&names, spec["refused_options"].clone()) {
+            Err(error) => json!({"code": error.code, "error": error.message}),
+            Ok(opened) => {
+                opened.close()?;
+                json!({"code": null, "error": null})
+            }
+        };
+    }
+    Ok(results)
 }
 
 /// Each number of a tool's arguments as the kind the SDK gave the host: "integer" or "float".

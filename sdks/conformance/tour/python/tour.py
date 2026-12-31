@@ -8,11 +8,11 @@ import json
 import sys
 
 from ish import (
-    A2aRouter, AcpServer, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
+    A2aRouter, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
     AsyncSubagent, AsyncTool, BlobTable, Cancellation, CodeEvaluator, Context, ControlPlaneServer, CycleDetector,
     DataPolicy, Decisions, DocumentIndex, EvalRun, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox,
     McpClient, McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, OtelExporter, Permissions, Persistence, Plan,
-    ProviderKind, RemoteAgent, Sandbox, Scratchpad, SecretMasker, Security, SideEffect, Skills, StreamEvent, Subagent,
+    ProviderKind, RemoteAgent, Sandbox, SandboxBackend, Scratchpad, SecretMasker, Security, SideEffect, Skills, StreamEvent, Subagent,
     Tool, Trace, Web, Workflow, errors, types,
 )
 
@@ -115,6 +115,13 @@ render(memory.prompt_text())
 sandbox.write_file("notes.txt", "hello")
 render(sandbox.read_file("notes.txt"))
 render(sandbox.execute("ls"))
+box = SandboxBackend(
+    execute=lambda command: types.SandboxCommandResult(output="", exit_code=0),  # the application runs it where it wants
+    upload_files=lambda upload: [],
+    download_files=lambda download: [{"path": path, "error": "file_not_found"} for path in download.paths],
+    working_dir="/work",
+)
+render(Sandbox(backend=box).working_dir())
 plan.update_steps([{"title": "Research", "status": "done"}])
 render(plan.markdown())
 events.subscribe("orders.*")
@@ -162,7 +169,7 @@ if paused.status != "pending_approval" or paused.snapshot_id is None:
 workflow.approve(paused.snapshot_id)
 persistence.save_snapshot("snapshot-1", {"snapshot_id": "snapshot-1", "status": "pending_approval",
                                          "pending_actions": [{"id": "call-1", "name": "delete_files", "arguments": {"path": "/tmp/demo"}}]})
-render(ApprovalSession(persistence, "snapshot-1").inspect().blocked)
+render(ApprovalSession(persistence, "snapshot-1", True).inspect().blocked)
 SideEffect(persistence).execute("intent-1", "step-1", "send_email", "stable_idempotency",
                                 lambda arguments, cancellation: {"sent": True})
 fleet = Fleet([Subagent("researcher", "Researches a topic.", research)])
@@ -181,7 +188,6 @@ router = A2aRouter()
 router.register_endpoint("planner")
 planner = Tool("planner", "Plans a trip.", "", lambda message, cancellation: "planned")
 render(router.send({"sender": "me", "recipient": "planner", "action": "plan", "payload": {}}, [planner]))
-render(AcpServer().serve_rpc('{"jsonrpc": "2.0", "id": 1, "method": "initialize"}', [weather]))
 render(McpServer(server_name="weather").serve_stdio([weather]))
 render(McpClient(command="npx -y mcp-server-time").tools())
 render(AguiEvent(event_type="token", data={"text": "Hi"}).sse())
@@ -192,9 +198,9 @@ render(Trace.parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"))
 serve = Tool("run", "Run the agent on a prompt.", "prompt: string", lambda arguments, cancellation: agent.run(arguments["prompt"]).content)
 render(HttpServer([serve]).start())
 render(ControlPlaneServer(port=8787).status())
-render(Evaluation.evaluate_case({"input": "2+2", "expected_output_contains": "4"}, "4"))
+render(Evaluation.evaluate_case({"input": "2+2", "expected_output_contains": "4"}, {"content": "4"}))
 run: EvalRun = Evaluation.prepare_run([{"input": "2+2", "expected_output_contains": "4"}])
-run.record_case("4")
+run.record_case({"content": "4"})
 render(run.finish())
 question: types.DecisionQuestion = {"type": "choice", "name": "intent", "instructions": "Pick the intent.",
                                     "choices": ["refund", "question"]}
@@ -208,6 +214,7 @@ delete_files = Tool("delete_files", "Delete files.", "path: string", lambda argu
 try:
     Agent(model="openai:gpt-4o", tools=[delete_files]).run("Delete the files in /tmp/demo.")
 except errors.ApprovalRequiredError as error:
-    render(f"needs approval: {error.details.reason}")
+    if error.details:
+        render(f"needs approval: {error.details.reason}")
 finally:
     cancellation.cancel()

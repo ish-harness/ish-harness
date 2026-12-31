@@ -14,6 +14,12 @@ Scanned, for all six SDKs (Python, TypeScript, Go, C#, Java and the Rust crate `
 Every finding is a decision that belongs in Rust. There is no allowlist, no baseline and no per-file exemption; a rule that
 is wrong is fixed here, in review.
 
+The rules below read lines; a decision spelled another way is found by syntax tree (decision_syntax.py: tree-sitter, one grammar per
+SDK language), over every template and every generated source: a parameter default or an initialiser of a member of the description,
+a fallback however it is called, a value assigned where a member is unset, a limit, a length of time, a respelled name and a cache
+kept in an instance field. An emitter's strings are fragments no parser reads whole; what they write is read in the generated
+sources.
+
 Rules (the nine of the behaviour plan, then the mechanical surface rules of the surface design):
 
   ERR-TEXT     a string literal that reads as an error message, passed to an error constructor (raise/throw/Err/fromEnvelope/
@@ -40,10 +46,14 @@ Rules (the nine of the behaviour plan, then the mechanical surface rules of the 
                bound (`maxsize=`, bounded channel/queue capacity, `if size > 4096`) or a depth limit literal.
   BRANCH       a callable that contains both a native call and an error it raises itself (the 3-branch budget stays in
                check_wrapper_only.py).
+  CACHE        a result the SDK keeps and reuses: a callable that looks a key up in a field of its own object and, when it misses,
+               stores under a key in the same field (found by syntax tree only).
   PLUMBING     the host-plumbing failures (library_unavailable, abi_mismatch, native_null, spawn_failed, codec_failed,
                state_unexpected) must come from the catalogue in all six SDKs: a plumbing site that words its own text, and
                a kind that one SDK reads from the catalogue while another does not, are findings. (library_unavailable and
-               abi_mismatch do not exist in the Rust crate, which links the core in process.)
+               abi_mismatch do not exist in the Rust crate, which links the core in process.) The kinds Rust answers itself (no_handle,
+               chunk_refused, spawn_failed) are the reverse: every SDK must ask Rust and raise the answer, and one that names the
+               code or words the text is a finding.
 
 Surface rules (sdks/generator surface design, read from the generated sources):
 
@@ -68,8 +78,11 @@ import functools
 import ast
 import collections
 import json
+import os
 import re
 import sys
+import types
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -89,6 +102,8 @@ RULES = {
     "OMIT": "members the SDK drops by truthiness instead of the description",
     "POLICY": "a timeout/retry/buffer/order decision",
     "BRANCH": "a callable that calls native and raises its own error",
+    "CACHE": "a result the SDK keeps in an instance field and reuses",
+    "DROPPED": "an error of Rust the SDK drops",
     "PLUMBING": "a host-plumbing failure that is not the shared catalogue's",
     "SURF-INTERNAL": "an internal reachable from the public package",
     "SURF-FUNC": "an SDK-only package-level function",
@@ -552,11 +567,25 @@ def lookup_callables(lang: str) -> set[str]:
     return _LOOKUP_CACHE[lang]
 
 
+@functools.lru_cache(maxsize=None)
+def sdk_error_types(lang: str) -> frozenset:
+    """The error types of one SDK, read from all of its templates and generated sources: a file may build what another declares."""
+    import decision_syntax
+
+    files = [path for sdk, path in template_files() if sdk == lang] + generated_files(lang)
+    return decision_syntax.error_types(lang, [path.read_text(encoding="utf-8", errors="replace") for path in files])
+
+
 def codec_lines(lang: str, lines: list[Line], spans: list[tuple[str, int, int]], path: str, origin: str = "") -> list[bool]:
     """Per line: is it inside codec scope (see the definition above)?"""
     flags = [False] * len(lines)
     if TYPE_SOURCES[lang].search(path):
         return [True] * len(lines)
+    import decision_syntax
+
+    errors = sdk_error_types(lang) | decision_syntax.error_types(lang, ["\n".join(ln.code for ln in lines)])
+    # a callable that builds an error value of its own refuses what it was given: it is no converter
+    builds_error = re.compile(r"(?:\bnew\s+|&|\breturn\s+(?:[^;]*,\s*)?|\bErr\(\s*)(?:" + "|".join(sorted(errors) or ["(?!x)x"]) + r")\b\s*[({]")
     # the runtime modules: a template itself, or the generated file a template is emitted to (derived, see template_outputs)
     in_module = origin == "template" or path in template_outputs(lang)
     for name, a, b in sorted(spans, key=lambda s: s[2] - s[1], reverse=True):
@@ -571,7 +600,7 @@ def codec_lines(lang: str, lines: list[Line], spans: list[tuple[str, int, int]],
                                    for ln in body)
             # a bool-valued callable is a predicate (a test, not a conversion) unless it hands its argument back (a bool decoder)
             predicate = bool(PREDICATE_RESULT.search(header)) and not returns_argument
-            ok = (not BOUNDARY.search(text) and not predicate and any(re.search(r"\breturn\b|=>", ln.code) for ln in body))
+            ok = (not BOUNDARY.search(text) and not predicate and not builds_error.search(text) and any(re.search(r"\breturn\b|=>", ln.code) for ln in body))
         else:
             ok = False
         for k in range(a, b + 1):
@@ -579,7 +608,67 @@ def codec_lines(lang: str, lines: list[Line], spans: list[tuple[str, int, int]],
     return flags
 
 
-NATIVE_VALUE = re.compile(r"(?i)\b(status|ptr|pointer|errno|rc|err|error|exception|handle|token|nullptr)\b")
+# A native status, pointer or error value is not data that crosses the boundary: a test of ONE OF THOSE is no validation. The test is
+# read by its operand, never by what else stands on the line: `error instanceof Error` probes the error, while
+# `typeof value === "string" && !token.cancelled` probes `value` and is a finding.
+NATIVE_VALUE = re.compile(r"(?i)^(?:status|ptr|pointer|errno|rc|err|error|exception|handle|token|nullptr)$")
+OPERAND_FOLLOWS = re.compile(r"^(?:isinstance|len|typeof|Array\.isArray|IsNullOrEmpty|not)\b")
+CHAIN_BEFORE = re.compile(r"([A-Za-z_]\w*(?:\s*(?:\?\.|\.|::|->)\s*[A-Za-z_]\w*|!|\?|\[[^\[\]]*\]|\((?:[^()]|\([^()]*\))*\))*)\s*$")
+CHAIN_AFTER = re.compile(r"[\s(!*&]*([A-Za-z_]\w*(?:\s*(?:\?\.|\.|::|->)\s*[A-Za-z_]\w*|!|\?|\[[^\[\]]*\]|\((?:[^()]|\([^()]*\))*\))*)")
+
+
+def tested_operand(code: str, match: "re.Match[str]") -> str:
+    """The expression a VALIDATE test probes: what follows a prefix test (`isinstance(x`, `typeof x`, `len(x)`), else what stands
+    before the test (`x instanceof`, `x.(type)`, `x == ""`, `x.is_empty()`)."""
+    found = OPERAND_FOLLOWS.match(match.group(0))
+    if found:
+        after = CHAIN_AFTER.match(code, match.start() + found.end())
+        return after.group(1) if after else ""
+    before = CHAIN_BEFORE.search(code[:match.start()])
+    return before.group(1) if before else ""
+
+
+def parameter_list(lang: str, header: str) -> set[str]:
+    """The names the callable declared on `header` is given: the first word of each parameter in Go, the last in C# and Java, the word
+    before the `:` in TypeScript, Python and Rust."""
+    start, depth, segments, current = header.find("("), 0, [], ""
+    if lang == "go" and header.startswith("func ("):
+        start = header.find("(", header.find(")") + 1)
+    for ch in header[start + 1:] if start >= 0 else "":
+        depth += ch in "<([{"
+        depth -= ch in ">)]}"
+        if depth < 0:
+            break
+        if ch == "," and depth == 0:
+            segments.append(current)
+            current = ""
+        else:
+            current += ch
+    names = set()
+    for segment in segments + [current]:
+        words = re.findall(r"[A-Za-z_]\w*", segment.split("=")[0].split(":")[0])
+        if words:
+            names.add(words[0] if lang == "go" else words[-1])
+    return names
+
+
+def probes_native_value(lang: str, code: str, match: "re.Match[str]", callable_lines: "list[Line]") -> bool:
+    """Whether the operand of a VALIDATE test is a native status, pointer or error value: the value itself, or one of this object's
+    (`error`, `error.details`, `self.status`). A member of another object is data whatever it is called (`options.token`,
+    `result.status`), and so is a name of a member of the description that the callable was given or read from such a member."""
+    chain = re.sub(r"\((?:[^()]|\([^()]*\))*\)|\[[^\[\]]*\]", "", tested_operand(code, match))
+    names = [name for name in re.findall(r"[A-Za-z_]\w*", chain) if name not in ("self", "this", "Self")]
+    if not names or not NATIVE_VALUE.match(names[0]):
+        return False
+    import decision_syntax
+
+    name = names[0]
+    if decision_syntax.canon(name) not in decision_syntax.api_members(ROOT) or re.match(r"(?i)err|exception", name) or not callable_lines:
+        return True
+    read = rf"(?<![\w.]){name}\s*(?::[^=;]*)?:?=(?!=)\s*(?!(?:self|this)\.)[A-Za-z_]\w*(?:\??\.\w+)+\s*;?\s*$"
+    return name not in parameter_list(lang, callable_lines[0].code) and not any(re.search(read, ln.code) for ln in callable_lines)
+
+
 VALIDATE = {
     "python": [r"\bisinstance\(", r"\blen\([^)]*\)\s*(?:==|!=|<|>|<=|>=)\s*\d", r"[!=]=\s*\"\"", r"\bnot\s+\w+\.strip\(\)"],
     "typescript": [r"\btypeof\s+[\w.\[\]]+\s*[!=]==?\s*\"…?\"", r"\binstanceof\b", r"\bArray\.isArray\(", r"[!=]==?\s*\"\"",
@@ -646,7 +735,7 @@ def member_drop_without_proof(lang: str, lines: "list[Line]", idx: int, span: "t
     """None when line `idx` drops no members found in another collection (or is a drop its `disjoint:` proof binds); else the finding prefix."""
     code = lines[idx].code
     nxt = lines[idx + 1].code.strip() if idx + 1 < len(lines) else ""
-    if not (any(re.search(p, code) for p in MEMBER_DROP[lang]) or (lang == "go" and GO_SKIP.search(code) and re.match(r"continue\b", nxt))):
+    if not (matches_any(tuple(MEMBER_DROP[lang]), code) or (lang == "go" and GO_SKIP.search(code) and re.match(r"continue\b", nxt))):
         return None
     marks = DISJOINT_MARK.findall(statement_comments(lines, idx))
     if not marks:
@@ -826,7 +915,7 @@ def merge_without_proof(lang: str, lines: "list[Line]", idx: int, origin: str = 
     key = None if not loop else (loop.groupdict().get("k") or (loop.groupdict().get("kv") or "") + ".Key")
     copies = bool(loop) and any(re.search(r"[\w.\])]\s*\[\s*" + re.escape(key) + r"\s*\]\s*=(?!=)|\.(?:put|set|insert)\(\s*" + re.escape(key) + r"\b", ln.code)
                                 for ln in lines[idx + 1:idx + 3])
-    if not copies and not any(re.search(p, code) for p in MERGE[lang]):
+    if not copies and not matches_any(tuple(MERGE[lang]), code):
         return None
     explicit = EXPLICIT_KEYS.get(lang)
     if explicit and re.search(explicit, code):
@@ -967,10 +1056,19 @@ SLOT_INIT = {
 SLOT_GUARD = {
     "python": r"\bif\s+(?P<t>[\w.]+)\s+is\s+None\s*:",
     "typescript": r"\bif\s*\(\s*(?P<t>[\w.!]+)\s*(?:===|==)\s*(?:undefined|null)\s*\)",
-    "go": r"\bif\s+(?P<t>[\w.]+)\s*==\s*nil\s*\{",
+    "go": r"\bif\s+(?:len\()?(?P<t>[\w.]+)\)?\s*==\s*(?:nil\b|\"\"|0\b)\s*\{",
     "csharp": r"\bif\s*\(\s*(?P<t>[\w.]+)\s*==\s*null\s*\)",
     "java": r"\bif\s*\(\s*(?P<t>[\w.]+)\s*==\s*null\s*\)",
     "rust": r"\bif\s+(?P<t>[\w.]+)\.is_none\(\)",
+}
+# The same guard turned round: the kept value is returned early, and what follows fills the slot.
+KEPT_GUARD = {
+    "python": r"\bif\s+(?P<t>[\w.]+)\s+is\s+not\s+None\s*:\s*return\s+(?P=t)\b",
+    "typescript": r"\bif\s*\(\s*(?P<t>[\w.!]+)\s*!==?\s*(?:undefined|null)\s*\)\s*\{?\s*return\s+(?P=t)\b",
+    "go": r"\bif\s+(?:len\()?(?P<t>[\w.]+)\)?\s*(?:!=|>)\s*(?:nil\b|\"\"|0\b)\s*\{\s*return\s+(?P=t)\b",
+    "csharp": r"\bif\s*\(\s*(?P<t>[\w.]+)\s*!=\s*null\s*\)\s*\{?\s*return\s+(?P=t)\b",
+    "java": r"\bif\s*\(\s*(?P<t>[\w.]+)\s*!=\s*null\s*\)\s*\{?\s*return\s+(?P=t)\b",
+    "rust": r"\bif\s+let\s+Some\(\w+\)\s*=\s*&?(?P<t>[\w.]+)\s*\{\s*return\b",
 }
 EMPTY_VALUE = re.compile(r"^(?:\{\s*\}|\[\s*\]|\"\"|0|false|true|null|nil|None|undefined|&?[A-Z]\w*\{\s*\}|map\[[^\]]+\][\w.*\[\]{}()]*\{\s*\}|\[\]\*?[\w.]+\{\s*\})$")
 # a read of a member of another object; the process environment is a resource of the process, not a data source of the SDK
@@ -989,11 +1087,23 @@ def balanced_args(text: str) -> "str | None":
     return None
 
 
-def made_from_nothing(rhs: str, target: str = "") -> bool:
+def member_target(target: str) -> bool:
+    """Whether the slot written is a member of the description (`request.max_turns`, `o.MaxTurns`, `this.maxTurns`)."""
+    found = re.search(r"(\w+)\s*$", target)
+    if not found:
+        return False
+    import decision_syntax
+
+    return decision_syntax.canon(found.group(1)) in decision_syntax.api_members(ROOT)
+
+
+def made_from_nothing(rhs: str, target: str = "", lines: "list[Line] | None" = None, idx: int = 0) -> bool:
     """True for a value built from no data source: an empty literal, a constructor whose arguments read no member, or a call with no argument."""
     rhs = rhs.strip().rstrip(";").strip()
     if not rhs:
         return False
+    if target and member_target(target):
+        return False  # a member of the description holds what the caller gave or Rust answered: a value the SDK makes for it is a default
     if EMPTY_VALUE.match(rhs):
         return True
     head = CALL_HEAD.match(rhs)
@@ -1034,10 +1144,14 @@ def slot_init_without_proof(lang: str, lines: "list[Line]", idx: int, span: "tup
                     return None if not FIELD_READ.search(inner) else ""
             break
     else:
-        m = re.search(SLOT_GUARD.get(lang, r"(?!x)x"), code)
+        joined = code + " " + (lines[idx + 1].code.strip() if idx + 1 < len(lines) else "")
+        m = re.search(SLOT_GUARD.get(lang, r"(?!x)x"), code) or (re.search(KEPT_GUARD[lang], joined) if lang in KEPT_GUARD and re.search(r"\bif\b", code) else None)
         if not m:
             return None
         t = re.escape(m.group("t"))
+        local = re.compile(rf"(?<![\w.]){t}(?:\s*,\s*\w+)*\s*:=|\b(?:var|let|const)\s+(?:mut\s+)?{t}\b|,\s*{t}\s*:=")
+        if m.re.pattern == KEPT_GUARD.get(lang) and any(local.search(ln.code) for ln in lines[span[0] if span else max(0, idx - GUARD_WINDOW):idx]):
+            return None
         assign = re.compile(r"(?<![\w.])\*?" + t + r"\s*:?=(?!=)\s*(?P<v>[^;]*)")
         found = next((assign.search(ln.code) for ln in lines[idx:idx + 1 + GUARD_WINDOW] if assign.search(ln.code)), None)
         if not found:
@@ -1051,7 +1165,7 @@ def slot_init_without_proof(lang: str, lines: "list[Line]", idx: int, span: "tup
         why = ("not the slot the proof is about" if not bound else disjoint_proofs().get("nested-parents")) if "nested-parents" in marks \
             else "no `disjoint: nested-parents` on an indexed get-or-create"
         return f"indexed slot ({why}): "
-    return None if made_from_nothing(rhs, target) else ""
+    return None if made_from_nothing(rhs, target, lines, idx) else ""
 
 
 
@@ -1146,12 +1260,46 @@ NEW_ERROR = {  # an error the callable builds itself (not a re-raise of a caught
 RUST_ENVELOPE_ONLY = re.compile(r"(?i)\benvelope\b|\bcause\b|\bfrom_envelope\b|\bfromEnvelope\(\s*envelope|\bFromEnvelope\b|\bErr\(\s*e\s*\)|\bErr\(\s*error\s*\)")
 
 
-HOST_STATE_REQUIRE = r"\b(?:require|requireState|require_state)\("
+HOST_STATE_REQUIRE = r"(?<![\w.:])(?:Ish\.|_kernel\.|(?:crate::)?runtime::)?(?P<asked>require|requireState|require_state)\("
+# The states a host finds with its own language's mechanics (a failed blocking task,
+# an entry point its library table lacks): it may ask Rust to word those. Every other state of the core's table is Rust's to
+# find, so an SDK that names one decided it (`not_registered`: Rust picks the handler and answers the failure itself).
+HOST_OBSERVED_STATES = frozenset({("blocking task", "failed"), ("open_entry", "unknown")})
+HOST_STATES = frozenset(re.findall(r'state: "(\w+)"', (ROOT / "crates/ish-core/src/ffi/host_argument_checks.rs").read_text(encoding="utf-8")))
+STATE_ASK = re.compile(r"(?i)(?<!\w)(?:require(?:_?state|request)?|refuse)\s*(?:<[^<>()]*>)?\s*\(")
+def asks_an_observed_state(line: "Line") -> bool:
+    """Whether every state question of the line names, as its first two arguments, a subject and state the host finds itself."""
+    asked = [m for m in STATE_ASK.finditer(line.code)]
+
+    def pair(m: "re.Match[str]") -> "tuple[str, ...]":
+        first = line.code[:m.end()].count('"…"')
+        return tuple(line.lits[first:first + 2]) if re.match(r'\s*"…"\s*,\s*"…"', line.code[m.end():]) else ()
+
+    return bool(asked) and all(pair(m) in HOST_OBSERVED_STATES for m in asked)
+
+
+def stands_at_an_observed_failure(lang: str, lines: "list[Line]", line: "Line") -> bool:
+    """Whether the question of `line` is asked where its failure is handled, by the syntax tree: the two literals alone say nothing."""
+    import decision_syntax
+
+    subject = next((t for t in line.lits if (t, "failed") in HOST_OBSERVED_STATES or (t, "unknown") in HOST_OBSERVED_STATES), "")
+    text = [""] * max((ln.no for ln in lines), default=0)
+    for ln in lines:
+        text[ln.no - 1] = ln.code
+    return line.no in decision_syntax.observed_failure_lines(lang, "\n".join(text), subject)
+
+
 CODE_CLASS_TABLE = r"\(\s*code\s*,\s*message\s*,\s*details\s*,\s*cause\s*\)\s*=>|^\s*\[\"…?\"\]\s*=\s*\("
 
 
 # Kinds the core decides itself: the SDK satisfies the catalogue by calling the operation and relaying its envelope.
-DECIDED_BY_RUST = {"library_abi_mismatch": "ish_ffi_abi_check", "envelope_malformed": "ish_ffi_envelope_normalize"}
+DECIDED_BY_RUST = {"library_abi_mismatch": "ish_ffi_abi_check", "envelope_malformed": "ish_ffi_envelope_normalize",
+                   "no_handle": "ish_ffi_union_variant", "chunk_refused": "ish_ffi_union_variant", "spawn_failed": "ish_ffi_union_variant"}
+# The union function answers many questions, so a kind it decides names the one the SDK must ask: the union name, and for a
+# completion status the kind of status. Rust answers these kinds whole: an SDK that names one is a finding.
+UNION_QUESTIONS = {"no_handle": ("OpenedHandle", ""), "chunk_refused": ("HostStatus:", "chunk"), "spawn_failed": ("HostStatus:", "spawn")}
+# The SDKs' own names of the union function (`unionVariant`, `union_answer`, `UnionAs[..]`).
+UNION_CALL = re.compile(r"(?i)\b(?:ish_ffi_union_variant|(?:native_)?union_?(?:variant|answer)|union_?as)\s*[\[(<]")
 
 
 # Names of Rust core operations (e.g. `workflow.retry_policy` -> retry_policy / retryPolicy / RetryPolicy): a generated
@@ -1195,28 +1343,51 @@ def _method_base(name: str) -> str:
     return stripped.replace("_", "").lower()
 
 
-def own_operation_names(code: str, lines: "list[Line]", idx: int, spans: "list[tuple[str, int, int]]" = ()) -> str:
+def innermost_spans(count: int, spans: "list[tuple[str, int, int]]") -> "list[tuple[str, int, int] | None]":
+    """The narrowest callable holding each of `count` lines."""
+    out: "list[tuple[str, int, int] | None]" = [None] * count
+    for span in sorted(spans, key=lambda s: s[2] - s[1], reverse=True):
+        for k in range(span[1], min(span[2] + 1, count)):
+            out[k] = span
+    return out
+
+
+def operation_literals(lines: "list[Line]", name: str, a: int, b: int, by_base: "dict[str, list[tuple[str, int, int]]]") -> set:
+    """The literals of the callable at lines a..b, and of the siblings of its own name that it delegates to (the sync twin of an
+    `*Async`, the `*With` / `*Impl` form of the same operation): the name is the operation's, in every language's casing."""
+    named = {lit for ln in lines[a:b + 1] for lit in ln.lits}
+    siblings = by_base.get(_method_base(name), [])
+    reached, frontier = {name}, [(a, b)]
+    while frontier:  # transitive: retry_policy -> retry_policy_with -> retry_policy_run (the one holding the operation literal)
+        fa, fb = frontier.pop()
+        for sname, sa, sb in siblings:
+            if sname not in reached and any(re.search(rf"\b{re.escape(sname)}\b", ln.code) for ln in lines[fa:fb + 1]):
+                reached.add(sname)
+                frontier.append((sa, sb))
+                named |= {lit for ln in lines[sa:sb + 1] for lit in ln.lits}
+    return named
+
+
+def own_operation_names(code: str, lines: "list[Line]", idx: int, spans: "list[tuple[str, int, int]]" = (), kept: "dict | None" = None) -> str:
     """`code` without the names of the Rust operations a method here really calls: a name form of an operation (`retryPolicy(`) is not a retry
     decision when the method's own body (or the sync twin an `*_async` / `*Async` method delegates to) has a literal naming that very operation
     (`"workflow.retry_policy"`), as the generated facade and client methods do; a hand-written helper of that name with no such call is read as
-    the policy it is."""
-    enclosing = min(((name, a, b) for name, a, b in spans if a <= idx <= b), key=lambda s: s[2] - s[1], default=None)
+    the policy it is. `kept` holds what one scan of `lines` has already worked out about its callables."""
+    if not names_an_operation(code):
+        return code  # nothing to take out: the literals of the method need not be read
+    kept = {} if kept is None else kept
+    if "innermost" not in kept:
+        kept["innermost"] = innermost_spans(len(lines), spans)
+        kept["by_base"] = collections.defaultdict(list)
+        for span in spans:
+            kept["by_base"][_method_base(span[0])].append(span)
+    enclosing = kept["innermost"][idx]
     if enclosing is None:
         named = set(lines[idx].lits)
     else:
-        name, a, b = enclosing
-        named = {lit for ln in lines[a:b + 1] for lit in ln.lits}
-        # a method that delegates to a sibling of its own name (the sync twin of an `*Async`, the `*With` / `*Impl` form of the same
-        # operation) inherits the operation literals of that sibling: the name is the operation's, in every language's casing
-        own_base = _method_base(name)
-        reached, frontier = {name}, [(a, b)]
-        while frontier:  # transitive: retry_policy -> retry_policy_with -> retry_policy_run (the one holding the operation literal)
-            fa, fb = frontier.pop()
-            for sname, sa, sb in spans:
-                if sname not in reached and _method_base(sname) == own_base and any(re.search(rf"\b{re.escape(sname)}\b", ln.code) for ln in lines[fa:fb + 1]):
-                    reached.add(sname)
-                    frontier.append((sa, sb))
-                    named |= {lit for ln in lines[sa:sb + 1] for lit in ln.lits}
+        if enclosing not in kept:
+            kept[enclosing] = operation_literals(lines, *enclosing, kept["by_base"])
+        named = kept[enclosing]
 
     def drop(match: "re.Match[str]") -> str:
         exact = re.sub(r"(?:_async|Async)$", "", match.group(0)).replace("_", "").lower()
@@ -1224,6 +1395,18 @@ def own_operation_names(code: str, lines: "list[Line]", idx: int, spans: "list[t
         return "" if ops & named else match.group(0)
 
     return OPERATION_NAMES.sub(drop, code)
+@functools.lru_cache(maxsize=None)
+def matches_any(patterns: "tuple[str, ...]", code: str) -> bool:
+    """Whether one of a rule's patterns is found in the line. Generated sources repeat many lines, so each is matched once."""
+    return any(re.search(p, code) for p in patterns)
+
+
+@functools.lru_cache(maxsize=None)
+def names_an_operation(code: str) -> bool:
+    """Whether the line calls or declares something named like an operation (OPERATION_NAMES needs a `(` or `<` after the name)."""
+    return ("(" in code or "<" in code) and OPERATION_NAMES.search(code) is not None
+
+
 # A generated documentation attribute (Rust `#[doc = "..."]`): its text is the schema's description, not an error.
 DOC_ONLY = re.compile(r'^\s*#\[doc\s*=\s*"…?"\s*\]\s*$')
 
@@ -1337,7 +1520,8 @@ def _call_of(op: str) -> "tuple[re.Pattern[str], re.Pattern[str]]":
     words = op.removeprefix("ish_ffi_").split("_")
     name = "_?".join(words)
     camel = words[0] + "".join(w.title() for w in words[1:])
-    call = re.compile(rf"(?i)(?<![A-Za-z0-9])(?:ish_(?:ffi|go)_)?{name}\s*\(|\binvoke\(\s*{camel}\b")
+    reversed_name = "|normalize_?envelope\\s*\\(" if op == "ish_ffi_envelope_normalize" else ""  # the Rust SDK calls the core's function
+    call = re.compile(rf"(?i)(?<![A-Za-z0-9])(?:ish_(?:ffi|go)_)?{name}\s*\(|\binvoke\(\s*{camel}\b{reversed_name}")
     declared = re.compile(rf"(?i)(?:\b(?:def|fn|func|function)\s+(?:\([^)]*\)\s*)?|(?<![\w.])(?!(?:return|throw|new|await|else|yield|in|case|not|and|or|if|while)\b)[\w<>\[\],.?*]+\s+)(?:ish_(?:ffi|go)_)?{name}\s*\(")
     return call, declared
 
@@ -1345,6 +1529,9 @@ def _call_of(op: str) -> "tuple[re.Pattern[str], re.Pattern[str]]":
 RELAY_SCOPE = {
     "library_abi_mismatch": re.compile(r"(?i)^(?:_?check_?abi|abi_?check|load\w*|open\w*|ready)$"),
     "envelope_malformed": re.compile(r"(?i)(?:envelope|open_?text|normali[sz]e)"),
+    "no_handle": re.compile(r"(?i)handle"),
+    "chunk_refused": re.compile(r"(?i)send|chunk"),
+    "spawn_failed": re.compile(r"(?i)spawn"),
 }
 
 
@@ -1375,6 +1562,63 @@ def relays(files, kind: str, sdk: str = "") -> bool:
             if any(used_call(ln.code) for ln in lines):
                 return True
     return False
+
+
+def relays_answer(files, kind: str, sdk: str) -> bool:
+    """A kind the union function decides: a callable of the kind's scope asks its question and uses the answer. A completion status
+    is asked either there (`"HostStatus:spawn"`) or by a helper that asks `"HostStatus:" + kind`, reads the failure and raises or
+    returns it, which the callable of the scope calls with the kind."""
+    union, status = UNION_QUESTIONS[kind]
+    scope = RELAY_SCOPE[kind]
+    bodies = [(name, lines[a:b + 1]) for _, _, lines in files for name, a, b in callables(sdk, lines)]
+
+    def reads_failure(body: "list[Line]") -> bool:
+        return any(re.search(r"(?i)\bfailure\b|\brefused\(", ln.code) or "failure" in ln.lits for ln in body)
+
+    def used(ln: Line, raises_alone: bool = False) -> bool:
+        stmt = (ln.code.split("{", 1)[-1].rsplit("}", 1)[0] if "{" in ln.code else ln.code).strip()
+        if re.match(r"^_(?:\s*,\s*_)*\s*:?=|^let\s+_\s*=", stmt):
+            return False
+        # a bare call discards a returned answer; a helper that throws (`raises_alone`) raises it through that very call
+        return (raises_alone and sdk not in ("go", "rust")) or not re.match(r"^(?:await\s+)?(?:[\w.:]+(?:\.|::))?\w+\(.*\)\s*;?$", stmt)
+
+    def names(ln: "Line", question: str) -> bool:  # `OpenedHandle:<member>` asks `OpenedHandle`
+        return any(lit.rstrip(":") == question.rstrip(":") for lit in ln.lits)
+
+    def asks(body: "list[Line]", question: str) -> bool:
+        return any(UNION_CALL.search(ln.code) for ln in body) and any(names(ln, question) for ln in body)
+
+    helpers = {name for name, body in bodies if status and asks(body, union) and reads_failure(body)
+               and any(re.search(r"\bthrow\b|\braise\b|\bRaise|\breturn\b|\brefused\(", ln.code) for ln in body)}
+    for name, body in bodies:
+        if not scope.search(name):
+            continue
+        if not status:
+            if asks(body, union) and any(names(ln, union) and used(ln) for ln in body):
+                return True
+            # the question on its own line of a call that spans several: the answer is part of the enclosing expression
+            if asks(body, union) and any(names(ln, union) and not UNION_CALL.search(ln.code) for ln in body):
+                return True
+            continue
+        if asks(body, union + status) and reads_failure(body):
+            return True
+        for ln in body[1:]:
+            if status in ln.lits and used(ln, raises_alone=True) and any(re.search(rf"(?<![\w]){helper}\s*\(", ln.code) for helper in helpers):
+                return True
+    return False
+
+
+def asks_rust(lang: str, code: str) -> bool:
+    """Whether the line calls the SDK's own function that asks Rust for an error: the name alone proves nothing, so it must be one that
+    check_wrapper_only has proved makes that call (`verified_asked`, read from the generated runtime)."""
+    found = [m.group("asked") for m in re.finditer(HOST_STATE_REQUIRE, code)]
+    if not found:
+        return False
+    if str(ROOT / "sdks/conformance") not in sys.path:
+        sys.path.insert(0, str(ROOT / "sdks/conformance"))
+    import check_wrapper_only
+
+    return all(name in check_wrapper_only.ASKED.get(lang, {}) and name in check_wrapper_only.verified_asked(lang) for name in found)
 
 
 def _catalogue(line: Line) -> bool:
@@ -1440,8 +1684,187 @@ def zero_init_of_plain_member(lang: str, lines: list[Line], idx: int) -> bool:
     return False
 
 
-def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: int = 0) -> list[Finding]:
-    """Every per-line rule over the lexed lines of one source."""
+# What the one slot of a loader holds: the library, its table of functions, or the facts it was loaded by.
+# The calls that ask Rust, by the names of each runtime.
+ASKS = {
+    "go": re.compile(r"\b(?:ask\w*|listenerCommand|NativeCall\w*|OpenEnvelope\w*|UnionAs|MarkedUnionAs|MarkedAsk|UnionAnswer|CallbackFail|iteration)\s*[\[(]"),
+    "rust": re.compile(r"\b(?:native_call|union_answer|call_cancellable|decode_envelope|raw_call|redacted)\s*[(<:]"),
+    "python": re.compile(r"\b(?:native_call|native_union_answer|union_answer|_open_envelope|open_envelope|host_handle|_forget_causes|_command|_native|receive|call|call_async|ish_ffi_\w+)\s*\("),
+    "typescript": re.compile(r"\b(?:nativeCall|unionAnswer|openEnvelope|openText|hostHandle|callNative|callEntry\w*|ish_ffi_\w+)\s*[(<]|core\(\)\.command\(|NOTICES\["),
+    "csharp": re.compile(r"\b(?:OpenEnvelope\w*|UnionVariant|Listener|Causes|Call|Receive|ish_ffi_\w+)\s*[(<]"),
+    "java": re.compile(r"\b(?:unionVariant|readEnvelope|listener|causes|hostHandle|command|call|notify|ish_ffi_\w+)\s*\("),
+}
+# A close or release asks Rust too: its error is one of Rust's.
+CLOSES = re.compile(r"\b(?:[Cc]lose|[Ff]inish|[Dd]ispose|[Rr]elease)\w*\s*\(")
+# Go: the call may be one of a package or a method (`core.UnionAs`, `stream.Close`, `s.held().release`).
+GO_ASKS = (r"(?:\w+(?:\([^()]*\))?\.)*(?:ask\w*|listenerCommand|NativeCall\w*|OpenEnvelope\w*|UnionAs|MarkedUnionAs|MarkedAsk|UnionAnswer"
+           r"|[Cc]lose\w*|Finish\w*|Dispose\w*|Release\w*)(?:\[.*?\])?\(")
+RUST_ASKS = r"(?:native_call|union_answer|call_cancellable|decode_envelope)"
+# A Rust answer's error bound to nothing where it is read: the line names the call.
+HANDED_ON = re.compile(r"\.map_err\(\|error\|[^\n]*\berror\b")  # the error is given to something before the rest is dropped
+DISCARDED = {
+    "go": re.compile(r"(?:,\s*_|(?:^|[{;])\s*_(?:\s*,\s*_)*)\s*:?=\s*" + GO_ASKS),
+    "csharp": re.compile(r"(?:^|[{;])\s*_\s*=\s*[\w.?]*(?:Close|Finish|Dispose|Release)\w*\("),
+    "java": re.compile(r"\b(?:close|finish|dispose|release)\w*\([^;]*\)\s*\.(?:exceptionally|handle)\(\s*\(?\s*\w+\s*\)?\s*->\s*null\b"),
+    "rust": re.compile(r"\b(?:let\s+)?_\s*=\s*[\w.:]*(?:close|finish|dispose|release)\w*\(|\b(?:close|finish|dispose|release)\w*\([^;]*\)\s*\.ok\(\)\s*;|\blet\s+_\s*=\s*" + RUST_ASKS + r"\b|\b(?:" + RUST_ASKS[3:-1] + r"|decode(?:::<[^>]*>)?)\s*\(.*\)\s*\.(?:ok|is_ok|is_ok_and|unwrap_or|unwrap_or_default|unwrap_or_else)\s*\("
+                       r"|\blet\s+Ok\(.*\b(?:native_call|union_answer|decode_envelope|decode)\b.*\belse\s*\{\s*(?:return|continue|break)\s*;?\s*\}"),
+    "typescript": re.compile(r"(?:ish_ffi_\w+|nativeCall|unionAnswer|openEnvelope|hostHandle|callNative|callEntry\w*)\s*[(<].*\.catch\(\s*\(\s*\)\s*=>"
+                             r"|\b(?:close|finish|dispose|release)\w*\([^;]*\)\s*\.catch\(\s*\(?\s*\w*\s*\)?\s*=>\s*(?:\{\s*\}|undefined\b|null\b)"),
+}
+# A failure answered as an ordinary value, in a callable that asks Rust.
+ANSWERED_ANYWAY = {
+    "go": re.compile(r"\breturn\s+err\s*==\s*nil\s*&&|if\s+err\s*!=\s*nil[^{]*\{(?![^\n]*\berr\b)[^\n]*\breturn\b"
+                     r"|:=\s*(?:\w+\.)?(?:ask\w*|UnionAnswer)\b[^;\n]*;\s*(?:failure|err)\s*==\s*nil\b"),
+    "rust": re.compile(r"\bErr\(_\w*\)\s*=>"),
+}
+# A handler that swallows what the block it guards raises, where that block asks Rust.
+SWALLOWS = {
+    "python": re.compile(r"^\s*except(?:\s+(?:\w+\.)*(?:(?:Base)?Exception|IshError)(?:\s+as\s+\w+)?|\s*\([^)]*\b(?:IshError|(?:Base)?Exception)\b[^)]*\)(?:\s+as\s+\w+)?)?\s*:\s*(?:pass|return(?:\s+(?:None|False|True|[\w.]*[A-Z][A-Z_]{3,}))?)?\s*$"
+                         r"|\bsuppress\(\s*(?:\w+\.)?(?:(?:Base)?Exception|IshError)\b"),
+    "typescript": re.compile(r"\bcatch\s*(?:\([^)]*\))?\s*\{\s*(?:return[^;}]*;?)?\s*\}"),
+    "csharp": re.compile(r"\bcatch\s*(?:\([^)]*\))?\s*\{\s*(?:return[^;}]*;?)?\s*\}"),
+    "java": re.compile(r"\bcatch\s*\([^)]*\)\s*\{\s*(?:return[^;}]*;?)?\s*\}"),
+}
+
+
+# A handler hands its error on only where what it returns is that error itself, or a call of a function that raises with the error among
+# its arguments: `catch (Exception error) { return Task.FromException(error); }`, never `return Log(error)` or `return error is null`.
+HANDS_BACK = re.compile(r"\bcatch\s*\(\s*(?:[\w.]+\s+)?(?P<caught>\w+)\s*\)\s*\{\s*return\s+(?:await\s+)?(?:(?P=caught)|"
+                        r"(?:[\w.]+\.)?(?:FromException|failedFuture|failedStage|reject|Raise\w*|raise\w*)(?:<[^()]*>)?"
+                        r"\((?:[^()]*,\s*)?(?P=caught)(?:\s*,[^()]*)?\))\s*;?\s*\}")
+
+
+def guarded(lang: str, lines: "list[Line]", idx: int) -> "list[Line]":
+    """The lines a swallowing handler on line `idx` guards: the body of its `try`, or of its `with suppress`."""
+    if lang == "python" and "suppress(" in lines[idx].code:
+        depth = len(lines[idx].code) - len(lines[idx].code.lstrip())
+        end = idx + 1
+        while end < len(lines) and (not lines[end].code.strip() or len(lines[end].code) - len(lines[end].code.lstrip()) > depth):
+            end += 1
+        return lines[idx:end]
+    if lang == "python":
+        # `except ...:` whose body is only `pass` or a constant
+        body = next((ln.code.strip() for ln in lines[idx + 1:] if ln.code.strip()), "")
+        if lines[idx].code.rstrip().endswith(":") and not re.fullmatch(r"pass|return(?:\s+(?:None|False|True|[\w.]*[A-Z][A-Z_]{3,}))?", body):
+            return []
+    start = next((i for i in range(idx, -1, -1) if re.search(r"\btry\b", lines[i].code)), idx)
+    return lines[start:idx + 1]
+
+
+def handler(lines: "list[Line]", idx: int) -> str:
+    """Line `idx` as it is, or, where it opens a `catch`, the whole handler on one line (comments are no code)."""
+    code = lines[idx].code
+    if not re.search(r"\bcatch\b", code) or "}" in code[code.index("catch"):]:
+        return code
+    for line in lines[idx + 1:idx + 6]:
+        code += " " + line.code.strip()
+        if "}" in line.code:
+            break
+    return code
+
+
+def asking_names(bodies: "list[tuple[str, str]]", ask: "re.Pattern[str]") -> "re.Pattern[str]":
+    """`ask` widened by the name of every function of `bodies` (name, code) that asks, itself or through another of them."""
+    names: "set[str]" = set()
+    while True:
+        more = {name for name, code in bodies if name not in names and ask.search(code)}
+        if not more:
+            return ask
+        names |= more
+        ask = re.compile(ask.pattern + r"|\b(?:" + "|".join(sorted(map(re.escape, more))) + r")\s*[\[(]")
+
+
+def function_bodies(lang: str, lines: "list[Line]") -> "list[tuple[str, str]]":
+    return [(name, "\n".join(ln.code for ln in lines[a:b + 1]).split("{", 1)[-1]) for name, a, b in callables(lang, lines)]
+
+
+@functools.lru_cache(maxsize=None)
+def go_core_asks() -> "re.Pattern[str]":
+    """The calls that ask Rust in Go: the loader's and every function of the Go core that reaches one."""
+    bodies: "list[tuple[str, str]]" = []
+    core = [ROOT / "sdks/generator/emit/go" / f"{name}.go.txt" for name in ("core", "wire")]
+    for name in ("core", "wire"):  # the Go core: the loader below it asks the operating system
+        core += sorted((ROOT / "sdks/go/internal" / name).glob("*.go"))
+    for source in filter(Path.exists, core):
+        bodies += function_bodies("go", lex("go", source.read_text(encoding="utf-8")))
+    return asking_names(bodies, ASKS["go"])
+
+
+def asking_callables(lang: str, lines: "list[Line]") -> "set[int]":
+    """The indexes of the lines of the callables that ask Rust."""
+    ask = ASKS[lang]
+    if lang == "go" and not any(re.match(r"package native\b", ln.code) for ln in lines):  # the loader is below the core and calls none of it
+        ask = asking_names(function_bodies(lang, lines), go_core_asks())
+    asking: "set[int]" = set()
+    for _, a, b in callables(lang, lines):
+        if any(ask.search(ln.code) for ln in lines[a:b + 1]):
+            asking.update(range(a, b + 1))
+    return asking
+
+
+def dropped_errors(lang: str, lines: "list[Line]") -> "list[int]":
+    """The indexes of the lines that drop an error of Rust."""
+    asking = asking_callables(lang, lines)
+    found = []
+    for i, ln in enumerate(lines):
+        dropped = lang in DISCARDED and DISCARDED[lang].search(ln.code) and not HANDED_ON.search(ln.code)
+        dropped = dropped or (i in asking and lang in ANSWERED_ANYWAY and ANSWERED_ANYWAY[lang].search(ln.code))
+        if not dropped and lang in SWALLOWS and SWALLOWS[lang].search(handler(lines, i)) and not HANDS_BACK.search(handler(lines, i)):
+            dropped = any(ASKS[lang].search(g.code) or CLOSES.search(g.code) for g in guarded(lang, lines, i))
+        if dropped:
+            found.append(i)
+    return found
+
+
+# A Go function that takes a call's value and error and hands back the value alone.
+VALUE_DESPITE_ERROR = re.compile(r"^\s*func\s+\w+\[(\w+)\s+any\]\(\s*\w+\s+\1\s*,\s*\w+\s+error\s*\)\s*\(?\s*\1\b")
+
+
+_HELPERS: dict = {}
+
+
+def _whole_sdk(task: "tuple[str, str]"):
+    """One question about all of one SDK's sources: its helpers, or its plumbing."""
+    what, sdk = task
+    return sdk_helpers(sdk) if what == "helpers" else plumbing_findings({sdk: _PLUMB[sdk]})
+
+
+def forked(work, items: list) -> list:
+    """`work` of every item, in order, in forked workers where there can be some. A worker that raises or is killed ends the check
+    with an error."""
+    import concurrent.futures
+    import multiprocessing
+
+    workers = min(os.cpu_count() or 1, len(items))
+    if workers < 2 or "fork" not in multiprocessing.get_all_start_methods():
+        return [work(i) for i in items]
+    # a worker and its parent name what they hand each other by this module's name, which another load of this file may hold
+    held = sys.modules.get(__name__)
+    sys.modules[__name__] = types.SimpleNamespace(**globals())
+    try:
+        with concurrent.futures.ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork")) as pool:
+            return list(pool.map(work, items))
+    finally:
+        if held is None:
+            del sys.modules[__name__]
+        else:
+            sys.modules[__name__] = held
+
+
+def sdk_helpers(lang: str):
+    """The helpers the SDK's templates and generated sources define, known by what they do, wherever they are called from."""
+    if lang not in _HELPERS:
+        import decision_syntax
+
+        paths = [p for sdk, p in template_files() if sdk == lang] + list(generated_files(lang))
+        texts = {p: p.read_text(encoding="utf-8", errors="replace") for p in paths}
+        values = frozenset(text for p, text in texts.items() if TYPE_SOURCES[lang].search(p.relative_to(ROOT).as_posix()))
+        _HELPERS[lang] = decision_syntax.helpers_of(lang, list(texts.values()), ROOT, values)
+    return _HELPERS[lang]
+
+
+def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: int = 0, text: "str | None" = None) -> list[Finding]:
+    """Every per-line rule over the lexed lines of one source, and, given the whole `text` of a source file, every syntax-tree rule."""
     out: list[Finding] = []
     in_agent_handlers = _agent_handlers_lines(lang, lines)
     in_deserialize = serde_deserialize_lines(lines) if lang == "rust" else None
@@ -1450,6 +1873,12 @@ def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: 
         if rule == "DEFAULT" and in_agent_handlers[idx] and HANDLER_CONTAINER_DEFAULT.search(line.code):
             return
         out.append(Finding(rule, lang, origin, path, line.no + offset, line.code.strip()[:160]))
+
+    for idx in dropped_errors(lang, lines):
+        add("DROPPED", lines[idx], idx)
+    for idx, line in enumerate(lines):
+        if lang == "go" and VALUE_DESPITE_ERROR.match(line.code):
+            add("DROPPED", line, idx)  # the zero value of a failed call would stand for its answer
 
     # codec scope per line (VALIDATE is only about values outside a codec function)
     scope = [""] * len(lines)
@@ -1464,7 +1893,7 @@ def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: 
     lookup = [False] * len(lines)
     if lang in ("python", "typescript", "go", "csharp", "java"):
         from targets import native_library as _spec  # noqa: E402
-        in_loader = path == _spec.LOADER_FILES.get(lang) or origin == "emitter" or (origin == "template" and path == loader_template(lang))
+        in_loader = own_loader_file(lang, origin, path) or origin == "emitter" and path.endswith("_tests.py")
         if in_loader:
             wanted = lookup_callables(lang)
             for name, a, b in spans:
@@ -1477,39 +1906,45 @@ def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: 
         (a, b) for _, a, b in spans
         if any(JSON_NUMBER_CALL.search(ln.code) and "JsonNumber" in ln.lits for ln in lines[a:b + 1])
     }
+    operations: dict = {}  # own_operation_names, per callable of these lines
     for idx, line in enumerate(lines):
         code = line.code
         if not code.strip():
             continue
         catalogue = _catalogue(line)
         # ---- ERR-TEXT / ERR-CODE
-        if re.search(HOST_STATE_REQUIRE, code):  # Rust words this error: the SDK only reports the host fact (subject, state)
-            continue
-        if re.search(CODE_CLASS_TABLE, code):  # the generated code -> class table (from the catalogue) classifies nothing by itself
-            continue
-        if not catalogue and re.search(ERR_CALL[lang], code):
+        # Two shapes carry no error text or code of the SDK's own: the call that asks Rust to word an error (the SDK reports only the host
+        # fact) and the generated code -> class table. They excuse those two rules alone; every other rule reads the line.
+        relayed = asks_rust(lang, code) or bool(re.search(CODE_CLASS_TABLE, code))
+        observed = asks_an_observed_state(line) and stands_at_an_observed_failure(lang, lines, line)
+        if (STATE_ASK.search(code) or "HostRequire" in line.lits) and HOST_STATES.intersection(line.lits) and not observed:
+            relayed = False
+            add("ERR-CODE", line, idx)
+        if not relayed and not catalogue and re.search(ERR_CALL[lang], code):
             literal_texts = [t for t in line.lits if ERR_PLAIN_TEXT.search(t) and re.search(r"\s", t.strip())]  # message-like: words, not a key or a state name
             if literal_texts and not (lang == "rust" and "format!(" in code and "Err(" not in code and "Error::" not in code):
                 add("ERR-TEXT", line, idx)
             codes = [t for t in line.lits if t in CODES]
             if codes or re.search(EMPTY_CODE_ARG[lang], code) and line.lits and (lang != "python" or "error" in line.lits):
                 add("ERR-CODE", line, idx)
-        if re.search(ENVELOPE_TEXT[lang], code) and line.lits and (lang not in ENVELOPE_KEY_IN_LITS or "error" in line.lits) and not catalogue and not re.search(ERR_CALL[lang], code) and any(ERR_PLAIN_TEXT.search(t) for t in line.lits):
+        if not relayed and re.search(ENVELOPE_TEXT[lang], code) and line.lits and (lang not in ENVELOPE_KEY_IN_LITS or "error" in line.lits) and not catalogue and not re.search(ERR_CALL[lang], code) and any(ERR_PLAIN_TEXT.search(t) for t in line.lits):
             add("ERR-TEXT", line, idx)
-        if not catalogue and re.search(CODE_COMPARE[lang], code):
+        if not relayed and not catalogue and re.search(CODE_COMPARE[lang], code):
             add("ERR-CODE", line, idx)
         # ---- DEFAULT
-        if any(re.search(p, code) for p in DEFAULT[lang]) and not re.search(r"\bextra\b", code) \
+        if matches_any(tuple(DEFAULT[lang]), code) \
                 and not zero_init_of_plain_member(lang, lines, idx) \
                 and not struct_update_of_zero_safe_class(lang, lines, idx, origin) \
                 and not (lang == "rust" and origin == "emitter" and re.fullmatch(r"[^\n]*Default::default\(\)[^\n]*", code.strip())
                          and not re.search(r"\b(?:let|=)\s*[^=]*\b\d", code)):  # the open-struct bag is the SDK's own member; an emitter's zero is judged in the generated code
             add("DEFAULT", line, idx)
         # ---- VALIDATE
-        if not codec[idx] and not lookup[idx] and not NATIVE_VALUE.search(code) and any(re.search(p, code) for p in VALIDATE[lang]):
+        if not codec[idx] and not lookup[idx] and matches_any(tuple(VALIDATE[lang]), code) \
+                and any(not probes_native_value(lang, code, m, lines[span_at[idx][0]:span_at[idx][1] + 1] if span_at[idx] else [])
+                        for p in VALIDATE[lang] for m in re.finditer(p, code)):
             add("VALIDATE", line, idx)
         # ---- VARIANT
-        if any(re.search(p, code) for p in VARIANT) or any(VARIANT_TEXT.search(t) for t in line.lits):
+        if matches_any(tuple(VARIANT), code) or any(VARIANT_TEXT.search(t) for t in line.lits):
             add("VARIANT", line, idx)
         # ---- REWRITE
         wide_int_pat = WIDE_INT_CALL.get(lang)
@@ -1517,16 +1952,16 @@ def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: 
             (lang == "typescript" and re.search(r"\b(?:Integer64|WideInteger)\s*:", code))
             or (lang == "go" and any(lit in ("Integer64", "WideInteger") for ln in lines[max(0, idx - 1):idx + 1] for lit in ln.lits))
         )
-        kept_code = own_operation_names(code, lines, idx, spans) if not lookup[idx] else code
+        kept_code = own_operation_names(code, lines, idx, spans, operations) if not lookup[idx] else code
         if not lookup[idx] and (
-            any(re.search(p, kept_code) for p in REWRITE[lang])
+            matches_any(tuple(REWRITE[lang]), kept_code)
             or (STRING_SEARCH_CALL.search(code) and any(NUMBER_LEXEME_LIT.search(t) or ("." in t and ("e" in t or "E" in t)) for t in line.lits))
             or (wide_int_pat is not None and wide_int_pat.search(code) and span_at[idx] not in json_number_spans and not json_number_table_entry)
         ):
             add("REWRITE", line, idx)
         # writing the absent marker into a slot that holds none (`entry(k).or_insert(Json::Null)`) picks between no two sources of data
         writes_null = lang == "rust" and re.search(r"\.or_insert(?:_with)?\(\s*(?:\w+::)*Null\s*\)", code)
-        if not lookup[idx] and not writes_null and (any(re.search(p, code) for p in DEDUPE_REORDER[lang]) or guarded_insert(lang, lines, idx)):
+        if not lookup[idx] and not writes_null and (matches_any(tuple(DEDUPE_REORDER[lang]), code) or guarded_insert(lang, lines, idx)):
             add("REWRITE", line, idx)
         slot = None if lookup[idx] else slot_init_without_proof(lang, lines, idx, span_at[idx], origin)
         if slot is not None:
@@ -1538,26 +1973,45 @@ def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: 
         if merge is not None:
             out.append(Finding("REWRITE", lang, origin, path, line.no + offset, (merge + code.strip())[:160]))
         # ---- OMIT
-        if not lookup[idx] and any(re.search(p, code) for p in TRUTHY_DROP[lang]) and not complementary_filter(lang, lines, idx, span_at[idx]):
+        if not lookup[idx] and matches_any(tuple(TRUTHY_DROP[lang]), code) and not complementary_filter(lang, lines, idx, span_at[idx]):
             add("OMIT", line, idx)
         # ---- POLICY
         in_wait = bool(CANCELLATION_WAIT_SCOPE.search(scope[idx]))
         in_wait_clamp = in_wait or (span_at[idx] in wait_clamp_spans)
         if in_wait_clamp and WAIT_CLAMP.search(code):
             add("POLICY", line, idx)
-        own = own_operation_names(code, lines, idx, spans)
-        if any(re.search(p, own) for p in POLICY) and not (in_wait and WAIT_PRIMITIVE[lang].search(code)):
+        own = own_operation_names(code, lines, idx, spans, operations)
+        if matches_any(tuple(POLICY), own) and not (in_wait and WAIT_PRIMITIVE[lang].search(code)):
             add("POLICY", line, idx)
         elif re.search(NAME_CALL_POLICY, own) and not (
                 any(a == idx for _, a, _ in spans)  # a callable begins on this line: this is its declaration
                 and not any(decides(lines, a, b) for _, a, b in spans if a == idx)):
             add("POLICY", line, idx)  # a call of a retry/backoff helper; a declaration of one is not a decision unless its body chooses
+    # ---- the same decisions by syntax tree (decision_syntax.py), whatever they are called. The pre-load library lookup respells the
+    # platform's own names and waits on nothing of the SDK's choosing (see lookup_callables); nothing else is set aside.
+    if text is not None:
+        import decision_syntax
+
+        index = {ln.no: i for i, ln in enumerate(lines)}
+        asking_rust = asking_callables(lang, lines)
+        for number in sorted(decision_syntax.forgetting_handler_lines(lang, text)):
+            if number in index:
+                add("DROPPED", lines[index[number]], index[number])
+        flagged = {(f.rule, f.line) for f in out}
+        for rule, number, what in decision_syntax.scan(lang, text, ROOT, sdk_error_types(lang), sdk_helpers(lang)):
+            i = index.get(number)
+            if what.startswith(decision_syntax.IN_PLACE) and i not in asking_rust:
+                continue  # an error of the operating system, not of Rust
+            if (i is not None and lookup[i]) or (rule, number + offset) in flagged:
+                continue
+            flagged.add((rule, number + offset))
+            out.append(Finding(rule, lang, origin, path, number + offset, what))
     # ---- BRANCH: a callable that calls native and raises its own error
     seen: set[tuple[int, int]] = set()
     for name, a, b in spans:
         body = lines[a:b + 1]
         calls_native = any(re.search(NATIVE_CALL[lang], ln.code) for ln in body)
-        own = [ln for ln in body if re.search(OWN_RAISE[lang], ln.code) and not _catalogue(ln) and not re.search(HOST_STATE_REQUIRE, ln.code)
+        own = [ln for ln in body if re.search(OWN_RAISE[lang], ln.code) and not _catalogue(ln) and not asks_rust(lang, ln.code)
                and (any(ERR_PLAIN_TEXT.search(t) and re.search(r"\s", t.strip()) for t in ln.lits)
                     or re.search(NEW_ERROR[lang], ln.code) and not RUST_ENVELOPE_ONLY.search(ln.code))]
         if calls_native and own and (a, b) not in seen:
@@ -1579,8 +2033,17 @@ def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: 
     return out
 
 
+NO_GRAMMAR = (".c", ".h")  # the cgo bridge is C: none of the six grammars reads it, the line rules do
+
+
+def whole_source(origin: str, path: str) -> bool:
+    """Whether the syntax-tree rules read this source: a template or a generated file of the SDK's own language. An emitter's string
+    is a fragment (its text is read where the generator wrote it)."""
+    return origin != "emitter" and Path(path).suffix not in NO_GRAMMAR
+
+
 def scan_code(lang: str, text: str, origin: str = "template", path: str = "<memory>") -> list[Finding]:
-    return line_findings(lang, lex(lang, text), origin, path)
+    return line_findings(lang, lex(lang, text), origin, path, text=text if whole_source(origin, path) else None)
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -1621,8 +2084,7 @@ def generated_files(sdk: str, root: Path = ROOT) -> list[Path]:
     for directory, pattern in GENERATED[sdk]:
         base = root / directory
         if base.is_dir():
-            out += [p for p in sorted(base.glob(pattern)) if p.is_file() and not p.name.endswith(("_test.go", "_test.py")) and ".venv" not in p.parts
-                    and "__pycache__" not in p.parts]
+            out += [p for p in sorted(base.glob(pattern)) if p.is_file() and not (sdk == "go" and p.name.endswith("_test.go"))]
     return out
 
 
@@ -1630,24 +2092,63 @@ GENERATOR_MARKER = "Code generated by sdks/generator/generate.py"
 SDK_ROOTS = {"python": "sdks/python", "typescript": "sdks/typescript", "go": "sdks/go", "csharp": "sdks/csharp", "java": "sdks/java",
              "rust": "crates/ish-harness"}
 SOURCE_SUFFIXES = {"python": (".py",), "typescript": (".ts", ".mjs"), "go": (".go",), "csharp": (".cs",), "java": (".java",), "rust": (".rs",)}
-SKIPPED_DIRS = {"node_modules", ".venv", "target", "bin", "obj", "__pycache__", "dist", "build", ".gradle"}
+
+
+def build_output(sdk: str, relative: Path) -> bool:
+    """Whether `relative` (under the SDK's root) is build output: one of the exact build roots of generate.BUILD_ROOTS, of the SDK itself or
+    of its test or runner project (`tests/obj`, `conformance/target`). A folder of such a name anywhere else is read."""
+    import generate
+    nested = [f"{project}/{folder}" for project in generate.TEST_ROOTS.get(sdk, ()) + generate.RUNNER_ROOTS.get(sdk, ())
+              for folder in generate.BUILD_ROOTS.get(sdk, ())]
+    return generate.under(relative, generate.BUILD_ROOTS.get(sdk, ()) + tuple(nested))
+
+
+def test_program(sdk: str, relative: Path) -> bool:
+    """Whether `relative` (under the SDK's root) is a test program: a file under one of the SDK's exact test roots (generate.TEST_ROOTS), or a
+    Go `_test.go` file, which the Go compiler itself keeps out of the package. A path that merely contains the word `test` is SDK code."""
+    import generate
+    return generate.under(relative, generate.TEST_ROOTS.get(sdk, ())) or (sdk == "go" and relative.name.endswith("_test.go"))
+
+
+# The C of the Go SDK (the cgo bridge) is SDK code too; `ish.h` is the C ABI's own header, written from the Rust source.
+WRITTEN_SUFFIXES = {**SOURCE_SUFFIXES, "go": (*SOURCE_SUFFIXES["go"], ".c", ".h")}
+
+
+@functools.lru_cache(maxsize=None)
+def written_files(sdk: str) -> tuple:
+    """Every source file the generator writes for one SDK, relative to the repository: the target's own output, so a file is read wherever
+    the generator puts it and whether or not it carries the banner."""
+    import check_generated
+
+    target = check_generated.generate.TARGETS[sdk]
+    out = target.OUT.relative_to(check_generated.generate.ROOT).as_posix()
+    return tuple(Path(os.path.normpath(f"{out}/{name}")) for name in sorted(rendered()[sdk][1])
+                 if name.endswith(WRITTEN_SUFFIXES[sdk]) and Path(name).name != "ish.h")
+
+
+@functools.lru_cache(maxsize=None)
+def rendered() -> dict:
+    import check_generated
+
+    return check_generated.render_all()
 
 
 def generated_test_files(sdk: str, root: Path = ROOT) -> list[Path]:
-    """Generated files outside the main source globs: every file under the SDK's root that carries the generator's banner and is not
-    already a scanned source (build scripts and dispatch sources are SDK code and are scanned; generated test programs are listed here
-    too and skipped by the caller). Found by the banner, so no file name is listed."""
+    """Generated files outside the main source globs: every file the generator writes that is not already a scanned source, and every file
+    under the SDK's root that carries its banner (build scripts and dispatch sources are SDK code and are scanned; generated test programs
+    are listed here too and skipped by the caller). Read from the generator's output and the banner, so no file name is listed."""
     known = set(generated_files(sdk, root))
-    out: list[Path] = []
+    out = {root / relative for relative in written_files(sdk) if (root / relative).is_file()} - known
     base = root / SDK_ROOTS[sdk]
     for path in sorted(base.rglob("*")):
-        if not path.is_file() or path.suffix not in SOURCE_SUFFIXES[sdk] or SKIPPED_DIRS & set(path.relative_to(base).parts) or path in known:
+        relative = path.relative_to(base)
+        if not path.is_file() or path.suffix not in SOURCE_SUFFIXES[sdk] or build_output(sdk, relative) or path in known:
             continue
         with path.open(encoding="utf-8", errors="replace") as fh:
             head = "".join(fh.readline() for _ in range(3))
         if GENERATOR_MARKER in head:
-            out.append(path)
-    return out
+            out.add(path)
+    return sorted(out)
 
 
 def handler_member_lines(tree: ast.AST) -> set[int]:
@@ -1773,7 +2274,8 @@ def scan_emitter(sdk: str, path: Path, root: Path = ROOT) -> list[Finding]:
 
 def scan_file(sdk: str, path: Path, origin: str, root: Path = ROOT) -> list[Finding]:
     rel = path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
-    return line_findings(sdk, lex(sdk, path.read_text(encoding="utf-8", errors="replace")), origin, rel)
+    text = path.read_text(encoding="utf-8", errors="replace")
+    return line_findings(sdk, lex(sdk, text), origin, rel, text=text if whole_source(origin, rel) else None)
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -1787,14 +2289,415 @@ PLUMBING_SITES = {
     "library_abi_mismatch": r"(?i)\babi\b.*(?:mismatch|incompatible|expected|version)|(?:mismatch|incompatible).*\babi\b",
     "native_null": r"(?i)returned NULL|native call returned|NULL answer|NULL_ANSWER",
     "spawn_failed": r"(?i)spawn_completion failed|spawn failed|failed with status",
+    "chunk_refused": r"(?i)chunk was refused|refused the (?:stream )?chunk",
+    "no_handle": r"(?i)answered no handle|returned no handle",
     "decode_failed": r"(?i)data did not match|invalid type:|expected a string|invalid json|codec failed",
     "state_unexpected": r"(?i)\bis \{?\$?\{?state|\" is \"\s*\+|unexpected state|<subject> is <state>",
 }
 KIND_REF = re.compile(HOST_ACCESSOR + r"[^;\n]{0,48}?(" + "|".join(k.replace("_", "_?") for k in HOST_KINDS) + ")", re.I)
 
+# What raises or builds an error: a line that does so with a code Rust answers as its text names that code.
+RAISING = re.compile(r"(?i)\b(?:throw|raise|panic)\b|raise\w*\s*[(<\[]|fail\w*\s*\(|error\w*\s*[({]|\berr\s*\(|errorf\s*\(|envelope\s*[({]")
+# What compares or returns a text: a code Rust answers, written there, is the SDK deciding by it or answering with it itself.
+USING = re.compile(r"""[!=]==?\s*["']…|…["']\s*(?:[!=]==?|=>|\|)|=>\s*["']…|\bcase\b|\breturn\b|\bin\s*[\[({]|matches!\(|"""
+                   r"""\b(?:equals|Equals|EqualsIgnoreCase|EqualFold|includes|Contains|startsWith|StartsWith)\s*\(""")
+# One whole entry of the generated code -> class table: it says which class a code Rust answered becomes, and raises nothing.
+CLASS_ENTRY = re.compile(r'^\s*\["…"\]\s*=\s*\(code, message, details, cause\) => new \w+Error\(code, message, details, cause\),?\s*$')
 
-# Kinds whose raising is one generated helper in every SDK (an answer without a handle): exactly one generated site each.
-SINGLE_SITE = {"no_handle"}
+
+def asking_lines(sdk: str, lines: "list[Line]", kind: str) -> "set[int]":
+    """The lines that may word a kind Rust decides: for `envelope_malformed`, the handler of the parse of the normalised answer, by
+    the syntax tree, since the library that was asked cannot word it. No other kind has such a place, and no callable is excused whole."""
+    if kind != "envelope_malformed":
+        return set()
+    import decision_syntax
+
+    code = [""] * max((ln.no for ln in lines), default=0)
+    for ln in lines:
+        code[ln.no - 1] = ln.code
+    return decision_syntax.parse_handler_lines(sdk, "\n".join(code))
+
+
+# A wording table of the loader (`"envelope_malformed": "…"`): it raises nothing and decides nothing.
+def _catalogue_table(line: "Line") -> bool:
+    return bool(re.match(r'^\s*(?:\[?"…"\]?\s*(?::|=>|=)\s*"…"\s*[,;]?\s*)+$', line.code))
+
+
+# The native calls whose answer only Rust reads: every callable that makes one must ask the question of its kind.
+NATIVE_STATUS = {"chunk_refused": "ish_ffi_callback_chunk", "spawn_failed": "ish_ffi_spawn_completion"}
+# An open call names the notifier of the object it opens: every callable that makes one must ask `OpenedHandle`.
+NATIVE_OPEN = {
+    "rust": r"\bopen\(.*\bSome\(notify\)", "python": r"\((?:[^()]|\([^()]*\))*\b_NOTIFY\b", "typescript": r"\bthis\.native\[\w+\]!?\(",
+    "go": r"\bopen\(\w+,\s*\w+,\s*0\)", "csharp": r"\bopen\(payload,\s*notify\b", "java": r"\bopen\w*\.(?:invoke|apply)\(|\binvoke\(entry\b",
+}
+
+
+def swallowed_answers(files, kind: str, sdk: str) -> "list[tuple[str, str, int]]":
+    """(origin, path, line) of every Go or Rust statement that asks the question of `kind`, or calls a callable that asks it, and
+    throws the error away: the zero value would stand for Rust's answer."""
+    if sdk not in ("go", "rust"):
+        return []  # elsewhere the error is thrown through the call, and DROPPED reads the handlers that catch it
+    union = UNION_QUESTIONS[kind][0].rstrip(":")
+
+    def names(ln: "Line") -> bool:
+        return any(lit.startswith(union) for lit in ln.lits)
+
+    helpers = {name for _, _, lines in files for name, a, b in callables(sdk, lines) if any(names(ln) for ln in lines[a:b + 1])}
+    lost = re.compile(r"(?<![\w.])reported\s*(?:\[[^\]]*\])?\s*\(|^\s*(?:if\s+)?(?:\w+\s*,\s*)+_\s*:?=|^\s*(?:let\s+)?_\s*=")
+    return [(origin, path, ln.no) for origin, path, lines in files for ln in lines
+            if lost.search(ln.code) and (names(ln) or helpers.intersection(re.findall(r"(\w+)\s*[(\[]", ln.code)))]
+
+
+# Rust is told of work that answers later, and its status says whether the call waits for it. Only its "await" question reads that status.
+ANSWERS_LATER = "ish_ffi_callback_answers_later"
+
+
+def _only_returned(text: str, call: "re.Pattern[str]") -> bool:
+    """The native call is all that is returned: before it only `return` or `=>` and a conversion, behind its arguments only what closes
+    them and the statement. A comparison, a negation, a choice or another call around it judges the status."""
+    found = re.search(r"(?i)(?:\breturn|=>)\s*(?:\{\s*)?(?:unsafe\s*\{\s*)?(?:\(\w+\)\s*)?(?:u?int\d*\()?(?:[\w.]+(?:->|\.|::))?_?(?:" + call.pattern.removeprefix("(?i)") + ")", text)
+    if not found:
+        return False
+    depth = 1
+    for i in range(found.end(), len(text)):
+        depth += {"(": 1, ")": -1}.get(text[i], 0)
+        if not depth:
+            return re.fullmatch(r"[\s);}]*", text[i + 1:]) is not None
+    return False
+
+
+def unread_waits(files, sdk: str) -> "list[tuple[str, str, int]]":
+    """(origin, path, line) of every call of `ANSWERS_LATER` whose status is not handed to the "await" question on the line that makes it. The Rust SDK links
+    the core and hands it to the function that answers that question (`host_completion_accepted`).
+    A wrapper that only returns the status hands it to its caller, whose own call of the wrapper is read."""
+    call, declared = _call_of(ANSWERS_LATER)
+
+    def made(ln: "Line") -> bool:
+        texts = [ln.code, *ln.lits]
+        return any(call.search(t) and not declared.search(t) and not _only_returned(t, call) for t in texts) and call.search(ln.code) is not None
+
+    def read(ln: "Line", before: str) -> bool:
+        """`before` is the line above, which opens the call this one is an argument of when `rustfmt` has split it."""
+        return "await" in ln.lits or sdk == "rust" and "host_completion_accepted(" in (before if before.rstrip().endswith("(") else "") + ln.code
+
+    return [(origin, path, ln.no) for origin, path, lines in files for i, ln in enumerate(lines)
+            if made(ln) and not read(ln, lines[i - 1].code if i else "")]
+
+
+def unasked_sites(files, kind: str, sdk: str) -> "list[tuple[str, str, int, str]]":
+    """(origin, path, line, callable) of every callable that makes the native call of `kind` and never asks Rust what it answered."""
+    union, status = UNION_QUESTIONS[kind]
+    if status:
+        call, declared = _call_of(NATIVE_STATUS[kind])
+        words = NATIVE_STATUS[kind].removeprefix("ish_ffi_").replace("_", "")
+        makes = lambda code: bool(call.search(code)) and not declared.search(code)
+    else:
+        words = ""
+        opens, spawns = re.compile(NATIVE_OPEN[sdk]), _call_of(NATIVE_STATUS["spawn_failed"])[0]
+        makes = lambda code: bool(opens.search(code)) and not spawns.search(code)
+    bodies = [(origin, path, name, lines[a:b + 1]) for origin, path, lines in files for name, a, b in callables(sdk, lines)]
+
+    def asks(body: "list[Line]") -> bool:
+        return any(UNION_CALL.search(ln.code) for ln in body) and any(lit.rstrip(":") == (union + status).rstrip(":") for ln in body for lit in ln.lits)
+
+    helpers = {name for _, _, name, body in bodies if status and any(UNION_CALL.search(ln.code) for ln in body) and any(lit == union for ln in body for lit in ln.lits)}
+
+    def handed(body: "list[Line]", names: "set[str]") -> bool:
+        """Whether a line gives the status, or the native call's own answer, to one of the callables `names`."""
+        return any((makes(ln.code) or re.search(r"(?i)\bstatus\b", ln.code)) and names.intersection(re.findall(r"(\w+)\s*[(<\[]", ln.code))
+                   for ln in body[1:] or body)
+
+    # who asks: the question itself, and (of a status) a helper of the kind called with it, or whoever hands it on to one that asks
+    askers = {name for _, _, name, body in bodies
+              if asks(body) or status and any(status in ln.lits and helpers.intersection(re.findall(r"(\w+)\s*[(<\[]", ln.code)) for ln in body)}
+    while status:
+        more = {name for _, _, name, body in bodies if name not in askers and handed(body, askers)}
+        if not more:
+            break
+        askers |= more
+    def answered_by(name: str, body: "list[Line]", made: "Line", seen: "set[str]") -> bool:
+        """Whether `name` only hands back what `made` answered, and whoever it hands it to asks, or hands it on in turn."""
+        if not any(re.search(r"\breturn\b|=>", ln.code) for ln in body[:body.index(made) + 1]):
+            return False
+        seen.add(name)
+        for _, _, other, other_body in bodies:
+            line = next((ln for ln in other_body if ln.no != body[0].no and re.search(rf"\b{re.escape(name)}\s*[(<\[]", ln.code)), None)
+            if line is not None and other not in seen and (other in askers or answered_by(other, other_body, line, seen)):
+                return True
+        return False
+
+    out = []
+    for origin, path, name, body in bodies:
+        made = next((ln for ln in body if makes(ln.code)), None)
+        if made is None or (words and name.replace("_", "").lower().endswith(words)) or name in askers:
+            continue
+        if answered_by(name, body, made, set()):
+            continue
+        out.append((origin, path, made.no, name))
+    return out
+
+
+# The failures of a call's answer itself. The loader words its own only while no library is loaded: in its own file a call of its wording that
+# names one, and anywhere a test or set of codes that names one (to choose who words it), is that wording with a library loaded too.
+ANSWER_CODES = frozenset({"native_null", "envelope_malformed"})
+# The loader's wording as the rest of an SDK calls it; inside the loader file it goes by its own name (LOADER_OWN_WORDING).
+LOADER_WORDING = {"go": r"\bnative\.HostError\s*\(", "python": r"\b_loader_host_error\s*\(", "typescript": r"\bloader\.hostError\s*\("}
+LOADER_OWN_WORDING = {"go": r"(?<![\w.])HostError\s*\(", "python": r"(?<![\w.])_host_error\s*\(", "typescript": r"(?<![\w.])hostError\s*\("}
+CODE_CHOICE = re.compile(r'[=!]==?\s*"…"|"…"\s*[=!]==?|\bis\s+(?:not\s+)?"…"|\bmatches!\s*\(|\bin\s*[(\[{]\s*"…"')
+# A set made to choose by: of those codes alone (a table of every code of a class names others too).
+CODE_SET = re.compile(r"\b(?:Set\.of|new Set|frozenset)\s*[(<\[]")
+
+
+# a value bound to the loader's state, and a name an assignment or a declaration (with or without a type) gives a value
+BOUND_STATE = re.compile(r"\b(\w+)\s*(?::=|=)\s*(?:await\s+)?(?:\w+\.)*[Ll]oaded(?:Native)?\s*\(")
+ASSIGNED = re.compile(r"(?:^|[;{])\s*(?:(?:export\s+)?(?:const|let|var)\s+)?(\w+)(?:\s*:\s*[^=;{}]+?|\s+\w+)?\s*(?::=|=)(?![=>])\s*([^;{}]*)")
+# a value that is a literal, or a choice between values
+LITERAL_OR_CHOICE = re.compile(r'^"…"$|\bif\b.+\belse\b|\s\?\s.+:')
+# The one shape in which the rest of an SDK may call the loader's wording, whatever it gives it: where an `if` finds no library loaded, in
+# its block or on the unloaded side of a conditional expression (`{}` is the loader's state: `loaded()`, or a name bound to it).
+#
+# The rule holds against mistakes, not against someone who hides on purpose. Not seen: a name that is the state only in another callable, or
+# is set again before the test; code in the allowed block that runs with a library loaded (after a load made there, in a closure run later,
+# or as a value taken there and called outside); a key that is computed, reflection, and a re-export through a third module. Flagged though
+# right: the loaded case leaving first, a condition that tests more than the state, and a `switch` over it.
+# Not seen either: a wrapper reached through a member, an object of the loader file, a variable that holds the wording, and a guard without
+# braces with a second statement on its line.
+UNLOADED = {"go": r"\bif\s+(?:[\w\s,]*:=[^;{{]*;\s*)?(?:{0})\s*==\s*nil\s*\{{", "python": r"^\s*if\s+(?:(?:{0})\s+is\s+None|not\s+(?:{0}))\s*:",
+            "typescript": r"\bif\s*\(\s*(?:{0})\s*===?\s*undefined\s*\)"}
+# a conditional expression: (what stands before the wording, what stands behind it) on the unloaded side
+UNLOADED_SIDE = {"python": [("", r"\bif\s+(?:(?:{0})\s+is\s+None|not\s+(?:{0}))\s+else\b"),
+                            (r"\bif\s+(?:(?:{0})\s+is\s+not\s+None|(?:{0}))\s+else\b", "")],
+                 "typescript": [(r"(?:{0})\s*===?\s*undefined\s*\?[^:]*$", ""), (r"(?:{0})\s*!==?\s*undefined\s*\?[^?]*:[^:]*$", "")]}
+# The wording's own name, as an import or a string key names it, and the lines that import it under another one
+WORDING_NAME = {"go": "HostError", "python": "_host_error", "typescript": "hostError"}
+RENAMED = {"go": r'^\s*(?:import\s+)?(?!(?:native|import)\b)(?:\w+|\.)\s+"…"', "python": r"\bimport\b.*(?<![\w.]){0}\b(?!\s+as\s+_loader_host_error\b)",
+           "typescript": r"\bimport\s*(?:type\s*)?\{{[^}}]*\b{0}\b"}
+LOADER_MODULE = {"go": r"/native$", "python": r"loader", "typescript": r"/native(?:\.js)?$"}
+
+
+def renamed_or_keyed(sdk: str, line: "Line", names: "list[str]") -> bool:
+    """Whether `line` imports the wording (or a wrapper of it) under another name, or reaches it by a string key."""
+    wanted = "|".join(map(re.escape, names))
+    if sdk == "python" and re.match(r"\s*from\s+[\w.]*loader\w*\s+import\b", line.code):
+        return bool(re.search(RENAMED[sdk].format(wanted), line.code))
+    if sdk != "python" and any(re.search(LOADER_MODULE[sdk], lit) for lit in line.lits):
+        return bool(re.search(RENAMED[sdk].format(wanted), line.code))
+    keyed = re.search(r'\[\s*"…"\s*\]|\bgetattr\s*\(', line.code)
+    return sdk != "go" and bool(keyed) and any(lit in names for lit in line.lits)
+
+
+def loaded_state(lines: "list[Line]", own: bool) -> str:
+    """The loader's state among `lines`: a call of `loaded()`, a name bound to it, and in the loader itself the variable it keeps."""
+    names = [name for line in lines for name in BOUND_STATE.findall(line.code)] + (["loaded"] if own else [])
+    return "|".join([r"(?:\w+\.)*[Ll]oaded(?:Native)?\s*\(\s*\)", *(rf"\b{re.escape(name)}\b" for name in names)])
+
+
+def worded_unloaded(sdk: str, lines: "list[Line]", at: int, column: int, end: int, own: bool = False) -> bool:
+    """Whether the wording at `lines[at][column:end]` has the allowed shape."""
+    state = loaded_state(lines[:at + 1], own)
+    line, guard = lines[at], re.compile(UNLOADED[sdk].format(state))
+    before, behind = line.code[:column], line.code[end:]
+    if (here := guard.search(before)) and "}" not in before[here.end():]:
+        return True
+    if any((not first or re.search(first.format(state), before)) and (not then or re.search(then.format(state), behind))
+           for first, then in UNLOADED_SIDE.get(sdk, [])):
+        return True
+    indent = lambda other: len(other.code) - len(other.code.lstrip())
+    depth = indent(line)
+    for other in reversed(lines[:at]):
+        if other.code.strip() and indent(other) < depth:
+            depth = indent(other)
+            if guard.search(other.code):
+                return True
+    return False
+
+
+def loader_wrappers(sdk: str, files: "list[tuple[str, str, list[Line]]]") -> "frozenset[str]":
+    """The callables of the loader's own files that take a code and hand it to the wording, directly or through each other, outside the
+    allowed shape: a call of one from the rest of the SDK is that wording."""
+    if sdk not in LOADER_WORDING:
+        return frozenset()
+    bodies = [(name, lines[a:b + 1]) for origin, path, lines in files if own_loader_file(sdk, origin, path) for name, a, b in callables(sdk, lines)]
+    found: "set[str]" = set()
+    while True:
+        wordings = [LOADER_OWN_WORDING[sdk], *(rf"(?<![\w.]){re.escape(other)}\s*\(" for other in found)]
+        more = {name for name, body in bodies if name not in found and name != WORDING_NAME[sdk]
+                for at, line in enumerate(body) for call in wordings for m in re.finditer(rf"(?:{call})\s*(\w+)\s*[,)]", line.code)
+                if re.search(rf"\b{m.group(1)}\b", body[0].code) and not worded_unloaded(sdk, body, at, m.start(), m.end(), True)}
+        if not more:
+            return frozenset(found)
+        found |= more
+
+
+def unguarded_wordings(sdk: str, origin: str, path: str, lines: "list[Line]", wrappers: "frozenset[str]") -> "list[tuple[int, str]]":
+    """(line, code) of each use of the loader's wording outside the loader that does not have the one allowed shape."""
+    if sdk not in LOADER_WORDING or own_loader_file(sdk, origin, path):
+        return []
+    uses = [LOADER_WORDING[sdk].removesuffix(r"\s*\(") + r"\b", r"\b_?loader\._host_error\b",
+            *(rf"\b(?:native|loader|_loader)\.{re.escape(name)}\b" for name in wrappers)]
+    call = re.compile("|".join(uses))
+    names = [WORDING_NAME[sdk], *wrappers]
+    found = []
+    for at, line in enumerate(lines):
+        code_of = next(iter(line.lits), "a code it is given")
+        if renamed_or_keyed(sdk, line, names):
+            found.append((line.no, "the wording under another name"))
+        elif (match := call.search(line.code)) and not re.match(r"\s*(?:from|import)\b", line.code):
+            if not worded_unloaded(sdk, lines, at, match.start(), match.end()):
+                found.append((line.no, code_of))
+    return found
+
+
+def own_loader_file(sdk: str, origin: str, path: str) -> bool:
+    """Whether the file is the loader, where its wording goes by its own name: the generated file, the template it is emitted from, or
+    the emitter that writes it (`go_native_loader.py`; `<sdk>_native.py` for the others)."""
+    template = loader_template(sdk)  # also puts the generator's folder on the path
+    from targets import native_library  # noqa: E402
+    emitted = origin == "emitter" and path.endswith(f"/{sdk}_native_loader.py" if sdk == "go" else f"/{sdk}_native.py")
+    return emitted or path == native_library.LOADER_FILES.get(sdk) or (origin == "template" and path == template)
+
+
+def loader_wording(sdk: str, origin: str, path: str, line: "Line") -> "str | None":
+    """The code `line` chooses the wording of, or in the loader's own file has its wording called with, when it is one of ANSWER_CODES."""
+    kind = next((t for t in line.lits if t in ANSWER_CODES), None)
+    if kind is None or DOC_ONLY.match(line.code):
+        return None
+    calls = [LOADER_WORDING.get(sdk), LOADER_OWN_WORDING.get(sdk)] if own_loader_file(sdk, origin, path) else []
+    chosen = CODE_CHOICE.search(line.code) or CODE_SET.search(line.code) and ANSWER_CODES.issuperset(line.lits)
+    return kind if chosen or any(call and re.search(call, line.code) for call in calls) else None
+
+
+def bindings(codes: "frozenset[str]", lines: "list[Line]", held: "dict[str, str]") -> "Iterator[tuple[Line, dict[str, str]]]":
+    """Each of `lines` with the names that hold one of `codes` there: given the code itself, a choice that has it, or another such name."""
+    for ln in lines:
+        for name, value in ASSIGNED.findall(ln.code):
+            value = value.strip()
+            kind = next((t for t in ln.lits if t in codes), None)
+            if kind and LITERAL_OR_CHOICE.search(value):
+                held[name] = kind
+            elif value in held:
+                held[name] = held[value]
+        yield ln, held
+
+
+def held_codes(sdk: str, origin: str, path: str, lines: "list[Line]") -> "list[tuple[int, str]]":
+    """(line, code) of each call of the wording, in the loader's own file, that is given such a code through a name it was bound to."""
+    if not own_loader_file(sdk, origin, path):
+        return []  # outside it every call is read by its shape (`unguarded_wordings`)
+    calls = [LOADER_WORDING.get(sdk), LOADER_OWN_WORDING.get(sdk)]
+    found = []
+    for _, a, b in callables(sdk, lines):
+        for ln, held in bindings(ANSWER_CODES, lines[a:b + 1], {}):
+            found += [(ln.no, kind) for name, kind in held.items() for call in calls
+                      if call and re.search(rf"(?:{call})\s*{re.escape(name)}\s*[,)]", ln.code)]
+    return list(dict.fromkeys(found))
+
+
+ERROR_DETAILS_CALL = re.compile(r"(?i)error_?details\w*\s*\(")
+
+
+def unruled_details(sdk: str, lines: "list[Line]") -> "list[Line]":
+    """The lines that read, of the answer about an error's details, a member Rust does not answer: `ish_ffi_error_details` answers
+    `details` alone, and one right reading elsewhere in the file excuses none."""
+    return [ln for _, a, b in callables(sdk, lines) if any(ERROR_DETAILS_CALL.search(line.code) for line in lines[a:b + 1])
+            for ln in lines[a:b + 1] if re.search(r"(?i)\.(?:required|members)\b|\b(?:required|members)\s*[:?]", ln.code)
+            or any(re.match(r'(?i)^(?:json:")?(?:required|members)"?$', text) for text in ln.lits)]
+
+
+# ----- every callable by itself (DECIDED_BY_RUST and the completion statuses): one callable that does it right excuses no other -----
+# the opening of a library by its path (the system libraries a loader calls for its own work are named, not found)
+OPENS_LIBRARY = re.compile(r"\b(?:CDLL|dlopen|ish_dlopen|koffi\.load|NativeLibrary\.(?:Try)?Load|libraryLookup|Library::new)\s*\(\s*\(?\s*(?:\w+\.)?\w*[Pp]ath\w*\b")
+CALLEE = re.compile(r"(\w+)\s*[(<\[]")
+CHECKS_ABI = re.compile(r"(?i)abi_?check\w*|check_?abi\w*|\bcheck\s*\(")
+PARSES = re.compile(r"\bJSON\.parse\s*\(|\bjson\.loads\s*\(|\bUnmarshal\s*\(|\bDeserialize\s*[<(]|\breadTree\s*\(|\bfrom_str\b")
+
+
+def _statement(body: "list[Line]", index: int) -> str:
+    """The statement that begins on `body[index]`: the line, those that close the brackets it opens and those that go on with an operator."""
+    text, depth = "", 0
+    for i in range(index, len(body)):
+        text += " " + body[i].code.strip()
+        depth += sum(body[i].code.count(c) for c in "([") - sum(body[i].code.count(c) for c in ")]")
+        after = next((ln.code.strip() for ln in body[i + 1:] if ln.code.strip()), "")
+        if depth <= 0 and not re.match(r"(?:[=!<>&|?+*/^%.,-]|(?:as|is|instanceof)\b)", after):
+            break
+    return text
+
+
+def unchecked_loads(files, sdk: str) -> "list[tuple[str, str, int, str]]":
+    """Every callable that opens a library by its path and neither checks its ABI nor is reached only from callables that do."""
+    bodies = [(name, origin, path, lines[a:b + 1]) for origin, path, lines in files if origin != "emitter" for name, a, b in callables(sdk, lines)]
+    # a loader is one file: who calls an opener, and what it calls, is read there
+
+    opening = [(name, origin, path, body) for name, origin, path, body in bodies if any(OPENS_LIBRARY.search(ln.code) for ln in body)]
+    checking = {name for name, _, _, body in bodies if any(CHECKS_ABI.search(ln.code) for ln in body[1:] or body)}
+
+    def checked(name: str, body: "list[Line]", where: str, seen: "set[str]") -> bool:
+        if name in checking or any(re.search(r"(?i)\bunload\b|\.Free\(", ln.code) or checking.intersection(CALLEE.findall(ln.code)) for ln in body[1:]):
+            return True  # it checks, calls what checks, or unloads at once: the library serves nothing unchecked
+        seen.add(name)
+        here, held_as = re.escape(name), re.escape(Path(where).name.split(".")[0])
+        inside = re.compile(rf"\b{here}\s*[(<]")
+        outside = re.compile(rf"\b{held_as}\.{here}\s*[(<]|\bnew\s+{here}\s*\(")  # by the file's type, or as a constructor
+        callers = [(other, held, path) for other, _, path, held in bodies if other not in seen
+                   and any((path != where or ln.no != body[0].no) and (inside if path == where else outside).search(ln.code) for ln in held)]
+        return bool(callers) and all(checked(other, held, path, seen) for other, held, path in callers)
+
+    return [(origin, path, ln.no, name) for name, origin, path, body in opening for ln in body
+            if OPENS_LIBRARY.search(ln.code) and not checked(name, body, path, set())]
+
+
+def unnormalised_openers(files, sdk: str) -> "list[tuple[str, str, int, str]]":
+    """Every callable that parses an answer and reads its `ok` itself without Rust's normaliser."""
+    out = []
+    for origin, path, lines in files:
+        for name, a, b in callables(sdk, lines):
+            body = lines[a:b + 1]
+            read = next((ln for ln in body if re.search(r"(?i)\.ok\b(?!\s*\()|\[\s*\"…\"\s*\]", ln.code) and (re.search(r"(?i)\.ok\b", ln.code) or "ok" in ln.lits)), None)
+            if read and any(PARSES.search(ln.code) for ln in body) and not any(re.search(r"(?i)normali[sz]e", ln.code) for ln in body[1:]):
+                out.append((origin, path, read.no, name))
+    return out
+
+
+def lost_statuses(files, kind: str, sdk: str) -> "list[tuple[str, str, int, str]]":
+    """Every callable that makes the native call of `kind` and does not give what it answered to one that raises Rust's refusal of it."""
+    union, status = UNION_QUESTIONS[kind]
+    call, declared = _call_of(NATIVE_STATUS[kind])
+    words = NATIVE_STATUS[kind].removeprefix("ish_ffi_").replace("_", "")
+    bodies = [(origin, path, name, lines[a:b + 1]) for origin, path, lines in files for name, a, b in callables(sdk, lines)]
+
+    def raises(body: "list[Line]") -> bool:
+        return (any(re.search(r"(?i)\bfailure\b|\brefused\(", ln.code) or "failure" in ln.lits for ln in body)
+                and any(re.search(r"\bthrow\b|\braise\b|\bRaise|\breturn\b|\brefused\(", ln.code) for ln in body))
+
+    def asks(body: "list[Line]") -> bool:
+        return any(UNION_CALL.search(ln.code) for ln in body) and any(lit.startswith(union) for ln in body for lit in ln.lits)
+
+    raisers = {name for _, _, name, body in bodies if asks(body) and raises(body)}
+    # who hands its status on to one that raises: the callees of each line that names a status
+    handing = [(name, {callee.lower() for ln in body[1:] if re.search(r"(?i)\bstatus\b", ln.code) for callee in CALLEE.findall(ln.code)})
+               for _, _, name, body in bodies]
+    while more := {name for name, callees in handing if name not in raisers and callees.intersection(r.lower() for r in raisers)}:
+        raisers |= more
+
+    def given(body: "list[Line]", index: int) -> bool:
+        start = index
+        while start > 1 and re.search(r"(?:\(|=|=\s*unsafe\s*\{)\s*$", body[start - 1].code):
+            start -= 1
+        statement = " ".join(ln.code.strip() for ln in body[start:index]) + _statement(body, index)
+        bound = re.search(r"(\w+)\s*(?::=|(?<![=!<>])=(?![=>]))\s*[^=]*?" + NATIVE_STATUS[kind].removeprefix("ish_ffi_").replace("_", "_?"), statement, re.I)
+        value = rf"\b{bound.group(1)}\b" if bound else call.pattern.removeprefix("(?i)")
+        if not bound and _only_returned(statement, call):
+            return True  # handed back to the caller as it is
+        rest = [statement, *(ln.code for ln in body[start + 1:])]
+        if any(re.search(rf"(?i)\breturn\s+{value}\s*;?\s*$", text) for text in rest) if bound else False:
+            return True
+        if any(re.search(rf"(?i)\b{re.escape(name)}\s*[(<\[].*(?:{value})", text) for name in raisers for text in rest):
+            return True
+        return raises(body) and any(UNION_CALL.search(text) and re.search(rf"(?i){value}", text) for text in rest)
+
+    return [(origin, path, ln.no, name) for origin, path, name, body in bodies if not name.replace("_", "").lower().endswith(words)
+            for index, ln in enumerate(body) if call.search(ln.code) and not declared.search(ln.code) and not given(body, index)]
 
 
 def plumbing_findings(sources: dict[str, list[tuple[str, str, list[Line]]]]) -> list[Finding]:
@@ -1802,29 +2705,52 @@ def plumbing_findings(sources: dict[str, list[tuple[str, str, list[Line]]]]) -> 
     out: list[Finding] = []
     refs: dict[str, set[str]] = {sdk: set() for sdk in sources}
     for sdk, files in sources.items():
+        wrappers = loader_wrappers(sdk, files)
         for origin, path, lines in files:
+            out += [Finding("PLUMBING", sdk, origin, path, ln.no, "error details: only Rust's `details` is read") for ln in unruled_details(sdk, lines)]
+            out += [Finding("PLUMBING", sdk, origin, path, no, f"{kind}: the loader words it with a library loaded")
+                    for no, kind in held_codes(sdk, origin, path, lines) + unguarded_wordings(sdk, origin, path, lines, wrappers)]
             for ln in lines:
-                for m in KIND_REF.finditer(re.sub(r"[;\n]", " ", ln.code) + " " + " ".join(ln.lits)):
-                    refs[sdk].add(re.sub(r"_", "", m.group(1).lower()))
+                if worded := loader_wording(sdk, origin, path, ln):
+                    out.append(Finding("PLUMBING", sdk, origin, path, ln.no, f"{worded}: the loader words it with a library loaded"))
+                named = {re.sub(r"_", "", m.group(1).lower()) for m in KIND_REF.finditer(re.sub(r"[;\n]", " ", ln.code) + " " + " ".join(ln.lits))}
+                refs[sdk] |= named
+                for kind in DECIDED_BY_RUST:
+                    said = kind.replace("_", "") in named or (kind in ln.lits and (RAISING.search(ln.code) or USING.search(ln.code)))
+                    if said and kind not in UNION_QUESTIONS:
+                        # read in the file the fragments make (an emitter's string is a line of it, without its callable)
+                        # (asked only of a line that says it: the question parses the whole file)
+                        said = origin != "emitter" and not _catalogue_table(ln) and ln.no not in asking_lines(sdk, lines, kind)
+                    if said and not DOC_ONLY.match(ln.code) and not CLASS_ENTRY.match(ln.code):
+                        out.append(Finding("PLUMBING", sdk, origin, path, ln.no, f"{kind}: the SDK names a code Rust answers"))
                 if _catalogue(ln):
                     continue
                 for kind, pattern in PLUMBING_SITES.items():
                     hit = next((t for t in ln.lits if re.search(pattern, t)), None)
                     if hit is not None and re.search(r"\w", ln.code) and not DOC_ONLY.match(ln.code):
                         out.append(Finding("PLUMBING", sdk, origin, path, ln.no, f"{kind}: {hit[:100]}"))
+    for sdk, files in sources.items():
+        alone = [(found, "library_abi_mismatch: `{}` opens a library and does not check its ABI") for found in unchecked_loads(files, sdk)]
+        alone += [(found, "envelope_malformed: `{}` reads an answer Rust did not normalise") for found in unnormalised_openers(files, sdk)]
+        alone += [(found, kind + ": `{}` makes the native call and loses what it answered") for kind in NATIVE_STATUS for found in lost_statuses(files, kind, sdk)]
+        out += [Finding("PLUMBING", sdk, origin, path, number, said.format(name)) for (origin, path, number, name), said in alone]
     for sdk in sources:
         for kind in HOST_KINDS:
             if kind in NOT_APPLICABLE.get(sdk, set()):
                 continue
+            if kind in UNION_QUESTIONS:
+                if not relays_answer(sources[sdk], kind, sdk):
+                    out.append(Finding("PLUMBING", sdk, "tree", "<catalogue>", 0, f"{kind}: the SDK does not ask Rust for it"))
+                for origin, path, number in swallowed_answers(sources[sdk], kind, sdk):
+                    out.append(Finding("PLUMBING", sdk, origin, path, number, f"{kind}: what Rust answered is thrown away"))
+                for origin, path, number, name in unasked_sites(sources[sdk], kind, sdk):
+                    out.append(Finding("PLUMBING", sdk, origin, path, number, f"{kind}: `{name}` makes the native call and does not ask Rust"))
+                continue
             if kind.replace("_", "") not in refs[sdk] and not relays(sources[sdk], kind, sdk):
                 out.append(Finding("PLUMBING", sdk, "tree", "<catalogue>", 0, f"{kind}: not read from the host error catalogue"))
-    # a kind with one generated raising helper per SDK (every creating call goes through it): its raising sites are identical in structure, one each
     for sdk, files in sources.items():
-        sites = [(path, ln.no) for origin, path, lines in files if origin == "generated" for ln in lines
-                 for m in KIND_REF.finditer(re.sub(r"[;\n]", " ", ln.code) + " " + " ".join(ln.lits)) if re.sub(r"_", "", m.group(1).lower()) in {k.replace("_", "") for k in SINGLE_SITE}]
-        if any(origin == "generated" for origin, _, _ in files) and len(sites) != len(SINGLE_SITE):
-            out.append(Finding("PLUMBING", sdk, "tree", "<catalogue>", 0, f"{', '.join(sorted(SINGLE_SITE))}: raised at {len(sites)} generated sites, one helper raises it ({sites[:4]})"))
-    # the same text in all six: when the catalogue is used, every SDK's literal texts of a kind must be identical (none is allowed)
+        for origin, path, number in unread_waits(files, sdk):
+            out.append(Finding("PLUMBING", sdk, origin, path, number, "async_handler_in_sync_call: Rust's answer whether the call waits is not read"))
     return out
 
 
@@ -1971,15 +2897,42 @@ def surface_findings(root: Path = ROOT) -> list[Finding]:
 # ----------------------------------------------------------------------------------------------------------------------
 
 
+_JOBS: list = []
+
+
+def _scan_job(index: int) -> list[Finding]:
+    args, kwargs = _JOBS[index]
+    return line_findings(*args, **kwargs)
+
+
+def each_file(jobs: "list[tuple[tuple, dict]]") -> "list[list[Finding]]":
+    """`line_findings` of every job, in order, on as many processors as there are. The workers are forked, so they read the jobs from
+    this module's memory; where a process cannot fork, the files are read one after another."""
+    _JOBS[:] = jobs
+    try:
+        # the largest sources first, one at a time, so no worker is left with a long tail
+        order = sorted(range(len(jobs)), key=lambda i: -len(jobs[i][0][1]))
+        done = dict(zip(order, forked(_scan_job, order)))
+        return [done[i] for i in range(len(jobs))]
+    finally:
+        _JOBS.clear()
+
+
+_PLUMB: dict = {}
+
+
 def scan_tree(root: Path = ROOT, sdks=SDKS) -> tuple[list[Finding], list[str]]:
     findings: list[Finding] = []
     missing: list[str] = []
+    jobs: list[tuple[tuple, dict]] = []  # the arguments of one line_findings call each: the files are independent of each other
+    emitted: list[tuple[int, int]] = []  # (job, line) of the emitter strings that spell a host member
     plumb: dict[str, list[tuple[str, str, list[Line]]]] = {s: [] for s in sdks}
     for sdk, path in template_files(root):
         if sdk in sdks:
             rel = path.relative_to(root).as_posix()
-            lines = lex(sdk, path.read_text(encoding="utf-8"))
-            findings += line_findings(sdk, lines, "template", rel)
+            text = path.read_text(encoding="utf-8")
+            lines = lex(sdk, text)
+            jobs.append(((sdk, lines, "template", rel), {"text": text if whole_source("template", rel) else None}))
             plumb[sdk].append(("template", rel, lines))
     for sdk, path in emitter_files(root):
         if sdk in sdks:
@@ -1987,13 +2940,9 @@ def scan_tree(root: Path = ROOT, sdks=SDKS) -> tuple[list[Finding], list[str]]:
             handler_lines = handler_member_lines(ast.parse(path.read_text(encoding="utf-8")))
             for lineno, text in emitted_strings(path):
                 lines = lex(sdk, text)
-                found = line_findings(sdk, lines, "emitter", rel, offset=lineno - 1)
-                # the Agent emitter writes each runtime-described host member's empty initialiser (see
-                # HANDLER_CONTAINER_DEFAULT): the container of the user's own callbacks starts empty in every SDK. Only the string
-                # that spells one such member (handler_member_lines) is read this way; every other string of that emitter is checked.
                 if lineno in handler_lines:
-                    found = [f for f in found if not (f.rule == "DEFAULT" and re.search(r"default_factory=(?:list|dict)\)|=\s*(?:\[\]|\{\}|new\b)", f.text))]
-                findings += found
+                    emitted.append((len(jobs), lineno))
+                jobs.append(((sdk, lines, "emitter", rel), {"offset": lineno - 1}))
                 plumb[sdk].append(("emitter", rel, [Line(l.no + lineno - 1, l.code, l.lits, l.comment) for l in lines]))
     for sdk in sdks:
         # fail closed: a gate that found no template, no emitter or no generated source of a language checked nothing of it
@@ -2005,16 +2954,34 @@ def scan_tree(root: Path = ROOT, sdks=SDKS) -> tuple[list[Finding], list[str]]:
             missing.append(sdk)
         for path in files:
             rel = path.relative_to(root).as_posix()
-            lines = lex(sdk, path.read_text(encoding="utf-8", errors="replace"))
-            findings += line_findings(sdk, lines, "generated", rel)
+            text = path.read_text(encoding="utf-8", errors="replace")
+            lines = lex(sdk, text)
+            jobs.append(((sdk, lines, "generated", rel), {"text": text if whole_source("generated", rel) else None}))
             plumb[sdk].append(("generated", rel, lines))
     for sdk in sdks:
         for path in generated_test_files(sdk, root):
             rel = path.relative_to(root).as_posix()
-            if re.search(r"(?i)test", rel):
+            if test_program(sdk, path.relative_to(root / SDK_ROOTS[sdk])):
                 continue  # a generated TEST program asserts codes, texts and types by design: it is not SDK logic, so none of the rules apply
-            findings += line_findings(sdk, lex(sdk, path.read_text(encoding="utf-8", errors="replace")), "generated", rel)
-    findings += plumbing_findings(plumb)
+            text = path.read_text(encoding="utf-8", errors="replace")
+            jobs.append(((sdk, lex(sdk, text), "generated", rel), {"text": text if whole_source("generated", rel) else None}))
+    import decision_syntax  # noqa: F401  (imported before the workers fork)
+
+    # the questions about a whole SDK, side by side: one SDK has no say in another's
+    global _PLUMB
+    _PLUMB = plumb
+    tasks = [(what, sdk) for what in ("helpers", "plumbing") for sdk in plumb]
+    answers = dict(zip(tasks, forked(_whole_sdk, tasks)))
+    for sdk in plumb:
+        _HELPERS[sdk] = answers[("helpers", sdk)]
+    scanned = each_file(jobs)
+    # the Agent emitter writes each runtime-described host member's empty initialiser (see HANDLER_CONTAINER_DEFAULT): the container of
+    # the user's own callbacks starts empty in every SDK. Only the string that spells one such member (handler_member_lines) is read
+    # this way; every other string of that emitter is checked.
+    for job, _ in emitted:
+        scanned[job] = [f for f in scanned[job] if not (f.rule == "DEFAULT" and re.search(r"default_factory=(?:list|dict)\)|=\s*(?:\[\]|\{\}|new\b)", f.text))]
+    findings += [f for found in scanned for f in found]
+    findings += [f for sdk in plumb for f in answers[("plumbing", sdk)]]
     findings += [f for f in surface_findings(root) if f.sdk in sdks or "," in f.sdk]
     return findings, missing
 
@@ -2072,4 +3039,13 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    try:
+        import tree_sitter_language_pack  # noqa: F401  (the grammars of the syntax-tree rules; a `dev` extra of sdks/python)
+    except ModuleNotFoundError:
+        # a plain `python3` has no grammars: run again in the Python SDK's environment, as check_wrapper_only.py does. The gate never
+        # runs without its syntax-tree rules.
+        import subprocess
+
+        raise SystemExit(subprocess.call(["uv", "run", "--directory", str(ROOT / "sdks/python"), "--extra", "dev", "python",
+                                          str(Path(__file__).resolve()), *sys.argv[1:]]))
     raise SystemExit(main(sys.argv[1:]))

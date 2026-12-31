@@ -7,7 +7,7 @@
 //! module-size cap and checked against the deadline before guest entry, but a
 //! synchronous JIT compile cannot be interrupted by the execution timer.
 
-use crate::sandbox::{SandboxExecutionResult, SandboxNetworkPolicy, SandboxProfile};
+use crate::os_sandbox::{SandboxExecutionResult, SandboxNetworkPolicy, SandboxProfile};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::io::{self, AsyncWrite};
 use wasmtime::{
     Caller, Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, Trap,
@@ -209,7 +209,7 @@ pub struct WasmExecutionAbiRequest {
 
 fn default_wasi_profile() -> SandboxProfile {
     SandboxProfile {
-        required_isolation: crate::sandbox::SandboxIsolationLevel::Runtime,
+        required_isolation: crate::os_sandbox::SandboxIsolationLevel::Runtime,
         ..SandboxProfile::default()
     }
 }
@@ -317,6 +317,22 @@ impl AsyncWrite for CappedOutput {
     }
 }
 
+/// Whether a run ended at its wall limit. The limit is the epoch deadline, or the timer for a call the host is still
+/// in, so only these two are a timeout: a guest that exited or trapped on its own did that, however long it took.
+fn is_timeout(
+    host_call_timed_out: bool,
+    guest_exit_code: Option<i32>,
+    call: &wasmtime::Result<()>,
+) -> bool {
+    guest_exit_code.is_none()
+        && (host_call_timed_out
+            || call.as_ref().is_err_and(|error| {
+                error
+                    .chain()
+                    .any(|cause| matches!(cause.downcast_ref::<Trap>(), Some(Trap::Interrupt)))
+            }))
+}
+
 /// Execute a WASI Preview 1 module with no ambient host capabilities.
 ///
 /// Filesystem access is available only through `read_roots` and `write_roots`.
@@ -346,7 +362,7 @@ pub fn execute_wasm(request: WasmExecutionRequest) -> Result<SandboxExecutionRes
                 .into(),
         );
     }
-    if profile.required_isolation > crate::sandbox::SandboxIsolationLevel::Runtime {
+    if profile.required_isolation > crate::os_sandbox::SandboxIsolationLevel::Runtime {
         return Err("WASI runtime cannot satisfy the requested isolation level".into());
     }
     if request.args.iter().any(|value| value.contains('\0')) {
@@ -460,7 +476,7 @@ pub fn execute_wasm(request: WasmExecutionRequest) -> Result<SandboxExecutionRes
 
     let mut linker: Linker<WasmStoreState> = Linker::new(engine);
     linker.allow_shadowing(true);
-    p1::add_to_linker_sync(&mut linker, |state| &mut state.wasi)
+    p1::add_to_linker_async(&mut linker, |state| &mut state.wasi)
         .map_err(|error| format!("cannot configure WASI imports: {error}"))?;
     // The generic WASI adapter converts proc_exit to an untyped trap. Keep the
     // numeric status in store state so callers receive the actual WASI code.
@@ -479,21 +495,35 @@ pub fn execute_wasm(request: WasmExecutionRequest) -> Result<SandboxExecutionRes
             },
         )
         .map_err(|error| format!("cannot configure WASI exit handling: {error}"))?;
-    let started = Instant::now();
     // Deadlines are relative to the shared engine epoch. The process-wide
     // ticker advances that epoch at a fixed cadence, independently enforcing
     // each store's own wall-time budget without one run interrupting another.
     store.set_epoch_deadline(epoch_ticks_for_wall_time(wall_time));
     // The wall limit covers instantiation (including a module start section)
-    // and `_start`; module decoding/JIT compilation above is excluded.
-    let call = (|| {
-        let instance = linker.instantiate(&mut store, &module)?;
+    // and `_start`; module decoding/JIT compilation above is excluded. The epoch
+    // interrupts guest code only, so the timer ends a call the host is still in.
+    // A thread of its own: the caller may be on a runtime, which cannot be entered twice.
+    let guest = async {
+        let instance = linker.instantiate_async(&mut store, &module).await?;
         let start = instance.get_typed_func::<(), ()>(&mut store, "_start")?;
-        start.call(&mut store, ())
-    })();
-    let elapsed = started.elapsed();
-    let timed_out = call.is_err() && elapsed >= wall_time;
+        start.call_async(&mut store, ()).await
+    };
+    let call = std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("ish-wasm".into())
+            .spawn_scoped(scope, || {
+                wasmtime_wasi::runtime::in_tokio(async {
+                    tokio::time::timeout(wall_time, guest).await
+                })
+            })
+            .map_err(|error| format!("cannot start the WASI guest: {error}"))?
+            .join()
+            .map_err(|_| "the WASI guest's thread panicked".to_string())
+    })?;
+    let host_call_timed_out = call.is_err();
+    let call = call.unwrap_or_else(|_| Err(wasmtime::Error::msg("ISH_WASI_WALL_TIME")));
     let guest_exit_code = store.data().exit_code;
+    let timed_out = is_timeout(host_call_timed_out, guest_exit_code, &call);
 
     let (stdout_bytes, stderr_bytes, output_truncated) = {
         let captured = captured_output
@@ -555,8 +585,8 @@ pub fn execute_wasm(request: WasmExecutionRequest) -> Result<SandboxExecutionRes
         exit_code: Some(0),
         timed_out: false,
         output_truncated,
+        stderr: bounded_output(stderr_bytes, output_limit, stdout_bytes.len()),
         stdout: bounded_output(stdout_bytes, output_limit, 0),
-        stderr: bounded_output(stderr_bytes, output_limit, output_limit),
     })
 }
 
@@ -580,7 +610,7 @@ mod tests {
     use super::{
         compiled_module, execute_wasm, shared_wasm_engine, CappedOutput, WasmExecutionRequest,
     };
-    use crate::sandbox::{SandboxIsolationLevel, SandboxLimits, SandboxProfile};
+    use crate::os_sandbox::{SandboxIsolationLevel, SandboxLimits, SandboxProfile};
     use serde_json::json;
     use std::pin::Pin;
     use std::sync::Arc;
@@ -603,7 +633,7 @@ mod tests {
         );
         assert_eq!(
             request.profile.network,
-            crate::sandbox::SandboxNetworkPolicy::Deny
+            crate::os_sandbox::SandboxNetworkPolicy::Deny
         );
     }
 
@@ -648,7 +678,7 @@ mod tests {
     #[test]
     fn rejects_network_cpu_time_and_non_runtime_isolation() {
         let mut network = request(EMPTY_COMMAND);
-        network.profile.network = crate::sandbox::SandboxNetworkPolicy::Allow;
+        network.profile.network = crate::os_sandbox::SandboxNetworkPolicy::Allow;
         assert!(execute_wasm(network).unwrap_err().contains("network"));
 
         let mut cpu = request(EMPTY_COMMAND);
@@ -681,6 +711,26 @@ mod tests {
         timeout.fuel_limit = Some(1_000_000_000_000);
         let result = execute_wasm(timeout).unwrap();
         assert!(result.timed_out);
+    }
+
+    /// Asleep in a host call, a guest runs no code that the epoch could interrupt.
+    #[test]
+    fn wall_timeout_ends_a_guest_asleep_in_a_host_call() {
+        let sleeping = br#"(module
+            (import "wasi_snapshot_preview1" "poll_oneoff"
+                (func $poll (param i32 i32 i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (func (export "_start")
+                (i32.store (i32.const 16) (i32.const 1))
+                (i64.store (i32.const 24) (i64.const 30000000000))
+                (drop (call $poll (i32.const 0) (i32.const 64) (i32.const 1) (i32.const 128)))))"#;
+        let mut timeout = request(sleeping);
+        timeout.profile.limits.wall_time_ms = Some(100);
+        let started = Instant::now();
+        let result = execute_wasm(timeout).unwrap();
+        assert!(result.timed_out, "{result:?}");
+        assert_eq!(result.exit_code, None);
+        assert!(started.elapsed() < Duration::from_secs(10));
     }
 
     #[test]
@@ -774,6 +824,60 @@ mod tests {
         assert_eq!(captured.stderr, b"c");
         assert!(captured.truncated);
         assert_eq!(captured.stdout.len() + captured.stderr.len(), 3);
+    }
+
+    #[test]
+    fn a_guest_that_returns_normally_keeps_its_stderr() {
+        let module = br#"(module
+            (import "wasi_snapshot_preview1" "fd_write"
+                (func $fd_write (param i32 i32 i32 i32) (result i32)))
+            (memory (export "memory") 1)
+            (data (i32.const 0) "\08\00\00\00\03\00\00\00")
+            (data (i32.const 8) "err")
+            (func (export "_start")
+                i32.const 2 i32.const 0 i32.const 1 i32.const 16 call $fd_write drop))"#;
+        let result = execute_wasm(request(module)).unwrap();
+        assert_eq!(result.exit_code, Some(0));
+        assert_eq!(result.stderr, b"err");
+    }
+
+    /// A guest whose exit or trap comes as its limit passes: what ended it counts, not the time that was measured.
+    #[test]
+    fn only_the_wall_limit_is_a_timeout() {
+        use super::is_timeout;
+        use wasmtime::{Error, Trap};
+        let interrupted = || Err(Error::from(Trap::Interrupt).context("in _start"));
+        assert!(is_timeout(false, None, &interrupted()));
+        assert!(is_timeout(true, None, &Err(Error::msg("the timer"))));
+        assert!(!is_timeout(false, Some(0), &Err(Error::msg("exit"))));
+        assert!(!is_timeout(true, Some(0), &Err(Error::msg("exit"))));
+        assert!(!is_timeout(false, Some(0), &interrupted()));
+        let trapped = Err(Error::from(Trap::UnreachableCodeReached));
+        assert!(!is_timeout(false, None, &trapped));
+        assert!(!is_timeout(false, None, &Err(Error::msg("a host error"))));
+        assert!(!is_timeout(false, None, &Ok(())));
+    }
+
+    /// A sleep in the host that passes the limit is stopped at the limit, also when the guest would exit right after.
+    #[test]
+    fn a_host_sleep_past_the_wall_limit_is_a_timeout() {
+        // Sleeps 30 s in a host call, far past the 200 ms limit, then exits: a stalled machine does not see the
+        // sleep and the limit due at once.
+        let module = br#"(module
+            (import "wasi_snapshot_preview1" "poll_oneoff"
+                (func $poll (param i32 i32 i32 i32) (result i32)))
+            (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
+            (memory (export "memory") 1)
+            (func (export "_start")
+                i32.const 16 i32.const 1 i32.store
+                i32.const 24 i64.const 30000000000 i64.store
+                i32.const 0 i32.const 64 i32.const 1 i32.const 128 call $poll drop
+                i32.const 0 call $exit))"#;
+        let mut late = request(module);
+        late.profile.limits.wall_time_ms = Some(200);
+        let result = execute_wasm(late).unwrap();
+        assert!(result.timed_out);
+        assert_eq!(result.exit_code, None);
     }
 
     #[test]

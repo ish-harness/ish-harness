@@ -1,0 +1,4 @@
+[
+  {"tool_calls": [{"name": "bash", "arguments": {"command": "printf 'ish-%s-ran\\n' headless-7f3a9c"}}]},
+  {"text": "stub answer"}
+]

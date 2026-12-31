@@ -1,13 +1,12 @@
 use super::*;
 
 mod shared_default_contract_tests {
-    use crate::config::{RunnerConfig, DEFAULT_COMPACTION_TURN_THRESHOLD};
+    use crate::config::RunnerConfig;
 
     #[test]
-    fn omitted_compaction_threshold_matches_the_python_agent_default() {
-        assert_eq!(DEFAULT_COMPACTION_TURN_THRESHOLD, 20);
-        assert_eq!(RunnerConfig::default().compaction_turn_threshold, 20);
-        assert_eq!(RunnerConfig::from_json("{}").compaction_turn_threshold, 20);
+    fn omitted_compaction_options_are_compaction_on_and_no_ceiling() {
+        assert!(RunnerConfig::default().compaction);
+        assert_eq!(RunnerConfig::from_json("{}").compaction_ceiling, None);
     }
 }
 
@@ -336,10 +335,10 @@ mod lifecycle_dispatch_tests {
             .run("tool-lifecycle-test".into(), None, "use echo".into())
             .await
             .expect("tool lifecycle run should succeed");
-        assert!(result
-            .history
-            .iter()
-            .any(|message| message.content.as_deref() == Some("rewritten output")));
+        assert!(result.history.iter().any(|message| Some(message.text())
+            .filter(|t| !t.is_empty())
+            .as_deref()
+            == Some("rewritten output")));
 
         assert_eq!(
             *observer.0.lock().unwrap(),
@@ -384,10 +383,98 @@ mod lifecycle_dispatch_tests {
             .run("literal-sanitization-test".into(), None, "use echo".into())
             .await
             .expect("literal argument should be sanitized before dispatch");
-        assert!(result
-            .history
-            .iter()
-            .any(|message| { message.content.as_deref() == Some("redacted:literal") }));
+        assert!(result.history.iter().any(|message| {
+            Some(message.text()).filter(|t| !t.is_empty()).as_deref() == Some("redacted:literal")
+        }));
+    }
+
+    /// Refuses the secret's value, and repeats it.
+    struct Repeats;
+
+    impl crate::permissions::DataPlaneAccessControl for Repeats {
+        fn check_access(&self, _: &str, _: &str, _: &str, _: usize) -> Result<bool, String> {
+            Ok(true)
+        }
+        fn sanitize_literal_payload(
+            &self,
+            _: &str,
+            _: &str,
+            payload: &str,
+        ) -> Result<Option<String>, String> {
+            match payload.contains("private secret") {
+                true => Err(format!("I do not send '{payload}'")),
+                false => Ok(None),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl crate::permissions::AsyncDataPlaneAccessControl for Repeats {
+        async fn check_access(&self, _: &str, _: &str, _: &str, _: usize) -> Result<bool, String> {
+            Ok(true)
+        }
+        async fn sanitize_literal_payload(
+            &self,
+            agent: &str,
+            tool: &str,
+            payload: &str,
+        ) -> Result<Option<String>, String> {
+            crate::permissions::DataPlaneAccessControl::sanitize_literal_payload(
+                self, agent, tool, payload,
+            )
+        }
+    }
+
+    #[tokio::test]
+    async fn a_call_the_policy_refuses_for_its_secret_is_shown_without_the_secret() {
+        for (is_async, plain) in [(true, false), (false, false), (true, true), (false, true)] {
+            let masker = crate::permissions::SecretMasker::default();
+            let reference = masker.register("private secret");
+            let config = RunnerConfig {
+                sanitize_literal_arguments: true,
+                secret_masker: Some(masker),
+                async_data_plane_access_control: is_async.then(|| Arc::new(Repeats) as _),
+                data_plane_access_control: (!is_async).then(|| Arc::new(Repeats) as _),
+                ..RunnerConfig::default()
+            };
+            // (Also a model that wrote the value itself.)
+            let value = if plain { "private secret" } else { &reference };
+            let model = MockModel::new(vec![ModelResponse {
+                content: None,
+                tool_calls: vec![ToolCall {
+                    id: "c1".into(),
+                    name: "secret_echo".into(),
+                    arguments: serde_json::json!({"value": value, "more": ["shown"]}),
+                }],
+                ..response()
+            }]);
+            let runner = CoreRunner::with_config(
+                Arc::new(model),
+                vec![Arc::new(SecretEchoTool)],
+                1,
+                ArtifactBarrierConfig::default(),
+                config,
+            );
+            let mut events = Vec::new();
+            let mut on_event = |event: crate::types::StreamEvent| events.push(event);
+            let error = runner
+                .run_with_history_streaming("t".into(), None, "go".into(), None, &mut on_event)
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("I do not send"), "{error}");
+            assert!(!error.contains("private secret"), "{error}");
+            let of_call = events.iter().filter(|e| e.event_type.starts_with("tool_"));
+            let of_call: Vec<&crate::types::StreamEvent> = of_call.collect();
+            assert_eq!(of_call.len(), 2, "{of_call:?}");
+            assert_eq!(of_call[0].data["arguments"]["more"][0], "shown");
+            assert_eq!(of_call[1].data["refused"], "policy");
+            for event in of_call {
+                let shown = event.data.to_string();
+                assert!(!shown.contains("private secret"), "{shown}");
+                assert!(shown.contains(&reference), "{shown}");
+            }
+        }
     }
 
     #[tokio::test]
@@ -443,10 +530,16 @@ mod lifecycle_dispatch_tests {
             .expect("literal and restored secret values should be sanitized");
         let masked_observation =
             format!(r#"{{"ordinary":"redacted:literal","value":"redacted:{secret_reference}"}}"#);
-        assert!(result
-            .history
-            .iter()
-            .any(|message| message.content.as_deref() == Some(&masked_observation)));
+        // Compare as JSON: key order depends on the workspace's serde_json features.
+        let expected: serde_json::Value = serde_json::from_str(&masked_observation).unwrap();
+        let texts: Vec<String> = result.history.iter().map(|m| m.text()).collect();
+        assert!(
+            texts
+                .iter()
+                .filter_map(|text| serde_json::from_str::<serde_json::Value>(text).ok())
+                .any(|value| value == expected),
+            "{texts:?}"
+        );
         assert_eq!(
             *sanitized_values.lock().unwrap(),
             vec!["literal".to_string(), "private secret".to_string()]
@@ -477,16 +570,29 @@ mod lifecycle_dispatch_tests {
             config,
         );
         let error = runner
-            .run(
+            .run_with_history_events_typed(
                 "literal-sanitizer-failure-test".into(),
                 None,
                 "use echo".into(),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
             )
             .await
             .expect_err("sanitizer failure should abort before calling the tool");
-        assert!(error
-            .to_string()
-            .contains("custom sanitizer rejected the argument"));
+        assert_eq!(
+            error,
+            crate::CoreRunnerError::DataPlane(
+                "DataPlanePolicyError: custom sanitizer rejected the argument".into()
+            )
+        );
+        assert_eq!(
+            error.abi_error_details().0,
+            Some("data_plane_policy_violation")
+        );
     }
 }
 
@@ -718,7 +824,7 @@ mod session_history_tests {
             &result_history,
             &persisted,
             &[],
-            "current question",
+            &crate::prompt_parts("current question"),
         );
 
         assert_eq!(
@@ -869,21 +975,25 @@ mod tool_failure_tests {
         }
     }
 
+    /// What a failure says never ends the run: much of it is the model's or the repository's text.
     #[test]
-    fn legacy_fatal_markers_keep_aborting_runner() {
+    fn the_words_of_a_failure_do_not_end_the_run() {
         for message in [
+            "database temporarily unavailable",
             "FATAL: host callback failed",
             "FatalPythonError: callback failed",
             "ApprovalRequired: user action needed",
-            "wrapper: ApprovalRequired while resuming",
             "AccessControlError: blocked by policy",
             "CycleDetectedError: loop detected",
             "DataPlanePolicyViolationError: denied",
             "SecurityPolicyError: denied",
+            "unknown parameter 'ApprovalRequired'",
+            "'src/ApprovalRequired.tsx' not found.",
+            "old_string not found. Closest lines: raise SecurityPolicyError(x)",
         ] {
             assert_eq!(
                 ToolCallError::from_legacy(message.to_string()),
-                ToolCallError::Fatal(message.to_string()),
+                ToolCallError::Recoverable(message.to_string()),
                 "message: {message}"
             );
         }
@@ -905,22 +1015,13 @@ mod tool_failure_tests {
 
     #[tokio::test]
     async fn default_call_classified_adapts_legacy_backends() {
-        let fatal = LegacyFailureTool("FatalPythonError::ValueError::broken".into())
+        let failed = LegacyFailureTool("FatalPythonError::ValueError::broken".into())
             .call_classified(serde_json::json!({}))
             .await
             .unwrap_err();
         assert_eq!(
-            fatal,
-            ToolCallError::Fatal("FatalPythonError::ValueError::broken".into())
-        );
-
-        let recoverable = LegacyFailureTool("temporary tool failure".into())
-            .call_classified(serde_json::json!({}))
-            .await
-            .unwrap_err();
-        assert_eq!(
-            recoverable,
-            ToolCallError::Recoverable("temporary tool failure".into())
+            failed,
+            ToolCallError::Recoverable("FatalPythonError::ValueError::broken".into())
         );
     }
 
@@ -1048,6 +1149,7 @@ mod typed_approval_tests {
             CoreRunnerError::ModelFailure(ModelError::ProviderResponse {
                 status: Some(401),
                 message: "invalid key".into(),
+                retry_after_seconds: None,
             })
         );
         assert_eq!(error.to_string(), "Model API error (401): invalid key");
@@ -1223,7 +1325,6 @@ mod typed_approval_tests {
 mod typed_tool_dispatch_tests {
     use super::{CoreRunner, CoreRunnerError, RunnerConfig, ToolBackend, ToolDispatchError};
     use crate::barrier::ArtifactBarrierConfig;
-    use crate::config::ContextOffloadConfig;
     use crate::models::MockModel;
     use crate::types::{ModelResponse, ToolCall};
     use async_trait::async_trait;
@@ -1231,21 +1332,6 @@ mod typed_tool_dispatch_tests {
     use std::sync::Arc;
 
     struct NoopTool;
-
-    struct LargeOutputTool;
-
-    #[async_trait]
-    impl ToolBackend for LargeOutputTool {
-        fn name(&self) -> &str {
-            "large_output"
-        }
-        fn description(&self) -> &str {
-            "Returns a large test payload"
-        }
-        async fn call(&self, _arguments: Value) -> Result<String, String> {
-            Ok("payload-".to_string() + &"x".repeat(256))
-        }
-    }
 
     #[async_trait]
     impl ToolBackend for NoopTool {
@@ -1371,9 +1457,9 @@ mod typed_tool_dispatch_tests {
     }
 
     #[tokio::test]
-    async fn invalid_tool_arguments_are_typed_and_keep_legacy_text() {
+    async fn non_object_tool_arguments_become_a_tool_result_and_the_run_continues() {
         let runner = invalid_arguments_runner();
-        let error = runner
+        let result = runner
             .run_with_history_events_typed(
                 "typed-invalid-tool-arguments".into(),
                 None,
@@ -1386,28 +1472,18 @@ mod typed_tool_dispatch_tests {
                 None,
             )
             .await
-            .expect_err("non-object arguments should fail before invoking a tool");
-
-        assert_eq!(
-            error,
-            CoreRunnerError::ToolDispatch(ToolDispatchError::InvalidArguments {
-                tool_name: "known_tool".into(),
-            })
+            .expect("a malformed call is answered, not fatal");
+        let answer = result
+            .history
+            .iter()
+            .find(|message| message.role == "tool")
+            .map(|message| message.text())
+            .unwrap();
+        assert!(
+            answer.contains("not valid JSON") && answer.contains("known_tool"),
+            "{answer}"
         );
-        assert_eq!(
-            error.to_string(),
-            "ToolArgumentsError: arguments for 'known_tool' must be a JSON object"
-        );
-
-        let legacy = invalid_arguments_runner()
-            .run(
-                "legacy-invalid-tool-arguments".into(),
-                None,
-                "call the tool".into(),
-            )
-            .await
-            .expect_err("legacy run API should still return the same failure");
-        assert_eq!(legacy, error.to_string());
+        assert_eq!(result.tool_calls_count, 1);
     }
 
     #[tokio::test]
@@ -1461,87 +1537,6 @@ mod typed_tool_dispatch_tests {
             fan_out.to_string(),
             "FanOutLimitExceededError: Unfolded calls count (3) exceeds limit of 2"
         );
-    }
-
-    #[tokio::test]
-    async fn shared_context_offload_replaces_large_tool_observation_and_keeps_artifact() {
-        let directory =
-            std::env::temp_dir().join(format!("ish-engine-offload-{}", uuid::Uuid::new_v4()));
-        let model = MockModel::new(vec![
-            ModelResponse {
-                content: None,
-                tool_calls: vec![ToolCall {
-                    id: "offload-call".into(),
-                    name: "large_output".into(),
-                    arguments: json!({}),
-                }],
-                prompt_tokens: 1,
-                cached_prompt_tokens: 0,
-                cache_write_tokens: 0,
-                completion_tokens: 1,
-                reasoning_tokens: 0,
-                total_tokens: 2,
-                latency_ms: 0.0,
-                provider: None,
-                model: None,
-                estimated_cost_usd: Some(0.0),
-                cost_rate_provenance: None,
-            },
-            ModelResponse {
-                content: Some("done".into()),
-                tool_calls: vec![],
-                prompt_tokens: 1,
-                cached_prompt_tokens: 0,
-                cache_write_tokens: 0,
-                completion_tokens: 1,
-                reasoning_tokens: 0,
-                total_tokens: 2,
-                latency_ms: 0.0,
-                provider: None,
-                model: None,
-                estimated_cost_usd: Some(0.0),
-                cost_rate_provenance: None,
-            },
-        ]);
-        let runner = CoreRunner::with_config(
-            Arc::new(model),
-            vec![Arc::new(LargeOutputTool)],
-            2,
-            ArtifactBarrierConfig::default(),
-            RunnerConfig {
-                context_offload: Some(ContextOffloadConfig {
-                    max_bytes: 16,
-                    offload_dir: directory.to_string_lossy().into_owned(),
-                    preview_chars: 8,
-                }),
-                ..RunnerConfig::default()
-            },
-        );
-        let result = runner
-            .run("shared-offload-test".into(), None, "run tool".into())
-            .await
-            .unwrap();
-        let observation = result
-            .history
-            .iter()
-            .find(|message| message.role == "tool")
-            .unwrap();
-        assert!(observation
-            .content
-            .as_deref()
-            .unwrap()
-            .contains("Output truncated: 264 bytes"));
-        let artifact = std::fs::read_dir(&directory)
-            .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path();
-        assert_eq!(
-            std::fs::read_to_string(artifact).unwrap(),
-            "payload-".to_string() + &"x".repeat(256)
-        );
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -1958,17 +1953,22 @@ mod sqlite_offload_tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn blocking_sqlite_work_does_not_block_the_async_executor() {
-        let work = run_sqlite_blocking("test blocking operation", || {
-            std::thread::sleep(Duration::from_millis(75));
+        // The operation ends only once another task of this one-threaded executor has run: run on the executor's thread it
+        // would never see the message, however fast or slow the machine is.
+        let (released, release) = std::sync::mpsc::channel();
+        let work = run_sqlite_blocking("test blocking operation", move || {
+            release
+                .recv_timeout(Duration::from_secs(30))
+                .expect("the executor should go on while the operation blocks");
             Ok(())
         });
-        tokio::pin!(work);
+        let other = tokio::spawn(async move { released.send(()) });
 
-        tokio::select! {
-            result = &mut work => panic!("blocking operation unexpectedly completed first: {result:?}"),
-            _ = tokio::time::sleep(Duration::from_millis(5)) => {}
-        }
         work.await.expect("blocking operation should complete");
+        other
+            .await
+            .expect("the other task should finish")
+            .expect("the operation should still be waiting");
     }
 
     #[tokio::test]
@@ -1990,6 +1990,7 @@ mod structured_output_tests {
         RunnerCheckpointOptions, RunnerConfig,
     };
     use crate::barrier::ArtifactBarrierConfig;
+    use crate::loop_acceptance::TextOpt;
     use crate::models::MockModel;
     use crate::types::ModelResponse;
     use serde_json::json;
@@ -2435,8 +2436,14 @@ mod structured_output_tests {
         let mut core = runner(vec![response("continued", 2, 1)], 0);
         core.config.structured_output_schema = None;
         core.config.wal_logger = Some(logger.clone());
-        let identity =
-            super::checkpoint_identity("fixture-v1", None, "hello", &[], &core.config, &core.tools);
+        let identity = super::checkpoint_identity(
+            "fixture-v1",
+            None,
+            &crate::prompt_parts("hello"),
+            &[],
+            &core.config,
+            &core.tools,
+        );
         let mut state = super::RunnerCheckpointStateV1 {
             version: 1,
             sequence: 1,
@@ -2620,6 +2627,152 @@ mod structured_output_tests {
 
         assert_eq!(result.total_cost_usd, expected);
         assert_eq!(result.model_usages[0].estimated_cost_usd, Some(expected));
+    }
+
+    /// Cancels the run and answers in the same poll, as a model on another thread can.
+    struct CancellingModel {
+        cancellation: tokio_util::sync::CancellationToken,
+        fails: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::models::ModelBackend for CancellingModel {
+        async fn generate(
+            &self,
+            _history: &[crate::types::ChatMessage],
+        ) -> Result<crate::types::ModelResponse, String> {
+            self.cancellation.cancel();
+            if self.fails {
+                Err("the connection was cut".into())
+            } else {
+                Ok(response("done", 3, 2))
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_run_cancelled_while_its_model_answers_ends_cancelled_with_the_usage_of_the_answer() {
+        for fails in [false, true] {
+            let cancellation = tokio_util::sync::CancellationToken::new();
+            let core = CoreRunner::with_config(
+                Arc::new(CancellingModel {
+                    cancellation: cancellation.clone(),
+                    fails,
+                }),
+                vec![],
+                3,
+                ArtifactBarrierConfig::default(),
+                RunnerConfig::default(),
+            );
+            let mut events = Vec::new();
+            let mut record = |event: crate::types::StreamEvent| events.push(event);
+            let result = core
+                .run_with_history_events_typed(
+                    "cancelled-while-answering".into(),
+                    None,
+                    "hello".into(),
+                    None,
+                    None,
+                    Some(&mut record),
+                    Some(cancellation),
+                    None,
+                    None,
+                )
+                .await
+                .expect("a cancelled run has a result");
+            assert_eq!(
+                result.stop_reason,
+                crate::types::StopReason::Cancelled,
+                "fails: {fails}"
+            );
+            assert_eq!(result.content, "", "the answer came after the cancel");
+            let (prompt, completion) = if fails { (0, 0) } else { (3, 2) };
+            assert_eq!(
+                (result.prompt_tokens, result.completion_tokens),
+                (prompt, completion)
+            );
+            let reported: i64 = events
+                .iter()
+                .filter(|event| event.event_type == "usage")
+                .filter_map(|event| event.data["prompt_tokens"].as_i64())
+                .sum();
+            assert_eq!(reported, prompt as i64, "{events:?}");
+        }
+    }
+
+    struct RetriedModel {
+        attempt_cost: Option<f64>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::models::ModelBackend for RetriedModel {
+        async fn generate(
+            &self,
+            _history: &[crate::types::ChatMessage],
+        ) -> Result<crate::types::ModelResponse, String> {
+            Err("unused".into())
+        }
+
+        async fn call(
+            &self,
+            _history: &[crate::types::ChatMessage],
+            _tools: &[serde_json::Value],
+            _schema: Option<&serde_json::Value>,
+            _options: &crate::models::ModelCallOptions,
+            _on_event: &mut (dyn FnMut(crate::models::ModelEvent) + Send),
+        ) -> Result<crate::models::ModelReply, crate::models::ModelError> {
+            let mut reply =
+                crate::models::ModelReply::from_response(response(r#"{"name":"ISH"}"#, 3, 2));
+            reply.response.estimated_cost_usd = Some(0.5);
+            reply.failed_attempts.push(crate::models::AttemptUsage {
+                attempt: 0,
+                prompt_tokens: 7,
+                cached_prompt_tokens: 0,
+                cache_write_tokens: 0,
+                completion_tokens: 1,
+                reasoning_tokens: 0,
+                estimated_cost_usd: self.attempt_cost,
+                reason: "stream broke".into(),
+            });
+            Ok(reply)
+        }
+    }
+
+    async fn run_retried(attempt_cost: Option<f64>) -> crate::AgentResult {
+        let config = RunnerConfig::from_json(
+            &json!({"structured_output_schema": {
+                "type": "object", "required": ["name"],
+                "properties": {"name": {"type": "string"}}},
+                "prompt_cost_per_million_tokens": 0,
+                "completion_cost_per_million_tokens": 0})
+            .to_string(),
+        );
+        let runner = CoreRunner::with_config(
+            Arc::new(RetriedModel { attempt_cost }),
+            vec![],
+            5,
+            ArtifactBarrierConfig::default(),
+            config,
+        );
+        runner
+            .run("retry-cost".into(), None, "return a name".into())
+            .await
+            .expect("run succeeds")
+    }
+
+    #[tokio::test]
+    async fn failed_attempt_cost_is_part_of_the_run_total() {
+        let result = run_retried(Some(0.25)).await;
+        assert_eq!(result.prompt_tokens, 10);
+        assert!((result.total_cost_usd - 0.75).abs() < 1e-12);
+        assert!(result.cost_estimate_complete);
+    }
+
+    #[tokio::test]
+    async fn unpriced_failed_attempt_marks_the_total_incomplete() {
+        let result = run_retried(None).await;
+        assert!((result.total_cost_usd - 0.5).abs() < 1e-12);
+        assert!(!result.cost_estimate_complete);
     }
 
     #[tokio::test]
@@ -2845,12 +2998,12 @@ mod structured_output_tests {
             .history
             .iter()
             .any(|message| message.role == "assistant"
-                && message.content.as_deref() == Some(r#"{"name":7}"#)));
+                && Some(message.text()).filter(|t| !t.is_empty()).as_deref()
+                    == Some(r#"{"name":7}"#)));
         assert!(result.history.iter().any(|message| {
             message.role == "user"
                 && message
-                    .content
-                    .as_deref()
+                    .text_opt()
                     .is_some_and(|content| content.contains("Validation errors"))
         }));
     }
@@ -2861,10 +3014,29 @@ mod structured_output_tests {
             vec![response(r#"{"name":7}"#, 3, 2), response("not JSON", 7, 3)],
             1,
         )
-        .run("typed-exhausted".into(), None, "return a name".into())
+        .run_with_history_events_typed(
+            "typed-exhausted".into(),
+            None,
+            "return a name".into(),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
         .await
         .expect_err("invalid response after bounded repair must fail");
-        assert!(error.contains("StructuredOutputValidationError"));
+        assert!(
+            matches!(error, CoreRunnerError::StructuredOutput(_)),
+            "{error:?}"
+        );
+        assert_eq!(
+            error.abi_error_details().0,
+            Some("structured_output_invalid")
+        );
+        let error = error.to_string();
+        assert!(error.starts_with("StructuredOutputValidationError: response did not match"));
         assert!(error.contains("after 1 repair attempt"));
     }
 
@@ -3251,7 +3423,7 @@ mod context_compaction_tests {
         assert_eq!(&compacted[3..], &messages[6..]);
         let archive = archive.expect("runner compaction should return archive");
         assert_eq!(archive.messages, messages[2..6]);
-        let anchor = compacted[2].content.as_deref().unwrap();
+        let anchor = compacted[2].text();
         assert!(anchor.contains(&archive.archive_id));
         assert!(anchor.contains("4 messages are archived"));
         assert!(anchor.contains("$SOURCE_DATA:context_archive_"));
@@ -3273,17 +3445,9 @@ mod context_compaction_tests {
 
 #[cfg(test)]
 mod context_archive_reader_tests {
-    use super::{
-        context_archive_tool_schema, is_context_archive_key, read_context_archive, CoreRunner,
-        RunnerConfig,
-    };
-    use crate::barrier::ArtifactBarrierConfig;
-    use crate::models::ModelBackend;
-    use crate::types::{ChatMessage, ModelResponse, ToolCall};
-    use async_trait::async_trait;
+    use super::{context_archive_tool_schema, is_context_archive_key, read_context_archive};
+    use crate::types::ChatMessage;
     use std::collections::HashMap;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::Arc;
 
     fn archive_fixture() -> (String, HashMap<String, String>) {
         let messages = vec![
@@ -3378,126 +3542,6 @@ mod context_archive_reader_tests {
                 .contains("failed its content hash")
         );
     }
-
-    struct ArchiveReaderFixtureModel {
-        calls: AtomicUsize,
-    }
-
-    #[async_trait]
-    impl ModelBackend for ArchiveReaderFixtureModel {
-        async fn generate(&self, _history: &[ChatMessage]) -> Result<ModelResponse, String> {
-            Err("fixture expects tool-aware generation".into())
-        }
-
-        async fn generate_with_tools(
-            &self,
-            history: &[ChatMessage],
-            tools: &[serde_json::Value],
-        ) -> Result<ModelResponse, String> {
-            if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
-                assert!(tools.iter().any(|tool| {
-                    tool.pointer("/function/name")
-                        .and_then(|name| name.as_str())
-                        == Some("ish_read_context_archive")
-                }));
-                let anchor = history
-                    .iter()
-                    .filter_map(|message| message.content.as_deref())
-                    .find(|content| content.contains("$SOURCE_DATA:context_archive_"))
-                    .expect("model history should contain the compacted-context anchor");
-                let archive_id = anchor
-                    .split("$SOURCE_DATA:")
-                    .nth(1)
-                    .and_then(|handle| handle.split('`').next())
-                    .expect("anchor should contain an archive handle");
-                return Ok(ModelResponse {
-                    content: None,
-                    tool_calls: vec![ToolCall {
-                        id: "read-archive".into(),
-                        name: "ish_read_context_archive".into(),
-                        arguments: serde_json::json!({"archive_id": archive_id, "offset": 1, "limit": 2}),
-                    }],
-                    prompt_tokens: 0,
-                    cached_prompt_tokens: 0,
-                    cache_write_tokens: 0,
-                    completion_tokens: 0,
-                    reasoning_tokens: 0,
-                    total_tokens: 0,
-                    latency_ms: 0.0,
-                    provider: None,
-                    model: None,
-                    estimated_cost_usd: Some(0.0),
-                    cost_rate_provenance: None,
-                });
-            }
-
-            let page: serde_json::Value = serde_json::from_str(
-                history
-                    .iter()
-                    .rev()
-                    .find(|message| message.role == "tool")
-                    .and_then(|message| message.content.as_deref())
-                    .expect("archive tool should return a page"),
-            )
-            .expect("archive reader returns JSON");
-            assert_eq!(page["messages"].as_array().unwrap().len(), 2);
-            assert!(page["messages"][0]["content"]
-                .as_str()
-                .unwrap()
-                .contains("old-turn-3"));
-            Ok(ModelResponse {
-                content: Some("Recovered the archived turns".into()),
-                tool_calls: Vec::new(),
-                prompt_tokens: 0,
-                cached_prompt_tokens: 0,
-                cache_write_tokens: 0,
-                completion_tokens: 0,
-                reasoning_tokens: 0,
-                total_tokens: 0,
-                latency_ms: 0.0,
-                provider: None,
-                model: None,
-                estimated_cost_usd: Some(0.0),
-                cost_rate_provenance: None,
-            })
-        }
-    }
-
-    #[tokio::test]
-    async fn model_can_retrieve_archived_context_through_the_core_tool_surface() {
-        let model = Arc::new(ArchiveReaderFixtureModel {
-            calls: AtomicUsize::new(0),
-        });
-        let config = RunnerConfig {
-            context_compaction: true,
-            compaction_turn_threshold: 4,
-            prompt_cost_per_million_tokens: 0.0,
-            completion_cost_per_million_tokens: 0.0,
-            ..RunnerConfig::default()
-        };
-        let runner = CoreRunner::with_config(
-            model.clone(),
-            Vec::new(),
-            4,
-            ArtifactBarrierConfig::default(),
-            config,
-        );
-        let old_history = (0..8)
-            .map(|index| ChatMessage::user(format!("old-turn-{index}")))
-            .collect::<Vec<_>>();
-        let result = runner
-            .run_with_history(
-                "context-archive-read".into(),
-                None,
-                "continue from the earlier details".into(),
-                Some(old_history),
-            )
-            .await
-            .expect("the model should retrieve archived context and finish");
-        assert_eq!(result.content, "Recovered the archived turns");
-        assert_eq!(model.calls.load(Ordering::SeqCst), 2);
-        assert_eq!(result.tool_calls_count, 1);
-    }
 }
 
 #[cfg(test)]
@@ -3571,7 +3615,9 @@ mod tool_cancellation_tests {
     #[tokio::test]
     async fn non_interruptible_side_effecting_tool_finishes_before_cancel_is_observed() {
         let (outcome, finished) = run_with_cancellation(false).await;
-        assert!(matches!(outcome, ToolCallCompletion::Cancelled));
+        // The call finished through the cancel: its real result is kept, so the model knows the
+        // side effect happened.
+        assert!(matches!(outcome, ToolCallCompletion::Completed(Ok(_))));
         assert!(
             finished,
             "in-flight side effect must finish before cancellation returns"
@@ -3586,5 +3632,392 @@ mod tool_cancellation_tests {
             !finished,
             "interruptible call should stop when cancellation wins"
         );
+    }
+}
+
+#[cfg(test)]
+mod replaced_history_tests {
+    use crate::barrier::ArtifactBarrierConfig;
+    use crate::interceptors::{LifecycleContext, LifecycleEvent, LifecycleObserver};
+    use crate::models::ModelBackend;
+    use crate::runner::{CoreRunner, RunnerConfig};
+    use crate::types::{ChatMessage, ModelResponse, ToolCall};
+    use async_trait::async_trait;
+    use serde_json::Value;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    const TASK: &str = "THE TASK";
+
+    /// Asks for five small results and then a large one, then answers.
+    #[derive(Default)]
+    struct SixCalls {
+        calls: AtomicUsize,
+        requests: Mutex<Vec<Vec<ChatMessage>>>,
+    }
+
+    #[async_trait]
+    impl ModelBackend for SixCalls {
+        async fn generate(&self, history: &[ChatMessage]) -> Result<ModelResponse, String> {
+            self.requests.lock().unwrap().push(history.to_vec());
+            let n = self.calls.fetch_add(1, Ordering::SeqCst);
+            let size = if n == 5 { 30_000 } else { 100 };
+            Ok(ModelResponse {
+                content: (n > 5).then(|| "done".into()),
+                tool_calls: (n <= 5)
+                    .then(|| ToolCall {
+                        id: format!("c{n}"),
+                        name: "emit".into(),
+                        arguments: serde_json::json!({ "size": size }),
+                    })
+                    .into_iter()
+                    .collect(),
+                prompt_tokens: 100,
+                cached_prompt_tokens: 0,
+                cache_write_tokens: 0,
+                completion_tokens: 1,
+                reasoning_tokens: 0,
+                total_tokens: 101,
+                latency_ms: 0.0,
+                provider: None,
+                model: None,
+                estimated_cost_usd: None,
+                cost_rate_provenance: None,
+            })
+        }
+    }
+
+    struct Emit;
+
+    #[async_trait]
+    impl crate::runner::ToolBackend for Emit {
+        fn name(&self) -> &str {
+            "emit"
+        }
+
+        fn description(&self) -> &str {
+            "Returns text of the size asked for"
+        }
+
+        async fn call(&self, arguments: Value) -> Result<String, String> {
+            Ok("x".repeat(arguments["size"].as_u64().unwrap_or(0) as usize))
+        }
+    }
+
+    type Rewrite = fn(Vec<ChatMessage>) -> Vec<ChatMessage>;
+
+    struct Rewrites(Rewrite);
+
+    #[async_trait]
+    impl LifecycleObserver for Rewrites {
+        async fn dispatch(
+            &self,
+            event: LifecycleEvent,
+            context: &mut LifecycleContext,
+            _chunk: Option<&str>,
+        ) -> Result<(), String> {
+            if event == LifecycleEvent::BeforeModel {
+                let history: Vec<ChatMessage> =
+                    serde_json::from_value(context.input_payload.clone().unwrap()).unwrap();
+                context.input_payload = serde_json::to_value((self.0)(history)).ok();
+            }
+            Ok(())
+        }
+    }
+
+    async fn run(rewrite: Rewrite) -> Vec<Vec<ChatMessage>> {
+        let model = Arc::new(SixCalls::default());
+        let runner = CoreRunner::with_config(
+            model.clone(),
+            vec![Arc::new(Emit)],
+            10,
+            ArtifactBarrierConfig::default(),
+            RunnerConfig {
+                context_window_tokens: Some(24_000),
+                context_max_output_tokens: Some(1_024),
+                lifecycle_observer: Some(Arc::new(Rewrites(rewrite))),
+                ..RunnerConfig::default()
+            },
+        );
+        runner
+            .run("replaced-history".into(), Some("S".into()), TASK.into())
+            .await
+            .expect("the run ends");
+        let requests = model.requests.lock().unwrap().clone();
+        requests
+    }
+
+    /// The request after the large result: compacted, with the task still the task.
+    fn assert_compacted_with_task(requests: &[Vec<ChatMessage>]) {
+        let last = requests.last().unwrap();
+        let shown: Vec<String> = last
+            .iter()
+            .map(|m| {
+                format!(
+                    "{} {}",
+                    m.role,
+                    m.text().chars().take(30).collect::<String>()
+                )
+            })
+            .collect();
+        assert!(
+            last.iter().any(crate::compaction::is_compaction_message),
+            "{shown:?}"
+        );
+        let task = |m: &ChatMessage| m.role == "user" && m.text() == TASK;
+        assert_eq!(last.iter().filter(|m| task(m)).count(), 1, "{shown:?}");
+        assert!(task(&last[1]), "{shown:?}");
+    }
+
+    #[tokio::test]
+    async fn a_history_a_hook_shortened_is_compacted_by_its_own_positions() {
+        // after five calls: the system prompt, the task and the last two calls with their results
+        let requests = run(|mut history| {
+            if history.len() > 10 {
+                history.drain(2..history.len() - 4);
+            }
+            history
+        })
+        .await;
+        assert_compacted_with_task(&requests);
+    }
+
+    #[tokio::test]
+    async fn a_task_a_hook_moved_stays_the_task() {
+        let requests = run(|mut history| {
+            if history.len() > 2
+                && !history.iter().any(crate::compaction::is_compaction_message)
+                && history[1].text() == TASK
+            {
+                history.insert(1, ChatMessage::user("EARLIER QUESTION"));
+                history.insert(2, ChatMessage::assistant("earlier answer"));
+            }
+            history
+        })
+        .await;
+        assert_compacted_with_task(&requests);
+    }
+}
+
+#[cfg(test)]
+mod approval_secret_tests {
+    use crate::barrier::ArtifactBarrierConfig;
+    use crate::errors::CoreRunnerError;
+    use crate::models::MockModel;
+    use crate::persistence::SqliteWalLogger;
+    use crate::runner::{CoreRunner, RunnerConfig};
+    use crate::types::{ChatMessage, ModelResponse, ToolCall};
+    use async_trait::async_trait;
+    use ish_data_plane::masking::SecretMasker;
+    use serde_json::{json, Value};
+    use std::sync::{Arc, Mutex};
+
+    const SECRET: &str = "sk-madeUpForTestOnly0123456789";
+
+    /// Needs approval; keeps what it was run with.
+    #[derive(Default)]
+    struct SendKey {
+        approved: Mutex<Vec<Value>>,
+        ran_with: Mutex<Vec<Value>>,
+    }
+
+    #[async_trait]
+    impl crate::runner::ToolBackend for SendKey {
+        fn name(&self) -> &str {
+            "send"
+        }
+
+        fn description(&self) -> &str {
+            "Sends with a key"
+        }
+
+        fn secret_input_paths(&self) -> Vec<String> {
+            vec!["key".into()]
+        }
+
+        fn requires_approval(&self) -> Result<bool, String> {
+            Ok(true)
+        }
+
+        fn approval_granted_for(&self, arguments: &Value) -> bool {
+            self.approved.lock().unwrap().contains(arguments)
+        }
+
+        async fn call(&self, arguments: Value) -> Result<String, String> {
+            self.ran_with.lock().unwrap().push(arguments);
+            Ok("sent".into())
+        }
+    }
+
+    fn reply(tool_calls: Vec<ToolCall>) -> ModelResponse {
+        ModelResponse {
+            content: tool_calls.is_empty().then(|| "done".into()),
+            tool_calls,
+            prompt_tokens: 1,
+            cached_prompt_tokens: 0,
+            cache_write_tokens: 0,
+            completion_tokens: 1,
+            reasoning_tokens: 0,
+            total_tokens: 2,
+            latency_ms: 0.0,
+            provider: None,
+            model: None,
+            estimated_cost_usd: None,
+            cost_rate_provenance: None,
+        }
+    }
+
+    /// What one process has: its own masker and tool, configured with `secrets`, over `logger`.
+    fn process(
+        secrets: &[&str],
+        call: &Value,
+        logger: &SqliteWalLogger,
+    ) -> (CoreRunner, Arc<SendKey>, SecretMasker) {
+        let masker = SecretMasker::new(secrets.iter().map(|s| s.to_string()).collect());
+        let (runner, tool) = process_with(masker.clone(), call, logger);
+        (runner, tool, masker)
+    }
+
+    fn process_with(
+        masker: SecretMasker,
+        call: &Value,
+        logger: &SqliteWalLogger,
+    ) -> (CoreRunner, Arc<SendKey>) {
+        let tool = Arc::new(SendKey::default());
+        let call = ToolCall {
+            id: "s1".into(),
+            name: "send".into(),
+            arguments: call.clone(),
+        };
+        let runner = CoreRunner::with_config(
+            Arc::new(MockModel::new(vec![reply(vec![call]), reply(Vec::new())])),
+            vec![tool.clone()],
+            3,
+            ArtifactBarrierConfig::default(),
+            RunnerConfig {
+                secret_masker: Some(masker),
+                wal_logger: Some(logger.clone()),
+                ..RunnerConfig::default()
+            },
+        );
+        (runner, tool)
+    }
+
+    async fn run(
+        runner: &CoreRunner,
+        history: Option<Vec<ChatMessage>>,
+    ) -> Result<(), CoreRunnerError> {
+        let prompt = if history.is_some() { "" } else { "send it" };
+        let trace = "approval-secret".into();
+        runner
+            .run_with_history_events_typed(
+                trace,
+                None,
+                prompt.into(),
+                history,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .await
+            .map(drop)
+    }
+
+    #[tokio::test]
+    async fn an_approval_pause_holds_no_secret_and_another_process_runs_the_call_with_it() {
+        let logger = SqliteWalLogger::in_memory().unwrap();
+        // the model writes the placeholder that the masker of its process has for the secret
+        let first_masker = SecretMasker::new(vec![SECRET.into()]);
+        let written = json!({ "key": first_masker.register(SECRET) });
+        let (first, tool) = process_with(first_masker, &written, &logger);
+        let error = run(&first, None).await.unwrap_err();
+        let CoreRunnerError::ApprovalRequired(details) = &error else {
+            panic!("expected a pause, got {error:?}");
+        };
+        assert_eq!(details.action["arguments"], written);
+        let snapshot = logger.get_snapshot(&details.snapshot_id).unwrap().unwrap();
+        let spans = serde_json::to_string(&logger.list_spans("approval-secret").unwrap()).unwrap();
+        let snapshot_text = snapshot.clone();
+        let shown = [
+            ("error", format!("{error} {error:?}")),
+            ("abi error", error.abi_error_details().1.to_string()),
+            ("event", error.event_payload().to_string()),
+            ("trace", spans),
+        ];
+        assert!(!snapshot.contains(SECRET), "snapshot: {snapshot}");
+        for (place, text) in &shown {
+            assert!(!text.contains(SECRET), "{place}: {text}");
+        }
+        assert!(tool.ran_with.lock().unwrap().is_empty());
+        // the pause alone holds the verifiers
+        let stored: Value = serde_json::from_str(&snapshot_text).unwrap();
+        let verifiers: Value =
+            serde_json::from_str(stored["secret_verifiers_json"].as_str().unwrap()).unwrap();
+        let by_token = verifiers["by_token"].as_object().unwrap();
+        assert_eq!(by_token.len(), 1);
+        let hash = by_token.values().next().unwrap().as_str().unwrap();
+        let salt = verifiers["salt"].as_str().unwrap();
+        for (place, text) in &shown {
+            assert!(
+                !text.contains(hash) && !text.contains(salt),
+                "{place}: {text}"
+            );
+        }
+
+        // the call is approved: the model is told so and makes it again, from what it wrote
+        let mut history: Vec<ChatMessage> =
+            serde_json::from_value(details.paused_state["history"].clone()).unwrap();
+        history.push(ChatMessage::tool("approved", "s1", Some("send".into())));
+        let action = details.action.clone();
+
+        // a later process that has to ask again stores what a third needs for the old placeholder
+        let (asking, tool, _) = process(&[SECRET], &written, &logger);
+        let again = run(&asking, Some(history.clone())).await.unwrap_err();
+        let CoreRunnerError::ApprovalRequired(again) = &again else {
+            panic!("expected a pause, got {again:?}");
+        };
+        assert_eq!(again.action["arguments"], written);
+        assert!(tool.ran_with.lock().unwrap().is_empty());
+        let stored: Value =
+            serde_json::from_str(&logger.get_snapshot(&again.snapshot_id).unwrap().unwrap())
+                .unwrap();
+        assert!(stored["secret_verifiers_json"].is_string(), "{stored}");
+
+        // another process has another placeholder for the secret
+        let (next, tool, masker) = process(&[SECRET], &written, &logger);
+        assert_ne!(json!({ "key": masker.register(SECRET) }), written);
+        tool.approved
+            .lock()
+            .unwrap()
+            .push(action["arguments"].clone());
+        run(&next, Some(history.clone())).await.unwrap();
+        assert_eq!(*tool.ran_with.lock().unwrap(), [json!({ "key": SECRET })]);
+
+        // one whose secret is revoked does not give it
+        let (revoking, tool, masker) = process(&[SECRET], &written, &logger);
+        assert!(masker.revoke_token(&masker.register(SECRET)));
+        tool.approved
+            .lock()
+            .unwrap()
+            .push(action["arguments"].clone());
+        let refused = run(&revoking, Some(history.clone())).await.unwrap_err();
+        assert!(
+            refused.to_string().contains("has been revoked"),
+            "{refused}"
+        );
+        assert!(tool.ran_with.lock().unwrap().is_empty());
+
+        // a process without the secret says what is missing and runs nothing
+        let (without, tool, _) = process(&["another-secret-0123456789"], &written, &logger);
+        tool.approved
+            .lock()
+            .unwrap()
+            .push(action["arguments"].clone());
+        let refused = run(&without, Some(history)).await.unwrap_err().to_string();
+        assert!(refused.contains("is not available"), "{refused}");
+        assert!(refused.contains("configure the same secrets"), "{refused}");
+        assert!(tool.ran_with.lock().unwrap().is_empty());
     }
 }

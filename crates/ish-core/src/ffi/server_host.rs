@@ -33,17 +33,21 @@
 //! `not_configured` response and never called, except `events`: without it `GET /events` is an
 //! empty event stream (200, the SSE head and no frame). Approval webhooks are delivered by the Rust
 //! `server.notify_webhook` operation, not by a host handler.
+//! Once a run has paused for approval the answer is the 202: a failing `on_approval_required` or
+//! webhook is logged and never turns it into an error.
 
 use super::host_ops::HostCall;
 use crate::http_server::{
     format_stream_record, response_plan, response_plan_for_status, stream_plan,
 };
 use crate::protocols::{
-    plan_http_route, validate_http_request, validate_http_request_framing,
-    validate_http_server_bind,
+    check_http_auth_token, http_bearer_matches, http_expects_continue, http_request_body_framing,
+    plan_http_route, validate_http_request, validate_http_server_bind, HttpRequestBody,
 };
+use crate::session_http::{MAX_CONNECTIONS_LIMIT, MAX_TIMEOUT_SECONDS};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
 /// Reserved handler name of the incremental response sink.
@@ -62,9 +66,13 @@ pub(crate) const DEADLINE_EXCEEDED: &str = "context deadline exceeded";
 
 type Notify<'a> = &'a dyn Fn(&str, Value) -> Result<Value, String>;
 
-/// Runs a catalog operation through the same entry point every host uses.
+/// Runs a catalog operation through the same entry point every host uses. The approval webhook
+/// of a request is not waited for: its name is looked up after the request was answered.
 pub(super) fn notify(op: &str, payload: Value) -> Result<Value, String> {
-    invoke_operation(op, payload)
+    match op {
+        "server.notify_webhook" => super::webhook::notify_in_background(&payload),
+        _ => invoke_operation(op, payload),
+    }
 }
 
 fn invoke_operation(op: &str, payload: Value) -> Result<Value, String> {
@@ -81,6 +89,21 @@ fn invoke_operation(op: &str, payload: Value) -> Result<Value, String> {
     }
 }
 
+/// The `max_connections` option of both local HTTP servers.
+pub(super) fn max_connections(value: &Value) -> Result<usize, String> {
+    let count = value.as_u64().filter(|count| *count >= 2).ok_or_else(|| {
+        super::invalid_argument("max_connections must be an integer of at least 2")
+    })?;
+    usize::try_from(count)
+        .ok()
+        .filter(|count| *count <= MAX_CONNECTIONS_LIMIT)
+        .ok_or_else(|| {
+            super::invalid_argument(format!(
+                "max_connections must be at most {MAX_CONNECTIONS_LIMIT}"
+            ))
+        })
+}
+
 /// The resolved bind settings of a server's `options` (defaults applied, every field checked,
 /// the bind policy enforced).
 pub(super) fn resolve_options(options: &Value) -> Result<Value, String> {
@@ -95,8 +118,10 @@ pub(super) fn resolve_options(options: &Value) -> Result<Value, String> {
 /// token, 400 for an invalid Content-Length or framing, 413 for a declared length over the limit
 /// (in that order, so an unauthenticated client never learns the limit), and 404 for a path no
 /// route serves. `admitted: false` carries that response; the host writes it, reads no body and
-/// closes the connection. `admitted: true` means read at most `max_body_bytes` bytes (one more to
-/// observe an oversize chunked body) and call `server.handle_request`.
+/// closes the connection. `admitted: true` means read the body as `body` says (`{"framing":
+/// "none"}`, `{"framing": "length", "length": n}` or `{"framing": "chunked"}`), at most
+/// `max_body_bytes` bytes (one more to observe an oversize chunked body), and call
+/// `server.handle_request`. A 417 answers an `Expect` other than `100-continue`.
 pub(super) fn admit_request(args: &Value) -> Result<Value, String> {
     if args.get("body").is_some() || args.get("body_base64").is_some() {
         return Err("server.admit_request takes the request head only, not a body".into());
@@ -104,11 +129,11 @@ pub(super) fn admit_request(args: &Value) -> Result<Value, String> {
     let method = args
         .get("method")
         .and_then(Value::as_str)
-        .ok_or("server.admit_request requires method")?;
+        .ok_or_else(|| crate::ffi::invalid_argument("server.admit_request requires method"))?;
     let target = args
         .get("target")
         .and_then(Value::as_str)
-        .ok_or("server.admit_request requires target")?;
+        .ok_or_else(|| crate::ffi::invalid_argument("server.admit_request requires target"))?;
     let options = Options::parse(args)?;
     let resolved = options.bind.to_json();
     let max_body_bytes = options.bind.max_body_bytes;
@@ -121,20 +146,35 @@ pub(super) fn admit_request(args: &Value) -> Result<Value, String> {
         notify: &invoke_operation,
         started: Instant::now(),
     };
-    let response = match server.precheck(&request) {
-        Some(rejected) => Some(rejected?),
+    let (response, framing) = match server.precheck(&request) {
+        Err(rejected) => (Some(rejected?), None),
         // Routing does not depend on the body for an unknown path.
-        None => match plan_http_route(method, target, b"", "") {
+        Ok(framing) => match plan_http_route(method, target, b"", "") {
             Ok(route) if route.get("action").and_then(Value::as_str) == Some("not_found") => {
                 let path = route.get("path").cloned().unwrap_or(Value::Null);
-                Some(outcome_response("not_found", json!({"path": path}))?)
+                (
+                    Some(outcome_response("not_found", json!({"path": path}))?),
+                    None,
+                )
             }
-            _ => None,
+            Ok(route)
+                if route.get("action").and_then(Value::as_str) == Some("method_not_allowed") =>
+            {
+                (Some(outcome_response("method_not_allowed", route)?), None)
+            }
+            _ => (None, Some(framing)),
         },
     };
+    // the framing the host reads the body by: decided here once, never again from the headers
+    let body = framing.map(|framing| match framing {
+        HttpRequestBody::None => json!({"framing": "none"}),
+        HttpRequestBody::Length(length) => json!({"framing": "length", "length": length}),
+        HttpRequestBody::Chunked => json!({"framing": "chunked"}),
+    });
     Ok(json!({
         "admitted": response.is_none(),
         "response": response.map(|response| with_wire(response, wire)),
+        "body": body,
         "max_body_bytes": max_body_bytes,
         "resolved": resolved,
     }))
@@ -166,7 +206,8 @@ pub(super) struct BindSettings {
     /// fails on its own once it has passed is answered the same. Hosts arm no timer of their own
     /// (no `deadline_ms` is passed). `0` means none.
     pub handler_deadline_ms: u64,
-    /// How long the host may take to receive one request (seconds; default 15, at least 0.1).
+    /// How long the host may take to receive one request (seconds; default 15, at least 0.1, at
+    /// most 86400).
     pub request_timeout_seconds: f64,
     /// SSE keepalive interval of the event stream in milliseconds (default 15 s): the longest a
     /// pull of the `events` handler waits (`wait_ms`), and the idle time after which Rust writes a
@@ -193,7 +234,9 @@ impl BindSettings {
             match source.get(field) {
                 None | Some(Value::Null) => Ok(None),
                 Some(Value::String(value)) => Ok(Some(value.clone())),
-                Some(_) => Err(format!("{prefix}{field} must be a string")),
+                Some(_) => Err(crate::ffi::invalid_type(format!(
+                    "{prefix}{field} must be a string"
+                ))),
             }
         };
         let max_body_bytes =
@@ -206,11 +249,11 @@ impl BindSettings {
             };
         let webhook_timeout_seconds = match source.get("webhook_timeout_seconds") {
             None | Some(Value::Null) => None,
-            Some(value) => Some(
-                value
-                    .as_f64()
-                    .ok_or_else(|| format!("{prefix}webhook_timeout_seconds must be a number"))?,
-            ),
+            Some(value) => Some(value.as_f64().ok_or_else(|| {
+                crate::ffi::invalid_argument(format!(
+                    "{prefix}webhook_timeout_seconds must be a number"
+                ))
+            })?),
         };
         let webhook_max_redirects = match source.get("webhook_max_redirects") {
             None | Some(Value::Null) => None,
@@ -223,16 +266,30 @@ impl BindSettings {
             Some(value) => value
                 .as_u64()
                 .filter(|port| *port <= u64::from(u16::MAX))
-                .ok_or_else(|| format!("{prefix}port must be an integer between 0 and 65535"))?,
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument(format!(
+                        "{prefix}port must be an integer between 0 and 65535"
+                    ))
+                })?,
         };
         let request_timeout_seconds = match source.get("request_timeout_seconds") {
             None | Some(Value::Null) => DEFAULT_REQUEST_TIMEOUT_SECONDS,
             Some(value) => value
                 .as_f64()
                 .filter(|seconds| seconds.is_finite())
-                .ok_or_else(|| format!("{prefix}request_timeout_seconds must be a finite number"))?
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument(format!(
+                        "{prefix}request_timeout_seconds must be a finite number"
+                    ))
+                })?
                 .max(0.1),
         };
+        if request_timeout_seconds > MAX_TIMEOUT_SECONDS {
+            return Err(crate::ffi::invalid_argument(format!(
+                "{prefix}request_timeout_seconds must be at most {}",
+                MAX_TIMEOUT_SECONDS
+            )));
+        }
         // Omitted: the default deadline (the request timeout). Given: a hard bound, 0 for none.
         let (handler_timeout_ms, handler_deadline_ms) = match source.get("handler_timeout_ms") {
             None | Some(Value::Null) => (0, (request_timeout_seconds * 1000.0).ceil() as u64),
@@ -256,9 +313,9 @@ impl BindSettings {
                     seconds
                 }
                 _ => {
-                    return Err(format!(
+                    return Err(crate::ffi::invalid_argument(format!(
                         "{prefix}keepalive_seconds must be a number above 0 and at most 86400 (0 or omitted selects 15)"
-                    ))
+                    )))
                 }
             },
         };
@@ -316,17 +373,28 @@ impl Options {
         let options = match args.get("options") {
             None | Some(Value::Null) => Value::Object(Map::new()),
             Some(value @ Value::Object(_)) => value.clone(),
-            Some(_) => return Err("options must be an object".into()),
+            Some(_) => return Err(crate::ffi::invalid_type("options must be an object")),
         };
         let auth_token = match options.get("auth_token") {
             None | Some(Value::Null) => None,
-            Some(Value::String(value)) => Some(value.clone()),
-            Some(_) => return Err("options.auth_token must be a string".into()),
+            // an empty token, or one no header could carry, is a configuration error
+            Some(Value::String(value)) => {
+                check_http_auth_token(value)
+                    .map_err(|problem| format!("options.auth_token {problem}"))?;
+                Some(value.clone())
+            }
+            Some(_) => {
+                return Err(crate::ffi::invalid_type(
+                    "options.auth_token must be a string",
+                ))
+            }
         };
         let flag = |field: &str| match options.get(field) {
             None | Some(Value::Null) => Ok(false),
             Some(Value::Bool(value)) => Ok(*value),
-            Some(_) => Err(format!("options.{field} must be a boolean")),
+            Some(_) => Err(crate::ffi::invalid_type(format!(
+                "options.{field} must be a boolean"
+            ))),
         };
         let stream_events = flag("stream_events")?;
         let allow_private_webhooks = flag("allow_private_webhooks")?;
@@ -347,6 +415,8 @@ impl Options {
 struct Request<'a> {
     method: &'a str,
     target: &'a str,
+    /// HTTP/1.1 (`http_version` absent or `HTTP/1.1`) rather than HTTP/1.0.
+    http11: bool,
     headers: Vec<(String, String)>,
     /// The body bytes, from `body` (text) or `body_base64`.
     body: Vec<u8>,
@@ -362,13 +432,17 @@ fn push_header_values(
         Value::String(text) => headers.push((name.to_ascii_lowercase(), text.clone())),
         Value::Array(items) => {
             for item in items {
-                let text = item
-                    .as_str()
-                    .ok_or("header values must be strings or arrays of strings")?;
+                let text = item.as_str().ok_or_else(|| {
+                    crate::ffi::invalid_type("header values must be strings or arrays of strings")
+                })?;
                 headers.push((name.to_ascii_lowercase(), text.to_owned()));
             }
         }
-        _ => return Err("header values must be strings or arrays of strings".into()),
+        _ => {
+            return Err(crate::ffi::invalid_type(
+                "header values must be strings or arrays of strings",
+            ))
+        }
     }
     Ok(())
 }
@@ -395,15 +469,18 @@ fn parse_headers(value: Option<&Value>) -> Result<Vec<(String, String)>, String>
                     _ => (None, None),
                 };
                 let (Some(name), Some(value)) = (name, value) else {
-                    return Err(
-                        "header list entries must be {name, value} objects or [name, value] pairs"
-                            .into(),
-                    );
+                    return Err(crate::ffi::invalid_argument(
+                        "header list entries must be {name, value} objects or [name, value] pairs",
+                    ));
                 };
                 push_header_values(&mut headers, name, value)?;
             }
         }
-        Some(_) => return Err("headers must be an object or a list of headers".into()),
+        Some(_) => {
+            return Err(crate::ffi::invalid_type(
+                "headers must be an object or a list of headers",
+            ))
+        }
     }
     Ok(headers)
 }
@@ -413,11 +490,11 @@ impl<'a> Request<'a> {
         let method = args
             .get("method")
             .and_then(Value::as_str)
-            .ok_or("server.handle_request requires method")?;
+            .ok_or_else(|| crate::ffi::invalid_argument("server.handle_request requires method"))?;
         let target = args
             .get("target")
             .and_then(Value::as_str)
-            .ok_or("server.handle_request requires target")?;
+            .ok_or_else(|| crate::ffi::invalid_argument("server.handle_request requires target"))?;
         Self::with_parts(method, target, args)
     }
 
@@ -431,15 +508,19 @@ impl<'a> Request<'a> {
         let text_body = match args.get("body") {
             None | Some(Value::Null) => None,
             Some(Value::String(body)) => Some(body),
-            Some(_) => return Err("body must be a string".into()),
+            Some(_) => return Err(crate::ffi::invalid_type("body must be a string")),
         };
         let base64_body = match args.get("body_base64") {
             None | Some(Value::Null) => None,
             Some(Value::String(body)) => Some(body),
-            Some(_) => return Err("body_base64 must be a string".into()),
+            Some(_) => return Err(crate::ffi::invalid_type("body_base64 must be a string")),
         };
         let body = match (text_body, base64_body) {
-            (Some(_), Some(_)) => return Err("provide body or body_base64, not both".into()),
+            (Some(_), Some(_)) => {
+                return Err(crate::ffi::invalid_argument(
+                    "provide body or body_base64, not both",
+                ))
+            }
             (Some(text), None) => text.as_bytes().to_vec(),
             (None, Some(encoded)) => {
                 use base64::Engine as _;
@@ -449,9 +530,20 @@ impl<'a> Request<'a> {
             }
             (None, None) => Vec::new(),
         };
+        let http11 = match args.get("http_version") {
+            None | Some(Value::Null) => true,
+            Some(Value::String(version)) if version == "HTTP/1.1" => true,
+            Some(Value::String(version)) if version == "HTTP/1.0" => false,
+            Some(_) => {
+                return Err(crate::ffi::invalid_argument(
+                    "http_version must be \"HTTP/1.1\" or \"HTTP/1.0\"",
+                ))
+            }
+        };
         Ok(Self {
             method,
             target,
+            http11,
             headers: parse_headers(args.get("headers"))?,
             body,
         })
@@ -466,19 +558,13 @@ impl<'a> Request<'a> {
             .map(|(_, value)| value.as_str())
     }
 
-    /// The Content-Length header. Repeated copies that disagree are ambiguous framing and are
-    /// refused by the caller; identical copies count as one.
-    fn content_length(&self) -> Result<Option<&str>, ()> {
-        let mut values = self
-            .headers
+    /// Every value of a header, one per header line.
+    fn values(&self, name: &str) -> Vec<&str> {
+        self.headers
             .iter()
-            .filter(|(name, _)| name == "content-length")
-            .map(|(_, value)| value.trim());
-        let first = values.next();
-        if values.any(|other| Some(other) != first) {
-            return Err(());
-        }
-        Ok(first)
+            .filter(|(candidate, _)| candidate == name)
+            .map(|(_, value)| value.as_str())
+            .collect()
     }
 }
 
@@ -497,19 +583,21 @@ fn registered_handlers(args: &Value) -> Result<Option<HashSet<String>>, String> 
         Some(Value::Array(names)) => names
             .iter()
             .map(|name| {
-                name.as_str()
-                    .map(str::to_owned)
-                    .ok_or_else(|| "registered_handlers must be an array of strings".to_string())
+                name.as_str().map(str::to_owned).ok_or_else(|| {
+                    crate::ffi::invalid_type("registered_handlers must be an array of strings")
+                })
             })
             .collect::<Result<_, _>>()
             .map(Some),
-        Some(_) => Err("registered_handlers must be an array of strings".into()),
+        Some(_) => Err(crate::ffi::invalid_type(
+            "registered_handlers must be an array of strings",
+        )),
     }
 }
 
 /// `{status, reason_phrase, headers, body, streaming: false}` from a `server.response_plan` result.
 fn plain_response(plan: &Value) -> Value {
-    json!({
+    let mut response = json!({
         "status": plan["status"],
         "reason_phrase": plan["reason_phrase"],
         "headers": {
@@ -518,6 +606,82 @@ fn plain_response(plan: &Value) -> Value {
         },
         "body": plan["body"],
         "streaming": false,
+    });
+    if let Some(allow) = plan.get("allow") {
+        response["headers"]["Allow"] = allow.clone();
+    }
+    response
+}
+
+/// The browser guard's refusal (`ish_engine::http_api::guard_request`) in this server's error
+/// shape, `{"error": message}`.
+/// A 503 of a busy server (every connection or event-stream slot taken): the same body as the
+/// session server's, `{"code": "invalid_request", "error": message}`.
+pub(super) fn busy_response(message: &str) -> Result<Value, String> {
+    Ok(plain_response(&json!({
+        "status": 503,
+        "reason_phrase": "Service Unavailable",
+        "content_type": "application/json; charset=utf-8",
+        "connection": "close",
+        "body": crate::http_server::format_json_response_body(
+            &ish_data_plane::events::UiError::invalid_request(message).to_body()
+        )?,
+    })))
+}
+
+pub(super) fn guard_response(status: u16, message: &str) -> Result<Value, String> {
+    let reason_phrase = match status {
+        400 => "Bad Request",
+        403 => "Forbidden",
+        415 => "Unsupported Media Type",
+        431 => "Request Header Fields Too Large",
+        417 => "Expectation Failed",
+        503 => "Service Unavailable",
+        _ => "Error",
+    };
+    Ok(plain_response(&json!({
+        "status": status,
+        "reason_phrase": reason_phrase,
+        "content_type": "application/json; charset=utf-8",
+        "connection": "close",
+        "body": crate::http_server::format_json_response_body(&json!({"error": message}))?,
+    })))
+}
+
+/// The address the browser guard compares a request's Host with: the bind host (`localhost` is
+/// loopback; a name that is not an IP is judged non-loopback, which needs a token) and the port.
+/// The listener passes the bound port in the options; an operation called with port 0 accepts any
+/// port on a loopback name.
+fn guard_address(bind: &BindSettings) -> SocketAddr {
+    let host = bind.host.trim_matches(|c| c == '[' || c == ']');
+    let ip = if host.eq_ignore_ascii_case("localhost") {
+        IpAddr::V4(Ipv4Addr::LOCALHOST)
+    } else {
+        host.parse().unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED))
+    };
+    SocketAddr::new(ip, u16::try_from(bind.port).unwrap_or(0))
+}
+
+/// Whether a request runs the agent or changes state: `run`, `stream` (any method, `GET
+/// /stream?prompt=` included) and `approval_resume`. Health, events and approval lookup read.
+fn request_acts(method: &str, target: &str) -> bool {
+    match plan_http_route(method, target, b"", "") {
+        Ok(route) => !matches!(
+            route.get("action").and_then(Value::as_str),
+            Some("health" | "events" | "approval_lookup" | "not_found" | "method_not_allowed")
+        ),
+        Err(_) => true,
+    }
+}
+
+/// Whether a request is an event stream (`/stream`, `/events`), routed as Rust routes it, so the
+/// listener reserves a stream slot for it whatever spelling of the path reached it.
+pub(super) fn opens_stream(method: &str, target: &str) -> bool {
+    plan_http_route(method, target, b"", "").is_ok_and(|route| {
+        matches!(
+            route.get("action").and_then(Value::as_str),
+            Some("stream" | "events")
+        )
     })
 }
 
@@ -603,15 +767,15 @@ pub(super) fn handle_request_with(
         match (failure.get("kind"), failure.get("outcome")) {
             (Some(kind), None) => {
                 fact = Some(
-                    kind.as_str().and_then(TransportFact::parse).ok_or(
-                        "transport_error.kind must be body_exceeded_limit, body_read_timeout, body_read_error, body_not_utf8, handler_failed, handler_cancelled or handler_timeout",
-                    )?,
+                    kind.as_str().and_then(TransportFact::parse).ok_or_else(|| crate::ffi::invalid_argument("transport_error.kind must be body_exceeded_limit, body_read_timeout, body_read_error, body_not_utf8, handler_failed, handler_cancelled or handler_timeout"))?,
                 );
                 if failure
                     .get("detail")
                     .is_some_and(|detail| !detail.is_null() && !detail.is_string())
                 {
-                    return Err("transport_error.detail must be a string".into());
+                    return Err(crate::ffi::invalid_type(
+                        "transport_error.detail must be a string",
+                    ));
                 }
             }
             (None, Some(_)) => {
@@ -621,15 +785,17 @@ pub(super) fn handle_request_with(
                     .filter(|outcome| {
                         matches!(*outcome, "timeout" | "bad_request" | "request_too_large")
                     })
-                    .ok_or(
-                        "transport_error.outcome must be timeout, bad_request or request_too_large",
-                    )?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("transport_error.outcome must be timeout, bad_request or request_too_large"))?;
                 let message = failure.get("message").and_then(Value::as_str).unwrap_or("");
                 return Ok(
                     json!({"response": outcome_response(outcome, json!({"error": message}))?}),
                 );
             }
-            _ => return Err("transport_error needs exactly one of kind or outcome".into()),
+            _ => {
+                return Err(crate::ffi::invalid_argument(
+                    "transport_error needs exactly one of kind or outcome",
+                ))
+            }
         }
     }
     let options = Options::parse(args)?;
@@ -647,8 +813,8 @@ pub(super) fn handle_request_with(
             // fact. An unauthenticated client never learns the limit or how reading failed.
             let request = Request::from_transport(args)?;
             match server.precheck(&request) {
-                Some(rejected) => rejected?,
-                None => fact.response()?,
+                Err(rejected) => rejected?,
+                Ok(_) => fact.response()?,
             }
         } else {
             fact.response()?
@@ -795,9 +961,9 @@ impl Server<'_> {
         if self.host.attached() {
             Ok(())
         } else {
-            Err(format!(
+            Err(crate::ffi::invalid_argument(format!(
                 "server.handle_request needs host handler '{handler}'; call it through ish_ffi_call_with_handlers"
-            ))
+            )))
         }
     }
 
@@ -805,52 +971,59 @@ impl Server<'_> {
         outcome_response("not_configured", json!({"error": message}))
     }
 
-    /// Authentication, then the declared body length and framing, then the observed body
-    /// length. `Some` is the response that refuses the request.
-    fn precheck(&self, request: &Request<'_>) -> Option<Result<Value, String>> {
-        let authorization = request.header("authorization").unwrap_or("");
-        let transfer_encoding = request.header("transfer-encoding").unwrap_or("");
-        let invalid_length = || {
-            Some(outcome_response(
-                "bad_request",
-                json!({"error": "Invalid Content-Length"}),
-            ))
-        };
-        let Ok(content_length) = request.content_length() else {
-            return invalid_length();
-        };
-        let has_content_length = content_length.is_some();
-        let declared = match content_length {
-            None => 0,
-            Some(text) => match text.trim().parse::<i64>() {
-                Ok(length) if length >= 0 => length,
-                _ => return invalid_length(),
-            },
-        };
+    /// Authentication, then the body framing, the declared length and the Expect header, then the
+    /// browser guard (Host, Origin, Sec-Fetch-Site and a JSON Content-Type on a body, the same
+    /// checks as `serve_http`), then the observed body length. `Ok` is the body framing the host
+    /// reads by; `Err` is the response that refuses the request.
+    fn precheck(&self, request: &Request<'_>) -> Result<HttpRequestBody, Result<Value, String>> {
         let token = self.options.auth_token.as_deref();
         let max = self.options.bind.max_body_bytes;
-        if let Err((status, error)) = validate_http_request(authorization, token, declared, max)
-            .and_then(|()| validate_http_request_framing(transfer_encoding, has_content_length))
+        // one Authorization header carrying the token, judged as `session_http` judges it
+        if token.is_some_and(|token| !http_bearer_matches(&request.values("authorization"), token))
         {
-            return Some(status_response(status, &error));
+            return Err(status_response(401, "Unauthorized"));
+        }
+        // every Transfer-Encoding and Content-Length header, judged as `session_http` judges them
+        let framing = http_request_body_framing(
+            request.http11,
+            &request.values("transfer-encoding"),
+            &request.values("content-length"),
+        )
+        .map_err(|(status, error)| status_response(status, &error))?;
+        let declared = match framing {
+            HttpRequestBody::Length(length) => length,
+            HttpRequestBody::None | HttpRequestBody::Chunked => 0,
+        };
+        if u128::from(declared) > max as u128 {
+            return Err(status_response(413, "Request body too large"));
+        }
+        http_expects_continue(&request.values("expect"))
+            .map_err(|(status, error)| guard_response(status, &error))?;
+        let has_body =
+            declared > 0 || framing == HttpRequestBody::Chunked || !request.body.is_empty();
+        if let Err((status, error)) = crate::engine::http_api::guard_request(
+            &request.headers,
+            has_body,
+            guard_address(&self.options.bind),
+            request_acts(request.method, request.target),
+        ) {
+            return Err(guard_response(status, &error.message));
         }
         if request.body.len() > max {
             // The observed body is over the limit whatever Content-Length claimed.
             let observed = i64::try_from(request.body.len()).unwrap_or(i64::MAX);
-            return Some(
-                match validate_http_request(authorization, token, observed, max) {
-                    Err((status, error)) => status_response(status, &error),
-                    Ok(()) => Err(
-                        "Rust accepted a request body that exceeded its configured limit".into(),
-                    ),
-                },
-            );
+            return Err(match validate_http_request("", None, observed, max) {
+                Err((status, error)) => status_response(status, &error),
+                Ok(()) => {
+                    Err("Rust accepted a request body that exceeded its configured limit".into())
+                }
+            });
         }
-        None
+        Ok(framing)
     }
 
     fn respond(&self, request: &Request<'_>) -> Result<Value, String> {
-        if let Some(rejected) = self.precheck(request) {
+        if let Err(rejected) = self.precheck(request) {
             return rejected;
         }
         let Ok(body) = std::str::from_utf8(&request.body) else {
@@ -869,6 +1042,7 @@ impl Server<'_> {
         match route.get("action").and_then(Value::as_str).unwrap_or("") {
             "health" => outcome_response("health", json!({})),
             "not_found" => outcome_response("not_found", json!({"path": text("path")})),
+            "method_not_allowed" => outcome_response("method_not_allowed", route.clone()),
             "run" => self.run(text("prompt")),
             "stream" => {
                 if !self.is_registered("stream") {
@@ -885,6 +1059,7 @@ impl Server<'_> {
                         (false, true) => Some("stream_event"),
                         (false, false) => Some("agent"),
                     },
+                    request,
                 )
             }
             "events" => {
@@ -899,6 +1074,7 @@ impl Server<'_> {
                     json!({"topic": text("topic")}),
                     "sse",
                     Some("bus"),
+                    request,
                 )
             }
             "approval_lookup" => {
@@ -926,7 +1102,7 @@ impl Server<'_> {
                 self.require_host("approval_resume")?;
                 let arguments = json!({
                     "snapshot_id": text("snapshot_id"),
-                    "approved": route.get("approved").and_then(Value::as_bool).unwrap_or(true),
+                    "approved": route.get("approved").and_then(Value::as_bool).unwrap_or(false),
                     "feedback": route.get("feedback").cloned().unwrap_or(Value::Null),
                 });
                 let result = self.call_with_deadline("approval_resume", arguments);
@@ -966,7 +1142,7 @@ impl Server<'_> {
                 if message.starts_with(super::completion::HANDLER_TIMEOUT_PREFIX) {
                     return TransportFact::HandlerTimeout.response();
                 }
-                if message == CANCELLED || message.contains("StreamCancelled:") {
+                if message == CANCELLED || super::is_cancellation_text(&message) {
                     // A cancelled run (the client left, or the handler deadline cancelled the
                     // token) is Rust's `cancelled` response, not a 500 carrying the sentinel.
                     return TransportFact::HandlerCancelled.response();
@@ -1002,8 +1178,9 @@ impl Server<'_> {
                               "message": ish_data_plane::host_error::approval_required_text(reason),
                               "details": {"kind": "approval_required", "snapshot_id": snapshot_id,
                                           "reason": reason, "action": action}});
+            // The snapshot is stored: a failed notice must not cost the client its id.
             if let Err(message) = self.call("on_approval_required", &hook) {
-                return server_error(message);
+                crate::warnings::ish_warn!("on_approval_required failed: {message}");
             }
         }
         let mut plan_request = json!({
@@ -1034,8 +1211,9 @@ impl Server<'_> {
             if self.options.allow_private_webhooks {
                 webhook["allow_private_hosts"] = json!(true);
             }
+            // The message names the webhook's host or address: for this log, not for the client.
             if let Err(message) = (self.notify)("server.notify_webhook", webhook) {
-                return server_error(message);
+                crate::warnings::ish_warn!("approval webhook not sent: {message}");
             }
         }
         Ok(plain_response(&plan))
@@ -1057,8 +1235,16 @@ impl Server<'_> {
         handler_args: Value,
         format: &str,
         source: Option<&str>,
+        request: &Request<'_>,
     ) -> Result<Value, String> {
-        let plan = stream_plan(format)?;
+        // HTTP/1.0 has no transfer codings: its stream ends when the connection closes
+        let http11 = request.http11;
+        let closes =
+            !http11 || crate::http_head::ends_connection(http11, &request.values("connection"));
+        let mut plan = stream_plan(format)?;
+        if closes {
+            plan["connection"] = json!("close");
+        }
         let headers = json!({
             "Content-Type": plan["content_type"],
             "Cache-Control": plan["cache_control"],
@@ -1073,10 +1259,8 @@ impl Server<'_> {
         // Raw HTTP/1.1 (option `wire`): the stream head, NDJSON in chunked transfer coding, and the
         // tail; an SSE stream ends when the connection closes.
         let wire = self.options.wire;
-        let chunked = wire && format == "ndjson";
-        let head_wire = wire
-            .then(|| crate::http_server::stream_head(format == "ndjson"))
-            .transpose()?;
+        let chunked = wire && format == "ndjson" && http11;
+        let head_wire = wire.then(|| crate::http_server::stream_head(&plan, chunked));
         let frame_wire = |frame: &str| {
             if chunked {
                 format!("{:x}\r\n{frame}\r\n", frame.len())
@@ -1192,7 +1376,14 @@ impl Server<'_> {
         std::thread::scope(|scope| {
             let (ask, asked) = std::sync::mpsc::channel::<()>();
             let (answer, answers) = std::sync::mpsc::channel::<Result<Value, String>>();
-            scope.spawn(move || {
+            #[cfg(test)]
+            if tests::NO_PULL_THREAD.get() {
+                deliver(Pulled::Failed(
+                    "failed to start ish-http-pull thread: none left".into(),
+                ));
+                return;
+            }
+            let worker = std::thread::Builder::new().spawn_scoped(scope, move || {
                 while asked.recv().is_ok() {
                     let result = host
                         .call(STREAM_NEXT, &json!({"max_events": 1}))
@@ -1202,6 +1393,12 @@ impl Server<'_> {
                     }
                 }
             });
+            if let Err(error) = worker {
+                deliver(Pulled::Failed(format!(
+                    "failed to start ish-http-pull thread: {error}"
+                )));
+                return;
+            }
             let mut last_frame = Instant::now();
             loop {
                 if self.timed_out() || ask.send(()).is_err() {
@@ -1272,6 +1469,59 @@ enum Pulled {
 mod tests {
     use super::*;
     use parking_lot::Mutex;
+
+    /// The requests of these tests come from a well-behaved local client: `Host` names the
+    /// server and a body is JSON. Unless a request has its own, both headers are added to an
+    /// object or list of headers (any other `headers` value is left as it is), so the tests
+    /// below exercise what follows the browser guard; the guard's own tests call
+    /// [`super::handle_request_with`] and [`super::admit_request`] directly.
+    fn local(args: &Value) -> Value {
+        let mut args = args.clone();
+        let has = |headers: &Value, wanted: &str| match headers {
+            Value::Object(map) => map.keys().any(|name| name.eq_ignore_ascii_case(wanted)),
+            Value::Array(entries) => entries.iter().any(|entry| {
+                entry
+                    .get("name")
+                    .or_else(|| entry.get(0))
+                    .and_then(Value::as_str)
+                    .is_some_and(|name| name.eq_ignore_ascii_case(wanted))
+            }),
+            _ => true,
+        };
+        let headers = match args.get("headers") {
+            None | Some(Value::Null) => json!({}),
+            Some(headers) => headers.clone(),
+        };
+        let mut headers = headers;
+        for (name, value) in [("Host", "localhost"), ("Content-Type", "application/json")] {
+            if has(&headers, name) {
+                continue;
+            }
+            match &mut headers {
+                Value::Object(map) => {
+                    map.insert(name.into(), json!(value));
+                }
+                Value::Array(entries) => entries.push(json!([name, value])),
+                _ => {}
+            }
+        }
+        if let Some(object) = args.as_object_mut() {
+            object.insert("headers".into(), headers);
+        }
+        args
+    }
+
+    fn handle_request_with(
+        args: &Value,
+        host: &dyn HostCall,
+        notify: Notify<'_>,
+    ) -> Result<Value, String> {
+        super::handle_request_with(&local(args), host, notify)
+    }
+
+    fn admit_request(args: &Value) -> Result<Value, String> {
+        super::admit_request(&local(args))
+    }
 
     type Answer = Box<dyn Fn(&str, &Value) -> Result<Value, String> + Send + Sync>;
 
@@ -1570,19 +1820,159 @@ mod tests {
         assert_eq!(serve(&host, chunked)["status"], 200);
     }
 
+    /// Every Transfer-Encoding and Content-Length header is judged, not only the first: the shapes
+    /// `session_http` refuses are refused here too, by `server.handle_request` and by
+    /// `server.admit_request` (the head-only check a socket host makes before reading the body).
+    #[test]
+    fn every_framing_header_is_judged_as_the_session_server_judges_it() {
+        let host = Mock::new(|_, _| Ok(json!("ok")));
+        let request = |headers: Value| with(post("/run", "{}"), "headers", headers);
+        let refused = [
+            json!({"transfer-encoding": ["chunked", "chunked"]}),
+            json!({"transfer-encoding": ["chunked", "identity"]}),
+            json!({"transfer-encoding": ["chunked", ""]}),
+            json!({"transfer-encoding": "chunked, identity"}),
+            json!({"transfer-encoding": "chunked,"}),
+            json!({"transfer-encoding": ""}),
+            json!({"transfer-encoding": "chunked", "content-length": "2"}),
+            json!({"content-length": ["2", "3"]}),
+            json!({"content-length": ["2", "02"]}),
+            json!({"content-length": "2, 2"}),
+            json!({"content-length": "+2"}),
+            // only spaces and tabs are optional whitespace around a value
+            json!({"transfer-encoding": "\u{b}chunked"}),
+            json!({"transfer-encoding": "\u{a0}chunked"}),
+            json!({"content-length": "\u{c}2"}),
+            json!({"content-length": "\u{85}2"}),
+        ];
+        for headers in refused {
+            let response = serve(&host, request(headers.clone()));
+            assert_eq!(response["status"], 400, "{headers}");
+            let admission = admit_request(&json!({
+                "method": "POST", "target": "/run", "headers": headers.clone(),
+            }))
+            .unwrap();
+            assert_eq!(admission["admitted"], false, "{headers}");
+            assert_eq!(admission["response"]["status"], 400, "{headers}");
+        }
+        for headers in [
+            json!({"transfer-encoding": "Chunked"}),
+            json!({"content-length": ["2", " 2"]}),
+        ] {
+            assert_eq!(
+                serve(&host, request(headers.clone()))["status"],
+                200,
+                "{headers}"
+            );
+        }
+        // HTTP/1.0 has no transfer codings; an expectation other than 100-continue is 417
+        let admit = |extra: Value| {
+            let mut args = json!({"method": "POST", "target": "/run", "headers": {"transfer-encoding": "chunked"}});
+            for (key, value) in extra.as_object().unwrap() {
+                args[key] = value.clone();
+            }
+            admit_request(&args).unwrap()
+        };
+        let old = admit(json!({"http_version": "HTTP/1.0"}));
+        assert_eq!(
+            (old["admitted"].clone(), old["response"]["status"].clone()),
+            (json!(false), json!(400))
+        );
+        let expect = admit(json!({"headers": {"content-length": "2", "expect": "gzip"}}));
+        assert_eq!(expect["response"]["status"], 417);
+        let continued =
+            admit(json!({"headers": {"content-length": "2", "expect": "100-continue"}}));
+        assert_eq!(continued["admitted"], true);
+    }
+
+    /// `server.admit_request` hands the host the framing it decided, so the host never derives it
+    /// again from the headers (a Content-Length too large for a 64-bit integer is not "no body").
+    #[test]
+    fn admission_tells_the_host_how_the_body_is_framed() {
+        let admit = |headers: Value, max: u64| {
+            admit_request(&json!({
+                "method": "POST", "target": "/run", "headers": headers,
+                "options": {"max_body_bytes": max},
+            }))
+            .unwrap()
+        };
+        assert_eq!(admit(json!({}), 64)["body"], json!({"framing": "none"}));
+        assert_eq!(
+            admit(json!({"content-length": ["2", "2"]}), 64)["body"],
+            json!({"framing": "length", "length": 2})
+        );
+        assert_eq!(
+            admit(json!({"transfer-encoding": "chunked"}), 64)["body"],
+            json!({"framing": "chunked"})
+        );
+        let huge = admit(json!({"content-length": "99999999999999999999"}), u64::MAX);
+        assert_eq!(huge["admitted"], true, "{huge}");
+        assert_eq!(
+            huge["body"],
+            json!({"framing": "length", "length": u64::MAX}),
+            "a length beyond 64 bits is read as the largest, never as no body"
+        );
+        let refused = admit(json!({"content-length": "65"}), 64);
+        assert_eq!(
+            (refused["admitted"].clone(), refused["body"].clone()),
+            (json!(false), Value::Null)
+        );
+    }
+
+    /// The token rule of the session server: exactly one Authorization header with the token. A
+    /// token no header could carry is refused when the server is configured.
+    #[test]
+    fn one_authorization_header_carries_the_token() {
+        let host = Mock::new(|_, _| Ok(json!("ok")));
+        let request = |authorization: Value| {
+            with(
+                with(post("/run", "{}"), "options", json!({"auth_token": "t0k"})),
+                "headers",
+                json!({"authorization": authorization}),
+            )
+        };
+        assert_eq!(serve(&host, request(json!("Bearer t0k")))["status"], 200);
+        assert_eq!(serve(&host, request(json!("bearer t0k")))["status"], 200);
+        for refused in [
+            json!(["Bearer t0k", "Bearer t0k"]),
+            json!(["Bearer wrong", "Bearer t0k"]),
+            json!("Bearer t0k "),
+            json!("t0k"),
+        ] {
+            assert_eq!(
+                serve(&host, request(refused.clone()))["status"],
+                401,
+                "{refused}"
+            );
+        }
+        for token in [" t0k", "t0k ", "t\u{1}k"] {
+            let error = admit_request(&json!({
+                "method": "GET", "target": "/health", "options": {"auth_token": token},
+            }))
+            .unwrap_err();
+            assert!(error.contains("auth_token"), "{token:?}: {error}");
+        }
+    }
+
     #[test]
     fn an_observed_oversize_body_still_checks_auth_first() {
         let host = quiet();
-        let request = with(
+        let request = |headers: Value| {
             with(
-                post("/run", r#"{"prompt":"this is over the limit"}"#),
-                "options",
-                json!({"auth_token": "t", "max_body_bytes": 4}),
-            ),
-            "headers",
-            json!({"Authorization": "Bearer t"}),
-        );
-        assert_eq!(serve(&host, request)["status"], 413);
+                with(
+                    post("/run", r#"{"prompt":"this is over the limit"}"#),
+                    "options",
+                    json!({"auth_token": "t", "max_body_bytes": 4}),
+                ),
+                "headers",
+                headers,
+            )
+        };
+        let status = |headers| serve(&host, request(headers))["status"].clone();
+        assert_eq!(status(json!({"Authorization": "Bearer t"})), 413);
+        // Without the token nothing is said about the size.
+        assert_eq!(status(json!({"Authorization": "Bearer wrong"})), 401);
+        assert_eq!(status(json!({})), 401);
     }
 
     #[test]
@@ -1765,10 +2155,16 @@ mod tests {
             )["status"]
                 .clone()
         };
-        // The first value of a repeated header wins, in every accepted shape.
+        // Every accepted shape gives the same header lines; a repeated Authorization header is
+        // refused whichever copy carries the token (the session server's rule).
+        assert_eq!(guarded(json!({"authorization": "Bearer t"})), 200);
+        assert_eq!(
+            guarded(json!([{"name": "Authorization", "value": "Bearer t"}])),
+            200
+        );
         assert_eq!(
             guarded(json!({"authorization": ["Bearer t", "Bearer x"]})),
-            200
+            401
         );
         assert_eq!(
             guarded(json!({"authorization": ["Bearer x", "Bearer t"]})),
@@ -1778,7 +2174,7 @@ mod tests {
             guarded(
                 json!([{"name": "Authorization", "value": "Bearer t"}, ["authorization", "Bearer x"]])
             ),
-            200
+            401
         );
         assert_eq!(
             guarded(
@@ -1878,6 +2274,9 @@ mod tests {
             json!({"method": "GET", "target": "/", "headers": {"a": [1]}}),
             json!({"method": "GET", "target": "/", "options": 1}),
             json!({"method": "GET", "target": "/", "options": {"auth_token": 1}}),
+            // an empty token is not "a token is set": it is refused as configuration
+            json!({"method": "GET", "target": "/", "options": {"auth_token": ""}}),
+            json!({"method": "GET", "target": "/", "options": {"auth_token": " "}}),
             json!({"method": "GET", "target": "/", "options": {"max_body_bytes": -1}}),
             json!({"method": "GET", "target": "/", "options": {"webhook_timeout_seconds": "x"}}),
             json!({"method": "GET", "target": "/", "options": {"port": 70000}}),
@@ -1948,7 +2347,7 @@ mod tests {
         assert_eq!(body["status"], "approval_required");
         assert_eq!(body["snapshot_id"], "snap 1");
         assert_eq!(body["reason"], "needs a human");
-        assert_eq!(body["action"], json!({"name": "deploy"}));
+        assert_eq!(body["action"], json!({"name": "deploy", "arguments": {}}));
         assert_eq!(
             body["resume_url"],
             "https://agents.example.com/v1/approvals/snap%201"
@@ -2012,10 +2411,10 @@ mod tests {
         assert_eq!(host.names(), ["run", "on_approval_required"]);
         assert_eq!(
             host.calls.lock()[1].1,
-            json!({"snapshot_id": "snap-9", "reason": "needs a human", "action": {"name": "deploy"},
+            json!({"snapshot_id": "snap-9", "reason": "needs a human", "action": {"name": "deploy", "arguments": {}},
                    "message": "Approval required: needs a human",
                    "details": {"kind": "approval_required", "snapshot_id": "snap-9",
-                               "reason": "needs a human", "action": {"name": "deploy"}}})
+                               "reason": "needs a human", "action": {"name": "deploy", "arguments": {}}}})
         );
         let sent = sent.lock();
         assert_eq!(sent.len(), 1);
@@ -2028,7 +2427,7 @@ mod tests {
                 "port": 4312,
                 "snapshot_id": "snap-9",
                 "reason": "needs a human",
-                "action": {"name": "deploy"},
+                "action": {"name": "deploy", "arguments": {}},
                 "public_base_url": "https://agents.example.com",
                 "timeout_seconds": 2.5,
             })
@@ -2053,7 +2452,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failing_webhook_or_hook_turns_the_approval_response_into_a_500() {
+    fn a_failing_webhook_or_hook_still_answers_202_with_the_snapshot() {
         let host = Mock::new(|_, _| Err(approval_error("s")));
         let failing =
             |_: &str, _: Value| Err("server.notify_webhook target rejected: private".to_string());
@@ -2063,11 +2462,10 @@ mod tests {
             json!({"webhook_url": "http://127.0.0.1/hook"}),
         );
         let response = handle_request_with(&request, &host, &failing).unwrap()["response"].clone();
-        assert_eq!(response["status"], 500);
-        assert!(body_json(&response)["error"]
-            .as_str()
-            .unwrap()
-            .contains("target rejected"));
+        assert_eq!(response["status"], 202);
+        assert_eq!(body_json(&response)["snapshot_id"], "s");
+        assert_eq!(body_json(&response)["resume_url"], "/v1/approvals/s");
+        assert!(!response.to_string().contains("target rejected"));
 
         let hook_fails = Mock::new(|name, _| match name {
             "run" => Err(approval_error("s")),
@@ -2079,12 +2477,12 @@ mod tests {
             json!(["run", "on_approval_required"]),
         );
         let response = serve(&hook_fails, request);
-        assert_eq!(response["status"], 500);
-        assert_eq!(body_json(&response), json!({"error": "hook failed"}));
+        assert_eq!(response["status"], 202);
+        assert_eq!(body_json(&response)["snapshot_id"], "s");
     }
 
     #[test]
-    fn the_real_webhook_operation_rejects_a_private_target_with_a_500() {
+    fn a_target_the_real_webhook_operation_rejects_is_not_told_to_the_client() {
         let host = Mock::new(|_, _| Err(approval_error("s")));
         let request = with(
             post("/run", "{}"),
@@ -2092,11 +2490,10 @@ mod tests {
             json!({"webhook_url": "http://127.0.0.1:9/hook"}),
         );
         let response = handle_request_with(&request, &host, &notify).unwrap()["response"].clone();
-        assert_eq!(response["status"], 500);
-        assert!(body_json(&response)["error"]
-            .as_str()
-            .unwrap()
-            .contains("non-public"));
+        assert_eq!(response["status"], 202);
+        assert_eq!(body_json(&response)["snapshot_id"], "s");
+        assert!(!response.to_string().contains("non-public"));
+        assert!(!response.to_string().contains("127.0.0.1:9"));
     }
 
     #[test]
@@ -2117,10 +2514,22 @@ mod tests {
             body_json(&resume),
             json!({"resumed": {"snapshot_id": "snap-2", "approved": false, "feedback": "no"}})
         );
-        let defaults = serve(&host, post("/v1/approvals/snap-3", "{}"));
+        let approved = serve(&host, post("/v1/approvals/snap-3", r#"{"approved":true}"#));
         assert_eq!(
-            body_json(&defaults),
+            body_json(&approved),
             json!({"resumed": {"snapshot_id": "snap-3", "approved": true, "feedback": null}})
+        );
+        let asked = host.names().len();
+        for path in ["/resume/snap-4", "/v1/approvals/snap-4"] {
+            for body in ["", "{}", r#"{"approved":null}"#, r#"{"approve":false}"#] {
+                let refused = serve(&host, post(path, body));
+                assert_eq!(refused["status"], 400, "{path} {body}: {refused}");
+            }
+        }
+        assert_eq!(
+            host.names().len(),
+            asked,
+            "an answer that says nothing runs nothing"
         );
     }
 
@@ -2130,14 +2539,17 @@ mod tests {
         let lookup = serve(&failing, get("/v1/approvals/x"));
         assert_eq!(lookup["status"], 404);
         assert_eq!(body_json(&lookup), json!({"error": "no such snapshot"}));
-        let resume = serve(&failing, post("/resume/x", "{}"));
+        let resume = serve(&failing, post("/resume/x", r#"{"approved":true}"#));
         assert_eq!(resume["status"], 500);
         assert_eq!(body_json(&resume), json!({"error": "no such snapshot"}));
         let host = quiet();
         let only_run = json!(["run"]);
         for (request, message) in [
             (get("/v1/approvals/x"), "Approval lookup is not configured"),
-            (post("/resume/x", "{}"), "Approval resume is not configured"),
+            (
+                post("/resume/x", r#"{"approved":true}"#),
+                "Approval resume is not configured",
+            ),
             (get("/stream?prompt=p"), "Agent streaming is not configured"),
         ] {
             let response = serve(
@@ -2185,7 +2597,10 @@ mod tests {
         );
         assert_eq!(
             wire["wire"],
-            json!(crate::http_server::stream_head(false).unwrap())
+            json!(crate::http_server::stream_head(
+                &stream_plan("sse").unwrap(),
+                false
+            ))
         );
         // With the incremental sink the head is written through it and nothing follows.
         let sink = Mock::new(|name, args| {
@@ -2222,6 +2637,32 @@ mod tests {
             },
             other => Err(format!("unexpected {other}")),
         })
+    }
+
+    thread_local! {
+        /// The system refuses to start the thread that pulls a producer.
+        pub(super) static NO_PULL_THREAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// Without a thread to pull with, the stream ends with an error and its producer is released.
+    #[test]
+    fn a_stream_whose_pull_thread_cannot_start_fails_and_releases_its_producer() {
+        let host = producer(vec![json!({"n": 1})], Ok(()));
+        NO_PULL_THREAD.set(true);
+        let response = serve(&host, get("/stream?prompt=go"));
+        NO_PULL_THREAD.set(false);
+        let body = response["body"].as_str().unwrap();
+        assert!(
+            body.contains("failed to start ish-http-pull thread"),
+            "{body}"
+        );
+        let names: Vec<String> = host
+            .calls
+            .lock()
+            .iter()
+            .map(|call| call.0.clone())
+            .collect();
+        assert_eq!(names, ["stream", STREAM_CLOSE]);
     }
 
     #[test]
@@ -2319,7 +2760,7 @@ mod tests {
         assert_eq!(
             response["frames"],
             json!([
-                "event: agent/done\ndata: {\"n\":1,\"topic\":\"agent/done\"}\n\n",
+                "event: agent/done\ndata: {\"topic\":\"agent/done\",\"n\":1}\n\n",
                 "event: event\ndata: {\"n\":2}\n\n",
             ])
         );
@@ -2351,7 +2792,7 @@ mod tests {
         let response = serve(&nd, get("/stream?format=ndjson"));
         assert_eq!(
             response["body"],
-            "{\"error\":\"boom\",\"event\":\"error\"}\n"
+            "{\"event\":\"error\",\"error\":\"boom\"}\n"
         );
         assert_eq!(nd.names(), ["stream"]);
     }
@@ -2646,11 +3087,11 @@ mod tests {
                 json!({"approval_required": {"snapshot_id": "s2", "reason": "again", "action": {}}}),
             ),
             Err(approval_report(
-                json!({"snapshot_id": "s2", "reason": "again", "action": {}}),
+                json!({"snapshot_id": "s2", "reason": "again", "action": {"name": "deploy"}}),
             )),
         ] {
             let host = Mock::new(move |_, _| answer.clone());
-            let response = serve(&host, post("/resume/s1", "{}"));
+            let response = serve(&host, post("/resume/s1", r#"{"approved":true}"#));
             assert_eq!(response["status"], 202, "{response}");
             assert_eq!(body_json(&response)["snapshot_id"], "s2");
         }
@@ -2778,11 +3219,12 @@ mod tests {
             with(
                 get("/stream?format=ndjson"),
                 "options",
-                json!({"handler_timeout_ms": 50}),
+                json!({"handler_timeout_ms": 500}),
             ),
         );
+        // The producer is never done: only the timeout ends the stream, after at most one pull per 30 ms of it.
         let frames = response["frames"].as_array().unwrap().len();
-        assert!((1..=3).contains(&frames), "{frames} frames");
+        assert!((1..=17).contains(&frames), "{frames} frames");
         assert_eq!(host.names().last().unwrap(), STREAM_CLOSE);
     }
 
@@ -2800,7 +3242,11 @@ mod tests {
                 options.clone(),
             ),
             with(get("/v1/approvals/s1"), "options", options.clone()),
-            with(post("/resume/s1", "{}"), "options", options.clone()),
+            with(
+                post("/resume/s1", r#"{"approved":true}"#),
+                "options",
+                options.clone(),
+            ),
         ] {
             let response = serve(&host, request);
             assert_eq!(response["status"], 504, "{response}");
@@ -2809,7 +3255,11 @@ mod tests {
         let quick = Mock::new(|_, _| Err("boom".into()));
         let response = serve(
             &quick,
-            with(post("/run", r#"{"prompt":"p"}"#), "options", options),
+            with(
+                post("/run", r#"{"prompt":"p"}"#),
+                "options",
+                json!({"handler_timeout_ms": 60_000}),
+            ),
         );
         assert_eq!(response["status"], 500);
     }
@@ -2829,7 +3279,7 @@ mod tests {
         );
         assert_eq!(
             response["frames"],
-            json!(["event: delta\ndata: {\"data\":{\"text\":\"hi\"},\"event\":\"delta\",\"event_id\":\"e1\",\"sequence\":3}\n\n"])
+            json!(["event: delta\ndata: {\"event\":\"delta\",\"data\":{\"text\":\"hi\"},\"event_id\":\"e1\",\"sequence\":3}\n\n"])
         );
         let host = producer(vec![event], Ok(()));
         let plain = serve(&host, get("/stream?prompt=p"));
@@ -2858,5 +3308,255 @@ mod tests {
             handle_request_with(&request, &host, &notify).unwrap();
         }
         assert_eq!(*seen.lock(), vec![Value::Null, json!(true)]);
+    }
+
+    // ----- the browser guard (Host, Origin, Sec-Fetch-Site, Content-Type) -----
+
+    /// Serve exactly `request`, with no headers added.
+    fn serve_raw(host: &dyn HostCall, request: Value) -> Value {
+        super::handle_request_with(&request, host, &no_webhook).unwrap()["response"].clone()
+    }
+
+    fn everything() -> Mock {
+        let queue = Mutex::new(std::collections::VecDeque::from([json!({"text": "x"})]));
+        Mock::new(move |name, args| match name {
+            "run" => Ok(json!({"echo": args["prompt"]})),
+            "approval_lookup" => Ok(json!({"found": args["snapshot_id"]})),
+            "approval_resume" => Ok(json!({"resumed": args["snapshot_id"]})),
+            "stream" | "events" | STREAM_CLOSE | RESPONSE_SINK => Ok(Value::Null),
+            STREAM_NEXT => Ok(match queue.lock().pop_front() {
+                Some(item) => json!({"events": [item], "done": false}),
+                None => json!({"events": [], "done": true}),
+            }),
+            other => Err(format!("unexpected {other}")),
+        })
+    }
+
+    fn refused(response: &Value, status: u16) {
+        assert_eq!(response["status"], status, "{response}");
+        assert!(body_json(response)["error"].is_string(), "{response}");
+    }
+
+    #[test]
+    fn every_host_function_a_route_reaches_is_handed_an_object() {
+        let host = everything();
+        for request in [
+            post("/run", r#"{"prompt":"p"}"#),
+            post("/run", "[1]"),
+            post("/run", "null"),
+            get("/stream?prompt=p"),
+            get("/events?topic=t"),
+            get("/v1/approvals/s1"),
+            post("/v1/approvals/s1", r#"{"approved":true,"feedback":[1]}"#),
+            post("/v1/approvals/s1", "[true]"),
+        ] {
+            serve(&host, request);
+        }
+        let calls = host.calls.lock();
+        for name in [
+            "run",
+            "stream",
+            "events",
+            "approval_lookup",
+            "approval_resume",
+        ] {
+            assert!(calls.iter().any(|call| call.0 == name), "{name}");
+        }
+        for (name, args) in calls.iter() {
+            assert!(args.is_object(), "{name}: {args}");
+        }
+    }
+
+    #[test]
+    fn a_cross_site_get_of_the_stream_route_runs_nothing() {
+        let host = everything();
+        // what <img src="http://127.0.0.1:8000/stream?prompt=..."> on another site sends
+        let image = json!({
+            "method": "GET",
+            "target": "/stream?prompt=delete%20everything",
+            "headers": {
+                "Host": "127.0.0.1:8000",
+                "Sec-Fetch-Site": "cross-site",
+                "Sec-Fetch-Mode": "no-cors",
+                "Sec-Fetch-Dest": "image",
+            },
+        });
+        refused(&serve_raw(&host, image.clone()), 403);
+        // a link on another port of localhost, and the URL typed into the address bar
+        for site in ["same-site", "none"] {
+            let mut request = image.clone();
+            request["headers"]["Sec-Fetch-Site"] = json!(site);
+            request["headers"]["Sec-Fetch-Dest"] = json!("document");
+            refused(&serve_raw(&host, request), 403);
+        }
+        let mut head = image.clone();
+        head["method"] = json!("HEAD");
+        refused(&serve_raw(&host, head), 403);
+        // the admission phase refuses it before any body byte is read
+        let mut admitted = image.clone();
+        admitted["registered_handlers"] = json!(["run", "stream"]);
+        let admission = super::admit_request(&admitted).unwrap();
+        assert_eq!(admission["admitted"], false);
+        assert_eq!(admission["response"]["status"], 403);
+        assert!(
+            host.names().is_empty(),
+            "no handler ran: {:?}",
+            host.names()
+        );
+        // a typed URL may still read: health and approval lookup
+        for target in ["/health", "/v1/approvals/s1"] {
+            let read = serve_raw(
+                &host,
+                json!({"method": "GET", "target": target,
+                       "headers": {"Host": "localhost:8000", "Sec-Fetch-Site": "none"}}),
+            );
+            assert_eq!(read["status"], 200, "{target}: {read}");
+        }
+    }
+
+    #[test]
+    fn a_text_plain_post_of_run_from_a_foreign_origin_is_refused() {
+        let host = everything();
+        let body = r#"{"prompt":"run something"}"#;
+        let from_a_page = json!({
+            "method": "POST",
+            "target": "/run",
+            "body": body,
+            "headers": {
+                "Host": "127.0.0.1:8000",
+                "Origin": "https://evil.example",
+                "Content-Type": "text/plain;charset=UTF-8",
+                "Content-Length": body.len().to_string(),
+                "Sec-Fetch-Site": "cross-site",
+            },
+        });
+        refused(&serve_raw(&host, from_a_page.clone()), 403);
+        let mut no_metadata = from_a_page.clone();
+        no_metadata["headers"]
+            .as_object_mut()
+            .unwrap()
+            .remove("Sec-Fetch-Site");
+        refused(&serve_raw(&host, no_metadata.clone()), 403);
+        // without an Origin, the media type alone refuses it
+        no_metadata["headers"]
+            .as_object_mut()
+            .unwrap()
+            .remove("Origin");
+        refused(&serve_raw(&host, no_metadata), 415);
+        // a rebound host name
+        let mut rebound = from_a_page.clone();
+        rebound["headers"] =
+            json!({"Host": "evil.example:8000", "Content-Type": "application/json"});
+        refused(&serve_raw(&host, rebound), 403);
+        assert!(
+            host.names().is_empty(),
+            "no handler ran: {:?}",
+            host.names()
+        );
+    }
+
+    #[test]
+    fn a_non_browser_client_reaches_every_route() {
+        let json_body = |method: &str, target: &str, body: &str| {
+            json!({"method": method, "target": target, "body": body,
+                   "headers": {"Host": "127.0.0.1:8000", "Content-Type": "application/json",
+                               "Content-Length": body.len().to_string()}})
+        };
+        let bare = |method: &str, target: &str| json!({"method": method, "target": target, "headers": {"Host": "localhost:8000"}});
+        let cases = [
+            (bare("GET", "/health"), 200, "health"),
+            (json_body("POST", "/run", r#"{"prompt":"hi"}"#), 200, "run"),
+            (bare("GET", "/stream?prompt=hi"), 200, "stream"),
+            (
+                json_body("POST", "/stream", r#"{"prompt":"hi"}"#),
+                200,
+                "stream",
+            ),
+            (bare("GET", "/events?topic=t"), 200, "events"),
+            (bare("GET", "/v1/approvals/s1"), 200, "approval_lookup"),
+            (
+                json_body("POST", "/resume/s1", r#"{"approved":true}"#),
+                200,
+                "approval_resume",
+            ),
+            (bare("GET", "/missing"), 404, ""),
+        ];
+        for (request, status, handler) in cases {
+            let host = everything();
+            let response = serve_raw(&host, request.clone());
+            assert_eq!(response["status"], status, "{request}: {response}");
+            if !handler.is_empty() && handler != "health" {
+                assert_eq!(
+                    host.names().first().map(String::as_str),
+                    Some(handler),
+                    "{request}"
+                );
+            }
+        }
+        // a token-protected non-loopback bind does not check the host name
+        let host = everything();
+        let public = serve_raw(
+            &host,
+            json!({"method": "POST", "target": "/run", "body": r#"{"prompt":"hi"}"#,
+                   "options": {"host": "0.0.0.0", "auth_token": "t"},
+                   "headers": {"Host": "agents.example:8000", "Authorization": "Bearer t",
+                               "Content-Type": "application/json"}}),
+        );
+        assert_eq!(public["status"], 200, "{public}");
+    }
+
+    #[test]
+    fn the_stream_route_answers_get_and_post_only() {
+        let host = everything();
+        for method in ["PUT", "DELETE", "PATCH", "OPTIONS", "HEAD", "TRACE"] {
+            let response = serve(
+                &host,
+                json!({"method": method, "target": "/stream?prompt=p"}),
+            );
+            assert_eq!(response["status"], 405, "{method}: {response}");
+            assert_eq!(response["headers"]["Allow"], "GET, POST", "{method}");
+        }
+        assert!(host.names().is_empty(), "{:?}", host.names());
+    }
+
+    #[test]
+    fn no_spelling_of_the_stream_route_runs_the_agent_from_a_browser() {
+        let host = everything();
+        for (method, target) in [
+            ("GET", "/stream?prompt=x"),
+            ("get", "/stream?prompt=x"),
+            ("HEAD", "/stream?prompt=x"),
+            ("POST", "/stream"),
+            ("GET", "/stream/?prompt=x"),
+            ("GET", "//stream?prompt=x"),
+            ("GET", "/./stream?prompt=x"),
+            ("GET", "/x/../stream?prompt=x"),
+            ("GET", "/%73tream?prompt=x"),
+            ("GET", "/STREAM?prompt=x"),
+            ("GET", "http://127.0.0.1:8000/stream?prompt=x"),
+            ("POST", "/run"),
+            ("post", "/run"),
+            ("POST", "/run?x=1"),
+            ("POST", "/resume/s1"),
+            ("POST", "/v1/approvals/s1"),
+        ] {
+            for site in ["none", "cross-site", "same-site"] {
+                let response = serve_raw(
+                    &host,
+                    json!({"method": method, "target": target, "body": "{}",
+                           "headers": {"Host": "127.0.0.1:8000", "Content-Type": "application/json",
+                                       "Sec-Fetch-Site": site}}),
+                );
+                assert_ne!(
+                    response["status"], 200,
+                    "{method} {target} ({site}): {response}"
+                );
+            }
+        }
+        assert!(
+            host.names().is_empty(),
+            "no handler ran: {:?}",
+            host.names()
+        );
     }
 }

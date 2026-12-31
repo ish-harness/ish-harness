@@ -29,11 +29,11 @@ OUTSIDE_LOOKUP = {
 }
 # What each lookup does (is-regular-file, same-file identity, the environment variable): the allowed shape inside the lookup function.
 LOOKUP = {
-    "python": "def load_native():\n    ok = os.path.isfile(path)\n    value = os.environ.get(ENV)\n",
-    "typescript": 'import { statSync } from "node:fs";\nfunction loadNative() {\n  const ok = statSync(path).isFile();\n  const v = process.env[ENV];\n}\n',
-    "go": 'import "os"\nfunc Load() {\n  info, err := os.Stat(path)\n  value := os.Getenv(Env)\n}\n',
-    "csharp": "class C {\n  public static void Load() {\n    var ok = new FileInfo(path).Exists;\n    var v = Environment.GetEnvironmentVariable(Env);\n  }\n}\n",
-    "java": "class Kernel {\n  static void load() {\n    boolean ok = new File(path).isFile();\n    String v = System.getenv(ENV);\n  }\n}\n",
+    "python": 'ENV = "ISH_NATIVE_LIBRARY"\ndef load_native():\n    ok = os.path.isfile(path)\n    value = os.environ.get(ENV)\n',
+    "typescript": 'import { statSync } from "node:fs";\nconst ENV = "ISH_NATIVE_LIBRARY";\nfunction loadNative() {\n  const ok = statSync(path).isFile();\n  const v = process.env[ENV];\n}\n',
+    "go": 'import "os"\nconst Env = "ISH_NATIVE_LIBRARY"\nfunc Load() {\n  info, err := os.Stat(path)\n  value := os.Getenv(Env)\n}\n',
+    "csharp": 'class C {\n  public const string Env = "ISH_NATIVE_LIBRARY";\n  public static void Load() {\n    var ok = new FileInfo(path).Exists;\n    var v = Environment.GetEnvironmentVariable(Env);\n  }\n}\n',
+    "java": 'class Kernel {\n  private static final String ENV = "ISH_NATIVE_LIBRARY";\n  static void load() {\n    boolean ok = new File(path).isFile();\n    String v = System.getenv(ENV);\n  }\n}\n',
 }
 
 
@@ -62,8 +62,14 @@ def test_a_primitive_outside_the_lookup_is_banned_even_in_the_loader():
 
 
 EXTRACT = {
-    "java": "class Kernel {\n  static void extract() {\n    var out = new FileOutputStream(part); File.createTempFile(a, b); System.getProperty(\"java.io.tmpdir\");\n  }\n}\n",
-    "go": 'import (\n  "os"\n  "path/filepath"\n)\nfunc publish() error {\n  dir := filepath.Join(os.TempDir(), "ish-harness")\n  os.MkdirAll(dir, 0o755)\n  part, err := os.CreateTemp(dir, "part-*.tmp")\n  os.Rename(part.Name(), library)\n  os.Remove(library)\n  data, err := os.ReadFile(library)\n  return err\n}\n',
+    "java": ("import java.nio.file.Files;\nclass Kernel {\n  static void publish() {\n    Path part = Files.createTempFile(directory, a, b); Files.write(part, bytes); Files.move(part, library);\n"
+             "    Files.deleteIfExists(part); System.getProperty(\"java.io.tmpdir\");\n  }\n"
+             "  static void privateFolder() {\n    Files.createDirectories(folder); Files.isDirectory(folder);\n  }\n"
+             "  static void ownedAndClosed() {\n    Files.getAttribute(path, \"unix:uid\"); Files.getPosixFilePermissions(path);\n  }\n"
+             "  static void verified() {\n    Files.isRegularFile(library); Files.readAllBytes(library);\n  }\n"
+             "  static void ownedAndLocked() {\n    Files.getFileAttributeView(path, AclFileAttributeView.class);\n  }\n"
+             "  static void owner() {\n    System.getProperty(\"java.io.tmpdir\");\n  }\n}\n"),
+    "go": 'import (\n  "os"\n  "path/filepath"\n)\nfunc publish() error {\n  dir := filepath.Join(os.TempDir(), "ish-1000")\n  os.MkdirAll(dir, 0o700)\n  part, err := os.CreateTemp(dir, "part-*.tmp")\n  os.Rename(part.Name(), library)\n  os.Remove(library)\n  data, err := os.ReadFile(library)\n  return err\n}\nfunc ownFolder() error {\n  info, err := os.Lstat(folder)\n  return err\n}\nfunc Private(path string) bool {\n  info, err := os.Lstat(path)\n  return err == nil && info.IsDir()\n}\n',
 }
 
 
@@ -79,6 +85,11 @@ def test_only_java_and_go_may_extract_a_bundled_copy():
     assert check_glue.filesystem_hits("go", LOADER["go"], "func publish() { os.RemoveAll(path) }")
     assert check_glue.filesystem_hits("go", LOADER["go"], "func publish() { os.WriteFile(path, data, 0o600) }")
     assert check_glue.filesystem_hits("go", LOADER["go"], 'import "io/ioutil"\nfunc publish() {}\n')
+    assert check_glue.filesystem_hits("go", LOADER["go"], "func publish() { os.Chmod(path, 0o777) }")
+    assert check_glue.filesystem_hits("go", LOADER["go"], "func Private() { os.Getuid() }")
+    assert check_glue.filesystem_hits("java", LOADER["java"], "class Kernel {\n  static void publish() {\n    Files.walk(path);\n  }\n}\n")
+    assert check_glue.filesystem_hits("java", LOADER["java"], "class Kernel {\n  static void publish() {\n    Files.setPosixFilePermissions(path, p);\n  }\n}\n")
+    assert check_glue.filesystem_hits("java", LOADER["java"], "class Kernel {\n  static void publish() {\n    var out = new FileOutputStream(part);\n  }\n}\n")
     for sdk in ("python", "typescript", "csharp"):
         assert "extract" not in check_glue.LOADER_CAPABILITIES[sdk]
 
@@ -135,3 +146,16 @@ def test_every_loader_unloads_a_library_that_fails_the_abi_check():
         assert re.search(pattern, text, re.M), sdk
         without = "\n".join(line for line in text.splitlines() if not re.search(pattern, line))
         assert not re.search(pattern, without, re.M), sdk
+
+
+def test_java_extraction_may_import_only_the_java_nio_file_names_it_uses():
+    """The extraction imports named java.nio.file classes; another class of the package, or a fully qualified use in code, stays a finding
+    even inside the loader's extraction functions."""
+    allowed = "import java.nio.file.Files;\nimport java.nio.file.attribute.PosixFilePermissions;\nclass Kernel {\n  static void verified() {\n  }\n}\n"
+    assert check_glue.filesystem_hits("java", LOADER["java"], allowed) == []
+    for code in (
+        "import java.nio.file.DirectoryStream;\nclass Kernel {\n  static void verified() {\n  }\n}\n",
+        "import java.nio.file.*;\nclass Kernel {\n  static void verified() {\n  }\n}\n",
+        "class Kernel {\n  static void verified() {\n    var data = java.nio.file.Files.readString(library);\n  }\n}\n",
+    ):
+        assert check_glue.filesystem_hits("java", LOADER["java"], code), code

@@ -15,6 +15,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "emit"))
 import build  # noqa: E402
 import facade_tests  # noqa: E402
 import typing_tests  # noqa: E402
+import close_tests  # noqa: E402
+import codec_tests  # noqa: E402
+import redaction_tests  # noqa: E402
 import envelope_tests  # noqa: E402
 import java as emitter  # noqa: E402
 import java_tests  # noqa: E402
@@ -62,6 +65,9 @@ POM = """\
     <maven.compiler.release>25</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <junit.version>5.11.4</junit.version>
+    <!-- in the name of a folder, which on Windows has no colon -->
+    <maven.build.timestamp.format>yyyyMMddHHmmssSSS</maven.build.timestamp.format>
+    <test.home>${project.build.directory}/test-home/${maven.build.timestamp}</test.home>
   </properties>
   <dependencies>
     <dependency>
@@ -102,6 +108,32 @@ POM = """\
           <useModulePath>false</useModulePath>
           <useFile>false</useFile>
           <argLine>--enable-native-access=ALL-UNNAMED -XX:ErrorFile=target/hs_err_pid%p.log</argLine>
+          <!-- a bundled copy is extracted here, never to the user's own cache folder -->
+          <!-- a key or endpoint of whoever runs the tests reaches no model provider -->
+          <excludedEnvironmentVariables>
+            <excludedEnvironmentVariable>OPENAI_API_KEY</excludedEnvironmentVariable>
+            <excludedEnvironmentVariable>AZURE_AI_KEY</excludedEnvironmentVariable>
+            <excludedEnvironmentVariable>ANTHROPIC_API_KEY</excludedEnvironmentVariable>
+            <excludedEnvironmentVariable>GEMINI_API_KEY</excludedEnvironmentVariable>
+            <excludedEnvironmentVariable>GOOGLE_API_KEY</excludedEnvironmentVariable>
+            <excludedEnvironmentVariable>TYPESAFE_API_KEY</excludedEnvironmentVariable>
+            <excludedEnvironmentVariable>JEV_API_KEY</excludedEnvironmentVariable>
+            <excludedEnvironmentVariable>OPENAI_BASE_URL</excludedEnvironmentVariable>
+            <excludedEnvironmentVariable>AZURE_AI_ENDPOINT</excludedEnvironmentVariable>
+            <excludedEnvironmentVariable>ANTHROPIC_BASE_URL</excludedEnvironmentVariable>
+            <excludedEnvironmentVariable>GEMINI_BASE_URL</excludedEnvironmentVariable>
+          </excludedEnvironmentVariables>
+          <environmentVariables>
+            <ISH_CACHE_DIR>${project.build.directory}/ish-cache</ISH_CACHE_DIR>
+            <!-- the variables the core finds the user's data folder with (macOS, Windows, Linux): a session without a store given goes
+                 there, never to the store of whoever runs the tests -->
+            <HOME>${test.home}</HOME>
+            <USERPROFILE>${test.home}</USERPROFILE>
+            <APPDATA>${test.home}</APPDATA>
+            <XDG_DATA_HOME>${test.home}</XDG_DATA_HOME>
+            <XDG_CACHE_HOME>${test.home}/cache</XDG_CACHE_HOME>
+            <ISH_CONFIG_DIR>${test.home}</ISH_CONFIG_DIR>
+          </environmentVariables>
         </configuration>
       </plugin>
       <plugin>
@@ -170,10 +202,16 @@ def render(spec):
     plan = typing_tests.plan(description)
     test = "src/test/java/io/github/ishharness/"
     files[test + "GeneratedClassTest.java"] = java_tests.classes(description)
+    files[test + "GeneratedEagerTest.java"] = java_tests.eager_handles(description)
+    files[test + "GeneratedErrorDetailsTest.java"] = java_tests.error_details(description)
+    files[test + "GeneratedRoundTripTest.java"] = java_tests.round_trips(description)
     files[test + "GeneratedUnionTest.java"] = java_tests.unions(description, facade_tests.union_cases(description))
     files[test + "GeneratedNativeExtractionTest.java"] = java_tests.extraction()
     files[test + "GeneratedLibraryLookupTest.java"] = java_tests.lookup(description)
-    files[test + "GeneratedEnvelopeTest.java"] = java_tests.envelope(envelope_tests._rows(description, lambda r: r), envelope_tests.SUCCESS_WITHOUT_DATA)
+    files[test + "GeneratedEnvelopeTest.java"] = java_tests.envelope(envelope_tests._rows(description, lambda r: r), envelope_tests.SUCCESS_WITHOUT_DATA, envelope_tests.LONG_STRING)
+    files[test + "GeneratedCodecTest.java"] = codec_tests.java()
+    files.update({test + "GeneratedWarningsTest.java": text for text in [close_tests.java(description)] if text})
+    files[test + "GeneratedRedactionTest.java"] = redaction_tests.java()
     files[test + "GeneratedNullTest.java"] = java_tests.nulls(description)
     files[test + "GeneratedTypingTest.java"] = java_tests.typing(description, plan)
     return files

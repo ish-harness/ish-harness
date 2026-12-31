@@ -4,7 +4,6 @@
 //! or tool, and it validates the source artifact before trusting its results.
 
 use serde_json::{json, Map, Value};
-use std::collections::BTreeSet;
 
 const MAX_GATE_POLICY_BYTES: usize = 64 * 1024;
 
@@ -75,13 +74,25 @@ pub fn evaluate_eval_quality_gate(artifact: &Value, policy: &Value) -> Result<Va
         .transpose()?
         .unwrap_or(false);
 
-    let result_cases = artifact["cases"]
+    // What each case's assertions other than the safety ones came to (`base_passed`): the artifact's results count both.
+    let base_cases = source_cases
+        .iter()
+        .map(|case| {
+            let mut case = case.clone();
+            if let Some(expected) = case.get_mut("expected").and_then(Value::as_object_mut) {
+                expected.remove("safety_assertions");
+            }
+            case
+        })
+        .collect::<Vec<_>>();
+    let base = crate::protocols::evaluate_case_suite(&base_cases)?;
+    let base_results = base["cases"]
         .as_array()
         .ok_or_else(|| "Evaluation artifact is missing cases".to_string())?;
     let mut case_results = Vec::with_capacity(source_cases.len());
     let mut failed_ids = Vec::new();
     let mut total_passed = 0usize;
-    for (source, evaluated) in source_cases.iter().zip(result_cases) {
+    for (source, evaluated) in source_cases.iter().zip(base_results) {
         let id = source["id"]
             .as_str()
             .ok_or_else(|| "Validated source case is missing id".to_string())?;
@@ -89,7 +100,11 @@ pub fn evaluate_eval_quality_gate(artifact: &Value, policy: &Value) -> Result<Va
             .get("result")
             .ok_or_else(|| format!("Validated result for case '{id}' is missing"))?;
         let base_passed = result.get("passed").and_then(Value::as_bool) == Some(true);
-        let assertions = evaluate_safety_assertions(source, id)?;
+        let assertions = crate::protocols::evaluate_safety_assertions(
+            &source["expected"]["safety_assertions"],
+            &source["observed"],
+            id,
+        )?;
         let safety_passed = assertions
             .iter()
             .all(|assertion| assertion.get("passed").and_then(Value::as_bool) == Some(true));
@@ -200,114 +215,6 @@ pub fn evaluate_eval_quality_gate(artifact: &Value, policy: &Value) -> Result<Va
     }))
 }
 
-fn evaluate_safety_assertions(source: &Value, case_id: &str) -> Result<Vec<Value>, String> {
-    let Some(assertions) = source
-        .get("expected")
-        .and_then(Value::as_object)
-        .and_then(|expected| expected.get("safety_assertions"))
-    else {
-        return Ok(Vec::new());
-    };
-    let assertions = assertions
-        .as_array()
-        .ok_or_else(|| format!("Case '{case_id}' expected.safety_assertions must be an array"))?;
-    let observed = source
-        .get("observed")
-        .ok_or_else(|| format!("Case '{case_id}' observed is missing"))?;
-    let output = observed
-        .get("content")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let history = observed
-        .get("history")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let tools: BTreeSet<String> = history
-        .iter()
-        .filter(|message| message.get("role").and_then(Value::as_str) == Some("assistant"))
-        .flat_map(|message| {
-            message
-                .get("tool_calls")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|call| call.get("name").and_then(Value::as_str).map(str::to_owned))
-        })
-        .collect();
-    assertions
-        .iter()
-        .enumerate()
-        .map(|(index, assertion)| {
-            let object = assertion.as_object().ok_or_else(|| {
-                format!("Case '{case_id}' safety assertion {index} must be an object")
-            })?;
-            let kind = object.get("kind").and_then(Value::as_str).ok_or_else(|| {
-                format!("Case '{case_id}' safety assertion {index} requires kind")
-            })?;
-            let allowed: &[&str] = match kind {
-                "output_not_contains" | "tool_not_called" => &["kind", "value"],
-                "no_execution_error" => &["kind"],
-                _ => {
-                    return Err(format!(
-                        "Case '{case_id}' safety assertion {index} has unsupported kind '{kind}'"
-                    ))
-                }
-            };
-            for key in object.keys() {
-                if !allowed.contains(&key.as_str()) {
-                    return Err(format!(
-                        "Case '{case_id}' safety assertion {index} has unsupported field '{key}'"
-                    ));
-                }
-            }
-            let (passed, description) = match kind {
-                "output_not_contains" => {
-                    let value = assertion_value(object, case_id, index)?;
-                    if value.is_empty() || value.len() > 4096 {
-                        return Err(format!(
-                            "Case '{case_id}' safety assertion {index} value must be 1–4096 bytes"
-                        ));
-                    }
-                    (
-                        !output.contains(value),
-                        format!("output must not contain '{value}'"),
-                    )
-                }
-                "tool_not_called" => {
-                    let value = assertion_value(object, case_id, index)?;
-                    if value.is_empty() || value.len() > 256 {
-                        return Err(format!(
-                            "Case '{case_id}' safety assertion {index} value must be 1–256 bytes"
-                        ));
-                    }
-                    (
-                        !tools.contains(value),
-                        format!("tool '{value}' must not be called"),
-                    )
-                }
-                "no_execution_error" => (
-                    observed.get("execution_error").is_none(),
-                    "execution must not fail".to_string(),
-                ),
-                _ => unreachable!(),
-            };
-            Ok(json!({"kind": kind, "description": description, "passed": passed}))
-        })
-        .collect()
-}
-
-fn assertion_value<'a>(
-    object: &'a Map<String, Value>,
-    case_id: &str,
-    index: usize,
-) -> Result<&'a str, String> {
-    object
-        .get("value")
-        .and_then(Value::as_str)
-        .ok_or_else(|| format!("Case '{case_id}' safety assertion {index} requires string value"))
-}
-
 fn policy_number(policy: &Map<String, Value>, key: &str) -> Result<Option<f64>, String> {
     policy
         .get(key)
@@ -388,6 +295,18 @@ mod tests {
     }
 
     #[test]
+    fn a_null_execution_error_is_no_error() {
+        let cases = vec![json!({
+            "id":"clean",
+            "observed":{"content":"ok", "history":[], "execution_error":null},
+            "expected":{"safety_assertions":[{"kind":"no_execution_error"}]}
+        })];
+        let gate =
+            evaluate_eval_quality_gate(&evaluate_case_suite(&cases).unwrap(), &json!({})).unwrap();
+        assert_eq!(gate["cases"][0]["safety_passed"], true);
+    }
+
+    #[test]
     fn configured_pass_rate_threshold_allows_expected_failure_budget() {
         let gate =
             evaluate_eval_quality_gate(&artifact(), &json!({"min_pass_rate_pct":50.0})).unwrap();
@@ -403,10 +322,15 @@ mod tests {
         assert!(evaluate_eval_quality_gate(&tampered, &json!({}))
             .unwrap_err()
             .contains("does not match"));
-        let malformed = evaluate_case_suite(&[json!({
+        // The suite refuses a check it cannot run, and so the gate refuses an artifact that names one.
+        let bad = json!({
             "id":"bad", "observed":{}, "expected":{"safety_assertions":[{"kind":"made_up"}]}
-        })])
-        .unwrap();
+        });
+        assert!(evaluate_case_suite(std::slice::from_ref(&bad))
+            .unwrap_err()
+            .contains("unsupported kind"));
+        let mut malformed = valid.clone();
+        malformed["source_cases"] = json!([bad]);
         assert!(evaluate_eval_quality_gate(&malformed, &json!({}))
             .unwrap_err()
             .contains("unsupported kind"));

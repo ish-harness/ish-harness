@@ -14,7 +14,7 @@ go get github.com/ish-harness/ish-harness/sdks/go
 
 ## Quick start
 
-There is no client to open, pass or close. A tool is a plain function, and an agent is a value built from its members; Rust creates the handle on first use. This needs a configured model provider (here OpenAI, with `OPENAI_API_KEY` set):
+There is no client to open, pass or close. A tool is a plain function, and an agent is a value built from its members. A class that holds a native object (`ish.Sandbox`, `ish.Context`, ...) is built by its constructor, which creates the object at once. This needs a configured model provider (here OpenAI, with `OPENAI_API_KEY` set):
 
 ```go
 package main
@@ -82,15 +82,16 @@ func main() {
 
 ## Calls, async forms and cancellation
 
-- Every class is a value built from its members as a struct literal of plain values: `&ish.Sandbox{RootDir: new("./work")}`. An empty value means not set (`omitzero`); a member whose Rust default is not the empty value (such as `RootDir`, default `.`, or `MaxTurns`), and a number or boolean with no declared default (such as `ReadOnly`), is a pointer, written `new("./work")`, `new(12)` or `new(true)`. Required members are positional in calls and constructors (`ish.Tool` carries them as fields).
+- A value class (`ish.Agent`, `ish.Tool`, ...) is built from its members as a struct literal of plain values. A class that holds a native object is built by `ish.NewType(required..., opts ish.TypeOptions) (*ish.Type, error)`: required members are positional, the optional members are the fields of the options value, which is always passed (`ish.TypeOptions{}` for none), and a class with no members has a zero-argument constructor (`ish.NewMetrics()`). Construction runs Rust's create, so an invalid configuration fails there with Rust's error; `Close()` is idempotent and a later call fails with `handle_closed`. The options value is `ish.HttpServerOptionsInit` for `ish.HttpServer`, whose `...Options` name is a request type. An empty value means not set (`omitzero`); a member whose Rust default is not the empty value (such as `RootDir`, default `.`, or `MaxTurns`), a number or boolean with no declared default (such as `ReadOnly`), and an object with a required member (such as `Container`), is a pointer, written `new("./work")`, `new(12)` or `new(true)`. Required members are positional in calls and constructors (`ish.Tool` carries them as fields).
+- A zero value (`""`, `0`, `false`) on a member that is not a pointer is not sent and means "not set", so Rust applies its default: `Model: ""` runs the configured default model. This holds in every SDK for an empty text. A value read from the environment that must be present is checked before the configuration is built: an empty one is left out, not refused. A member whose empty, zero or false value differs from leaving it unset is a pointer, written `new("")`, `new(false)` or `new(12)`.
 - Every method has an `Async` twin returning an `*ish.Future[T]` (an exported generic type) whose `Wait()` returns `(T, error)`. Optional members of a call go in the `With` form, which takes the request as a struct literal (`agent.RunWith("And tomorrow?", types.AgentRunRequest{History: result.History})`).
 - Stateless classes are package values called directly: `ish.Security`, `ish.CodeEvaluator`, `ish.Evaluation`, `ish.Decisions`, `ish.Web`, `ish.Trace` (`ish.CodeEvaluator.Eval("2 + 2")`).
-- `ish.NewCancellation()` makes a `Cancellation`; `Cancel()`, `IsCancelled()`, `Wait(timeout)` and `OnCancel(fn)` (returns the unsubscribe function) are its whole surface. It is a member of the per-run request. No public signature takes a `context.Context`.
+- `ish.NewCancellation()` returns a `Cancellation` and an error (the library could not be loaded); `Cancel()` (returns an error), `IsCancelled()`, `Wait(timeout)` and `OnCancel(fn)` (returns the unsubscribe function, which returns an error, and an error) are its whole surface. A callback that panics when Rust cancels a request is a warning, and the other callbacks run. It is a member of the per-run request. No public signature takes a `context.Context`.
 - Request and response types live in `ish/types` and errors in `ish/errors`. Enums are open string-backed types: Rust validates the value.
 
 ## Streams
 
-`agent.Stream(prompt)` returns an `*ish.AgentStream`: `Events()` is synchronous iteration (`for event := range stream.Events()`), `Result()` waits for the run and `Close()` stops it early. Rust holds the demand state.
+`agent.Stream(prompt)` returns an `*ish.AgentStream`: `Events()` is synchronous iteration (`for event, err := range stream.Events()`): each event comes with a nil error, and an error from a pull comes once and closes the stream. `Result()` waits for the run and `Close()` stops it early. Rust holds the demand state. `defer stream.Close()` throws the returned error away; `defer func() { err = errors.Join(err, stream.Close()) }()` is how a failed close reaches the caller.
 
 ```go
 package main
@@ -104,12 +105,18 @@ import (
 
 func main() {
 	agent := ish.Agent{Model: "openai:gpt-4o"}
-	cancellation := ish.NewCancellation()
+	cancellation, err := ish.NewCancellation()
+	if err != nil {
+		panic(err)
+	}
 	stream, err := agent.StreamWith("Plan a trip to Oslo.", types.AgentRunRequest{Cancellation: cancellation})
 	if err != nil {
 		panic(err)
 	}
-	for event := range stream.Events() {
+	for event, err := range stream.Events() {
+		if err != nil {
+			panic(err)
+		}
 		fmt.Println(event.EventType)
 	}
 	result, err := stream.Result()
@@ -119,6 +126,10 @@ func main() {
 	fmt.Println(result.Content)
 }
 ```
+
+## Sessions
+
+`Agent.StartSession()` keeps a conversation with permissions, modes, background jobs, undo and an event log. `Agent.ServeAcp()` serves sessions to editors and `Agent.ServeHttp()` to HTTP clients. See [Sessions while a turn runs](https://github.com/ish-harness/ish-harness/blob/main/docs/session-turns.md).
 
 ## State, policy and servers
 
@@ -132,9 +143,22 @@ import (
 )
 
 func main() {
-	context, memory := &ish.Context{}, &ish.Memory{}
-	sandbox := &ish.Sandbox{RootDir: new("./work")}
-	persistence := &ish.Persistence{Path: "ish.db"}
+	context, err := ish.NewContext(ish.ContextOptions{})
+	if err != nil {
+		panic(err)
+	}
+	memory, err := ish.NewMemory(ish.MemoryOptions{})
+	if err != nil {
+		panic(err)
+	}
+	sandbox, err := ish.NewSandbox(ish.SandboxOptions{RootDir: new("./work")})
+	if err != nil {
+		panic(err)
+	}
+	persistence, err := ish.NewPersistence(ish.PersistenceOptions{Path: "ish.db"})
+	if err != nil {
+		panic(err)
+	}
 	_ = ish.Agent{Model: "openai:gpt-4o", Context: context, Memory: memory, Sandbox: sandbox, Persistence: persistence}
 
 	if _, err := context.Set("plan", map[string]any{"steps": 3}); err != nil {
@@ -151,12 +175,20 @@ func main() {
 
 	weather := ish.Tool{Name: "get_weather", Description: "Current weather for a city.", Parameters: "city: string",
 		Function: func(map[string]any, *ish.Cancellation) (any, error) { return "Sunny", nil }}
-	started, err := (&ish.HttpServer{Tools: []ish.Tool{weather}}).Start()
+	server, err := ish.NewHttpServer([]ish.Tool{weather}, ish.HttpServerOptionsInit{})
+	if err != nil {
+		panic(err)
+	}
+	started, err := server.Start()
 	if err != nil {
 		panic(err)
 	}
 	fmt.Println(started)
-	status, err := (&ish.ControlPlaneServer{Port: 8787}).Status()
+	controlPlane, err := ish.NewControlPlaneServer(ish.ControlPlaneServerOptions{Port: 8787})
+	if err != nil {
+		panic(err)
+	}
+	status, err := controlPlane.Status()
 	if err != nil {
 		panic(err)
 	}
@@ -166,7 +198,7 @@ func main() {
 
 ## Errors
 
-Every failure is an `*ish.Error`-based class from the error catalogue, in `ish/errors` (`errors.ApprovalRequiredError`, `errors.InvalidArgumentError`, ...). `Error()` is Rust's message verbatim, `Code()` the stable code, `Details()` the details object and `Cause()` the host error that caused a failed callback. Check a class with `errors.AsType` (Go 1.26).
+Every failure is an `*ish.Error`-based class from the error catalogue, in `ish/errors` (`errors.ApprovalRequiredError`, `errors.InvalidArgumentError`, ...). `Error()` is Rust's message verbatim, `Code()` the stable code, `RawDetails()` the details object (a class with documented members also has them typed, in `Details`) and `Cause()` the host error that caused a failed callback. Check a class with `errors.AsType` (Go 1.26).
 
 ```go
 package main
@@ -183,7 +215,7 @@ func main() {
 	deleteFiles := ish.Tool{Name: "delete_files", Description: "Delete files.", Parameters: "path: string", RequiresApproval: true,
 		Function: func(map[string]any, *ish.Cancellation) (any, error) { return "deleted", nil }}
 	_, err := ish.Agent{Model: "openai:gpt-4o", Tools: []ish.Tool{deleteFiles}}.Run("Delete the files in /tmp/demo.")
-	if approval, ok := errors.AsType[*isherrors.ApprovalRequiredError](err); ok {
+	if approval, ok := errors.AsType[*isherrors.ApprovalRequiredError](err); ok && approval.Details != nil {
 		fmt.Println("needs approval:", approval.Details.Reason)
 	}
 }
@@ -191,34 +223,11 @@ func main() {
 
 ## Native library and ABI
 
-### Library lookup
-
-The first step that yields a path decides, in this order, identically in every ISH SDK:
-
-1. The `ISH_NATIVE_LIBRARY` environment variable, trimmed; blank is none. It must name an existing regular file. The SDKs have no client or options object, so this is the only way to name a library.
-2. The copy bundled with the package, when it exists: `native/<os>-<arch>/<file>` under the platform module's root (`native/<os>-<arch>/<file>` embedded with `go:embed` in the per-platform module of the build, extracted to a content-addressed temporary file before loading).
-3. The platform file name (`libish_core.so`, `libish_core.dylib` or `ish_core.dll`) for the system loader.
-
-A path in step 1 that is not an existing regular file fails with `library_not_found` (detail `path`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.
-
-The library is loaded once, on first use, and stays loaded for the process.
-
-| OS | Architecture | Bundled copy |
-| --- | --- | --- |
-| linux | x86_64 | `native/linux-x86_64/libish_core.so` |
-| linux | aarch64 | `native/linux-aarch64/libish_core.so` |
-| macos | x86_64 | `native/macos-x86_64/libish_core.dylib` |
-| macos | aarch64 | `native/macos-aarch64/libish_core.dylib` |
-| windows | x86_64 | `native/windows-x86_64/ish_core.dll` |
-| windows | aarch64 | `native/windows-aarch64/ish_core.dll` |
-
-The operating system is `windows`, `macos` or else `linux`. The architecture is `x86_64` (`x86_64`, `amd64`, `x64`) or `aarch64` (`aarch64`, `arm64`); any other processor finds nothing in step 2.
-
-The releases bundle `linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `windows-x86_64`; the other rows are recognised, but no release carries them.
+@LIBRARY_LOOKUP@
 
 ### ABI version check
 
-The first call rejects a library whose ABI major differs from 5 or whose minor is below 5.0.
+The first call rejects a library whose ABI major differs from 6 or whose minor is below 6.0.
 
 ## Building from source
 

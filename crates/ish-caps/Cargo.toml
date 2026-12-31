@@ -8,16 +8,30 @@ license.workspace = true
 repository.workspace = true
 description = "Capabilities, OS sandboxing (Seatbelt, Bubblewrap, Docker), WASM isolation, and MCP transports for ISH."
 readme = "README.md"
+# The stand-in container engine of the tests is not published, so no feature makes the published crate build or install it
+# (Cargo drops a target whose file the package lacks). The test that runs it stays out with it.
+exclude = ["tests/support/stand_in_engine.rs", "tests/container_sandbox.rs"]
 
 [features]
-default = ["wasm"]
+default = ["wasm", "native-tls"]
+# The TLS stack of the HTTPS calls (model providers, MCP over HTTP, webhooks): `native-tls` (the platform library) or `rustls-tls`; a build with
+# neither is for tests that make no HTTPS calls. The top of a build chooses; every crate above forwards both.
+native-tls = ["reqwest/native-tls", "ish-models/native-tls"]
+rustls-tls = ["reqwest/rustls-tls", "ish-models/rustls-tls"]
+# `rustls-tls-native-roots` adds the system's root certificates (or those of SSL_CERT_FILE / SSL_CERT_DIR) to the built-in ones of `rustls-tls`.
+rustls-tls-native-roots = ["reqwest/rustls-tls-native-roots", "ish-models/rustls-tls-native-roots"]
 wasm = ["dep:wasmtime", "dep:wasmtime-wasi"]
+# Hooks tests use: to watch and fail the steps of a file replace, to give commands an older system's confinement or none, and the job supervisor's `ISH_SUPERVISOR_TEST_*` switches; never for a
+# release build.
+test-hooks = []
 
 [dependencies]
 async-trait.workspace = true
 base64.workspace = true
 cap-std = "4"
-ish-data-plane = { version = "0.2.0", path = "../ish-data-plane" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
+ish-models = { version = "0.2.1", path = "../ish-models", default-features = false }
 libc.workspace = true
 parking_lot.workspace = true
 regex.workspace = true
@@ -26,9 +40,59 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
 uuid.workspace = true
 wasmtime = { workspace = true, optional = true }
 wasmtime-wasi = { workspace = true, optional = true }
 
+# What tests use in place of `docker` and `podman`; never part of a release build.
+[[bin]]
+name = "ish-stand-in-engine"
+path = "tests/support/stand_in_engine.rs"
+required-features = ["test-hooks"]
+test = false
+doc = false
+
+[[test]]
+name = "container_sandbox"
+required-features = ["test-hooks"]
+
+[[test]]
+name = "container_engine"
+required-features = ["test-hooks"]
+
+# Uses the test hooks, which a package without its dev-dependencies (crates.io) does not enable.
+[[test]]
+name = "file_tool_safety"
+required-features = ["test-hooks"]
+
+[[test]]
+name = "coding_tools_tests"
+required-features = ["test-hooks"]
+
+[[test]]
+name = "private_output"
+required-features = ["test-hooks"]
+
+[[test]]
+name = "cancel_starting_bash"
+required-features = ["test-hooks"]
+
+[[test]]
+name = "ending_holds_a_shell"
+required-features = ["test-hooks"]
+
+[[test]]
+name = "confined_commands"
+required-features = ["test-hooks"]
+
+# The owner-only folders of Unix; Windows has its own in `private.rs`.
+[target.'cfg(not(windows))'.dependencies]
+ish-storage = { version = "0.2.1", path = "../ish-storage" }
+
 [dev-dependencies]
+# The crate itself with its test hooks, for the integration tests.
+ish-caps = { path = ".", default-features = false, features = ["test-hooks"] }
+# The paused clock of timer tests.
+tokio = { workspace = true, features = ["test-util"] }
 tempfile = "3.10"

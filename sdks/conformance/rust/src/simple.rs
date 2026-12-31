@@ -7,14 +7,17 @@ use crate::host::{self, InvokeError};
 use crate::uerrors::error_type;
 use ish_harness::errors::Error;
 use ish_harness::types::{
-    AgentRunRequest, AsyncFleetDrainResponse, AsyncJob, ChatMessage, DataPolicyEngineCheckRequest,
-    HostModelRequest, ModelResponse, SandboxWasmExecuteRequest, SecuritySanitizeRequest,
-    SideEffectCapabilityTier, ToolCall, ToolInvocation, TraceContext, TraceParentFields, WalMode,
+    AgentRunRequest, DataPolicyEngineCheckRequest, EvalArtifactCase, EvalRunGetRequest,
+    EvalSuiteRequest, HostModelRequest, ModelResponse, SecuritySanitizeRequest,
+    SideEffectCapabilityTier, TraceParentFields, WalMode,
 };
 use ish_harness::{
-    Agent, AgentStream, AsyncTool, BlobTable, Cancellation, Context, DataPolicy, DocumentIndex,
-    Fleet, Graph, Mailbox, ModelChunks, ObjectTable, Persistence, Sandbox, SecretMasker, Security,
-    SideEffect, Skills, Subagent, Tool, Trace, Workflow,
+    Agent, AgentStream, AsyncTool, BlobTable, BlobTableOptions, Cancellation, Context,
+    ContextOptions, DataPolicy, DataPolicyOptions, DocumentIndex, DocumentIndexOptions, Evaluation,
+    Graph, GraphOptions, Mailbox, MailboxOptions, McpServer, McpServerOptions, ModelChunks,
+    ObjectTable, ObjectTableOptions, Persistence, PersistenceOptions, Sandbox, SandboxOptions,
+    SecretMasker, SecretMaskerOptions, Security, SideEffect, Skills, Subagent, Tool, Trace,
+    Workflow, WorkflowOptions,
 };
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
@@ -218,6 +221,22 @@ fn agent_of(
             "name" => agent.name(value.as_str().unwrap_or_default()),
             "instructions" => agent.instructions(value.as_str().unwrap_or_default()),
             "max_turns" => agent.max_turns(value.as_i64().unwrap_or_default()),
+            "sovereign" => agent.sovereign(value == true),
+            "pass_by_reference" => agent.pass_by_reference(value == true),
+            "sanitize_literal_arguments" => agent.sanitize_literal_arguments(value == true),
+            "artifact_barrier" => agent.artifact_barrier(value == true),
+            "finish_gate" => agent.finish_gate(value == true),
+            "web" => agent.web(value == true),
+            "max_artifact_retries" => {
+                agent.max_artifact_retries(value.as_i64().unwrap_or_default())
+            }
+            "known_secrets" => agent.known_secrets(host::typed::<Vec<String>>(value)?),
+            "initial_source_data" => agent.initial_source_data(host::typed::<
+                std::collections::BTreeMap<String, String>,
+            >(value)?),
+            "tool_toggles" => {
+                agent.tool_toggles(host::typed::<ish_harness::types::ToolToggles>(value)?)
+            }
             "skill_paths" => agent.skill_paths(
                 value
                     .as_array()
@@ -237,7 +256,7 @@ fn agent_of(
                     .collect::<Vec<_>>(),
             ),
             "context" => {
-                let context = Context::new();
+                let context = Context::new(ContextOptions::new())?;
                 for (name, item) in value["set"].as_object().cloned().unwrap_or_default() {
                     context.set(name, item)?;
                 }
@@ -265,8 +284,13 @@ fn agent_of(
 /// `Agent::new()...run(user_prompt)` against the mock model; the response as JSON.
 pub fn base_run(case: &Value, model: &Value) -> Result<Value, InvokeError> {
     write_skills(case)?;
-    let (agent, _held) = agent_of(case, Some(model), &Calls::default(), None)?;
-    let response = agent.run(prompt_of(case))?;
+    let (agent, held) = agent_of(case, Some(model), &Calls::default(), None)?;
+    let ran = agent.run(prompt_of(case));
+    // The case's own reference to a context it holds ends with the call; the agent only borrowed it.
+    if let Some(context) = &held {
+        context.close()?;
+    }
+    let response = ran?;
     let wire = host::to_json(&response)?;
     let _ = BASE_RESPONSE.set(wire.clone());
     Ok(wire)
@@ -296,14 +320,22 @@ pub fn kind_results(case: &Value) -> Option<(String, Value)> {
         "agent_run_forms" => agent_run_forms,
         "agent_stream_definition" => agent_stream_definition,
         "async_tool_blocking_run" => async_tool_blocking_run,
+        "function_answers_later" => function_answers_later,
         "agent_borrows_context" => agent_borrows_context,
         "agent_skill_paths" => agent_skill_paths,
+        "tool_skill_catalog" => tool_skill_catalog,
+        "eval_suite_store" => eval_suite_store,
         "facade_required_positional" => facade_required_positional,
         "facade_bare_result" => facade_bare_result,
         "mailbox_path" => mailbox_path,
+        "store_warnings" => store_warnings,
+        "public_surface" => crate::public_surface::run,
+        "public_runs" => |case| crate::public_runs::public_runs(case, &storage(case)),
         "side_effect_idempotency" => side_effect_idempotency,
         "workflow_run_graph" => workflow_run_graph,
         "optional_function_option" => optional_function_option,
+        "sandbox_call_of_a_host_tool" => sandbox_call_of_a_host_tool,
+        "function_less_host_values" => function_less_host_values,
         "first_use_error" => first_use_error,
         _ => return None,
     };
@@ -381,10 +413,7 @@ fn agent_run_forms(case: &Value) -> Result<Value, InvokeError> {
     let run_options = case["run_options"].as_object().cloned().unwrap_or_default();
     let (public_model, form_model) = (Scripted::new(None), Scripted::new(None));
     let (agent, _held) = agent_of(case, None, &Calls::default(), Some(&public_model))?;
-    let mut options = AgentRunRequest::new();
-    if let Some(turns) = run_options.get("max_turns").and_then(Value::as_i64) {
-        options = options.max_turns(turns);
-    }
+    let options: AgentRunRequest = host::typed(Value::Object(run_options.clone()))?;
     let before = trace_rows().len();
     let public = agent.run_with(prompt_of(case), options)?;
     let public_requests = run_requests_since(before);
@@ -458,6 +487,36 @@ fn first_tool(case: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
+/// A function that answers later. A Rust function of a `Tool` answers with a value, never with a future (the compiler refuses it), so the
+/// function is the one of an `AsyncTool`.
+fn function_answers_later(case: &Value) -> Result<Value, InvokeError> {
+    let agent = |model: &Arc<Scripted>| {
+        Agent::new()
+            .name("assistant")
+            .tools(vec![AsyncTool::new(
+                "get_weather",
+                "Current weather for a city.",
+                "city: string",
+                |_arguments: Map<String, Value>, _cancel: Cancellation| async {
+                    Ok::<Value, Error>(json!("Sunny in x"))
+                },
+            )])
+            .model_handler(model.function())
+    };
+    let refused = code_of(agent(&Scripted::new(Some("get_weather".into()))).run(prompt_of(case)));
+    let model = Scripted::new(Some("get_weather".into()));
+    let response = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| InvokeError::new(error.to_string()))?
+        .block_on(agent(&model).run_async(prompt_of(case)))?;
+    let seen = json!(model.messages().last()).to_string();
+    Ok(json!({
+        "blocking": refused,
+        "asynchronous": {"content": response.content, "model_saw_result": seen.contains("Sunny in x")},
+    }))
+}
+
 fn async_tool_blocking_run(case: &Value) -> Result<Value, InvokeError> {
     let tool = first_tool(case);
     let (blocking_calls, async_calls) = (Calls::default(), Calls::default());
@@ -492,13 +551,21 @@ fn agent_borrows_context(case: &Value) -> Result<Value, InvokeError> {
         .first()
         .and_then(Value::as_array)
         .and_then(|messages| messages.iter().find(|message| message["role"] == "system"))
-        .and_then(|message| message["content"].as_str().map(str::to_string))
+        .and_then(|message| message["content"].as_array())
+        .map(|parts| {
+            parts
+                .iter()
+                .filter(|part| part["type"] == "text")
+                .filter_map(|part| part["text"].as_str())
+                .collect::<String>()
+        })
         .unwrap_or_default();
     drop(agent);
     let (usable, value) = match context.get("plan") {
         Ok(entry) => (true, entry.map(|entry| entry.value).unwrap_or(Value::Null)),
         Err(_) => (false, Value::Null),
     };
+    context.close()?;
     Ok(json!({
         "host_value_visible_to_run": system.contains("plan"),
         "context_tool_names_offered": offered,
@@ -512,7 +579,7 @@ fn agent_borrows_context(case: &Value) -> Result<Value, InvokeError> {
 /// through the public surface.
 fn agent_skill_paths(case: &Value) -> Result<Value, InvokeError> {
     write_skills(case)?;
-    let skills = Skills::new();
+    let skills = Skills::new()?;
     skills.register(
         "host-skill",
         "---\nname: host-skill\ndescription: host\n---\nbody",
@@ -523,6 +590,7 @@ fn agent_skill_paths(case: &Value) -> Result<Value, InvokeError> {
         agent.run(prompt_of(case))?;
     }
     let released = skills.list().is_err();
+    skills.close()?;
     let offered = second.first_tools();
     let fresh = ["activate_skill", "read_skill", "search_skills"]
         .iter()
@@ -533,34 +601,102 @@ fn agent_skill_paths(case: &Value) -> Result<Value, InvokeError> {
     }))
 }
 
-fn sandbox_of(case: &Value) -> Sandbox {
+fn tool_skill_catalog(case: &Value) -> Result<Value, InvokeError> {
+    let mut tools = Vec::new();
+    let mut catalogs = Vec::new();
+    for name in ["shut", "open"] {
+        let catalog = Skills::new()?;
+        catalog.register("deploy", "---\nname: deploy\ndescription: d\n---\nbody")?;
+        if name == "open" {
+            catalog.activate("deploy")?;
+        }
+        let tool = Tool::new(
+            name,
+            name,
+            "city: string",
+            |_arguments: Map<String, Value>, _cancel: Cancellation| Ok::<_, Error>(json!("x")),
+        );
+        tools.push(tool.requires_skill("deploy").skills(catalog.clone()));
+        catalogs.push(catalog);
+    }
+    let model = Scripted::new(None);
+    let agent = Agent::new().tools(tools).model_handler(model.function());
+    agent.run(prompt_of(case))?;
+    for catalog in catalogs {
+        catalog.close()?;
+    }
+    let offered = model.first_tools();
+    let has = |name: &str| offered.iter().any(|tool| tool == name);
+    Ok(json!({"shut_offered": has("shut"), "open_offered": has("open")}))
+}
+
+fn eval_suite_store(_case: &Value) -> Result<Value, InvokeError> {
+    let store = Persistence::new(PersistenceOptions::new().mode(WalMode::MEMORY))?;
+    let case = EvalArtifactCase::new()
+        .id("only")
+        .observed(json!({"content": "one"}))
+        .expected(json!({"expected_output_contains": "one"}));
+    let request = EvalSuiteRequest::new()
+        .persistence(store.clone())
+        .run_id("suite-1");
+    let suite = Evaluation::build_suite_with([case], request)?;
+    let stored = Evaluation::load_run_with(
+        "suite-1",
+        EvalRunGetRequest::new().persistence(store.clone()),
+    )?;
+    store.close()?;
+    let built: Vec<String> = suite
+        .cases
+        .into_iter()
+        .flatten()
+        .map(|result| result.id)
+        .collect();
+    let loaded: Vec<String> = stored
+        .into_iter()
+        .flat_map(|artifact| artifact.cases)
+        .map(|result| result.id)
+        .collect();
+    Ok(json!({"suite_case_ids": built, "stored_case_ids": loaded}))
+}
+
+fn sandbox_of(case: &Value) -> Result<Sandbox, Error> {
     let root = storage(case);
     if root.is_empty() {
-        Sandbox::new()
+        Sandbox::new(SandboxOptions::new())
     } else {
-        Sandbox::new().root_dir(root)
+        Sandbox::new(SandboxOptions::new().root_dir(root))
     }
 }
 
 fn facade_required_positional(case: &Value) -> Result<Value, InvokeError> {
-    let sandbox = sandbox_of(case);
+    let sandbox = sandbox_of(case)?;
     let written = sandbox.write_file("notes.txt", "hello")?;
     let read = sandbox.read_file("notes.txt")?;
-    let table = ObjectTable::new();
+    let table = ObjectTable::new(ObjectTableOptions::new())?;
     let reference = table.store("large tool output")?;
-    let masker = SecretMasker::new();
+    let masker = SecretMasker::new(SecretMaskerOptions::new())?;
     masker.register("sk-live-123")?;
-    let sent = Mailbox::new().send("jobs", json!({"id": 1}))?;
-    let allowed = DataPolicy::new().check("fetch_page", "send_email")?;
+    let mailbox = Mailbox::new(MailboxOptions::new())?;
+    let sent = mailbox.send("jobs", json!({"id": 1}))?;
+    let policy = DataPolicy::new(DataPolicyOptions::new())?;
+    let allowed = policy.check("fetch_page", "send_email")?;
     let mut check = host::to_json(&allowed)?;
     if let Some(members) = check.as_object_mut() {
         members.retain(|_, member| !member.is_null());
     }
+    let stored_text_round_trips = table.text(reference)?.as_deref() == Some("large tool output");
+    let mask_hides_secret = !masker.mask("key is sk-live-123")?.contains("sk-live-123");
+    // Every object is closed when the case ends.
+    sandbox.close()?;
+    table.close()?;
+    masker.close()?;
+    mailbox.close()?;
+    policy.close()?;
     Ok(json!({
         "write_file_ok": !written.is_empty() || written.is_empty(),
         "read_file": read,
-        "stored_text_round_trips": table.text(reference)?.as_deref() == Some("large tool output"),
-        "mask_hides_secret": !masker.mask("key is sk-live-123")?.contains("sk-live-123"),
+        "stored_text_round_trips": stored_text_round_trips,
+        "mask_hides_secret": mask_hides_secret,
         "mailbox_send_ok": sent >= 0,
         "data_policy_check": check,
     }))
@@ -568,9 +704,10 @@ fn facade_required_positional(case: &Value) -> Result<Value, InvokeError> {
 
 fn facade_bare_result(case: &Value) -> Result<Value, InvokeError> {
     // The type of each result is its Rust type: the single member of a response is returned as it is (String, Option<..>).
-    let sandbox = sandbox_of(case);
+    let sandbox = sandbox_of(case)?;
     sandbox.write_file("notes.txt", "hello")?;
-    let stored = host::to_json(&BlobTable::new().store("report body")?)?;
+    let blobs = BlobTable::new(BlobTableOptions::new())?;
+    let stored = host::to_json(&blobs.store("report body")?)?;
     let mut members: Vec<String> = stored
         .as_object()
         .map(|object| {
@@ -583,8 +720,15 @@ fn facade_bare_result(case: &Value) -> Result<Value, InvokeError> {
         .unwrap_or_default();
     members.sort();
     let read: String = sandbox.read_file("notes.txt")?;
-    let masked: String = SecretMasker::new().mask("abc")?;
-    let popped: Option<ish_harness::types::MailboxMessage> = Mailbox::new().pop()?;
+    let masker = SecretMasker::new(SecretMaskerOptions::new())?;
+    let masked: String = masker.mask("abc")?;
+    let mailbox = Mailbox::new(MailboxOptions::new())?;
+    let popped: Option<ish_harness::types::MailboxMessage> = mailbox.pop()?;
+    // Every object is closed when the case ends.
+    sandbox.close()?;
+    blobs.close()?;
+    masker.close()?;
+    mailbox.close()?;
     Ok(json!({
         "read_file": type_name(&json!(read)),
         "mask": type_name(&json!(masked)),
@@ -634,15 +778,17 @@ fn mailbox_path(case: &Value) -> Result<Value, InvokeError> {
         .join("mailbox.db")
         .to_string_lossy()
         .to_string();
-    let memory = Mailbox::new();
+    let memory = Mailbox::new(MailboxOptions::new())?;
     let without_path = mailbox_family(|| memory.send("jobs", json!({"id": 1})).map(|_| ()))?;
     memory.close()?;
-    let survived = Mailbox::new().pop()?.is_some();
-    let durable = Mailbox::new().path(path.as_str());
+    let second = Mailbox::new(MailboxOptions::new())?;
+    let survived = second.pop()?.is_some();
+    second.close()?;
+    let durable = Mailbox::new(MailboxOptions::new().path(path.as_str()))?;
     let with_path = mailbox_family(|| durable.send("jobs", json!({"id": 2})).map(|_| ()))?;
     durable.send("jobs", json!({"id": 3}))?;
     durable.close()?;
-    let reopened = Mailbox::new().path(path.as_str());
+    let reopened = Mailbox::new(MailboxOptions::new().path(path.as_str()))?;
     let (first, second, third) = (reopened.pop()?, reopened.pop()?, reopened.pop()?);
     reopened.close()?;
     Ok(json!({
@@ -655,8 +801,47 @@ fn mailbox_path(case: &Value) -> Result<Value, InvokeError> {
     }))
 }
 
+/// `store_warnings`: the codes `warnings()` answers on each class that opens a store file, for a file ish made
+/// private and for one it could not (a link, whose target ish leaves as it is).
+fn store_warnings(case: &Value) -> Result<Value, InvokeError> {
+    let directory = storage(case);
+    let path = |name: &str| {
+        Path::new(&directory)
+            .join(name)
+            .to_string_lossy()
+            .to_string()
+    };
+    let codes = |warnings: Vec<ish_harness::types::Warning>| -> Vec<String> {
+        warnings.into_iter().map(|warning| warning.code).collect()
+    };
+    let private = Persistence::new(PersistenceOptions::new().path(path("private.db")))?;
+    let persistence = Persistence::new(PersistenceOptions::new().path(path("persistence.db")))?;
+    let mailbox = Mailbox::new(MailboxOptions::new().path(path("mailbox.db")))?;
+    let control_plane = ish_harness::ControlPlaneServer::new(
+        ish_harness::ControlPlaneServerOptions::new()
+            .port(0)
+            .workspace(directory.as_str())
+            .database_path("control.sqlite3")
+            .admin_api_key("conformance-admin-key-0123456789abcdef"),
+    )?;
+    // What is read is the caller's own: the next read is whole.
+    persistence.warnings()?.clear();
+    let results = json!({
+        "persistence_read_again": codes(persistence.warnings()?),
+        "persistence_private": codes(private.warnings()?),
+        "persistence": codes(persistence.warnings()?),
+        "mailbox": codes(mailbox.warnings()?),
+        "control_plane": codes(control_plane.warnings()?),
+    });
+    private.close()?;
+    persistence.close()?;
+    mailbox.close()?;
+    control_plane.close()?;
+    Ok(results)
+}
+
 fn side_effect_idempotency(_case: &Value) -> Result<Value, InvokeError> {
-    let persistence = Persistence::new().mode(WalMode::MEMORY);
+    let persistence = Persistence::new(PersistenceOptions::new().mode(WalMode::MEMORY))?;
     let effect = SideEffect::new(&persistence);
     let calls = Calls::default();
     let counting = |calls: Calls| {
@@ -684,6 +869,7 @@ fn side_effect_idempotency(_case: &Value) -> Result<Value, InvokeError> {
         json!({"handle": handle, "intent_id": "intent-1"}),
     )?;
     let intent = stored.get("intent").cloned().unwrap_or(stored);
+    persistence.close()?;
     Ok(json!({
         "first": first,
         "again": again,
@@ -702,25 +888,32 @@ fn workflow_run_graph(_case: &Value) -> Result<Value, InvokeError> {
             Ok::<Value, Error>(json!({"city": "Oslo", "days": 3}))
         }
     };
-    let graph = Graph::new().entry("plan");
+    let graph = Graph::new(GraphOptions::new().entry("plan"))?;
     graph.add_node("plan", step("plan"))?;
     graph.add_node("book", step("book"))?;
     graph.add_edge("plan", "book")?;
     graph.add_edge("book", "END")?;
     let valid = graph.validate()?.valid;
-    let response = Workflow::new("trip-1").run_graph(&graph, json!({"city": "Oslo"}))?;
-    let broken = Graph::new().entry("plan");
+    let trip_one = Workflow::new("trip-1", WorkflowOptions::new())?;
+    let response = trip_one.run_graph(&graph, json!({"city": "Oslo"}))?;
+    let broken = Graph::new(GraphOptions::new().entry("plan"))?;
     broken.add_node("plan", step("plan"))?;
     broken.add_edge("plan", "missing")?;
     let unknown_valid = broken
         .validate()
         .map(|report| report.valid)
         .unwrap_or(false);
-    let refused = Workflow::new("trip-2")
+    let trip_two = Workflow::new("trip-2", WorkflowOptions::new())?;
+    let refused = trip_two
         .run_graph(&broken, json!({"city": "Oslo"}))
         .err()
         .ok_or_else(|| InvokeError::new("the call was not refused"))?;
     let _ = unknown_valid;
+    // Every object is closed when the case ends.
+    trip_one.close()?;
+    trip_two.close()?;
+    broken.close()?;
+    graph.close()?;
     let nodes: Vec<String> = called.lock().iter().take(2).cloned().collect();
     Ok(json!({
         "valid": valid,
@@ -783,6 +976,84 @@ const HOST_MEMBERS: [&str; 12] = [
     "persistence_hooks",
 ];
 
+fn sandbox_call_of_a_host_tool(case: &Value) -> Result<Value, InvokeError> {
+    let failed = |error: std::io::Error| InvokeError::new(error.to_string());
+    let secret = "correct-horse-battery";
+    let line = format!("found {secret} {}\n", "word ".repeat(30));
+    let sandbox = Arc::new(sandbox_of(case)?);
+    sandbox.write_file("log.txt", line.repeat(100))?;
+    let searched = sandbox.clone();
+    let shown = Arc::new(Mutex::new(String::new()));
+    let seen = shown.clone();
+    let look = Tool::new(
+        "look",
+        "Look.",
+        "city: string",
+        move |_arguments: Map<String, Value>, _cancel: Cancellation| {
+            *seen.lock() = searched.grep("found")?;
+            Ok::<Value, Error>(json!("looked"))
+        },
+    );
+    let masker = SecretMasker::new(SecretMaskerOptions::new().known_secrets([secret]))?;
+    let agent = Agent::new()
+        .tools([look])
+        .model_handler(Scripted::new(Some("look".into())).function())
+        .secret_masker(masker.clone());
+    let content = agent.run(prompt_of(case))?.content;
+    let shown = shown.lock().clone();
+    // the answer names the file with all of the output
+    let named = shown
+        .split(|c: char| c.is_whitespace() || "\"'`[](),;".contains(c))
+        .map(|word| word.trim_end_matches('.'))
+        .find(|word| word.ends_with(".out"))
+        .ok_or_else(|| InvokeError::new("the answer names no file"))?;
+    let stored = fs::read_to_string(named).map_err(failed)?;
+    let masked = format!("found {} word", "*".repeat(secret.len()));
+    sandbox.close()?;
+    masker.close()?;
+    Ok(json!({
+        "content": content,
+        "secret_stored": stored.contains(secret),
+        "masked_lines": stored.matches(&masked).count(),
+    }))
+}
+
+fn function_less_host_values(case: &Value) -> Result<Value, InvokeError> {
+    let prompt = prompt_of(case);
+    let model = Scripted::new(Some("minify".into()));
+    let minify = Tool::default()
+        .name("minify")
+        .description("Minify.")
+        .parameters("city: string")
+        .operation("schema.minify")
+        .base_payload(json!({"schema": {"type": "object", "title": "T"}}));
+    Agent::new()
+        .tools([minify])
+        .model_handler(model.function())
+        .run(&prompt)?;
+    let bare = Tool::default()
+        .name("bare")
+        .description("Bare.")
+        .parameters("city: string");
+    let server = McpServer::new(McpServerOptions::new().server_name("s").server_version("1"))?;
+    let answer = || Agent::new().model_handler(Scripted::new(None).function());
+    let refused = |outcome: Result<(), Error>| match outcome {
+        Err(error) => json!({"code": error.code(), "message": error.message()}),
+        Ok(()) => json!({"code": null, "message": null}),
+    };
+    let helper = Subagent::default().name("helper").description("Helps.");
+    let messages = model.messages();
+    let out = json!({
+        "operation_result": messages[1].as_array().and_then(|all| all.iter().find(|m| m["role"] == "tool")).map(|m| &m["content"]),
+        "tool": refused(answer().tools([bare.clone()]).run(&prompt).map(drop)),
+        "workflow": refused(answer().workflows([bare.clone()]).run(&prompt).map(drop)),
+        "subagent": refused(answer().subagents([helper]).run(&prompt).map(drop)),
+        "mcp_server": refused(server.handle(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), [bare]).map(drop)),
+    });
+    server.close()?;
+    Ok(out)
+}
+
 fn optional_function_option(case: &Value) -> Result<Value, InvokeError> {
     let before = trace_rows().len();
     let (agent, _held) = agent_of(case, None, &Calls::default(), Some(&Scripted::new(None)))?;
@@ -795,13 +1066,16 @@ fn optional_function_option(case: &Value) -> Result<Value, InvokeError> {
         .content;
     let cancelled = Cancellation::new();
     cancelled.cancel();
-    let with_cancelled = code_of(agent.run_with(
-        prompt_of(case),
-        AgentRunRequest::new().cancellation(&cancelled),
-    ));
+    let with_cancelled = agent
+        .run_with(
+            prompt_of(case),
+            AgentRunRequest::new().cancellation(&cancelled),
+        )?
+        .stop_reason;
     let invoked = Arc::new(AtomicUsize::new(0));
     let seen = invoked.clone();
-    DataPolicy::new().check_with(
+    let policy = DataPolicy::new(DataPolicyOptions::new())?;
+    policy.check_with(
         "fetch_page",
         "send_email",
         DataPolicyEngineCheckRequest::new().engine(
@@ -811,6 +1085,7 @@ fn optional_function_option(case: &Value) -> Result<Value, InvokeError> {
             },
         ),
     )?;
+    policy.close()?;
     let mut sent = std::collections::BTreeSet::new();
     for (operation, payload) in trace_rows().into_iter().skip(before) {
         if matches!(
@@ -831,7 +1106,7 @@ fn optional_function_option(case: &Value) -> Result<Value, InvokeError> {
     Ok(json!({
         "without_options": {"content": without},
         "with_uncancelled": {"content": uncancelled},
-        "with_cancelled": {"code": with_cancelled["code"]},
+        "with_cancelled": {"stop_reason": with_cancelled.0},
         "function_option_invoked": invoked.load(Ordering::SeqCst) > 0,
         "host_members_sent_to_rust": sent.into_iter().collect::<Vec<_>>(),
     }))
@@ -858,18 +1133,19 @@ fn first_use_error(case: &Value) -> Result<Value, InvokeError> {
         .map_err(|error| InvokeError::new(error.to_string()))?;
     let missing =
         |error: Option<Error>| error.ok_or_else(|| InvokeError::new("the call was not refused"));
-    // A value is built without a call to Rust; the first use of its members names the one that is wrong.
-    let index = DocumentIndex::new("");
-    let index_error = missing(first_use(index.search("install").map(|_| ())))?;
-    let sandbox = Sandbox::new().root_dir(not_a_directory.to_string_lossy().to_string());
-    let sandbox_error = missing(first_use(sandbox.write_file("a.txt", "x").map(|_| ())))?;
+    // A handle is created when it is built: the wrong member fails the construction, and the error names it.
+    let index_error = missing(DocumentIndex::new("", DocumentIndexOptions::new()).err())?;
+    let sandbox_error = missing(
+        Sandbox::new(SandboxOptions::new().root_dir(not_a_directory.to_string_lossy().to_string()))
+            .err(),
+    )?;
     let agent = Agent::new()
         .model("openai:gpt-4o")
         .model_config(json!({"provider": "openai_chat", "name": "gpt-4o"}));
     let agent_error = missing(first_use(agent.validate()))?;
     Ok(json!({
-        "document_index": {"constructed": true, "code": index_error.code(), "message_names": names("source", &index_error)},
-        "sandbox": {"constructed": true, "code": sandbox_error.code(), "message_names": names("root_dir", &sandbox_error)},
+        "document_index": {"constructed": false, "code": index_error.code(), "message_names": names("source", &index_error)},
+        "sandbox": {"constructed": false, "code": sandbox_error.code(), "message_names": names("root_dir", &sandbox_error)},
         "agent_validate": {"code": agent_error.code(), "message_names": names("model_config", &agent_error)},
     }))
 }

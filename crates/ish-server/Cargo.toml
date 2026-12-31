@@ -13,13 +13,20 @@ readme = "README.md"
 name = "ish-server"
 path = "src/main.rs"
 
+[features]
+default = ["native-tls"]
+# The TLS stack of the HTTPS calls (model providers, MCP over HTTP, webhooks): `native-tls` (the platform library) or `rustls-tls`; a build with
+# neither is for tests that make no HTTPS calls. The top of a build chooses; every crate above forwards both.
+native-tls = ["reqwest/native-tls", "ish-engine/native-tls", "ish-models/native-tls", "ish-caps/native-tls"]
+rustls-tls = ["reqwest/rustls-tls", "ish-engine/rustls-tls", "ish-models/rustls-tls", "ish-caps/rustls-tls"]
+
 [dependencies]
 dunce = "1.0.5"
 async-trait.workspace = true
 chrono.workspace = true
 futures.workspace = true
 parking_lot.workspace = true
-rusqlite.workspace = true
+rusqlite = { workspace = true, features = ["hooks"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -36,9 +43,9 @@ hyper-util = { version = "0.1", features = ["full"] }
 http-body-util = "0.1"
 
 # Workspace crates
-ish-data-plane = { version = "0.2.0", path = "../ish-data-plane" }
-ish-engine = { version = "0.2.0", path = "../ish-engine" }
-ish-context = { version = "0.2.0", path = "../ish-context" }
-ish-models = { version = "0.2.0", path = "../ish-models" }
-ish-storage = { version = "0.2.0", path = "../ish-storage" }
-ish-caps = { version = "0.2.0", path = "../ish-caps" }
+ish-context = { version = "0.2.1", path = "../ish-context" }
+ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
+ish-engine = { version = "0.2.1", path = "../ish-engine", default-features = false }
+ish-models = { version = "0.2.1", path = "../ish-models", default-features = false }
+ish-storage = { version = "0.2.1", path = "../ish-storage" }
+ish-caps = { version = "0.2.1", path = "../ish-caps", default-features = false }

@@ -1,0 +1,5 @@
+Agent Client Protocol, protocol version 1.
+Schema source: https://github.com/agentclientprotocol/agent-client-protocol, path schema/v1/{schema,meta}.json
+Commit: 2326d480c710350a8fc88c6b73e759befccec3f2 (the commit agent-client-protocol-schema 1.25.0 was published from)
+Rust crate: agent-client-protocol =5.9.0, which pins agent-client-protocol-schema =1.25.0
+The files in this folder are verbatim copies. Update all three together; the test `acp::schema_agreement` fails when the crate and these files disagree.

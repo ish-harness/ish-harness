@@ -128,6 +128,11 @@ def _str(value: Any) -> str:
     return value if isinstance(value, str) else ""
 
 
+def _joined(value: Any) -> str:
+    """A string, or a list of strings put together (so that one can name an earlier answer)."""
+    return "".join(map(_str, value)) if isinstance(value, list) else _str(value)
+
+
 def _to_string(value: Any) -> str:
     """serde_json's compact `Value::to_string()`."""
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
@@ -163,8 +168,8 @@ def mcp_server_host_tools() -> dict:
 
 
 def protocol_host_probes() -> dict:
-    """The protocol probes every SDK runs through its McpServer, A2ARouter and ACPServer. The SDK has no A2A router or
-    ACP server host method, so only the MCP probes run here (a2a_send_response and acp_turn_result are a generator gap)."""
+    """The protocol probes every SDK runs through its McpServer and A2ARouter. The SDK has no A2A router
+    host method, so only the MCP probes run here (a2a_send_response is a generator gap)."""
     out: dict = {}
     dup_tools = [
         {"name": "dup", "description": "first", "inputSchema": {"type": "object"}},
@@ -281,10 +286,10 @@ def on_lifecycle(state: AgentCallbackState, req: Any) -> Any:
     with state.lock:
         state.events.append(event)
     ctx = _get(req, "context")
-    if state.kind == "model_lifecycle" and event == "before_model":
+    if state.kind == "model_lifecycle" and event == "before_model" and _get(req, "chunk") is None:
         arr = _get(ctx, "input_payload")
         if isinstance(arr, list):
-            arr.append({"role": "system", "content": "conformance-before-model"})
+            arr.append({"role": "system", "content": python_host.text_parts("conformance-before-model")})
         return ctx
     if state.kind == "model_lifecycle" and event == "after_model":
         obj = _get(ctx, "output_payload")
@@ -537,9 +542,6 @@ _AGENT_FIELDS = (
     "tool_errors",
     "max_depth",
     "pass_by_reference",
-    "auto_virtualize",
-    "virtualize_threshold",
-    "context_offload",
     "initial_source_data",
     "inherited_source_data",
     "max_total_tokens",
@@ -549,10 +551,6 @@ _AGENT_FIELDS = (
     "structured_output_schema",
     "structured_output_retries",
     "max_artifact_retries",
-    "context_compaction",
-    "compaction_turn_threshold",
-    "tombstone_observations",
-    "tombstone_threshold",
     "enable_circuit_breaker",
     "resolve_source_data_in_rust",
     "skip_rust_deref",
@@ -571,7 +569,7 @@ _AGENT_FIELDS = (
 def copy_agent_fields(test_case: Any, req: dict) -> None:
     for key in _AGENT_FIELDS:
         val = _get(test_case, key)
-        if val is False and key in ("skip_rust_deref", "context_compaction"):
+        if val is False and key == "skip_rust_deref":
             continue
         if val is not None:
             req[key] = val
@@ -669,6 +667,14 @@ def open_sequence_fleet(spec: Any) -> Any:
     return fleet, {"handle": fleet.handle_id()}
 
 
+def mark_poll(mark: str, note: dict) -> None:
+    """A note in Rust's ABI trace around the tries of a `poll_seconds` step: how many there are depends on the machine's speed
+    (operation_exercise.py counts them as one call)."""
+    if path := os.environ.get("ISH_ABI_TRACE_FILE"):
+        with open(path, "a", encoding="utf-8", newline="") as trace:
+            trace.write(f"{mark}\t{json.dumps(note)}\n")
+
+
 def run_operation_sequence(test_case: Any) -> Any:
     """Calls each operation_sequence step through the ABI and records its answer. `expect_error`
     true records the error message; a string records `error_contains` when the message contains
@@ -701,16 +707,63 @@ def run_operation_sequence(test_case: Any) -> Any:
             if step.get("record") is not False:
                 recorded[key] = shown
             continue
+        if step.get("mock_signal") is not None:
+            # `mock_signal`: tells the mock that this point was reached (a scripted answer with `wait_for_signal` waits for it).
+            import urllib.request
+
+            urllib.request.urlopen(f"{os.environ['ISH_CONFORMANCE_MOCK_URL']}/__signal/{step['mock_signal']}", timeout=10).read()
+            results[key] = {}
+            continue
+        if step.get("socket_exchange") is not None:
+            # `socket_exchange`: {port, request, held}: `held` idle connections are opened first (see held_connections), then
+            # the raw request is sent on a new one and the answer read until the server closes it. A `request` that is a list is its
+            # parts joined (so a part can be a `$ref`); a `body`, a list of parts too, follows
+            # it after its Content-Length and the empty line. With `contains`, the answer is which of those texts the response holds.
+            from python_probes import held_connections, latin1, socket_exchange
+
+            spec = sequence_ref(step["socket_exchange"], results, test_case)
+            held = held_connections(int(spec.get("port") or 0), spec.get("held"))
+            try:
+                request = spec.get("request")
+                raw = "".join(map(_str, request)) if isinstance(request, list) else _str(request)
+                # `fill`: what an earlier step answered (a session id), put where the request names it.
+                for name, value in (spec.get("fill") or {}).items():
+                    raw = raw.replace(name, _str(value))
+                if isinstance(spec.get("body"), list):
+                    body = "".join(map(_str, spec["body"]))
+                    raw += f"Content-Length: {len(latin1(body))}\r\n\r\n{body}"
+                response = socket_exchange(int(spec.get("port") or 0), latin1(raw))
+                wanted = spec.get("contains")
+                answer = {"response": response} if wanted is None else {"contains": [text for text in wanted if text in response]}
+            finally:
+                for conn in held:
+                    conn.close()
+            results[key] = answer
+            if step.get("record") is not False:
+                recorded[key] = answer
+            continue
         operation = _str(_get(step, "operation"))
         payload = sequence_ref(step.get("payload", {}), results, test_case)
         expect = step.get("expect_error")
         if expect is None or expect is False:
             expect = None
-        try:
-            value = invoke_raw(operation, payload) if step.get("raw") is True else invoke(operation, payload)
-            failed = None
-        except InvokeError as error:
-            failed = error
+        # `poll_seconds`: an outcome that does not match the step's expectation yet (a success where an error is expected, or
+        # the other way round) is tried again every 20 ms until that many seconds have passed (work Rust finishes on a thread
+        # of its own, such as closing a released handle).
+        deadline = time.monotonic() + float(step.get("poll_seconds") or 0)
+        if step.get("poll_seconds"):
+            mark_poll("~poll", {"step": key})
+        while True:
+            try:
+                value = invoke_raw(operation, payload) if step.get("raw") is True else invoke(operation, payload)
+                failed = None
+            except InvokeError as error:
+                failed = error
+            if (failed is None) == (expect is None) or time.monotonic() >= deadline:
+                break
+            time.sleep(0.02)
+        if step.get("poll_seconds"):
+            mark_poll("~polled", {"answered": (failed is None) == (expect is None), "step": key})
         if failed is None and expect is not None:
             raise InvokeError(f"{key}: {operation} succeeded but an error was expected")
         if failed is not None and expect is None:
@@ -722,6 +775,11 @@ def run_operation_sequence(test_case: Any) -> Any:
                 shown = {"error": failed.message}
             shown["code"] = failed.code
             shown["error_type"] = error_type(failed.code)
+            # `fields` of a failed step names members of the error's details, as `details.<path>`.
+            for name in step.get("fields") or []:
+                found = sequence_field({"details": failed.details}, name)
+                if found is not None:
+                    shown[name] = found
             value = shown
         if step.get("record") is not False:
             fields = step.get("fields")

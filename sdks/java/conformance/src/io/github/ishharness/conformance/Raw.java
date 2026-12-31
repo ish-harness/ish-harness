@@ -117,7 +117,6 @@ final class Raw {
     private final Map<Long, Cancellation> pending = new ConcurrentHashMap<>();
     private final Set<Long> cancelledIds = ConcurrentHashMap.newKeySet();
     private final Map<Long, Throwable> failures = new ConcurrentHashMap<>();
-    volatile Runnable onClosed = () -> {};
     private volatile boolean released;
 
     Session(Map<String, Route> routes, Route fallback, boolean allowAsync, List<String> closed) {
@@ -178,7 +177,6 @@ final class Raw {
         default -> {
           if (closed.contains(name)) {
             release();
-            onClosed.run();
           }
         }
       }
@@ -327,13 +325,12 @@ final class Raw {
   /** A route for one reserved callback name whose requests pick the handler by the member `field` of their arguments. */
   static Route selectedRoute(Map<String, ? extends Handler> table, String field, String subject) {
     return (name, arguments, cancel, id) -> {
-      JsonNode key = arguments.get(field);
-      String chosen = key != null && key.isTextual() ? key.asText() : null;
-      Handler handler = chosen == null ? null : table.get(chosen);
-      if (handler == null) {
-        throw require(subject, "not_registered", chosen);
-      }
-      return handler.route().serve(chosen, arguments, cancel, id);
+      // Rust picks the name, or says that none is registered, as in Python's runner.
+      ObjectNode asked = Wire.object().put("field", field).put("subject", subject);
+      table.keySet().forEach(asked.putArray("names")::add);
+      asked.set("arguments", arguments);
+      String chosen = Wire.readEnvelope(Kernel.load().unionVariant("HostSelected", Wire.text(asked))).get("name").asText();
+      return table.get(chosen).route().serve(chosen, arguments, cancel, id);
     };
   }
 
@@ -346,7 +343,7 @@ final class Raw {
       out.set("name", item.descriptor.get("name"));
     }
     out.put("has_executor", item.handler != null);
-    if (item.descriptor != null) {
+    if (item.descriptor != null && !item.descriptor.isNull()) {
       out.set("descriptor", item.descriptor);
     }
     return out;
@@ -365,7 +362,7 @@ final class Raw {
     List<List<HostPrimitive>> lists = List.of(handlers.tools, handlers.workflows, handlers.hostSubagents);
     String[] names = {"tools", "workflows", "subagents"};
     String[] kinds = {"tool", "workflow", "host_subagent"};
-    // member, handler, callback, bit, model argument
+    // member, handler, callback, bit, the model member the function supplies (null: none)
     Object[][] functions = {{"on_event", handlers.stream, "__ish_event", 32, null}, {"on_lifecycle", handlers.lifecycle, "__ish_lifecycle", 2, null},
         {"model_handler", handlers.model, "__ish_model", 4, "model_provider"}, {"draft_model_handler", handlers.draftModel, "__ish_draft_model", 16, "draft_model_provider"},
         {"policy_handler", handlers.policyDecision, "__ish_policy_decision", 1, null}, {"on_tool_stage", handlers.toolStages, "__ish_tool_stage", 8, null}};
@@ -374,7 +371,7 @@ final class Raw {
       if (row[1] != null) {
         ObjectNode carried = member((String) row[0]);
         if (row[4] != null) {
-          carried.putArray("model_arguments").addObject().put("field", (String) row[4]).put("host_provider", true);
+          carried.put("host_model", true);
         }
         agentMembers.add(carried);
       }
@@ -435,7 +432,15 @@ final class Raw {
   static JsonNode layerOf(JsonNode request) {
     ObjectNode rest = request.deepCopy();
     JsonNode prompt = rest.remove("user_prompt");
-    return layered(rest, Wire.object().put("user_prompt", prompt == null || prompt.isNull() ? "" : prompt.asText()));
+    return layered(rest, Wire.object().set("user_prompt", prompt == null ? Wire.object().textNode("") : prompt));
+  }
+
+  /** Rust's reading of a run's payload that is no object as the request's members, which it refuses, as Python's runner reads it. */
+  static JsonNode refusedAsRequest(JsonNode payload) {
+    ObjectNode input = Wire.object();
+    input.putObject("type").put("k", "map").putObject("of").put("k", "json");
+    input.set("value", payload);
+    return Wire.readEnvelope(Kernel.load().unionVariant("WireDecode", Wire.text(input)));
   }
 
   /** A request the public classes cannot express (tools Rust runs itself, which no host function serves): Rust's layering of it without
@@ -448,14 +453,10 @@ final class Raw {
         .withStream(handlers.stream).withLifecycle(handlers.lifecycle).withModel(handlers.model).withDraftModel(handlers.draftModel)
         .withPolicyDecision(handlers.policyDecision).withToolStages(handlers.toolStages);
     List<HostPrimitive> ownTools = new ArrayList<>();
-    if (tools != null && tools.isArray()) {
-      tools.forEach(descriptor -> ownTools.add(descriptorOnly(descriptor)));
-    }
+    AsRun.descriptors(tools).forEach(descriptor -> ownTools.add(descriptorOnly(descriptor)));
     ownTools.addAll(handlers.tools);
     List<HostPrimitive> ownWorkflows = new ArrayList<>();
-    if (workflows != null && workflows.isArray()) {
-      workflows.forEach(descriptor -> ownWorkflows.add(descriptorOnly(descriptor)));
-    }
+    AsRun.descriptors(workflows).forEach(descriptor -> ownWorkflows.add(descriptorOnly(descriptor)));
     ownWorkflows.addAll(handlers.workflows);
     return compose(layerOf(rest), all.withTools(ownTools).withWorkflows(ownWorkflows));
   }
@@ -495,6 +496,21 @@ final class Raw {
 
     Optional<StreamEvent> next() {
       return raw != null ? raw.next() : stream.next();
+    }
+
+    /** The events a for loop over the stream yields. */
+    int loop() {
+      int count = 0;
+      if (raw != null) {
+        while (raw.next().isPresent()) {
+          count++;
+        }
+        return count;
+      }
+      for (StreamEvent ignored : stream) {
+        count++;
+      }
+      return count;
     }
 
     Optional<io.github.ishharness.AgentRunResponse> result() {
@@ -552,6 +568,9 @@ final class Raw {
       this.session = session;
     }
 
+    /** The number of the event answered last, which the next pull names. */
+    private long answered;
+
     String handleId() {
       return id;
     }
@@ -564,7 +583,8 @@ final class Raw {
 
     Optional<StreamEvent> next() {
       try {
-        JsonNode data = nativeCall("agent.stream.advance", body());
+        JsonNode data = nativeCall("agent.stream.advance", body().put("after", answered));
+        answered = data.path("sequence").asLong();
         JsonNode event = data.get("event");
         return event == null || event.isNull() ? Optional.empty() : Optional.of(StreamEventCodec.decode(event));
       } catch (IshError error) {

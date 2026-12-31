@@ -1,4 +1,4 @@
-use crate::types::{ChatMessage, ToolCall};
+use crate::types::{object_arguments, ChatMessage, ToolCall};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -44,6 +44,50 @@ pub struct ResumeAction {
     pub idempotency_key: String,
 }
 
+/// What a run paused for approval had used of its budgets, and the caps it ran under. The approval
+/// error's details, the snapshot (`spent_json`) and the resume plan carry it; given back as the
+/// resumed run's `spent`, that run counts on from here and cannot exceed the original caps.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunSpent {
+    /// Model turns taken, the one that asked for the paused call included.
+    pub turns: u64,
+    /// Tool calls made, the paused one included.
+    pub tool_calls: u64,
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    pub reasoning_tokens: u64,
+    pub cost_usd: f64,
+    /// False when some call had no known price, so `cost_usd` leaves it out.
+    pub cost_estimate_complete: bool,
+    /// Time the run took, without the time it waited for the approval.
+    pub duration_ms: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_turns: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_total_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_cost_usd: Option<f64>,
+}
+
+impl RunSpent {
+    /// Read a `spent` value. Its amounts must be amounts: finite and not negative.
+    pub fn parse(value: &Value) -> Result<Self, String> {
+        let spent: Self =
+            serde_json::from_value(value.clone()).map_err(|error| format!("spent: {error}"))?;
+        for (name, amount) in [
+            ("cost_usd", Some(spent.cost_usd)),
+            ("duration_ms", Some(spent.duration_ms)),
+            ("max_cost_usd", spent.max_cost_usd),
+        ] {
+            if amount.is_some_and(|amount| !amount.is_finite() || amount < 0.0) {
+                return Err(format!("spent.{name} must be a non-negative number"));
+            }
+        }
+        Ok(spent)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct AgentResumePlan {
     pub snapshot_id: String,
@@ -55,6 +99,9 @@ pub struct AgentResumePlan {
     pub step_index: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data_handles: Option<Vec<String>>,
+    /// What the paused run had used: the resumed run's `spent`. Absent when the snapshot has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spent: Option<RunSpent>,
 }
 
 fn snapshot_array<T>(snapshot: &Value, json_key: &str, value_key: &str) -> Result<Vec<T>, String>
@@ -70,6 +117,14 @@ where
             .map_err(|error| format!("Invalid approval snapshot '{value_key}': {error}"));
     }
     Ok(Vec::new())
+}
+
+/// Whether a snapshot in this `status` may be resumed.
+pub fn is_resumable_status(status: &str) -> bool {
+    matches!(
+        status,
+        "pending_approval" | "pending_async_job" | "pending_event" | "resumed"
+    )
 }
 
 /// Build the portable plan for continuing an agent run paused for human
@@ -90,16 +145,15 @@ pub fn plan_agent_resume(
         .get("status")
         .and_then(Value::as_str)
         .ok_or_else(|| format!("Approval snapshot '{snapshot_id}' is missing status"))?;
-    if !matches!(
-        status,
-        "pending_approval" | "pending_async_job" | "pending_event" | "resumed"
-    ) {
+    if !is_resumable_status(status) {
         return Err(format!(
             "Approval snapshot '{snapshot_id}' is '{status}', not resumable"
         ));
     }
 
     let mut history: Vec<ChatMessage> = snapshot_array(snapshot, "history_json", "history")?;
+    // (a snapshot of an earlier version may hold text; the pending actions are refused below, never rewritten)
+    object_arguments(&mut history);
     let pending: Vec<ToolCall> =
         snapshot_array(snapshot, "pending_actions_json", "pending_actions")?;
     if pending.is_empty() {
@@ -149,7 +203,9 @@ pub fn plan_agent_resume(
         for action in &actions {
             history.push(ChatMessage {
                 role: "tool".into(),
-                content: Some(format!("Action rejected: {reason}")),
+                content: vec![crate::types::MessagePart::text(format!(
+                    "Action rejected: {reason}"
+                ))],
                 name: Some(action.name.clone()),
                 tool_calls: None,
                 tool_call_id: Some(action.id.clone()),
@@ -158,15 +214,34 @@ pub fn plan_agent_resume(
         actions.clear();
     }
 
-    let data_handles: Option<Vec<String>> = snapshot
-        .get("data_handles")
-        .and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok())
-        .or_else(|| {
-            snapshot
-                .get("data_handles_json")
-                .and_then(Value::as_str)
-                .and_then(|s| serde_json::from_str::<Vec<String>>(s).ok())
-        });
+    // Handles that cannot be read are refused: a run resumed without them would not see the data it was given.
+    let handles = |member: &str, value: Result<Vec<String>, serde_json::Error>| {
+        value.map_err(|error| format!("Invalid approval snapshot '{member}': {error}"))
+    };
+    let given = |member: &str| snapshot.get(member).filter(|value| !value.is_null());
+    let data_handles = match (given("data_handles"), given("data_handles_json")) {
+        (Some(list), _) => Some(handles(
+            "data_handles",
+            serde_json::from_value(list.clone()),
+        )?),
+        (None, Some(Value::String(text))) => {
+            Some(handles("data_handles_json", serde_json::from_str(text))?)
+        }
+        (None, Some(_)) => {
+            return Err("Invalid approval snapshot 'data_handles_json': it is not a string".into())
+        }
+        (None, None) => None,
+    };
+
+    let spent = match snapshot.get("spent_json").and_then(Value::as_str) {
+        None => None,
+        Some(text) => Some(
+            serde_json::from_str(text)
+                .map_err(|error| error.to_string())
+                .and_then(|value| RunSpent::parse(&value))
+                .map_err(|error| format!("Invalid approval snapshot 'spent_json': {error}"))?,
+        ),
+    };
 
     Ok(AgentResumePlan {
         snapshot_id: snapshot_id.to_string(),
@@ -188,6 +263,7 @@ pub fn plan_agent_resume(
                 "pending_approval" | "pending_async_job" | "pending_event"
             ))),
         data_handles,
+        spent,
     })
 }
 
@@ -213,9 +289,30 @@ mod tests {
             "trace_id": "tr_1",
             "status": status,
             "step_index": 4,
-            "history_json": r#"[{"role":"user","content":"do it"}]"#,
+            "history_json": r#"[{"role":"user","content":[{"type":"text","text":"do it"}]}]"#,
             "pending_actions_json": r#"[{"id":"call_1","name":"write_file","arguments":{"path":"x"}}]"#
         })
+    }
+
+    #[test]
+    fn data_handles_that_cannot_be_read_are_refused() {
+        for (member, value) in [
+            ("data_handles", json!("$DATA:a")),
+            ("data_handles", json!(["$DATA:a", 2])),
+            ("data_handles_json", json!("not json")),
+            ("data_handles_json", json!(["$DATA:a"])),
+        ] {
+            let mut suspended = snapshot("pending_approval");
+            suspended[member] = value;
+            let error = plan_agent_resume(&suspended, true, None).unwrap_err();
+            assert!(error.contains(member), "{error}");
+        }
+        let mut none = snapshot("pending_approval");
+        none["data_handles"] = json!(null);
+        assert_eq!(
+            plan_agent_resume(&none, true, None).unwrap().data_handles,
+            None
+        );
     }
 
     #[test]
@@ -254,17 +351,14 @@ mod tests {
         assert!(plan.actions.is_empty());
         assert_eq!(plan.history.len(), 2);
         assert_eq!(plan.history[1].tool_call_id.as_deref(), Some("call_1"));
-        assert_eq!(
-            plan.history[1].content.as_deref(),
-            Some("Action rejected: not authorized")
-        );
+        assert_eq!(plan.history[1].text(), "Action rejected: not authorized");
     }
 
     #[test]
     fn consumed_or_malformed_resume_state_fails_closed() {
         let mut resumed = snapshot("resumed");
         resumed["history_json"] = json!(
-            r#"[{"role":"tool","tool_call_id":"call_1","name":"write_file","content":"done"}]"#
+            r#"[{"role":"tool","tool_call_id":"call_1","name":"write_file","content":[{"type":"text","text":"done"}]}]"#
         );
         let resumed_plan = plan_agent_resume(&resumed, true, None).unwrap();
         assert!(resumed_plan.actions.is_empty());

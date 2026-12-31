@@ -1,8 +1,10 @@
+use crate::walk::files_inside;
+use ish_data_plane::folder_file::{open_in, Unread};
 use parking_lot::RwLock;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::fs;
+use std::ops::ControlFlow;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -289,8 +291,7 @@ impl LwwScratchpad {
         }
         let value: serde_json::Value = serde_json::from_str(value_json)
             .map_err(|error| format!("scratchpad value must be finite JSON: {error}"))?;
-        let canonical = serde_json::to_string(&value)
-            .map_err(|error| format!("cannot encode scratchpad JSON value: {error}"))?;
+        let canonical = ish_data_plane::canonical_json::to_string(&value);
         self.set(key, &canonical, timestamp);
         Ok(())
     }
@@ -358,8 +359,7 @@ impl LwwScratchpad {
         }
         let value: serde_json::Value = serde_json::from_str(value_json)
             .map_err(|error| format!("scratchpad value must be finite JSON: {error}"))?;
-        let canonical = serde_json::to_string(&value)
-            .map_err(|error| format!("cannot encode scratchpad JSON value: {error}"))?;
+        let canonical = ish_data_plane::canonical_json::to_string(&value);
         Ok(self.merge_entry_if_newer(key, &canonical, timestamp, node_id))
     }
 }
@@ -412,53 +412,63 @@ const IGNORED_DIRS: &[&str] = &[
     "node_modules",
 ];
 
-fn walk_fingerprint(
-    base: &Path,
-    curr: &Path,
-    max_files: usize,
-    hashes: &mut HashMap<String, String>,
-) {
-    if hashes.len() >= max_files {
-        return;
-    }
-    let Ok(rd) = fs::read_dir(curr) else { return };
-    for entry in rd.flatten() {
-        if hashes.len() >= max_files {
-            break;
-        }
-        let p = entry.path();
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') || IGNORED_DIRS.contains(&name.as_str()) {
-            continue;
-        }
-        if p.is_dir() {
-            walk_fingerprint(base, &p, max_files, hashes);
-        } else if p.is_file() {
-            if let Ok(bytes) = fs::read(&p) {
-                if let Ok(rel) = p.strip_prefix(base) {
-                    let mut hasher = Sha256::new();
-                    hasher.update(&bytes);
-                    let hex_digest = hex::encode(hasher.finalize());
-                    // Keys use `/` on every platform so fingerprints compare across hosts.
-                    let key = rel
-                        .components()
-                        .map(|part| part.as_os_str().to_string_lossy())
-                        .collect::<Vec<_>>()
-                        .join("/");
-                    hashes.insert(key, hex_digest);
-                }
-            }
+fn left_out_of_fingerprints(name: &str) -> bool {
+    name.starts_with('.') || IGNORED_DIRS.contains(&name)
+}
+
+/// The SHA-256 of the file `name` of the folder `base`. Only a regular file that lies in the folder once every link is
+/// resolved, and never with a wait ([`open_in`]).
+fn hash_file(base: &Path, name: &Path) -> Result<String, Unread> {
+    Ok(hash_in_blocks(open_in(base, name)?)?)
+}
+
+/// The SHA-256 of `reader`, read a block at a time: a file of any size takes the same memory.
+fn hash_in_blocks(mut reader: impl std::io::Read) -> std::io::Result<String> {
+    let mut hasher = Sha256::new();
+    let mut block = vec![0; 64 * 1024];
+    loop {
+        match reader.read(&mut block) {
+            Ok(0) => return Ok(hex::encode(hasher.finalize())),
+            Ok(read) => hasher.update(&block[..read]),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
         }
     }
 }
 
+/// The SHA-256 of up to `max_files` files of `base_dir`, by their names from it. Links are
+/// followed within `base_dir` only, and a real folder is looked into once.
 pub fn capture_environment_fingerprint(
     base_dir: &str,
     max_files: usize,
 ) -> HashMap<String, String> {
     let base = Path::new(base_dir);
     let mut hashes = HashMap::new();
-    walk_fingerprint(base, base, max_files, &mut hashes);
+    let Ok(real_base) = ish_data_plane::paths::canonicalize(base) else {
+        return hashes;
+    };
+    if max_files == 0 {
+        return hashes;
+    }
+    files_inside(&real_base, base, left_out_of_fingerprints, &mut |path| {
+        if let Ok(rel) = path.strip_prefix(base) {
+            let Ok(hash) = hash_file(&real_base, rel) else {
+                return ControlFlow::Continue(());
+            };
+            // Keys use `/` on every platform so fingerprints compare across hosts.
+            let key = rel
+                .components()
+                .map(|part| part.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/");
+            hashes.insert(key, hash);
+        }
+        if hashes.len() < max_files {
+            ControlFlow::Continue(())
+        } else {
+            ControlFlow::Break(())
+        }
+    });
     hashes
 }
 
@@ -472,16 +482,41 @@ pub fn verify_environment_integrity(
         let p = base.join(rel_p);
         if !p.exists() {
             drift.insert(rel_p.clone(), (exp_h.clone(), "DELETED".to_string()));
-        } else if let Ok(bytes) = fs::read(&p) {
-            let mut hasher = Sha256::new();
-            hasher.update(&bytes);
-            let cur = hex::encode(hasher.finalize());
+        } else {
+            // A file that cannot be read, or a folder in its place, is not the file expected.
+            let cur =
+                hash_file(base, Path::new(rel_p)).unwrap_or_else(|_| "UNREADABLE".to_string());
             if &cur != exp_h {
                 drift.insert(rel_p.clone(), (exp_h.clone(), cur));
             }
         }
     }
     drift
+}
+
+#[cfg(test)]
+mod hash_tests {
+    use super::{hash_in_blocks, Digest, Sha256};
+    use std::io::Read;
+
+    /// Refuses to be read into more than a block.
+    struct Blocks(usize);
+
+    impl Read for Blocks {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            assert!(buffer.len() <= 64 * 1024, "{}", buffer.len());
+            let read = buffer.len().min(self.0);
+            buffer[..read].fill(b'a');
+            self.0 -= read;
+            Ok(read)
+        }
+    }
+
+    #[test]
+    fn a_large_file_is_hashed_a_block_at_a_time() {
+        let expected = hex::encode(Sha256::digest(vec![b'a'; 1_000_000]));
+        assert_eq!(hash_in_blocks(Blocks(1_000_000)).unwrap(), expected);
+    }
 }
 
 #[cfg(test)]
@@ -539,6 +574,61 @@ mod skill_markdown_tests {
             let (metadata, body) = parse_skill_markdown(markdown);
             assert!(metadata.is_empty());
             assert_eq!(body, markdown);
+        }
+    }
+}
+
+#[cfg(test)]
+mod integrity_tests {
+    use super::{capture_environment_fingerprint, verify_environment_integrity};
+
+    #[test]
+    fn a_folder_in_the_place_of_a_file_is_drift() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config.txt");
+        std::fs::write(&file, "one").unwrap();
+        let base = dir.path().to_str().unwrap();
+        let expected = capture_environment_fingerprint(base, 10);
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        let drift = verify_environment_integrity(&expected, base);
+        assert_eq!(drift["config.txt"].1, "UNREADABLE");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod confined_fingerprint_tests {
+    use super::{capture_environment_fingerprint, verify_environment_integrity};
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// A file of a fingerprint that became a pipe, or a link out of the folder, is not read through; the read of
+    /// a pipe fails the test after a minute instead of holding it.
+    #[test]
+    fn a_file_that_became_a_pipe_or_a_link_out_is_unreadable() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("base");
+        std::fs::create_dir(&base).unwrap();
+        std::fs::write(base.join("pipe"), "one").unwrap();
+        std::fs::write(base.join("out"), "two").unwrap();
+        std::fs::write(dir.path().join("elsewhere"), "two").unwrap();
+        let base_text = base.to_str().unwrap().to_string();
+        let expected = capture_environment_fingerprint(&base_text, 10);
+        std::fs::remove_file(base.join("pipe")).unwrap();
+        let status = std::process::Command::new("mkfifo")
+            .arg(base.join("pipe"))
+            .status()
+            .unwrap();
+        assert!(status.success());
+        std::fs::remove_file(base.join("out")).unwrap();
+        std::os::unix::fs::symlink("../elsewhere", base.join("out")).unwrap();
+        let (done, result) = mpsc::channel();
+        std::thread::spawn(move || done.send(verify_environment_integrity(&expected, &base_text)));
+        let drift = result
+            .recv_timeout(Duration::from_secs(60))
+            .expect("no pipe is waited for");
+        for name in ["pipe", "out"] {
+            assert_eq!(drift[name].1, "UNREADABLE", "{name}");
         }
     }
 }

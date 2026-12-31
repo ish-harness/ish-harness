@@ -113,7 +113,7 @@ impl McpServerCatalog {
 
 const INVALID_SERVER_HANDLE: &str = "Invalid MCP server handle";
 
-fn server_handle<'a>(op: &str, args: &'a Value) -> Result<&'a str, String> {
+pub(super) fn server_handle<'a>(op: &str, args: &'a Value) -> Result<&'a str, String> {
     match args.get("handle") {
         Some(Value::String(handle)) if !handle.is_empty() => Ok(handle),
         _ => Err(super::invalid_argument(format!(
@@ -149,40 +149,81 @@ pub(super) fn server_call_request(
 /// host fact), keeps the descriptor in the server's catalog (the first descriptor of a key wins: a
 /// repeated key is not added) and names the host handler (`<kind>:<key>`) that serves the entry.
 fn register_entry(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, String> {
-    let kind = args.get("kind").and_then(Value::as_str).unwrap_or("");
-    let Some((_, member)) = REGISTRATION_KINDS.iter().find(|(known, _)| *known == kind) else {
-        return Err(super::invalid_argument(
-            "mcp.server.register kind must be tool, resource, template, or prompt",
-        ));
-    };
-    let descriptor = args.get("descriptor").filter(|value| value.is_object());
-    let key = descriptor
-        .and_then(|descriptor| descriptor.get(*member))
-        .and_then(Value::as_str);
-    let has_handler = args.get("has_handler").and_then(Value::as_bool) == Some(true);
-    let (Some(descriptor), Some(key), true) = (descriptor, key, has_handler) else {
-        return Err(super::invalid_argument(format!(
-            "{kind} needs a string {member} and a handler"
-        )));
-    };
+    let checked = CheckedEntry::of(args)?;
     let handle = server_handle("mcp.server.register", args)?;
     let mut server = reg
         .mcp_servers
         .get_mut(handle)
         .ok_or_else(|| super::invalid_argument(INVALID_SERVER_HANDLE))?;
-    let entry = if kind == "tool" {
-        mcp_tool_descriptor(descriptor)?
-    } else {
-        descriptor.clone()
-    };
-    let list = server.list(kind);
-    let added = !list
-        .iter()
-        .any(|entry| entry.get(*member).and_then(Value::as_str) == Some(key));
-    if added {
-        list.push(entry);
+    checked.add_to(&mut server)
+}
+
+/// Validate and register one descriptor in a catalog already locked by the caller.
+pub(super) fn register_in_catalog(
+    args: &Value,
+    server: &mut McpServerCatalog,
+) -> Result<Value, String> {
+    CheckedEntry::of(args)?.add_to(server)
+}
+
+/// A registration whose descriptor and handler have been checked, which needs no server to refuse.
+struct CheckedEntry<'a> {
+    kind: &'a str,
+    member: &'static str,
+    descriptor: &'a Value,
+    key: &'a str,
+}
+
+impl<'a> CheckedEntry<'a> {
+    fn of(args: &'a Value) -> Result<Self, String> {
+        let kind = args.get("kind").and_then(Value::as_str).unwrap_or("");
+        let Some(&(_, member)) = REGISTRATION_KINDS.iter().find(|(known, _)| *known == kind) else {
+            return Err(super::invalid_argument(
+                "mcp.server.register kind must be tool, resource, template, or prompt",
+            ));
+        };
+        let descriptor = args.get("descriptor").filter(|value| value.is_object());
+        let key = descriptor
+            .and_then(|descriptor| descriptor.get(member))
+            .and_then(Value::as_str);
+        let has_handler = args.get("has_handler").and_then(Value::as_bool) == Some(true);
+        let (Some(descriptor), Some(key), true) = (descriptor, key, has_handler) else {
+            return Err(super::invalid_argument(format!(
+                "{kind} needs a string {member} and a handler"
+            )));
+        };
+        if kind == "tool" {
+            refuse_gates(key, descriptor)?;
+        }
+        Ok(Self {
+            kind,
+            member,
+            descriptor,
+            key,
+        })
     }
-    Ok(json!({"handler": format!("{kind}:{key}"), "added": added}))
+
+    fn add_to(self, server: &mut McpServerCatalog) -> Result<Value, String> {
+        let Self {
+            kind,
+            member,
+            descriptor,
+            key,
+        } = self;
+        let entry = if kind == "tool" {
+            mcp_tool_descriptor(descriptor)?
+        } else {
+            descriptor.clone()
+        };
+        let list = server.list(kind);
+        let added = !list
+            .iter()
+            .any(|entry| entry.get(member).and_then(Value::as_str) == Some(key));
+        if added {
+            list.push(entry);
+        }
+        Ok(json!({"handler": format!("{kind}:{key}"), "added": added}))
+    }
 }
 
 /// The members an MCP `Tool` has (`tools/list` sends no other).
@@ -197,6 +238,37 @@ const MCP_TOOL_MEMBERS: [&str; 9] = [
     "icons",
     "execution",
 ];
+
+/// The descriptor members that gate a call inside an agent run, each with the name a host's tool has for it. An
+/// `McpServer` cannot apply them: the MCP client calls the tool without them.
+const MCP_UNAPPLIED_GATES: [(&str, &str); 3] = [
+    ("requires_approval", "requires_approval"),
+    ("requires_skill", "requires_skill"),
+    ("skill_catalog_handle", "skills"),
+];
+
+/// Refuses a tool that sets a gate, or that is hidden from models: served as it is, it would be called without the
+/// gate, and the model behind the MCP client would see it.
+fn refuse_gates(name: &str, descriptor: &Value) -> Result<(), String> {
+    if descriptor.get("exposed_to_model") == Some(&Value::Bool(false)) {
+        return Err(super::invalid_argument(format!(
+            "tool '{name}' sets exposed_to_model to false, which an McpServer cannot apply: the model behind an MCP client \
+             would see the tool. A tool that an MCP client must not see is not registered"
+        )));
+    }
+    let set = |key: &str| {
+        descriptor
+            .get(key)
+            .is_some_and(|value| !value.is_null() && value != &Value::Bool(false))
+    };
+    match MCP_UNAPPLIED_GATES.iter().find(|(key, _)| set(key)) {
+        Some((_, member)) => Err(super::invalid_argument(format!(
+            "tool '{name}' sets {member}, which an McpServer cannot apply: an MCP client asks and decides itself. \
+             Leave {member} out to serve the tool"
+        ))),
+        None => Ok(()),
+    }
+}
 
 /// The MCP tool a host's tool descriptor stands for: its MCP members, with `inputSchema` built from the tool's own `inputSchema`, else from
 /// `input_schema`, `schema` or `parameters` (the short form `"city: string"` or a JSON Schema, expanded as an agent tool's are). A tool that
@@ -308,9 +380,9 @@ pub(super) fn dispatch(
             ))
         }
         "mcp.client.result" => {
-            let response = args
-                .get("response")
-                .ok_or("mcp.client.result requires response")?;
+            let response = args.get("response").ok_or_else(|| {
+                crate::ffi::invalid_argument("mcp.client.result requires response")
+            })?;
             Ok(crate::mcp::client_result_for_id(
                 response,
                 args.get("expected_id"),
@@ -320,7 +392,11 @@ pub(super) fn dispatch(
             let response = args
                 .get("response")
                 .filter(|response| response.is_object())
-                .ok_or("mcp.client.route_response requires a response object")?;
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument(
+                        "mcp.client.route_response requires a response object",
+                    )
+                })?;
             let (id, result) = crate::mcp::client_route_response(&response.to_string())?;
             match result {
                 Ok(result) => Ok(json!({"id": id, "result": result})),
@@ -330,23 +406,32 @@ pub(super) fn dispatch(
         "mcp.client.tools" => {
             let result = args
                 .get("result")
-                .ok_or("mcp.client.tools requires result")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("mcp.client.tools requires result"))?;
             let tools = crate::mcp::client_tools(result)?;
-            Ok(
-                json!({"tools": tools.into_iter().map(super::complete_tool_descriptor).collect::<Vec<_>>()}),
-            )
+            let tools: Vec<Value> = tools
+                .into_iter()
+                .map(|listed| {
+                    let read_only = ish_engine::session::mcp::listed_read_only(&listed);
+                    let mut tool = super::complete_tool_descriptor(listed);
+                    if let Some(tool) = tool.as_object_mut() {
+                        tool.insert("read_only".into(), json!(read_only));
+                    }
+                    tool
+                })
+                .collect();
+            Ok(json!({ "tools": tools }))
         }
         "mcp.client.catalog" => {
-            let result = args
-                .get("result")
-                .ok_or("mcp.client.catalog requires result")?;
+            let result = args.get("result").ok_or_else(|| {
+                crate::ffi::invalid_argument("mcp.client.catalog requires result")
+            })?;
             let kind = args.get("kind").and_then(Value::as_str).unwrap_or("");
             Ok(json!({"items": crate::mcp::client_catalog(result, kind)?}))
         }
         "mcp.client.catalog_page" => {
-            let result = args
-                .get("result")
-                .ok_or("mcp.client.catalog_page requires result")?;
+            let result = args.get("result").ok_or_else(|| {
+                crate::ffi::invalid_argument("mcp.client.catalog_page requires result")
+            })?;
             let kind = args.get("kind").and_then(Value::as_str).unwrap_or("");
             let (items, next_cursor) = crate::mcp::client_catalog_page(result, kind)?;
             Ok(json!({"items": items, "next_cursor": next_cursor}))
@@ -355,25 +440,36 @@ pub(super) fn dispatch(
             let next_cursor = match args.get("next_cursor") {
                 None | Some(Value::Null) => None,
                 Some(Value::String(cursor)) => Some(cursor.as_str()),
-                Some(_) => return Err("next_cursor must be a string or null".into()),
+                Some(_) => {
+                    return Err(crate::ffi::invalid_type(
+                        "next_cursor must be a string or null",
+                    ))
+                }
             };
             let seen_cursors = args
                 .get("seen_cursors")
                 .and_then(Value::as_array)
-                .ok_or("mcp.client.catalog_continue requires seen_cursors")?
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument(
+                        "mcp.client.catalog_continue requires seen_cursors",
+                    )
+                })?
                 .iter()
                 .map(|value| {
-                    value
-                        .as_str()
-                        .map(str::to_owned)
-                        .ok_or("seen_cursors entries must be strings")
+                    value.as_str().map(str::to_owned).ok_or_else(|| {
+                        crate::ffi::invalid_type("seen_cursors entries must be strings")
+                    })
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             let pages_returned = args
                 .get("pages_returned")
                 .and_then(Value::as_u64)
                 .and_then(|value| usize::try_from(value).ok())
-                .ok_or("mcp.client.catalog_continue requires unsigned pages_returned")?;
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument(
+                        "mcp.client.catalog_continue requires unsigned pages_returned",
+                    )
+                })?;
             // Unset keeps Rust's default page limit (64).
             let max_pages = super::overrides::positive_usize(args, "max_catalog_pages")?
                 .unwrap_or(crate::mcp::MCP_MAX_CATALOG_PAGES);
@@ -386,15 +482,15 @@ pub(super) fn dispatch(
             Ok(json!({"continue": should_continue}))
         }
         "mcp.client.tool_text" => {
-            let result = args
-                .get("result")
-                .ok_or("mcp.client.tool_text requires result")?;
+            let result = args.get("result").ok_or_else(|| {
+                crate::ffi::invalid_argument("mcp.client.tool_text requires result")
+            })?;
             Ok(json!({"text": crate::mcp::client_tool_text(result)}))
         }
         "mcp.server.dispatch" => {
-            let request = args
-                .get("request")
-                .ok_or("mcp.server.dispatch requires request")?;
+            let request = args.get("request").ok_or_else(|| {
+                crate::ffi::invalid_argument("mcp.server.dispatch requires request")
+            })?;
             let tools = args
                 .get("tools")
                 .and_then(Value::as_array)
@@ -447,16 +543,17 @@ pub(super) fn dispatch(
             })
         }
         "mcp.server.complete_tool" => {
-            let id = args
-                .get("id")
-                .cloned()
-                .ok_or("mcp.server.complete_tool requires id")?;
+            let id = args.get("id").cloned().ok_or_else(|| {
+                crate::ffi::invalid_argument("mcp.server.complete_tool requires id")
+            })?;
             let modern = args.get("modern").and_then(Value::as_bool).unwrap_or(false);
             let server_name = server_text(args, "server_name", "ish-mcp-server");
             let server_version = server_text(args, "server_version", env!("CARGO_PKG_VERSION"));
             if let Some(tool_result) = args.get("tool_result") {
                 let Some(mut tool_result) = tool_result.as_object().cloned() else {
-                    return Err("mcp.server.complete_tool tool_result must be an object".into());
+                    return Err(crate::ffi::invalid_type(
+                        "mcp.server.complete_tool tool_result must be an object",
+                    ));
                 };
                 if args.get("is_error").and_then(Value::as_bool) == Some(true) {
                     tool_result.insert("isError".into(), Value::Bool(true));
@@ -473,17 +570,29 @@ pub(super) fn dispatch(
                 let kind = tool_error
                     .get("kind")
                     .and_then(Value::as_str)
-                    .ok_or("mcp.server.complete_tool tool_error requires kind")?;
+                    .ok_or_else(|| {
+                        crate::ffi::invalid_argument(
+                            "mcp.server.complete_tool tool_error requires kind",
+                        )
+                    })?;
                 let message = tool_error
                     .get("message")
                     .and_then(Value::as_str)
-                    .ok_or("mcp.server.complete_tool tool_error requires message")?;
+                    .ok_or_else(|| {
+                        crate::ffi::invalid_argument(
+                            "mcp.server.complete_tool tool_error requires message",
+                        )
+                    })?;
                 let text = match kind {
                     "execution" => format!("Error executing tool: {message}"),
                     "unknown_tool" => {
                         format!("Error executing tool: Unknown MCP tool '{message}'.")
                     }
-                    _ => return Err("mcp.server.complete_tool tool_error kind is invalid".into()),
+                    _ => {
+                        return Err(crate::ffi::invalid_argument(
+                            "mcp.server.complete_tool tool_error kind is invalid",
+                        ))
+                    }
                 };
                 let tool_result = crate::mcp::prepare_tool_result(
                     Value::String(text),
@@ -530,14 +639,12 @@ pub(super) fn dispatch(
             }
         }
         "mcp.server.complete_result" => {
-            let id = args
-                .get("id")
-                .cloned()
-                .ok_or("mcp.server.complete_result requires id")?;
-            let result = args
-                .get("result")
-                .cloned()
-                .ok_or("mcp.server.complete_result requires result")?;
+            let id = args.get("id").cloned().ok_or_else(|| {
+                crate::ffi::invalid_argument("mcp.server.complete_result requires id")
+            })?;
+            let result = args.get("result").cloned().ok_or_else(|| {
+                crate::ffi::invalid_argument("mcp.server.complete_result requires result")
+            })?;
             if let Some(action) = args.get("action") {
                 return crate::mcp::complete_server_callback(
                     action,
@@ -559,9 +666,12 @@ pub(super) fn dispatch(
             crate::mcp::complete_server_result(
                 id,
                 result,
-                args.get("kind")
-                    .and_then(Value::as_str)
-                    .unwrap_or("generic"),
+                super::overrides::choice(
+                    args,
+                    "kind",
+                    &["generic", "resource", "prompt", "completion"],
+                )?
+                .unwrap_or("generic"),
                 args.get("resource_uri").and_then(Value::as_str),
                 args.get("prompt_description").and_then(Value::as_str),
                 args.get("modern").and_then(Value::as_bool).unwrap_or(false),
@@ -596,7 +706,7 @@ pub(super) fn dispatch(
             let id = args
                 .get("id")
                 .cloned()
-                .ok_or("mcp.server.error requires id")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("mcp.server.error requires id"))?;
             let (default_code, default_message) = match args
                 .get("failure_kind")
                 .and_then(Value::as_str)
@@ -606,9 +716,9 @@ pub(super) fn dispatch(
                 Some("resource") => (-32603, "Resource read failed"),
                 Some("prompt") => (-32603, "Prompt generation failed"),
                 Some(kind) => {
-                    return Err(format!(
+                    return Err(crate::ffi::invalid_argument(format!(
                         "mcp.server.error failure_kind must be completion, resource, or prompt; got '{kind}'"
-                    ));
+                    )));
                 }
             };
             let (code, message) = if args.get("failure_kind").is_some() {
@@ -629,12 +739,16 @@ pub(super) fn dispatch(
             let command = args
                 .get("command")
                 .and_then(Value::as_array)
-                .ok_or("mcp.transport.start_stdio requires a command array")?
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument(
+                        "mcp.transport.start_stdio requires a command array",
+                    )
+                })?
                 .iter()
                 .map(|item| {
                     item.as_str()
                         .map(str::to_owned)
-                        .ok_or("command entries must be strings")
+                        .ok_or_else(|| crate::ffi::invalid_type("command entries must be strings"))
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             let cwd = args.get("cwd").and_then(Value::as_str).map(str::to_owned);
@@ -647,22 +761,38 @@ pub(super) fn dispatch(
                             value
                                 .as_str()
                                 .map(|value| (key.clone(), value.to_owned()))
-                                .ok_or_else(|| format!("env value for '{key}' must be a string"))
+                                .ok_or_else(|| {
+                                    crate::ffi::invalid_type(format!(
+                                        "env value for '{key}' must be a string"
+                                    ))
+                                })
                         })
                         .collect::<Result<HashMap<_, _>, _>>()?,
                 ),
-                Some(_) => return Err("env must be an object of string values".into()),
+                Some(_) => {
+                    return Err(crate::ffi::invalid_type(
+                        "env must be an object of string values",
+                    ))
+                }
             };
-            let timeout = args.get("timeout").and_then(Value::as_f64).unwrap_or(30.0);
+            let timeout = mcp_timeout(args)?;
             let client_name = match args.get("client_name") {
                 None | Some(Value::Null) => None,
                 Some(Value::String(name)) => Some(name.clone()),
-                Some(_) => return Err("client_name must be a string or null".into()),
+                Some(_) => {
+                    return Err(crate::ffi::invalid_type(
+                        "client_name must be a string or null",
+                    ))
+                }
             };
             let client_version = match args.get("client_version") {
                 None | Some(Value::Null) => None,
                 Some(Value::String(version)) => Some(version.clone()),
-                Some(_) => return Err("client_version must be a string or null".into()),
+                Some(_) => {
+                    return Err(crate::ffi::invalid_type(
+                        "client_version must be a string or null",
+                    ))
+                }
             };
             let max_catalog_pages = super::overrides::positive_usize(args, "max_catalog_pages")?;
             let client = super::run_on_shared_ffi_runtime_no_enter(async move {
@@ -690,7 +820,7 @@ pub(super) fn dispatch(
             let url = args
                 .get("url")
                 .and_then(Value::as_str)
-                .ok_or("url is required")?
+                .ok_or_else(|| crate::ffi::invalid_argument("url is required"))?
                 .to_owned();
             let headers = match args.get("headers") {
                 None | Some(Value::Null) => None,
@@ -701,22 +831,38 @@ pub(super) fn dispatch(
                             value
                                 .as_str()
                                 .map(|value| (key.clone(), value.to_owned()))
-                                .ok_or_else(|| format!("header '{key}' must be a string"))
+                                .ok_or_else(|| {
+                                    crate::ffi::invalid_type(format!(
+                                        "header '{key}' must be a string"
+                                    ))
+                                })
                         })
                         .collect::<Result<HashMap<_, _>, _>>()?,
                 ),
-                Some(_) => return Err("headers must be an object of string values".into()),
+                Some(_) => {
+                    return Err(crate::ffi::invalid_type(
+                        "headers must be an object of string values",
+                    ))
+                }
             };
-            let timeout = args.get("timeout").and_then(Value::as_f64).unwrap_or(30.0);
+            let timeout = mcp_timeout(args)?;
             let client_name = match args.get("client_name") {
                 None | Some(Value::Null) => None,
                 Some(Value::String(name)) => Some(name.clone()),
-                Some(_) => return Err("client_name must be a string or null".into()),
+                Some(_) => {
+                    return Err(crate::ffi::invalid_type(
+                        "client_name must be a string or null",
+                    ))
+                }
             };
             let client_version = match args.get("client_version") {
                 None | Some(Value::Null) => None,
                 Some(Value::String(version)) => Some(version.clone()),
-                Some(_) => return Err("client_version must be a string or null".into()),
+                Some(_) => {
+                    return Err(crate::ffi::invalid_type(
+                        "client_version must be a string or null",
+                    ))
+                }
             };
             let max_catalog_pages = super::overrides::positive_usize(args, "max_catalog_pages")?;
             let client = super::run_on_shared_ffi_runtime_no_enter(async move {
@@ -751,26 +897,74 @@ pub(super) fn dispatch(
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_owned();
-            let params = args.get("params").cloned().unwrap_or_else(|| json!({}));
+            let params = args
+                .get("params")
+                .filter(|params| !params.is_null())
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            {
+                use super::request_walk::{readable, Kind};
+                readable(
+                    &params,
+                    "params",
+                    &[
+                        ("name", Kind::Text),
+                        ("uri", Kind::Text),
+                        ("cursor", Kind::Text),
+                        ("stored_output", Kind::Flag),
+                        ("whole_result", Kind::Flag),
+                        ("output_reader", Kind::Text),
+                    ],
+                )?;
+            }
             let result = super::run_on_shared_ffi_runtime_no_enter(async move {
                 match action.as_str() {
-                    "list_tools" => client
-                        .list_tools()
-                        .await
-                        .map(|tools| json!({"tools":tools})),
+                    "list_tools" => {
+                        let listed = client.list_tools().await;
+                        warn_of_rejected_tools(&client);
+                        listed.map(|tools| json!({"tools":tools}))
+                    }
                     "call_tool" => {
-                        let name = params
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .ok_or("name is required")?;
                         let arguments = params
                             .get("arguments")
                             .cloned()
                             .unwrap_or_else(|| json!({}));
-                        client
-                            .call_tool(name, &arguments)
-                            .await
-                            .map(|text| json!({"text":text}))
+                        // The reader of stored results (a descriptor of mcp.transport.agent_tools).
+                        if params.get("stored_output").and_then(Value::as_bool) == Some(true) {
+                            return client
+                                .read_stored_output(arguments)
+                                .await
+                                .map(|text| json!({"text": text}));
+                        }
+                        let name = params
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .ok_or_else(|| crate::ffi::invalid_argument("name is required"))?;
+                        // The call of an agent's tool (a descriptor of mcp.transport.agent_tools):
+                        // text over the output cap is cut for the model and stored whole, and the
+                        // marker names the run's reader of stored results (`output_reader` when
+                        // the run offers it under another name). mcp.transport.call_tool, the
+                        // call a host makes itself, gets the whole result (`whole_result`).
+                        let (is_error, parts) =
+                            if params.get("whole_result").and_then(Value::as_bool) == Some(true) {
+                                let output = client.call_tool_output(name, &arguments).await?;
+                                (output.is_error, output.parts)
+                            } else {
+                                let reader = params
+                                    .get("output_reader")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or(crate::mcp::MCP_OUTPUT_READER);
+                                let output =
+                                    client.call_tool_for_model(name, &arguments, reader).await?;
+                                (output.is_error, output.parts)
+                            };
+                        // A result the server flagged `isError` fails the call with its text, so
+                        // an agent sees a failed tool call; images are kept as parts.
+                        let text = crate::mcp::tool_parts_text(&parts);
+                        if is_error {
+                            return Err(text);
+                        }
+                        Ok(json!({"text": text, "parts": parts}))
                     }
                     "list_resources" => client
                         .list_resources()
@@ -780,7 +974,7 @@ pub(super) fn dispatch(
                         let uri = params
                             .get("uri")
                             .and_then(Value::as_str)
-                            .ok_or("uri is required")?;
+                            .ok_or_else(|| crate::ffi::invalid_argument("uri is required"))?;
                         client
                             .read_resource(uri)
                             .await
@@ -794,7 +988,7 @@ pub(super) fn dispatch(
                         let name = params
                             .get("name")
                             .and_then(Value::as_str)
-                            .ok_or("name is required")?;
+                            .ok_or_else(|| crate::ffi::invalid_argument("name is required"))?;
                         let arguments = params.get("arguments");
                         client
                             .get_prompt(name, arguments)
@@ -805,7 +999,7 @@ pub(super) fn dispatch(
                         let method = params
                             .get("method")
                             .and_then(Value::as_str)
-                            .ok_or("method is required")?;
+                            .ok_or_else(|| crate::ffi::invalid_argument("method is required"))?;
                         let request_params =
                             params.get("params").cloned().unwrap_or_else(|| json!({}));
                         client
@@ -813,7 +1007,9 @@ pub(super) fn dispatch(
                             .await
                             .map(|result| json!({"result":result}))
                     }
-                    _ => Err(format!("Unknown MCP transport action '{action}'")),
+                    _ => Err(crate::ffi::invalid_argument(format!(
+                        "Unknown MCP transport action '{action}'"
+                    ))),
                 }
             })?;
             result
@@ -825,10 +1021,11 @@ pub(super) fn dispatch(
                 .get(handle)
                 .ok_or_else(|| super::coded_error("missing_handle", "Invalid MCP client handle"))?
                 .clone();
-            let listed =
-                super::run_on_shared_ffi_runtime_no_enter(
-                    async move { client.list_tools().await },
-                )??;
+            let listed = super::run_on_shared_ffi_runtime_no_enter(async move {
+                let listed = client.list_tools().await;
+                warn_of_rejected_tools(&client);
+                listed
+            })??;
             Ok(json!({"tools": mcp_agent_tool_descriptors(handle, &listed)?}))
         }
         "mcp.transport.notify" => {
@@ -841,7 +1038,7 @@ pub(super) fn dispatch(
             let method = args
                 .get("method")
                 .and_then(Value::as_str)
-                .ok_or("method is required")?
+                .ok_or_else(|| crate::ffi::invalid_argument("method is required"))?
                 .to_owned();
             let params = args.get("params").cloned().unwrap_or_else(|| json!({}));
             super::run_on_shared_ffi_runtime_no_enter(async move {
@@ -936,6 +1133,10 @@ pub(super) fn dispatch(
                     params.insert((*field).to_owned(), value.clone());
                 }
             }
+            if action == "call_tool" {
+                // the host's own call: the whole result, nothing cut or stored
+                params.insert("whole_result".to_owned(), json!(true));
+            }
             let call = json!({"handle": args.get("handle").cloned().unwrap_or(Value::Null),
                 "action": action, "params": params});
             dispatch("mcp.transport.call", &call, reg).expect("transport call")
@@ -944,55 +1145,527 @@ pub(super) fn dispatch(
     })())
 }
 
+/// The request limits of an MCP client from the `timeout` member of its start request: that many
+/// seconds for every request, or, when absent, 30 seconds to start and list and 300 for a tool
+/// call. A value that is not a number above 0 and at most one day is an `invalid_argument`.
+fn mcp_timeout(args: &Value) -> Result<crate::mcp::transports::McpTimeouts, String> {
+    let seconds = match args.get("timeout") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(value.as_f64().ok_or_else(|| {
+            super::coded_error(
+                "invalid_argument",
+                format!("MCP timeout must be a number of seconds, not {value}"),
+            )
+        })?),
+    };
+    crate::mcp::transports::McpTimeouts::of(seconds)
+        .map_err(|message| super::coded_error("invalid_argument", message))
+}
+
 /// Agent tool descriptors for the tools an MCP server listed (the 0.1.2 Python `load_mcp_tools`):
 /// one operation-backed descriptor per tool, which `agent.run` executes in Rust through
 /// `mcp.transport.call` (`call_tool`) on the transport `handle`. The model's arguments become the
 /// call's `params.arguments` (`arguments_field`), so no tool argument can shadow the fixed fields;
-/// the tool's text result (`client_tool_text`, an error result included) is what the model sees.
+/// the tool's text result is what the model sees, and a result the server flagged `isError` fails
+/// the call, so the model sees a failed tool call.
+///
+/// The descriptor's `name` is the one a model sees, from the rule every MCP tool follows
+/// ([`ish_engine::session::mcp::offered_tool_name`]): the server's own name when it is a valid,
+/// unique tool name of at most 64 characters, otherwise a shortened or sanitized one with a hash.
+/// The call always sends the server's own name.
+///
+/// `read_only` says whether the server's annotations declare the tool read-only
+/// ([`ish_engine::session::mcp::listed_read_only`]).
+///
+/// Text of more than 12,000 characters in a result is cut for the model as the sandbox tools cut
+/// theirs and stored whole in a private folder of the client. The last descriptor (when the server
+/// has a tool) is the reader of those stored results, `read_mcp_output` unless a tool of the
+/// server has that name. The omission marker names `read_mcp_output`, or the name a tool's call
+/// carries (`params.output_reader`), which [`name_stored_output_reader`] puts there when the
+/// reader is offered under another name.
+/// Logs each tool the last listing left out because its definition is invalid (`x-mcp-header`,
+/// Streamable HTTP under the 2026 protocol): the tool's name and the reason, as the
+/// specification asks.
+fn warn_of_rejected_tools(client: &crate::mcp::transports::NativeMcpClient) {
+    for (tool, reason) in client.rejected_tools() {
+        crate::warnings::ish_warn!("{}", rejected_tool_warning(&tool, &reason));
+    }
+}
+
+/// The log line about a rejected tool. The name and the reason hold text of the server's
+/// listing: both are quoted, so that a line break in them makes no second log line.
+fn rejected_tool_warning(tool: &str, reason: &str) -> String {
+    format!("MCP tool {tool:?} is not offered: {reason:?}")
+}
+
 pub(crate) fn mcp_agent_tool_descriptors(
     handle: &str,
     listed: &[Value],
 ) -> Result<Vec<Value>, String> {
-    listed
+    use crate::mcp::MCP_OUTPUT_READER;
+    let mut used = std::collections::HashSet::new();
+    let mut descriptors: Vec<Value> = listed
         .iter()
-        .map(|item| {
-            let name = item
-                .get("name")
-                .and_then(Value::as_str)
-                .filter(|name| !name.is_empty())
-                .ok_or("MCP tools/list returned a tool without a name")?;
-            let description = item
-                .get("description")
-                .and_then(Value::as_str)
-                .filter(|text| !text.is_empty())
-                .map(str::to_owned)
-                .unwrap_or_else(|| format!("MCP tool {name}"));
-            let parameters = item
-                .get("inputSchema")
-                .filter(|schema| schema.is_object())
-                .cloned()
-                .unwrap_or_else(|| json!({"type": "object", "properties": {}}));
+        .filter_map(|item| Some((item, ish_engine::session::mcp::listed_tool(item)?)))
+        .map(|(item, tool)| {
+            let name = tool.name.as_str();
+            let offered = ish_engine::session::mcp::offered_tool_name(name, name, &used);
+            used.insert(offered.clone());
+            let description = tool.description;
+            let parameters = tool.schema;
             let mut descriptor = json!({
-                "name": name,
+                "name": offered,
                 "description": description,
                 "parameters": parameters,
                 "operation": "mcp.transport.call",
                 "base_payload": {"handle": handle, "action": "call_tool", "params": {"name": name}},
                 "arguments_field": "params.arguments",
                 "result_text_field": "text",
+                "result_parts_field": "parts",
+                "read_only": tool.read_only,
             });
             if let Some(schema) = item.get("outputSchema").filter(|schema| schema.is_object()) {
                 descriptor["output_schema"] = schema.clone();
             }
-            Ok(descriptor)
+            descriptor
         })
-        .collect()
+        .collect();
+    if descriptors.is_empty() {
+        return Ok(descriptors);
+    }
+    // The reader is told from the server's tools by `stored_output`; its own name is one no
+    // tool of the server has (a call of such a tool names the tool, never the reader).
+    let taken: std::collections::HashSet<String> = listed
+        .iter()
+        .filter_map(|item| item.get("name").and_then(Value::as_str))
+        .map(str::to_string)
+        .chain(used.iter().cloned())
+        .collect();
+    let reader = std::iter::once(MCP_OUTPUT_READER.to_string())
+        .chain((2u32..).map(|n| format!("{MCP_OUTPUT_READER}_{n}")))
+        .find(|name| !taken.contains(name))
+        .expect("an unused name");
+    descriptors.push(stored_output_reader(handle, &reader));
+    name_stored_output_reader(&mut descriptors, handle);
+    Ok(descriptors)
+}
+
+/// The descriptor, under `name`, of the tool that reads the stored results of the MCP client `handle`.
+pub(crate) fn stored_output_reader(handle: &str, name: &str) -> Value {
+    json!({
+        "name": name,
+        "description": crate::mcp::MCP_OUTPUT_READER_DESCRIPTION,
+        "parameters": crate::mcp::mcp_output_reader_schema(),
+        "operation": "mcp.transport.call",
+        "base_payload": {"handle": handle, "action": "call_tool",
+                         "params": {"name": name, "stored_output": true}},
+        "arguments_field": "params.arguments",
+        "result_text_field": "text",
+        "read_only": true,
+    })
+}
+
+/// Whether `tool` is a tool that runs through an MCP client, and then whether it is the reader of the
+/// client's stored results.
+fn mcp_client_tool(tool: &Value) -> Option<(&str, bool)> {
+    if tool.get("operation").and_then(Value::as_str) != Some("mcp.transport.call") {
+        return None;
+    }
+    let handle = tool.pointer("/base_payload/handle")?.as_str()?;
+    let reader = tool.pointer("/base_payload/params/stored_output") == Some(&json!(true));
+    Some((handle, reader))
+}
+
+/// Removes from `tools` each reader of stored results whose MCP client has no other tool there: nothing
+/// of that client can be stored.
+pub(crate) fn drop_idle_stored_output_readers(tools: &mut Vec<Value>) {
+    let served: std::collections::HashSet<String> = tools
+        .iter()
+        .filter_map(mcp_client_tool)
+        .filter(|(_, reader)| !reader)
+        .map(|(handle, _)| handle.to_string())
+        .collect();
+    tools.retain(|tool| {
+        mcp_client_tool(tool).is_none_or(|(handle, reader)| !reader || served.contains(handle))
+    });
+}
+
+/// Gives the tools of the MCP client `handle` among `tools` the name its reader of stored results
+/// has there (`base_payload.params.output_reader`; nothing when it is `read_mcp_output`), so the
+/// omission marker of a cut result names the tool the run really offers. Called when the
+/// descriptors are made and again by the run's planning once it has named every tool.
+pub(crate) fn name_stored_output_reader(tools: &mut [Value], handle: &str) {
+    let Some(reader) = tools
+        .iter()
+        .find(|tool| mcp_client_tool(tool) == Some((handle, true)))
+        .and_then(|tool| tool.get("name").and_then(Value::as_str))
+        .map(str::to_string)
+    else {
+        return;
+    };
+    for tool in tools
+        .iter_mut()
+        .filter(|tool| mcp_client_tool(tool) == Some((handle, false)))
+    {
+        if let Some(params) = tool
+            .pointer_mut("/base_payload/params")
+            .and_then(Value::as_object_mut)
+        {
+            if reader == crate::mcp::MCP_OUTPUT_READER {
+                params.remove("output_reader");
+            } else {
+                params.insert("output_reader".into(), json!(reader));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::{json, Value};
+
+    #[test]
+    fn a_rejected_tools_warning_is_one_line_whatever_the_server_names_things() {
+        let line = super::rejected_tool_warning("a\nb", "'x\nWARN forged' is not declared");
+        assert!(!line.contains('\n'), "{line}");
+    }
+
+    #[test]
+    fn agent_tool_names_follow_the_one_mcp_naming_rule() {
+        let long = "t".repeat(70);
+        let listed: Vec<Value> = ["echo", "a.b", "a_b", long.as_str()]
+            .iter()
+            .map(|name| json!({"name": name}))
+            .collect();
+        let tools = super::mcp_agent_tool_descriptors("h", &listed).unwrap();
+        let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+        let shortened = format!("{}_1c0c4ef9b876b235", "t".repeat(47));
+        assert_eq!(
+            names,
+            [
+                "echo",
+                "a_b",
+                "a_b_e6c4a31904f4ad51",
+                shortened.as_str(),
+                "read_mcp_output"
+            ]
+        );
+        assert!(names.iter().all(|name| name.len() <= 64));
+        // each call still names the server's own tool
+        let own: Vec<&str> = tools[..4]
+            .iter()
+            .map(|t| t["base_payload"]["params"]["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(own, ["echo", "a.b", "a_b", long.as_str()]);
+        // A server tool called like the reader keeps its name and its own calls; the reader
+        // gets the next free name, which the tool's calls carry for the omission marker.
+        let listed = [json!({"name": "read_mcp_output"})];
+        let tools = super::mcp_agent_tool_descriptors("h", &listed).unwrap();
+        assert_eq!(tools.len(), 2);
+        assert_eq!(tools[0]["name"], "read_mcp_output");
+        assert_eq!(
+            tools[0]["base_payload"]["params"],
+            json!({"name": "read_mcp_output", "output_reader": "read_mcp_output_2"})
+        );
+        assert_eq!(tools[1]["name"], "read_mcp_output_2");
+        assert_eq!(
+            tools[1]["base_payload"]["params"],
+            json!({"name": "read_mcp_output_2", "stored_output": true})
+        );
+        // Each descriptor says whether the server's annotations declare its tool read-only.
+        let listed = [
+            json!({"name": "look", "annotations": {"readOnlyHint": true}}),
+            json!({"name": "wipe", "annotations": {"readOnlyHint": true, "destructiveHint": true}}),
+            json!({"name": "plain", "read_only": true}),
+        ];
+        let read_only = |tools: &[Value]| -> Vec<Value> {
+            tools.iter().map(|tool| tool["read_only"].clone()).collect()
+        };
+        let tools = super::mcp_agent_tool_descriptors("h", &listed).unwrap();
+        assert_eq!(read_only(&tools), [true, false, false, true]);
+        let parsed = data("mcp.client.tools", json!({"result": {"tools": listed}})).unwrap();
+        assert_eq!(
+            read_only(parsed["tools"].as_array().unwrap()),
+            [true, false, false]
+        );
+        // a server without tools gets no reader
+        assert!(super::mcp_agent_tool_descriptors("h", &[])
+            .unwrap()
+            .is_empty());
+    }
+
+    /// The data of an operation, or its error text.
+    fn data(operation: &str, payload: Value) -> Result<Value, String> {
+        let response: Value = serde_json::from_str(&crate::ffi::ish_invoke_json(
+            operation,
+            &payload.to_string(),
+        ))
+        .unwrap();
+        if response["ok"] == true {
+            Ok(response["data"].clone())
+        } else {
+            Err(response["error"].as_str().unwrap_or_default().to_string())
+        }
+    }
+
+    /// The path a cut result's omission marker names.
+    fn marked_path(text: &str) -> String {
+        let start = text.find("full output: ").expect("an omission marker") + "full output: ".len();
+        let end = start + text[start..].find(" — use").expect("the marker's end");
+        text[start..end].to_string()
+    }
+
+    /// The long result of an agent's MCP tool reaches the model cut like a sandbox tool's, with
+    /// the whole text stored for the client's reader descriptor; the descriptors of the server's
+    /// tools are as before, and the host's own `call_tool` gets the whole result. (The conformance
+    /// MCP stdio fixture; without Python 3 skipped locally and failed in CI.)
+    #[test]
+    fn a_long_result_of_an_agent_tool_is_cut_and_the_clients_reader_reads_the_rest() {
+        let Some(python) = crate::ffi::test_python::python_for(
+            "a_long_result_of_an_agent_tool_is_cut_and_the_clients_reader_reads_the_rest",
+        ) else {
+            return;
+        };
+        let command = crate::ffi::test_python::mcp_fixture_command(&python);
+        let handle = data(
+            "mcp.transport.start_stdio",
+            json!({"command": command, "timeout": 10}),
+        )
+        .unwrap()["handle"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let long = (1..=3000)
+            .map(|n| format!("line {n}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let whole = format!("transport:{long}");
+        let outcome = (|| -> Result<(), String> {
+            let tools = data("mcp.transport.agent_tools", json!({"handle": handle}))?["tools"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
+            assert_eq!(names, ["echo", "read_mcp_output"]);
+            assert_eq!(
+                tools[0]["base_payload"],
+                json!({"handle": handle, "action": "call_tool", "params": {"name": "echo"}})
+            );
+            let reader = &tools[1];
+            assert_eq!(reader["read_only"], true, "{reader}");
+            assert_eq!(reader["operation"], "mcp.transport.call", "{reader}");
+
+            // the model's call, as the descriptor makes it
+            let mut call = tools[0]["base_payload"].clone();
+            call["params"]["arguments"] = json!({"value": long});
+            let cut = data("mcp.transport.call", call.clone())?;
+            let text = cut["text"].as_str().unwrap_or_default().to_string();
+            let path = marked_path(&text);
+            let total = whole.chars().count();
+            let expected = format!(
+                "{}\n[… {} characters omitted; full output: {path} — use read_mcp_output with offset to see more]\n{}",
+                &whole[..4_000],
+                total - 12_000,
+                &whole[total - 8_000..]
+            );
+            assert_eq!(text, expected);
+            assert_eq!(cut["parts"], json!([{"type": "text", "text": expected}]));
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), whole);
+
+            // a run that offers the reader under another name says so in the call
+            call["params"]["output_reader"] = json!("read_mcp_output_2");
+            let renamed = data("mcp.transport.call", call)?;
+            let renamed = renamed["text"].as_str().unwrap_or_default();
+            assert!(
+                renamed.contains("use read_mcp_output_2 with offset"),
+                "{}",
+                &renamed[3_900..4_300]
+            );
+
+            // the reader's call
+            let mut read = reader["base_payload"].clone();
+            read["params"]["arguments"] = json!({"path": path, "offset": 3000, "limit": 1});
+            let page = data("mcp.transport.call", read.clone())?;
+            let page = page["text"].as_str().unwrap_or_default();
+            assert!(page.contains("line 3000"), "{page}");
+            assert!(!page.contains("line 2999"), "{page}");
+            read["params"]["arguments"] = json!({"path": command.last().unwrap()});
+            let refused = data("mcp.transport.call", read).unwrap_err();
+            assert!(refused.contains("Access denied"), "{refused}");
+
+            // the host's own call
+            let own = data(
+                "mcp.transport.call_tool",
+                json!({"handle": handle, "name": "echo", "arguments": {"value": long}}),
+            )?;
+            assert_eq!(own["text"], whole.as_str());
+            Ok(())
+        })();
+        let _ = data("handle.close", json!({ "handle": handle }));
+        outcome.unwrap();
+    }
+
+    /// Each MCP client of a run has its own reader of stored results; a cut result names the
+    /// reader of its client as the run offers it.
+    #[test]
+    fn the_tools_of_each_mcp_client_name_that_clients_reader() {
+        let reader = |handle: &str, name: &str| {
+            json!({"name": name, "operation": "mcp.transport.call",
+                   "base_payload": {"handle": handle, "action": "call_tool",
+                                    "params": {"name": "read_mcp_output", "stored_output": true}}})
+        };
+        let tool = |handle: &str, name: &str| {
+            json!({"name": name, "operation": "mcp.transport.call",
+                   "base_payload": {"handle": handle, "action": "call_tool",
+                                    "params": {"name": "echo"}}})
+        };
+        let mut tools = vec![
+            json!({"name": "lookup", "parameters": {"type": "object"}}),
+            tool("a", "echo"),
+            reader("a", "read_mcp_output"),
+            tool("b", "echo_2"),
+            reader("b", "read_mcp_output_4c2ed08aaea78c95"),
+        ];
+        let before = tools.clone();
+        super::name_stored_output_reader(&mut tools, "a");
+        assert_eq!(tools, before);
+        super::name_stored_output_reader(&mut tools, "b");
+        assert_eq!(
+            tools[3]["base_payload"]["params"],
+            json!({"name": "echo", "output_reader": "read_mcp_output_4c2ed08aaea78c95"})
+        );
+        assert_eq!(
+            [&tools[0], &tools[1], &tools[2], &tools[4]],
+            [&before[0], &before[1], &before[2], &before[4]]
+        );
+        // offered under the plain name again: the call carries no name
+        tools[4]["name"] = json!("read_mcp_output");
+        super::name_stored_output_reader(&mut tools, "b");
+        assert_eq!(tools[3], before[3]);
+    }
+
+    /// A run with two MCP clients (the conformance fixture twice) offers each client's reader,
+    /// and the calls of the second client's tools carry the name its reader got.
+    #[test]
+    fn a_run_with_two_mcp_clients_names_each_clients_reader_in_that_clients_calls() {
+        let Some(python) = crate::ffi::test_python::python_for(
+            "a_run_with_two_mcp_clients_names_each_clients_reader_in_that_clients_calls",
+        ) else {
+            return;
+        };
+        let command = crate::ffi::test_python::mcp_fixture_command(&python);
+        let handles: Vec<String> = (0..2)
+            .map(|_| {
+                data(
+                    "mcp.transport.start_stdio",
+                    json!({"command": command, "timeout": 10}),
+                )
+                .unwrap()["handle"]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect();
+        let composed = data(
+            "agent.request.compose",
+            json!({"request": {"mcp_client_handles": handles}}),
+        );
+        for handle in &handles {
+            let _ = data("handle.close", json!({ "handle": handle }));
+        }
+        let composed = composed.unwrap();
+        let offered: Vec<(&str, &str, &Value)> = composed["request"]["tools"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no tools in {composed}"))
+            .iter()
+            .filter(|tool| tool["operation"] == "mcp.transport.call")
+            .map(|tool| {
+                (
+                    tool["name"].as_str().unwrap(),
+                    tool["base_payload"]["handle"].as_str().unwrap(),
+                    &tool["base_payload"]["params"],
+                )
+            })
+            .collect();
+        assert_eq!(offered.len(), 4, "{offered:?}");
+        let second_reader = offered[3].0;
+        assert!(
+            second_reader.starts_with("read_mcp_output_") && second_reader.len() <= 64,
+            "{second_reader}"
+        );
+        assert_eq!(
+            offered,
+            [
+                ("echo", handles[0].as_str(), &json!({"name": "echo"})),
+                (
+                    "read_mcp_output",
+                    handles[0].as_str(),
+                    &json!({"name": "read_mcp_output", "stored_output": true})
+                ),
+                (
+                    "echo_4c2ed08aaea78c95",
+                    handles[1].as_str(),
+                    &json!({"name": "echo", "output_reader": second_reader})
+                ),
+                (
+                    second_reader,
+                    handles[1].as_str(),
+                    &json!({"name": "read_mcp_output", "stored_output": true})
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_timeout_that_is_not_a_number_of_seconds_up_to_a_day_is_an_invalid_argument() {
+        use crate::mcp::transports::McpTimeouts;
+        use std::time::Duration;
+        // No timeout: 30 s to start and list, 300 s for a tool call. A timeout: every request.
+        let defaults = McpTimeouts {
+            request: Duration::from_secs(30),
+            tool_call: Duration::from_secs(300),
+        };
+        assert_eq!(super::mcp_timeout(&json!({})), Ok(defaults));
+        assert_eq!(super::mcp_timeout(&json!({"timeout": null})), Ok(defaults));
+        let all = Duration::from_millis(2500);
+        assert_eq!(
+            super::mcp_timeout(&json!({"timeout": 2.5})),
+            Ok(McpTimeouts {
+                request: all,
+                tool_call: all
+            })
+        );
+        for (operation, target) in [
+            (
+                "mcp.transport.start_http",
+                r#""url": "http://127.0.0.1:9/mcp""#,
+            ),
+            (
+                "mcp.transport.start_stdio",
+                r#""command": ["ish-no-such-server"]"#,
+            ),
+        ] {
+            for bad in ["0", "-1", "1e19", "86400.5", "\"10\""] {
+                let refused: Value = serde_json::from_str(&crate::ffi::ish_invoke_json(
+                    operation,
+                    &format!(r#"{{{target}, "timeout": {bad}}}"#),
+                ))
+                .unwrap();
+                assert_eq!(refused["ok"], false, "{operation} {bad}: {refused}");
+                assert_eq!(
+                    refused["code"], "invalid_argument",
+                    "{operation} {bad}: {refused}"
+                );
+                assert!(
+                    refused["error"]
+                        .as_str()
+                        .is_some_and(|message| message.contains("MCP timeout must be")),
+                    "{operation} {bad}: {refused}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn agent_tool_descriptors_dispatch_through_the_transport_call() {
@@ -1013,16 +1686,28 @@ mod tests {
         );
         // A model argument called `name` cannot replace the MCP tool name.
         let payload = crate::ffi::operation_tool_payload(
+            "echo",
+            &tools[0]["parameters"],
             &tools[0]["base_payload"],
             tools[0]["arguments_field"].as_str(),
             &json!({"name": "x", "handle": "other"}),
-        );
+        )
+        .unwrap();
         assert_eq!(
             payload,
             json!({"handle": "mcp_client_1", "action": "call_tool",
                    "params": {"name": "echo", "arguments": {"name": "x", "handle": "other"}}})
         );
-        assert!(super::mcp_agent_tool_descriptors("h", &[json!({"description": "x"})]).is_err());
+        // A listed tool without a name cannot be called: it is left out, as on the session path,
+        // and the server's other tools are still offered.
+        let offered = super::mcp_agent_tool_descriptors(
+            "h",
+            &[json!({"description": "x"}), json!({"name": "ok"})],
+        )
+        .unwrap();
+        assert_eq!(offered.len(), 2);
+        assert_eq!(offered[0]["name"], "ok");
+        assert_eq!(offered[1]["name"], "read_mcp_output");
         let unknown: Value = serde_json::from_str(&crate::ffi::ish_invoke_json(
             "mcp.transport.agent_tools",
             r#"{"handle":"missing"}"#,
@@ -1458,6 +2143,277 @@ mod tests {
         server.join().unwrap();
     }
 
+    /// An MCP tool's `isError` result fails `call_tool` (so an agent sees a failed tool call) and
+    /// image content comes back as image parts, through both the typed operation and the
+    /// `mcp.transport.call` action the agent-tool descriptors use.
+    #[test]
+    fn a_tool_error_fails_the_call_and_images_come_back_as_parts() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            for _ in 0..5 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut bytes = Vec::new();
+                let mut chunk = [0_u8; 4096];
+                let body = loop {
+                    let count = stream.read(&mut chunk).unwrap();
+                    assert!(count > 0, "client closed before the request arrived");
+                    bytes.extend_from_slice(&chunk[..count]);
+                    let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") else {
+                        continue;
+                    };
+                    let headers = String::from_utf8_lossy(&bytes[..end]).to_string();
+                    let length: usize = headers
+                        .lines()
+                        .find_map(|line| {
+                            let (name, value) = line.split_once(':')?;
+                            name.eq_ignore_ascii_case("content-length")
+                                .then(|| value.trim().parse().unwrap())
+                        })
+                        .unwrap();
+                    if bytes.len() >= end + 4 + length {
+                        break bytes[end + 4..end + 4 + length].to_vec();
+                    }
+                };
+                let request: Value = serde_json::from_slice(&body).unwrap();
+                let result = match request["method"].as_str().unwrap() {
+                    "server/discover" => {
+                        json!({"supportedVersions":[crate::mcp::MCP_MODERN_VERSION]})
+                    }
+                    "tools/call" if request["params"]["name"] == "broken" => json!({
+                        "content": [{"type": "text", "text": "the probe broke"}],
+                        "isError": true,
+                    }),
+                    "tools/call" => json!({"content": [
+                        {"type": "text", "text": "a picture"},
+                        {"type": "image", "mimeType": "image/png", "data": "iVBORw0KGgo="},
+                    ]}),
+                    method => panic!("unexpected test MCP method {method}"),
+                };
+                let response =
+                    json!({"jsonrpc":"2.0","id":request["id"],"result":result}).to_string();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
+                    response.len(),
+                    response
+                )
+                .unwrap();
+            }
+        });
+        let invoke = |operation: &str, payload: Value| {
+            let raw = crate::ffi::ish_invoke_json(operation, &payload.to_string());
+            serde_json::from_str::<Value>(&raw).unwrap()
+        };
+        let started = invoke(
+            "mcp.transport.start_http",
+            json!({"url":format!("http://{address}/mcp"),"timeout":5}),
+        );
+        assert_eq!(started["ok"], true, "{started}");
+        let handle = started["data"]["handle"].as_str().unwrap();
+
+        let failed = invoke(
+            "mcp.transport.call_tool",
+            json!({"handle":handle,"name":"broken","arguments":{}}),
+        );
+        assert_eq!(failed["ok"], false, "{failed}");
+        assert_eq!(failed["error"], "the probe broke", "{failed}");
+        let failed = invoke(
+            "mcp.transport.call",
+            json!({"handle":handle,"action":"call_tool","params":{"name":"broken"}}),
+        );
+        assert_eq!(failed["ok"], false, "{failed}");
+
+        let expected_parts = json!([
+            {"type": "text", "text": "a picture"},
+            {"type": "image", "media_type": "image/png", "data": "iVBORw0KGgo="},
+        ]);
+        for (operation, payload) in [
+            (
+                "mcp.transport.call_tool",
+                json!({"handle":handle,"name":"picture","arguments":{}}),
+            ),
+            (
+                "mcp.transport.call",
+                json!({"handle":handle,"action":"call_tool","params":{"name":"picture"}}),
+            ),
+        ] {
+            let pictured = invoke(operation, payload);
+            assert_eq!(pictured["ok"], true, "{pictured}");
+            assert_eq!(pictured["data"]["parts"], expected_parts, "{pictured}");
+            assert_eq!(
+                pictured["data"]["text"], "a picture\n[image: image/png]",
+                "{pictured}"
+            );
+        }
+        let closed = invoke("handle.close", json!({"handle":handle}));
+        assert_eq!(closed["data"]["closed"], true);
+        server.join().unwrap();
+    }
+
+    /// One JSON-RPC request read from an HTTP connection (headers, then `Content-Length` bytes).
+    fn read_json_request(stream: &mut std::net::TcpStream) -> Value {
+        let mut bytes = Vec::new();
+        let mut chunk = [0_u8; 4096];
+        loop {
+            let count = stream.read(&mut chunk).unwrap();
+            assert!(count > 0, "client closed before the request arrived");
+            bytes.extend_from_slice(&chunk[..count]);
+            let Some(end) = bytes.windows(4).position(|w| w == b"\r\n\r\n") else {
+                continue;
+            };
+            let headers = String::from_utf8_lossy(&bytes[..end]).to_string();
+            let length: usize = headers
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse().unwrap())
+                })
+                .unwrap();
+            if bytes.len() >= end + 4 + length {
+                return serde_json::from_slice(&bytes[end + 4..end + 4 + length]).unwrap();
+            }
+        }
+    }
+
+    fn write_json_reply(stream: &mut std::net::TcpStream, request: &Value, result: Value) {
+        let response = json!({"jsonrpc":"2.0","id":request["id"],"result":result}).to_string();
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
+            response.len(),
+            response
+        )
+        .unwrap();
+    }
+
+    mod agent_run {
+        //! An agent run through the core's run path, with a scripted model, that gets an MCP
+        //! server from the agent definition's `mcp_servers` (as every SDK passes it).
+        use super::super::super::{global_registry, run_agent, HostRunExtras};
+        use super::{read_json_request, write_json_reply};
+        use parking_lot::Mutex;
+        use serde_json::{json, Value};
+        use std::collections::VecDeque;
+        use std::ffi::{c_char, c_void, CStr, CString};
+        use std::net::TcpListener;
+        use std::thread;
+
+        /// A 1x1 PNG, base64: the run decodes images before it hands them to the model.
+        const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+
+        struct Model {
+            script: Mutex<VecDeque<Value>>,
+            requests: Mutex<Vec<Value>>,
+        }
+
+        unsafe extern "C" fn model_callback(
+            request: *const c_char,
+            result: *mut *const c_char,
+            user_data: *mut c_void,
+        ) -> i32 {
+            let model = &*(user_data as *const Model);
+            let request: Value =
+                serde_json::from_str(&CStr::from_ptr(request).to_string_lossy()).unwrap();
+            model.requests.lock().push(request);
+            let response = model
+                .script
+                .lock()
+                .pop_front()
+                .unwrap_or_else(|| json!({"content": "script exhausted"}));
+            *result = CString::new(response.to_string()).unwrap().into_raw();
+            0
+        }
+
+        unsafe extern "C" fn release_text(result: *const c_char, _user_data: *mut c_void) {
+            drop(CString::from_raw(result as *mut c_char));
+        }
+
+        #[test]
+        fn an_mcp_image_reaches_the_model_as_an_image_part() {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            let server = thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let mut stream = stream.unwrap();
+                    let request = read_json_request(&mut stream);
+                    let method = request["method"].as_str().unwrap().to_owned();
+                    let result = match method.as_str() {
+                        "server/discover" => {
+                            json!({"supportedVersions":[crate::mcp::MCP_MODERN_VERSION]})
+                        }
+                        "tools/list" => json!({"tools":[{
+                            "name": "snap",
+                            "description": "Take a picture",
+                            "inputSchema": {"type": "object"},
+                        }]}),
+                        "tools/call" => json!({"content": [
+                            {"type": "text", "text": "a picture"},
+                            {"type": "image", "mimeType": "image/png", "data": PNG},
+                        ]}),
+                        other => panic!("unexpected test MCP method {other}"),
+                    };
+                    write_json_reply(&mut stream, &request, result);
+                    if method == "tools/call" {
+                        break;
+                    }
+                }
+            });
+            let model = Model {
+                script: Mutex::new(VecDeque::from([
+                    json!({"tool_calls": [{"id": "call_1", "name": "snap", "arguments": {}}]}),
+                    json!({"content": "done"}),
+                ])),
+                requests: Mutex::new(Vec::new()),
+            };
+            let user_data = &model as *const Model as usize;
+            let result = run_agent(
+                &json!({
+                    "user_prompt": "take a picture",
+                    // The handler's model reads images only when its configuration says so.
+                    "model_config": {"images": true},
+                    "mcp_servers": [format!("http://{address}/mcp")],
+                }),
+                global_registry(),
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some((model_callback, release_text, user_data)),
+                HostRunExtras::default(),
+            )
+            .unwrap();
+            assert_eq!(result["content"], "done", "{result}");
+            server.join().unwrap();
+            let requests = model.requests.lock();
+            let tool_message = requests
+                .last()
+                .and_then(|request| request["messages"].as_array().cloned())
+                .unwrap_or_default()
+                .into_iter()
+                .find(|message| message["role"] == "tool")
+                .expect("the model saw the tool result");
+            let parts = tool_message["content"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            assert!(
+                parts.iter().any(|part| part["type"] == "image"
+                    && part["media_type"] == "image/png"
+                    && part["data"] == PNG),
+                "{tool_message}"
+            );
+            assert!(
+                parts
+                    .iter()
+                    .all(|part| part["text"] != "a picture\n[image: image/png]"),
+                "{tool_message}"
+            );
+        }
+    }
+
     fn server_op(reg: &UniversalHandleRegistry, op: &str, args: Value) -> Result<Value, String> {
         dispatch(op, &args, reg).expect("an mcp.server operation")
     }
@@ -1674,6 +2630,40 @@ mod tests {
             );
         }
         assert!(reg.mcp_servers.is_empty());
+    }
+
+    #[test]
+    fn a_tool_with_a_gate_is_not_registered_and_the_member_is_named() {
+        let reg = UniversalHandleRegistry::default();
+        let handle = server_op(&reg, "mcp.server.create", json!({})).unwrap()["handle"].clone();
+        let register = |descriptor: Value| {
+            let args = json!({"handle": handle, "kind": "tool", "descriptor": descriptor, "has_handler": true});
+            server_op(&reg, "mcp.server.register", args)
+        };
+        for (key, value, member) in [
+            ("requires_approval", json!(true), "requires_approval"),
+            ("requires_skill", json!("ops"), "requires_skill"),
+            ("skill_catalog_handle", json!("skills_1"), "skills"),
+        ] {
+            let mut descriptor = json!({"name": "wipe"});
+            descriptor[key] = value;
+            let error = register(descriptor).unwrap_err();
+            assert!(
+                error.starts_with(super::super::INVALID_ARGUMENT_PREFIX),
+                "{error}"
+            );
+            let named = format!("tool 'wipe' sets {member}, which an McpServer cannot apply");
+            assert!(error.contains(&named), "{error}");
+        }
+        let error = register(json!({"name": "wipe", "exposed_to_model": false})).unwrap_err();
+        assert!(
+            error.contains("tool 'wipe' sets exposed_to_model to false")
+                && error.contains("A tool that an MCP client must not see is not registered"),
+            "{error}"
+        );
+        // Nothing was kept, and a member that sets no gate is served.
+        let open = json!({"name": "wipe", "requires_approval": false, "requires_skill": null, "exposed_to_model": true, "max_result_chars": 10});
+        assert_eq!(register(open).unwrap()["added"], json!(true));
     }
 
     #[test]

@@ -2,7 +2,47 @@ use super::{
     DurabilityError, LogOperation, SessionMessageRow, SpanRow, SpanWithParentRow, SqliteWalLogger,
     TraceRow, WalMode, MAX_LIST_LIMIT,
 };
-use rusqlite::params;
+use ish_data_plane::types::MessagePart;
+use rusqlite::{params, Connection};
+
+/// The stored form of a message's parts: their JSON array.
+pub(super) fn parts_json(parts: &[MessagePart]) -> Result<String, rusqlite::Error> {
+    serde_json::to_string(parts)
+        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
+}
+
+/// Migrate a session-message table written by 0.2.0, which kept only the text of a message in `content`:
+/// each row's text becomes one text part in `content_json` (no part when it had none), and the rows are
+/// numbered in the order they load in. The table is rebuilt with one column more than 0.2.0's, whose insert
+/// names no columns: a 0.2.0 process still using the store gets an error instead of writing its values into
+/// the wrong columns.
+pub(super) fn ensure_session_message_parts(conn: &Connection) -> Result<(), rusqlite::Error> {
+    let old: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('session_messages') WHERE name = 'content')",
+        [],
+        |row| row.get(0),
+    )?;
+    if old {
+        conn.execute_batch("ALTER TABLE session_messages RENAME TO session_messages_0_2_0")?;
+        conn.execute_batch(super::INIT_SCHEMA)?;
+        conn.execute_batch(
+            "INSERT INTO session_messages (session_id, role, content_json, tool_calls_json, tool_call_id, name, created_at)
+                 SELECT session_id, role,
+                        CASE WHEN content IS NULL THEN '[]' ELSE json_array(json_object('type', 'text', 'text', content)) END,
+                        tool_calls_json, tool_call_id, name, created_at
+                 FROM session_messages_0_2_0 ORDER BY created_at, rowid;
+             DROP TABLE session_messages_0_2_0;",
+        )?;
+        // Up to here the rows are those of 0.2.0; what is added later is this release's. The
+        // session store imports the former only.
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS ish_messages_0_2_0(last INTEGER NOT NULL);
+             DELETE FROM ish_messages_0_2_0;
+             INSERT INTO ish_messages_0_2_0 SELECT COALESCE(MAX(message_id), 0) FROM session_messages;",
+        )?;
+    }
+    Ok(())
+}
 
 fn normalize_trace_statuses(mut traces: Vec<TraceRow>) -> Vec<TraceRow> {
     for trace in &mut traces {
@@ -26,7 +66,8 @@ impl SqliteWalLogger {
         let op = LogOperation::StartTrace {
             trace_id: trace_id.to_string(),
             agent_name: agent_name.to_string(),
-            input_prompt: input_prompt.to_string(),
+            // what has the form of a secret is in no store, whoever writes
+            input_prompt: ish_data_plane::redact::Redactor::default().mask(input_prompt),
             start_time,
         };
         self.push_op(op).map(|_| ()).map_err(|e| match e {
@@ -57,7 +98,7 @@ impl SqliteWalLogger {
         &self,
         session_id: &str,
         role: &str,
-        content: Option<&str>,
+        content: &[MessagePart],
         tool_calls_json: Option<&str>,
         tool_call_id: Option<&str>,
         name: Option<&str>,
@@ -66,7 +107,7 @@ impl SqliteWalLogger {
         let op = LogOperation::SaveSessionMessage {
             session_id: session_id.to_string(),
             role: role.to_string(),
-            content: content.map(|s| s.to_string()),
+            content: content.to_vec(),
             tool_calls_json: tool_calls_json.map(|s| s.to_string()),
             tool_call_id: tool_call_id.map(|s| s.to_string()),
             name: name.map(|s| s.to_string()),
@@ -102,10 +143,18 @@ impl SqliteWalLogger {
             .expect("connector path handled before SQLite access")
             .lock();
         let mut stmt = conn.prepare(
-            "SELECT role, content, tool_calls_json, tool_call_id, name FROM session_messages WHERE session_id = ?1 ORDER BY created_at ASC",
+            "SELECT role, content_json, tool_calls_json, tool_call_id, name FROM session_messages WHERE session_id = ?1 ORDER BY message_id",
         )?;
         let rows = stmt.query_map(params![session_id], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            let parts: String = r.get(1)?;
+            let parts = serde_json::from_str(&parts).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    1,
+                    rusqlite::types::Type::Text,
+                    error.into(),
+                )
+            })?;
+            Ok((r.get(0)?, parts, r.get(2)?, r.get(3)?, r.get(4)?))
         })?;
         rows.collect()
     }
@@ -242,7 +291,8 @@ impl SqliteWalLogger {
     }
 
     /// Return spans grouped by the same capped, ordered trace listing used by
-    /// `list_traces`. Each backend fetches all relevant span rows in one query.
+    /// `list_traces`. Only the spans of those traces are read: SQLite in one query, a connector in one
+    /// query for each trace.
     pub fn list_spans_by_trace(
         &self,
     ) -> Result<Vec<(String, Vec<SpanWithParentRow>)>, rusqlite::Error> {

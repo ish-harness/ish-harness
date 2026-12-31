@@ -65,7 +65,7 @@ internal sealed class Owned : IDisposable
 
     /// <summary>The operation of this object: its handle joins the request.</summary>
     public JsonNode? Op(string operation, JsonNode? request = null, Cancellation? cancel = null) =>
-        Bridge.Call(operation, Bridge.WithHandle(request, HandleId()), cancel);
+        Host.Call(operation, Bridge.WithHandle(request, HandleId()), cancel);
 
     /// <summary>An operation served through handlers: `table` serves the names it lists.</summary>
     public JsonNode? Handlers(string operation, JsonNode? request, IReadOnlyDictionary<string, ToolHandler>? table, ToolHandler? fallback = null, Cancellation? cancel = null) =>
@@ -97,7 +97,7 @@ internal static class Bridge
     /// <summary>An object created by `operation`: its handle (a member `handle` of the answer) is owned by the result.</summary>
     public static Owned Create(string operation, JsonNode? request, string label = "object", string field = "handle")
     {
-        var answer = Call(operation, request ?? new JsonObject());
+        var answer = Host.Call(operation, request ?? new JsonObject());
         return new Owned(Js.Str(Js.At(answer, field)) ?? throw new IshException($"{operation} answered no {field}", null, new Dictionary<string, JsonElement>(), null), label);
     }
 
@@ -109,14 +109,14 @@ internal static class Bridge
     {
         var routes = Routes(table);
         var payload = Core.HandlersPayload(operation, request ?? new JsonObject(), routes.Keys.ToList());
-        return Js.FromEl(Core.RunEntryCall(new Prepared("ish_ffi_call_with_completion_handlers", payload, routes, fallback?.AsRoute(), 0), cancel, false));
+        return Js.FromEl(Core.RunEntryCall(new Prepared("ish_ffi_call_with_completion_handlers", payload, routes, fallback?.AsRoute(), 0), cancel));
     }
 
     /// <summary>A completion entry point with the handlers given (the request carries its own `registered_handlers`).</summary>
     public static JsonNode? Entry(string entry, JsonNode? request, IReadOnlyDictionary<string, ToolHandler>? table, ToolHandler? fallback, Cancellation? cancel = null)
     {
         var routes = Routes(table);
-        return Js.FromEl(Core.RunEntryCall(new Prepared(entry, Codec.Encode(request ?? new JsonObject()), routes, fallback?.AsRoute(), 0), cancel, false));
+        return Js.FromEl(Core.RunEntryCall(new Prepared(entry, Codec.Encode(request ?? new JsonObject()), routes, fallback?.AsRoute(), 0), cancel));
     }
 
     /// <summary>The route table of a retained session: one handler per name.</summary>
@@ -125,7 +125,7 @@ internal static class Bridge
     /// <summary>Opens a retained entry (a fleet, an HTTP server) over `table`: `request` names the handlers; the opened object is owned by the result.</summary>
     public static Owned OpenSession(string entry, string closeNotice, JsonNode? request, IReadOnlyDictionary<string, ToolHandler> table, string label)
     {
-        var session = new Session(null, Table(table), true, closeNotice);
+        var session = new Session(null, Table(table), closeNotice);
         var data = Runtime.OpenRetained(entry, Codec.Encode(request ?? new JsonObject()), session);
         var opened = Js.FromEl(data);
         return new Owned(Js.Str(Js.At(opened, "handle")) ?? "", label) { Opened = opened };
@@ -135,20 +135,8 @@ internal static class Bridge
     public static Owned OpenConnector(JsonNode? request, StorageHandler storage, StorageCloseHandler? storageClose)
     {
         var routes = new Dictionary<string, Route> { ["__ish_storage"] = storage.AsRoute() };
-        var session = new Session(routes, null, true, "__ish_storage_closed");
-        if (storageClose is not null)
-        {
-            session.OnClosed(() => Task.Run(() =>
-            {
-                try
-                {
-                    storageClose.Work(new Cancellation()).GetAwaiter().GetResult();
-                }
-                catch
-                {
-                }
-            }));
-        }
+        routes["__ish_storage_close"] = (storageClose ?? StorageCloseHandler.Blocking(_ => { })).AsRoute();
+        var session = new Session(routes, null, "__ish_storage_closed");
         var data = Runtime.OpenRetained("ish_ffi_persistence_open_connector_completion", Codec.Encode(request ?? new JsonObject()), session);
         return new Owned(Js.Str(Js.At(Js.FromEl(data), "handle")) ?? "", "PersistenceStore");
     }
@@ -157,12 +145,14 @@ internal static class Bridge
     public static AgentHosts AgentHosts(AgentHandlers handlers)
     {
         var hosts = new AgentHosts();
-        if (handlers.Stream is not null) hosts.AddFunction("on_event", "__ish_event", 32u, handlers.Stream.AsRoute(), null);
-        if (handlers.Lifecycle is not null) hosts.AddFunction("on_lifecycle", "__ish_lifecycle", 2u, handlers.Lifecycle.AsRoute(), null);
-        if (handlers.Model is not null) hosts.AddFunction("model_handler", "__ish_model", 4u, handlers.Model.AsRoute(), "model_provider");
-        if (handlers.PolicyDecision is not null) hosts.AddFunction("policy_handler", "__ish_policy_decision", 1u, handlers.PolicyDecision.AsRoute(), null);
+        if (handlers.Stream is not null) Carry(hosts, "on_event", "__ish_event", handlers.Stream.AsRoute(), false);
+        if (handlers.Lifecycle is not null) Carry(hosts, "on_lifecycle", "__ish_lifecycle", handlers.Lifecycle.AsRoute(), false);
+        if (handlers.Model is not null) Carry(hosts, "model_handler", "__ish_model", handlers.Model.AsRoute(), true);
+        if (handlers.PolicyDecision is not null) Carry(hosts, "policy_handler", "__ish_policy_decision", handlers.PolicyDecision.AsRoute(), false);
         return hosts;
     }
+
+    private static void Carry(AgentHosts hosts, string member, string callback, Route route, bool model) => hosts.AddFunction(member, callback, route, route, model);
 
     /// <summary>The tools, workflows and subagents of `handlers` that carry something, as the run's own layer of host members.</summary>
     public static AgentHosts RunHosts(AgentHandlers handlers)
@@ -190,31 +180,72 @@ internal static class Bridge
         return copy;
     }
 
+    /// <summary>The tool and workflow descriptors a request holds, as primitives without a function ahead of the handlers' own (Rust runs
+    /// them or refuses them).</summary>
+    private static (JsonNode?, AgentHandlers) Described(JsonNode? request, AgentHandlers handlers)
+    {
+        if (request is not JsonObject body) return (request, handlers);
+        var rest = (JsonObject)body.DeepClone();
+        List<HostTool> Take(string member, IReadOnlyList<HostTool> own)
+        {
+            var items = AsRun.Descriptors(rest[member]).Select(descriptor => new HostTool { Descriptor = Js.Clone(descriptor) }).Concat(own).ToList();
+            rest.Remove(member);
+            return items;
+        }
+        var tools = Take("tools", handlers.Tools);
+        var workflows = Take("workflows", handlers.Workflows);
+        return (rest, handlers with { Tools = tools, Workflows = workflows });
+    }
+
     /// <summary>The layering Rust does of every agent run (`agent.request.layer`): the raw entries below make it themselves, as the class does.</summary>
     private static JsonNode? Layered(JsonNode? request)
     {
         var wire = WireModel(request);
-        var prompt = Js.Str(Js.At(wire, "user_prompt"));
         var rest = (Js.Clone(wire) as JsonObject) ?? new JsonObject();
+        return LayeredWithPrompt(rest);
+    }
+
+    /// <summary>The members layered by Rust, then the prompt as the request states it (the empty text when it states none).</summary>
+    private static JsonNode? LayeredWithPrompt(JsonObject rest)
+    {
+        var prompt = rest.TryGetPropertyValue("user_prompt", out var stated) ? stated?.DeepClone() : "";
         rest.Remove("user_prompt");
-        return Js.FromEl(Core.Layer(null, Js.El(rest), Js.El(Js.Obj(("user_prompt", prompt)))));
+        return Js.FromEl(Core.Layer(null, Js.El(rest), Js.El(new JsonObject { ["user_prompt"] = prompt })));
+    }
+
+    /// <summary>A run of a payload the typed request cannot hold, with no host function, as Python's runner runs it: its members
+    /// as given (none renamed), layered, composed with the descriptors it holds and run through the completion entry point. A
+    /// payload that is no object is refused by Rust's reading of it as the request's members.</summary>
+    public static JsonNode? RunAsWritten(JsonNode? payload)
+    {
+        if (payload is not JsonObject body)
+        {
+            var input = new JsonObject { ["type"] = new JsonObject { ["k"] = "map", ["of"] = new JsonObject { ["k"] = "json" } }, ["value"] = payload?.DeepClone() };
+            return Js.FromEl(Runtime.OpenEnvelope(global::Ish.Harness.Native.Library.UnionVariant("WireDecode", Codec.Encode(input))));
+        }
+        var (rest, handlers) = Described(AsRun.Expressible(body) ? AsRun.Members(body) : body, new AgentHandlers());
+        var (composed, routes, mask) = Core.ComposeAgent(Js.El(LayeredWithPrompt((JsonObject)rest!)), new[] { AgentHosts(handlers), RunHosts(handlers) }, null);
+        routes["__ish_host_subagent"] = global::Ish.Harness.ToolHandler.Selected(new Dictionary<string, global::Ish.Harness.ToolHandler>(), "subagent_name", "subagent");
+        routes["__ish_host_persistence"] = global::Ish.Harness.ToolHandler.Selected(new Dictionary<string, global::Ish.Harness.ToolHandler>(), "hook", "host_persistence");
+        var answer = Core.RunEntryCall(new Prepared("ish_ffi_agent_run_completion_v2", composed, routes, null, mask), null);
+        return Js.FromEl(answer);
     }
 
     public static JsonNode? Run(JsonNode? request, AgentHandlers handlers, Cancellation? cancel, bool allowAsync = false)
     {
         if (AgentRun.Supported(request, handlers)) return AgentRun.Run(request, handlers, cancel, allowAsync);
-        request = Layered(request);
-        var (composed, routes, mask) = Compose(request, handlers, cancel);
+        (request, handlers) = Described(request, handlers);
+        var (composed, routes, mask) = Compose(Layered(request), handlers, cancel);
         return Js.FromEl(allowAsync
             ? Core.RunEntryCallAsync(new Prepared("ish_ffi_agent_run_completion_v2", composed, routes, null, mask), cancel).GetAwaiter().GetResult()
-            : Core.RunEntryCall(new Prepared("ish_ffi_agent_run_completion_v2", composed, routes, null, mask), cancel, false));
+            : Core.RunEntryCall(new Prepared("ish_ffi_agent_run_completion_v2", composed, routes, null, mask), cancel));
     }
 
     public static AgentStream Stream(JsonNode? request, AgentHandlers handlers, Cancellation? cancel)
     {
         if (AgentRun.Supported(request, handlers)) return AgentRun.Stream(request, handlers, cancel);
-        request = Layered(request);
-        var (composed, routes, mask) = Compose(request, handlers, cancel);
+        (request, handlers) = Described(request, handlers);
+        var (composed, routes, mask) = Compose(Layered(request), handlers, cancel);
         return Agent.OpenComposed(composed, routes, mask, cancel, false, default);
     }
 

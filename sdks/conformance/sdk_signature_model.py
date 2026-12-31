@@ -16,7 +16,8 @@ ALLOWED below, kept small and explicit:
   java-default Java has no default parameters: a method declared with a trailing-parameter prefix overload
                (`f()` and `f(request)`) is one method whose trailing parameters are optional.
   construction a type is built by `__init__` / `constructor` / `NewX` / constructors / Rust `X::new`; a value type by the language's
-               literal syntax; a Java value class is built by mutation: its one public no-argument constructor, then `with<Member>(T)` (the getter's
+               literal syntax; a Go/Rust/Java/TypeScript eager handle by its constructor (`NewX`, `X::new`, `new X`) taking the required members then its
+               `<Type>Options` (Python and C# take the members directly); a Java value class (and a Java options class) is built by mutation: its one public no-argument constructor, then `with<Member>(T)` (the getter's
                own type) returning the class for every member; every member is nullable and read by `get<Member>()` (java_construction in
                sdk_signature_model.py verifies the constructor, the getters and the setters against each other). A `withX` of any other
                shape is not construction and stays a finding.
@@ -82,6 +83,8 @@ INTRINSIC = {
     "java": re.compile(r"^(equals|hashCode|toString)$"),
     "rust": re.compile(r"^$"),
 }
+# Go's own formatting hook, told by its signature and not by its name: `Trace.Format(context)` is a compared member.
+GO_FORMATTER = re.compile(r"^func (?:ish|types|errors)\.\(\*?\w+(?:\[[^\]]*\])?\) Format\(\w+ fmt\.State, \w+ rune\)$")
 # Scope protocols (`with`/`using`/try-with-resources/`Symbol.dispose`) are language syntax around close(), which is the compared member:
 # Go and Rust have no such hook, so entering and exiting a scope is not a feature.
 SCOPE_PROTOCOL = {"enter", "aenter", "exit", "aexit"}
@@ -160,6 +163,21 @@ def strip_async_name(sdk: str, name: str) -> tuple[str, bool]:
 
 API_CLASSES = json.loads((Path(__file__).resolve().parents[1] / "generator/describe/api.json").read_text(encoding="utf-8"))["classes"]
 GO_CLASS_NAMES = set(API_CLASSES)
+_API_TYPES = json.loads((Path(__file__).resolve().parents[1] / "generator/describe/api.json").read_text(encoding="utf-8"))["types"]
+
+
+def eager_options_names() -> set[str]:
+    """The options classes of the eager handles (0.2.1): `<Type>Options` (`<Type>OptionsInit` where that is a schema type) for each handle a caller
+    constructs directly that has an optional member. Java builds each like a value class: its no-argument constructor, then `with<Member>(T)`."""
+    names = set()
+    for n, c in API_CLASSES.items():
+        if c.get("kind") == "handle" and c.get("constructible") and (c.get("creator") or {}).get("kind") in ("operation", "entry") and not c.get("internal") \
+                and any(not m.get("positional") for m in c.get("members", [])):
+            names.add(n + ("OptionsInit" if n + "Options" in _API_TYPES else "Options"))
+    return names
+
+
+JAVA_OPTION_CLASSES = eager_options_names()
 
 
 class Canon:
@@ -481,7 +499,8 @@ class Model:
             and takes the getter's own type. A getter is the field `x` of the class (it is renamed here to that field and read as optional);
             a `with` method without its getter, or a getter without its `with`, is a construction finding.
 
-        A value class is a class that declares a public `equals` (every generated one does). The declarations that are construction (the
+        A value class is a class that declares a public `equals` (every generated one does), or the options class of an eager handle
+        (`<Type>Options`, JAVA_OPTION_CLASSES: the handle's constructor takes it, the handle itself has no `with<Member>`). The declarations that are construction (the
         constructor and the `with` methods) are returned as consumed: they are not API the other SDKs have to mirror (see
         ALLOWED["construction"]). Returns (components, consumed): components is {class: {member key: canonical type}}."""
         canon = self.canon
@@ -489,7 +508,7 @@ class Model:
         for d in self.decls:
             by_path.setdefault(d.path, []).append(d)
         classes = [d for d in self.decls if d.kind == "type" and d.type_kind == "class" and d.path == ""
-                   and any(m.kind == "method" and m.name == "equals" and not m.static for m in by_path.get(d.name, []))]
+                   and (d.name in JAVA_OPTION_CLASSES or any(m.kind == "method" and m.name == "equals" and not m.static for m in by_path.get(d.name, [])))]
         components: dict[str, dict[str, str]] = {}
         consumed: set[int] = set()
         for cls in classes:
@@ -517,10 +536,14 @@ class Model:
             consumed.update(id(x) for x in (*( () if cls_spec else ctors ), *all_withs, *statics, *nested))
             if pos_members:
                 want_names = [key(m["name"]) for m in pos_members]
-                if len(ctors) != 1 or [key(p.name) for p in ctors[0].params] != want_names:
-                    self.construction.append(f"{name}: must have one constructor with positional members {want_names}, has {[c.raw for c in ctors]}")
+                # a function the class may do without has a second constructor, without it
+                omissible = [key(m["name"]) for m in pos_members if (m.get("host") or {}).get("kind") == "function" and not m.get("required")]
+                wanted = [want_names, *([k for k in want_names if k != out] for out in omissible)]
+                if sorted([key(p.name) for p in c.params] for c in ctors) != sorted(wanted):
+                    expected = f"the constructors with positional members {wanted}" if omissible else f"one constructor with positional members {want_names}"
+                    self.construction.append(f"{name}: must have {expected}, has {[c.raw for c in ctors]}")
                 else:
-                    for p in ctors[0].params:
+                    for p in max(ctors, key=lambda c: len(c.params)).params:
                         pk = key(p.name)
                         if pk in getters and canon.cat(p.type)[0] != canon.cat(getters[pk].ret)[0]:
                             self.construction.append(f"{name}: constructor parameter {p.name} type {p.type} does not match getter {getters[pk].ret}")
@@ -620,7 +643,7 @@ class Model:
                 owner.members[("field", False, "extra")] = Member("extra", "field", "extra", sigs=[Sig((), "map<string,json>", False, False, d.raw)], optional=field_optional(sdk, d), raw=[d.raw])
                 continue
             # protocol and intrinsic members
-            if sdk == "go" and d.kind == "method" and not d.static and not d.params and d.ret.strip().startswith("iter.Seq["):
+            if sdk == "go" and d.kind == "method" and not d.static and not d.params and d.ret.strip().startswith(("iter.Seq[", "iter.Seq2[")):
                 name = "__iter__"  # Go's range-over-func iterator (`for event := range stream.Events()`) is its language iteration protocol
                 mk = ("method", False, key(name))
                 m = owner.members.setdefault(mk, Member(key(name), "method", name))
@@ -638,6 +661,8 @@ class Model:
                 continue
             if INTRINSIC[sdk].match(name) and d.kind != "field":
                 continue
+            if sdk == "go" and GO_FORMATTER.match(d.raw):
+                continue  # `fmt.Formatter`: Go's debug text, as `__repr__` and `toString` are; a `Format` of any other shape is a feature
             if d.kind == "ctor" and sdk == "go" and not d.params and key(d.owner) in GO_DEFAULT_CTORS:
                 continue  # Go's `NewX()` for types with a default constructor in the description (`AgentHandlers`, `Cancellation`)
             if d.kind == "ctor":

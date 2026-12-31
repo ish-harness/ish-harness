@@ -21,7 +21,8 @@ PLAIN = {
     "ish_ffi_call": "Call",
     "ish_ffi_callback_complete": "CallbackComplete",
     "ish_ffi_callback_fail": "CallbackFail",
-    "ish_ffi_callback_reject_async": "CallbackRejectAsync",
+    "ish_ffi_callback_answers_later": "CallbackAnswersLater",
+    "ish_ffi_callback_on_loop": "CallbackOnLoop",
     "ish_ffi_callback_chunk": "CallbackChunk",
     "ish_ffi_cancellation_token_create": "TokenCreate",
     "ish_ffi_cancellation_token_cancel_id": "TokenCancelID",
@@ -29,6 +30,7 @@ PLAIN = {
     "ish_ffi_cancellation_token_is_cancelled_id": "TokenIsCancelledID",
     "ish_ffi_cancellation_token_live_count": "TokenLiveCount",
     "ish_ffi_spawn_completion": "SpawnCompletion",
+    "ish_ffi_host_stream_wait": "HostStreamWait",
 }
 
 
@@ -52,7 +54,7 @@ def header_functions(header_text: str, names) -> dict:
 
 def retained_entries(d: dict) -> dict[str, str]:
     """{ish.h completion entry: Go method} of every object the runtime keeps a host session for."""
-    entries = [c["creator"]["completion_entry"] for c in d["classes"].values() if (c.get("creator") or {}).get("kind") == "entry"] + [d["runtime"]["connector"]["entry"]]
+    entries = [c["creator"]["completion_entry"] for c in d["classes"].values() if (c.get("creator") or {}).get("kind") == "entry"] + [d["runtime"]["connector"]["entry"], d["runtime"]["agent"]["sessions"]["entry"]]
     return {e: pascal_words(e.removeprefix("ish_ffi_").removesuffix("_completion")) for e in entries}
 
 
@@ -82,7 +84,8 @@ def native_files(d: dict, header_text: str) -> dict[str, str]:
         "ish_ffi_call": ("char *ish_go_call(IshLib *lib, const char *operation, const char *payload)", "return lib->ish_ffi_call(operation, payload);"),
         "ish_ffi_callback_complete": ("int32_t ish_go_callback_complete(IshLib *lib, uint64_t id, const char *result)", "return lib->ish_ffi_callback_complete(id, result);"),
         "ish_ffi_callback_fail": ("int32_t ish_go_callback_fail(IshLib *lib, uint64_t id, const char *text)", "return lib->ish_ffi_callback_fail(id, text);"),
-        "ish_ffi_callback_reject_async": ("int32_t ish_go_callback_reject_async(IshLib *lib, uint64_t id)", "return lib->ish_ffi_callback_reject_async(id);"),
+        "ish_ffi_callback_answers_later": ("int32_t ish_go_callback_answers_later(IshLib *lib, uint64_t id)", "return lib->ish_ffi_callback_answers_later(id);"),
+        "ish_ffi_callback_on_loop": ("int32_t ish_go_callback_on_loop(IshLib *lib, uint64_t id, uint64_t event_loop)", "return lib->ish_ffi_callback_on_loop(id, event_loop);"),
         "ish_ffi_callback_chunk": ("int32_t ish_go_callback_chunk(IshLib *lib, uint64_t id, const char *text)", "return lib->ish_ffi_callback_chunk(id, text);"),
         "ish_ffi_cancellation_token_create": ("uint64_t ish_go_cancellation_token_create(IshLib *lib)", "return lib->ish_ffi_cancellation_token_create();"),
         "ish_ffi_cancellation_token_cancel_id": ("int32_t ish_go_cancellation_token_cancel_id(IshLib *lib, uint64_t id)", "return lib->ish_ffi_cancellation_token_cancel_id(id);"),
@@ -91,14 +94,16 @@ def native_files(d: dict, header_text: str) -> dict[str, str]:
         "ish_ffi_cancellation_token_live_count": ("uint64_t ish_go_cancellation_token_live_count(IshLib *lib)", "return lib->ish_ffi_cancellation_token_live_count();"),
         "ish_ffi_spawn_completion": ("int32_t ish_go_spawn_completion(IshLib *lib, const char *entry, const char *payload, uintptr_t user, uint64_t token_id, uint32_t timeout_ms, uint32_t handlers)",
                                      "return lib->ish_ffi_spawn_completion(entry, payload, NULL, (ish_completion_callback)goIshCompletion, (void *)user, token_id, timeout_ms, handlers);"),
+        "ish_ffi_host_stream_wait": ("char *ish_go_host_stream_wait(IshLib *lib, const char *request)", "return lib->ish_ffi_host_stream_wait(request, NULL, NULL, NULL);"),
     }
     for name in PLAIN:
         _ret, params = funcs[name]
         # the wrapper bodies above must agree with ish.h: the arity of every bound function is checked
         expect = {"ish_ffi_abi_version": 0, "ish_ffi_abi_check": 2, "ish_ffi_union_variant": 2, "ish_ffi_envelope_normalize": 1, "ish_ffi_error_details": 2, "ish_ffi_host_error": 2,
-                                   "ish_ffi_call": 2, "ish_ffi_callback_complete": 2, "ish_ffi_callback_fail": 2, "ish_ffi_callback_reject_async": 1,
+                                   "ish_ffi_call": 2, "ish_ffi_callback_complete": 2, "ish_ffi_callback_fail": 2, "ish_ffi_callback_answers_later": 1, "ish_ffi_callback_on_loop": 2,
                   "ish_ffi_callback_chunk": 2, "ish_ffi_cancellation_token_create": 0, "ish_ffi_cancellation_token_cancel_id": 1,
-                  "ish_ffi_cancellation_token_release": 1, "ish_ffi_cancellation_token_is_cancelled_id": 1, "ish_ffi_cancellation_token_live_count": 0, "ish_ffi_spawn_completion": 8}[name]
+                  "ish_ffi_cancellation_token_release": 1, "ish_ffi_cancellation_token_is_cancelled_id": 1, "ish_ffi_cancellation_token_live_count": 0, "ish_ffi_spawn_completion": 8,
+                  "ish_ffi_host_stream_wait": 4}[name]
         if len(params) != expect:
             raise SystemExit(f"ish.h changed {name}: {len(params)} parameters, the Go binding expects {expect}")
     for name in retained:
@@ -159,44 +164,60 @@ static const char *bind_symbols(IshLib *lib) {{
     return NULL;
 }}
 
+#ifndef _WIN32
 static char *copy_error(ish_dl_handle handle, const char *text) {{
     return (!handle && text) ? strdup(text) : NULL;
 }}
-
-#ifndef _WIN32
-static void close_if(ish_dl_handle handle) {{
-    if (handle) dlclose(handle);
-}}
 #endif
 
-static char *win_error(void) {{
 #ifdef _WIN32
+/* The UTF-8 text as UTF-16 (malloc'd), or NULL when it is not valid UTF-8. Windows' wide calls take any path; the ANSI ones only what the
+ * code page can spell. */
+static wchar_t *widen(const char *text) {{
+    int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, NULL, 0);
+    wchar_t *wide = size > 0 ? malloc((size_t)size * sizeof *wide) : NULL;
+    if (wide && MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, wide, size) != size) {{
+        free(wide);
+        return NULL;
+    }}
+    return wide;
+}}
+
+/* A wide text as an allocated UTF-8 copy, or NULL. */
+static char *utf8_of(const wchar_t *text) {{
+    int size = WideCharToMultiByte(CP_UTF8, 0, text, -1, NULL, 0, NULL, NULL);
+    char *copy = size > 0 ? malloc((size_t)size) : NULL;
+    if (copy && WideCharToMultiByte(CP_UTF8, 0, text, -1, copy, size, NULL, NULL) != size) {{
+        free(copy);
+        copy = NULL;
+    }}
+    return copy;
+}}
+
+/* The operating system's text of the last error, as UTF-8 (malloc'd), or NULL. */
+static char *win_error(void) {{
     DWORD err = GetLastError();
-    LPSTR buf = NULL;
-    DWORD len = FormatMessageA(
+    LPWSTR buf = NULL;
+    DWORD len = FormatMessageW(
         FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
-        NULL, err, 0, (LPSTR)&buf, 0, NULL);
+        NULL, err, 0, (LPWSTR)&buf, 0, NULL);
     if (!len || !buf) return NULL;
-    char *copy = _strdup(buf);
+    char *copy = utf8_of(buf);
     LocalFree(buf);
     return copy;
-#else
-    return NULL;
-#endif
 }}
+#endif
 
+/* Opens the library at the absolute path. Windows: the wide call, and the library's own dependencies are searched for in its folder and
+ * the system folders only (never the current folder or PATH). */
 static ish_dl_handle open_handle(const char *path, char **reason_out) {{
 #ifdef _WIN32
-    if (!reason_out) return GetModuleHandleA(path);
-    ish_dl_handle handle = LoadLibraryA(path);
-    if (!handle) *reason_out = win_error();
+    wchar_t *wide = widen(path);
+    ish_dl_handle handle = wide ? LoadLibraryExW(wide, NULL, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS) : NULL;
+    if (!handle && wide) *reason_out = win_error();
+    free(wide);
     return handle;
 #else
-    if (!reason_out) {{
-        ish_dl_handle existing = dlopen(path, RTLD_LAZY | RTLD_NOLOAD);
-        close_if(existing);
-        return existing;
-    }}
     ish_dl_handle handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
     *reason_out = copy_error(handle, dlerror());
     return handle;
@@ -267,6 +288,9 @@ void ish_go_free(IshLib *lib, char *response) {{
                               "func (l *Lib) HostError(code, detailsJSON string) (string, bool) {\n"
                               "\tcCode, cDetails := C.CString(code), C.CString(detailsJSON)\n\tdefer C.free(unsafe.Pointer(cCode))\n\tdefer C.free(unsafe.Pointer(cDetails))\n"
                               "\treturn l.take(C.ish_go_host_error(l.p, cCode, cDetails))\n}\n\n")
+        elif name == "ish_ffi_host_stream_wait":
+            go_methods.append("// HostStreamWait wraps ish_ffi_host_stream_wait, with nothing to cancel: the answer envelope, false for a NULL answer.\nfunc (l *Lib) HostStreamWait(request string) (string, bool) {\n"
+                              "\tcRequest := C.CString(request)\n\tdefer C.free(unsafe.Pointer(cRequest))\n\treturn l.take(C.ish_go_host_stream_wait(l.p, cRequest))\n}\n\n")
         elif name == "ish_ffi_call":
             go_methods.append("// Call wraps ish_ffi_call: the answer envelope, false for a NULL answer.\nfunc (l *Lib) Call(operation, payload string) (string, bool) {\n"
                               "\tcOperation, cPayload := C.CString(operation), C.CString(payload)\n\tdefer C.free(unsafe.Pointer(cOperation))\n\tdefer C.free(unsafe.Pointer(cPayload))\n"
@@ -274,8 +298,10 @@ void ish_go_free(IshLib *lib, char *response) {{
         elif name in ("ish_ffi_callback_complete", "ish_ffi_callback_fail", "ish_ffi_callback_chunk"):
             go_methods.append(f"// {go} wraps {name}.\nfunc (l *Lib) {go}(id uint64, text string) int32 {{\n\tcText := C.CString(text)\n\tdefer C.free(unsafe.Pointer(cText))\n"
                               f"\treturn int32(C.ish_go_{short}(l.p, C.uint64_t(id), cText))\n}}\n\n")
-        elif name == "ish_ffi_callback_reject_async":
+        elif name == "ish_ffi_callback_answers_later":
             go_methods.append(f"// {go} wraps {name}.\nfunc (l *Lib) {go}(id uint64) int32 {{\n\treturn int32(C.ish_go_{short}(l.p, C.uint64_t(id)))\n}}\n\n")
+        elif name == "ish_ffi_callback_on_loop":
+            go_methods.append(f"// {go} wraps {name}.\nfunc (l *Lib) {go}(id, eventLoop uint64) int32 {{\n\treturn int32(C.ish_go_{short}(l.p, C.uint64_t(id), C.uint64_t(eventLoop)))\n}}\n\n")
         elif name in ("ish_ffi_cancellation_token_create", "ish_ffi_cancellation_token_live_count"):
             go_methods.append(f"// {go} wraps {name}.\nfunc (l *Lib) {go}() uint64 {{\n\treturn uint64(C.ish_go_{short}(l.p))\n}}\n\n")
         elif name in ("ish_ffi_cancellation_token_cancel_id", "ish_ffi_cancellation_token_release", "ish_ffi_cancellation_token_is_cancelled_id"):
@@ -321,7 +347,6 @@ var CompletionDispatch func(user uintptr, id uint64, name, args string)
 
 //export goIshCompletion
 func goIshCompletion(id C.uint64_t, name *C.char, args *C.char, user unsafe.Pointer) {
-	defer func() { _ = recover() }() // a panic must never cross the cgo boundary
 	CompletionDispatch(uintptr(user), uint64(id), C.GoString(name), C.GoString(args))
 }
 

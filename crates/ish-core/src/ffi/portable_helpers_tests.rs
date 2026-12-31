@@ -126,7 +126,8 @@ fn pure_helpers_match_the_functions_they_wrap() {
     let messages = call(
         "runner.transcript.new_run_messages",
         json!({
-            "history": [{"role": "system", "content": "s"}, {"role": "user", "content": "hi"}],
+            "history": [{"role": "system", "content": [{"type": "text", "text": "s"}]},
+                        {"role": "user", "content": [{"type": "text", "text": "hi"}]}],
             "previous_history": [], "user_prompt": "hi"
         }),
     )
@@ -213,14 +214,17 @@ fn pure_helpers_match_the_functions_they_wrap() {
 
 #[test]
 fn guardrail_check_all_reports_the_first_violation_in_order() {
-    let first = handle_of("guardrail.create", json!({"blocked_keywords": ["zzz"]}));
-    let second = handle_of("guardrail.create", json!({"blocked_keywords": ["abc"]}));
+    let first = handle_of("guardrail.create", json!({"blocked_keywords": ["abc"]}));
+    let second = handle_of("guardrail.create", json!({"blocked_keywords": ["def"]}));
     let found = call(
         "guardrail.check_all",
         json!({"handles": [first, second], "command": "abcdef"}),
     )
     .unwrap();
     assert_eq!(found["violation"]["stage"], "tool_input");
+    let violation = found["violation"].to_string();
+    assert!(violation.contains("'abc'"), "{violation}");
+    assert!(!violation.contains("'def'"), "{violation}");
     let clean = call(
         "guardrail.check_all",
         json!({"handles": [], "stage": "tool_output", "command": "x"}),
@@ -385,6 +389,7 @@ fn operation_tool_request_and_result_follow_the_shared_operation_tool() {
     let tool = json!({
         "name": "read",
         "operation": "sandbox.read_file",
+        "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "offset": {"type": "integer"}}},
         "base_payload": {"handle": "sbx_1", "path": "fixed"},
         "result_text_field": "output"
     });
@@ -399,16 +404,59 @@ fn operation_tool_request_and_result_follow_the_shared_operation_tool() {
         request["payload"],
         json!({"handle": "sbx_1", "path": "fixed", "offset": 2})
     );
-    // Non-object arguments count as no arguments.
-    let request = call(
+    // The three forms a descriptor declares its parameters in are the same tool: an undeclared
+    // argument is refused in each.
+    for declared in [
+        json!({"parameters": "path: string, offset: integer?"}),
+        json!({"schema": {"type": "object", "properties": {"path": {"type": "string"}, "offset": {"type": "integer"}}}}),
+        json!({"parameters": {"type": "object", "properties": {"path": {"type": "string"}, "offset": {"type": "integer"}}}}),
+    ] {
+        let mut tool = json!({"name": "read", "operation": "sandbox.read_file", "base_payload": {"handle": "sbx_1"}});
+        tool.as_object_mut()
+            .unwrap()
+            .extend(declared.as_object().unwrap().clone());
+        let plan = |arguments: Value| {
+            call(
+                "tool.operation.request",
+                json!({"tool": tool, "arguments": arguments}),
+            )
+        };
+        assert_eq!(
+            plan(json!({"path": "a", "offset": 2})).unwrap()["payload"],
+            json!({"handle": "sbx_1", "path": "a", "offset": 2}),
+            "{declared}"
+        );
+        let error = plan(json!({"path": "a", "handle": "sbx_2"})).unwrap_err();
+        assert!(
+            error.contains("unknown parameter 'handle'"),
+            "{declared}: {error}"
+        );
+        let refused: Value = serde_json::from_str(&ish_invoke_json(
+            "tool.operation.request",
+            &json!({"tool": tool, "arguments": {"handle": "sbx_2"}}).to_string(),
+        ))
+        .unwrap();
+        assert_eq!(refused["code"], "invalid_argument", "{refused}");
+    }
+    // Arguments that are not an object are refused: no operation runs without them. No value and
+    // the empty text are no arguments.
+    let refused: Value = serde_json::from_str(&ish_invoke_json(
         "tool.operation.request",
-        json!({"tool": tool, "arguments": [1, 2]}),
-    )
+        &json!({"tool": tool, "arguments": [1, 2]}).to_string(),
+    ))
     .unwrap();
-    assert_eq!(
-        request["payload"],
-        json!({"handle": "sbx_1", "path": "fixed"})
-    );
+    assert_eq!(refused["code"], "invalid_argument", "{refused}");
+    for arguments in [Value::Null, json!("")] {
+        let request = call(
+            "tool.operation.request",
+            json!({"tool": tool, "arguments": arguments}),
+        )
+        .unwrap();
+        assert_eq!(
+            request["payload"],
+            json!({"handle": "sbx_1", "path": "fixed"})
+        );
+    }
     assert_eq!(
         call(
             "tool.operation.request",
@@ -441,4 +489,134 @@ fn operation_tool_request_and_result_follow_the_shared_operation_tool() {
     )
     .unwrap();
     assert_eq!(json_text["text"], Value::Null);
+}
+
+/// As a host calls: the request is read by the operation's types.
+fn from_host(op: &str, args: Value) -> Result<Value, String> {
+    let raw = super::ish_invoke_json_from_host(op, &args.to_string());
+    let response: Value = serde_json::from_str(&raw).unwrap();
+    if response["ok"] == json!(true) {
+        Ok(response["data"].clone())
+    } else {
+        Err(response["error"].as_str().unwrap_or("").to_string())
+    }
+}
+
+fn said(role: &str, text: &str) -> Value {
+    json!({"role": role, "content": [{"type": "text", "text": text}]})
+}
+
+/// A call `id` with `arguments`, and its result.
+fn called(id: &str, arguments: Value) -> [Value; 2] {
+    [
+        json!({"role": "assistant", "content": [],
+               "tool_calls": [{"id": id, "name": "read", "arguments": arguments}]}),
+        json!({"role": "tool", "content": [{"type": "text", "text": "read"}],
+               "tool_call_id": id, "name": "read"}),
+    ]
+}
+
+/// What 0.2.0 could store as the arguments of a call, and what it is read as.
+fn stored_arguments() -> [(Value, Value); 2] {
+    [
+        (json!("[1]"), json!({})),
+        (json!(r#"{"path":"a"}"#), json!({"path": "a"})),
+    ]
+}
+
+#[test]
+fn a_snapshot_with_text_arguments_in_its_history_is_resumed() {
+    let pending = |arguments: Value| {
+        json!([{"id": "p1", "name": "write", "arguments": arguments}]).to_string()
+    };
+    let mut history = vec![said("user", "go")];
+    let mut read = history.clone();
+    for (index, (stored, as_read)) in stored_arguments().into_iter().enumerate() {
+        history.extend(called(&format!("c{index}"), stored));
+        read.extend(called(&format!("c{index}"), as_read));
+    }
+    // the call the run paused at
+    let [paused, _] = called("p1", json!({}));
+    history.push(paused.clone());
+    read.push(paused);
+    let snapshot = |pending: String| {
+        json!({"snapshot_id": "s1", "trace_id": "tr", "status": "pending_approval", "step_index": 1,
+               "history_json": Value::Array(history.clone()).to_string(),
+               "pending_actions_json": pending})
+    };
+
+    let plan = from_host(
+        "agent.resume.plan",
+        json!({"snapshot": snapshot(pending(json!({}))), "approved": true}),
+    )
+    .unwrap();
+    assert_eq!(plan["history"], Value::Array(read));
+    let resumed = from_host(
+        "approval.resume.history",
+        json!({"history": plan["history"], "actions": plan["actions"].as_array().map(|actions| {
+                   let named = |action: &Value| json!({"id": action["id"], "name": action["name"]});
+                   actions.iter().map(named).collect::<Vec<_>>()
+               }),
+               "action_results": [{"id": "p1", "content": "done"}]}),
+    )
+    .unwrap();
+    assert_eq!(resumed["history"].as_array().unwrap().len(), 7);
+
+    // what is still to run is never rewritten
+    let refused = from_host(
+        "agent.resume.plan",
+        json!({"snapshot": snapshot(pending(json!(r#"{"path":"a"}"#))), "approved": true}),
+    )
+    .unwrap_err();
+    assert!(
+        refused.contains("'p1' arguments must be a JSON object"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_transcript_with_text_arguments_lists_only_the_new_messages() {
+    for (stored, read) in stored_arguments() {
+        let earlier = |arguments: Value| {
+            let mut messages = vec![said("user", "earlier")];
+            messages.extend(called("c0", arguments));
+            messages.push(said("assistant", "before"));
+            messages
+        };
+        for prompt in ["p", ""] {
+            let mut new = vec![said("assistant", "finished")];
+            if !prompt.is_empty() {
+                new.insert(0, said("user", prompt));
+            }
+            let mut history = earlier(read.clone());
+            history.extend(new.clone());
+            let new = Value::Array(new);
+
+            let after_run = from_host(
+                "runner.transcript.new_run_messages",
+                json!({"history": history, "previous_history": earlier(stored.clone()),
+                       "user_prompt": prompt}),
+            )
+            .unwrap();
+            assert_eq!(after_run["messages"], new, "{stored} {prompt:?}");
+            let after_stored = from_host(
+                "runner.transcript.after_persisted_prefix",
+                json!({"history": history, "persisted_session_history": earlier(stored.clone()),
+                       "caller_history": [], "user_prompt": prompt}),
+            )
+            .unwrap();
+            assert_eq!(after_stored["messages"], new, "{stored} {prompt:?}");
+        }
+    }
+}
+
+#[test]
+fn guardrail_create_refuses_a_blank_entry_of_a_block_list() {
+    for name in ["denied_commands", "blocked_keywords"] {
+        let refused = call("guardrail.create", json!({ name: ["rm", " "] })).unwrap_err();
+        assert!(
+            refused.contains(&format!("{name}[1] must not be empty")),
+            "{refused}"
+        );
+    }
 }

@@ -1,10 +1,10 @@
 // Every public symbol of the proposed ish API in one script (TypeScript).
 import {
-  A2aRouter, AcpServer, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
+  A2aRouter, Agent, AgentRunResponse, AgentStream, AgentsMd, AguiEvent, AguiStream, ApprovalSession,
   AsyncSubagent, AsyncTool, BlobTable, Cancellation, CodeEvaluator, Context, ControlPlaneServer, CycleDetector,
   DataPolicy, Decisions, DocumentIndex, EvalRun, Evaluation, EventBus, Fleet, Graph, Guardrail, HttpServer, Mailbox, McpClient,
   McpServer, Memory, Metrics, Model, ModelConfig, ObjectTable, OtelExporter, Permissions, Persistence, Plan, ProviderKind,
-  RemoteAgent, Sandbox, Scratchpad, SecretMasker, Security, SideEffect, Skills, StreamEvent, Subagent, Tool, Trace,
+  RemoteAgent, Sandbox, SandboxBackend, Scratchpad, SecretMasker, Security, SideEffect, Skills, StreamEvent, Subagent, Tool, Trace,
   Web, Workflow, errors, types,
 } from "ish-harness";
 
@@ -83,6 +83,13 @@ render(memory.promptText());
 sandbox.writeFile("notes.txt", "hello");
 render(sandbox.readFile("notes.txt"));
 render(sandbox.execute("ls"));
+const box = new SandboxBackend({
+  execute: () => ({ output: "", exit_code: 0 }), // the application runs the command where it wants
+  upload_files: () => [],
+  download_files: (download) => download.paths.map((path) => ({ path, error: "file_not_found" as const })),
+  working_dir: "/work",
+});
+render(new Sandbox({ backend: box }).working_dir());
 plan.updateSteps([{ title: "Research", status: "done" }]);
 render(plan.markdown());
 events.subscribe("orders.*");
@@ -127,7 +134,7 @@ if (paused.status !== "pending_approval" || paused.snapshot_id === undefined) th
 workflow.approve(paused.snapshot_id);
 persistence.saveSnapshot("snapshot-1", { snapshot_id: "snapshot-1", status: "pending_approval",
   pending_actions: [{ id: "call-1", name: "delete_files", arguments: { path: "/tmp/demo" } }] });
-render(new ApprovalSession(persistence, "snapshot-1").inspect().blocked);
+render(new ApprovalSession(persistence, "snapshot-1", true).inspect().blocked);
 new SideEffect(persistence).execute("intent-1", "step-1", "send_email", "stable_idempotency", () => ({ sent: true }));
 const fleet = new Fleet([new Subagent("researcher", "Researches a topic.", research)]);
 render(fleet.launch("researcher", "Rust FFI"));
@@ -145,7 +152,6 @@ const router = new A2aRouter();
 router.registerEndpoint("planner");
 const planner = new Tool("planner", "Plans a trip.", "", () => "planned");
 render(router.send({ sender: "me", recipient: "planner", action: "plan", payload: {} }, [planner]));
-render(new AcpServer().serveRpc('{"jsonrpc": "2.0", "id": 1, "method": "initialize"}', [weather]));
 render(new McpServer({ server_name: "weather" }).serveStdio([weather]));
 render(new McpClient({ command: "npx -y mcp-server-time" }).tools());
 render(new AguiEvent({ event_type: "token", data: { text: "Hi" } }).sse());
@@ -156,9 +162,9 @@ render(Trace.parse("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"));
 const serve = new Tool("run", "Run the agent on a prompt.", "prompt: string", (args: Record<string, unknown>) => agent.run(String(args.prompt)).content);
 render(new HttpServer([serve]).start());
 render(new ControlPlaneServer({ port: 8787 }).status());
-render(Evaluation.evaluateCase({ input: "2+2", expected_output_contains: "4" }, "4"));
+render(Evaluation.evaluateCase({ input: "2+2", expected_output_contains: "4" }, { content: "4" }));
 const run: EvalRun = Evaluation.prepareRun([{ input: "2+2", expected_output_contains: "4" }]);
-run.recordCase("4");
+run.recordCase({ content: "4" });
 render(run.finish());
 const question: types.DecisionQuestion = { type: "choice", name: "intent", instructions: "Pick the intent.", choices: ["refund", "question"] };
 render(Decisions.decide("I want a refund.", [question]));
@@ -170,7 +176,7 @@ const deleteFiles = new Tool("delete_files", "Delete files.", "path: string", ()
 try {
   new Agent({ model: "openai:gpt-4o", tools: [deleteFiles] }).run("Delete the files in /tmp/demo.");
 } catch (error) {
-  if (error instanceof errors.ApprovalRequiredError) render(`needs approval: ${error.details.reason}`);
+  if (error instanceof errors.ApprovalRequiredError && error.details) render(`needs approval: ${error.details.reason}`);
 } finally {
   cancellation.cancel();
 }

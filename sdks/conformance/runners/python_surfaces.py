@@ -222,7 +222,7 @@ def facade_method_results(kind: str) -> Any:
         invoke("persistence.snapshot.save", {"handle": store, "snapshot_id": "snap_session", "payload": {
             "snapshot_id": "snap_session", "trace_id": "tr_session", "status": "pending_approval", "step_index": 0,
             "history_json": "[]", "pending_actions_json": '[{"id":"call_1","name":"write","arguments":{}}]'}})
-        begin = {"persistence_handle": store, "snapshot_id": "snap_session"}
+        begin = {"persistence_handle": store, "snapshot_id": "snap_session", "approved": True}
         session = _str(_at(invoke("approval.resume.session.begin", dict(begin)), "handle"))
         first = invoke("approval.resume.session.state", {"handle": session})
         second_claim_refused = _is_err(lambda: invoke("approval.resume.session.begin", begin))
@@ -573,7 +573,7 @@ def _facade_surface_case(kind: str, tmp: pathlib.Path, handle_of: Callable, clos
         close(plan)
         return result
     if kind == "facade_surface_prompt_context_subagent":
-        messages = [{"role": "user", "content": f"m{i}"} for i in range(6)]
+        messages = [{"role": "user", "content": [{"type": "text", "text": f"m{i}"}]} for i in range(6)]
         compacted = invoke("context.compact_messages",
                            {"messages": messages, "max_messages": 3, "keep_first": 1, "keep_last": 2})
         if isinstance(compacted, dict) and "messages" in compacted:
@@ -744,6 +744,18 @@ def observability_mcp_facade_results(test_case: Any) -> Any:
             "observer_handle_matches": _at(observer, "handle") == exporter,
             "preset_name": _at(preset, "preset"), "preset_endpoint": _at(preset, "endpoint"), "preset_headers": preset_headers,
         }
+    if kind == "otel_exporter_memory_limit":
+        # More tool spans than an exporter keeps in memory: the oldest are dropped and counted.
+        opened = invoke("otel.exporter.create", {"service_name": "conformance-otel-limit", "export_to_memory": True})
+        for number in range(test_case["span_count"]):
+            context = {"trace_id": "0123456789abcdef0123456789abcdef", "span_id": "0123456789abcdef",
+                       "entity_type": "tool", "entity_name": f"tool-{number}", "duration_ms": 1}
+            invoke("otel.exporter.on_lifecycle", {"handle": handle_of(opened), "request": {"event": "after_tool", "context": context}})
+        answer = invoke("otel.exporter.spans", {"handle": handle_of(opened)})
+        invoke("handle.close", {"handle": handle_of(opened)})
+        spans = _list(_at(answer, "spans"))
+        return {"kept": len(spans), "dropped": _at(answer, "dropped"),
+                "first_name": _at(spans[0], "name"), "last_name": _at(spans[-1], "name")}
     if kind == "otel_exporter_telemetry":
         # Model and tool success/error spans, in the standard and the GenAI convention, kept in memory; and one span
         # exported over HTTP to the mock collector (its requests are read through the mock's barrier).
@@ -931,10 +943,10 @@ def restored_surface_results(kind: str) -> Any:
         invoke("persistence.snapshot.save", {"handle": store, "snapshot_id": "snap_settle", "payload": {
             "snapshot_id": "snap_settle", "trace_id": "tr_settle", "status": "pending_approval", "step_index": 0,
             "history_json": "[]", "pending_actions_json": '[{"id":"call_1","name":"write","arguments":{}}]'}})
-        session = handle_of(invoke("approval.resume.session.begin", {"persistence_handle": store, "snapshot_id": "snap_settle"}))
+        session = handle_of(invoke("approval.resume.session.begin", {"persistence_handle": store, "snapshot_id": "snap_settle", "approved": True}))
         inspected = invoke("approval.resume.session.inspect", {"handle": session, "verify_environment": False})
         history = _at(invoke("approval.resume.history", {
-            "history": [{"role": "user", "content": "go"}],
+            "history": [{"role": "user", "content": [{"type": "text", "text": "go"}]}],
             "actions": [{"id": "call_1", "name": "write", "arguments": {}}],
             "action_results": [{"id": "call_1", "content": "done"}]}), "history")
         settled = invoke("approval.resume.session.settle", {"handle": session, "outcome": "completed", "history": history})
@@ -990,6 +1002,9 @@ def restored_surface_results(kind: str) -> Any:
         replace = probe(lambda _: {"allowed": True, "sanitized_payload": "[engine]"})
         unmasked_engine = with_engine_call("data_policy.engine.unmask",
                                            {"handle": policy, "masker_handle": masker, "value": {"a": reference}}, replace)
+        unmasked_opaque = with_engine_call("data_policy.engine.unmask",
+                                           {"handle": policy, "masker_handle": masker, "value": {"token": "[SECRET:forged]"},
+                                            "fail_closed": True, "opaque_paths": [["token"]]}, None)
         for handle in (masker, policy):
             invoke("handle.close", {"handle": handle})
         policy_facade.close()
@@ -1009,6 +1024,7 @@ def restored_surface_results(kind: str) -> Any:
             "engine_denial_message": None if denial is None else denial.message,
             "unmasked_without_engine": _at(unmasked, "value"), "unmasked_with_engine": _at(unmasked_engine, "value"),
             "unmask_engine_payloads": unmask_payloads,
+            "unmasked_opaque": _at(unmasked_opaque, "value"),
         }
     if kind == "policy_rule_json":
         permissions = handle_of(invoke("permissions.create", {

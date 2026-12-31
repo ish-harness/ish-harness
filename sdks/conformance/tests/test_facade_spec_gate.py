@@ -67,8 +67,10 @@ def test_cancellation_must_come_first():
     assert any("cancellation must come first" in e for e in mutated(reorder))
 
 
-def test_top_level_has_54_names():
-    assert any("54" in e for e in mutated(lambda s: s["classes"].pop("Web")))
+def test_a_missing_top_level_name_fails_the_count():
+    count = check_facades.PUBLIC_TOP_LEVEL_COUNT
+    wanted = f"the public top level has {count - 1} names, the design fixes {count}"
+    assert any(wanted in e for e in mutated(lambda s: s["classes"].pop("Web")))
 
 
 def test_excluded_without_reason_fails():

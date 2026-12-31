@@ -1,0 +1,57 @@
+[package]
+name = "ish-code"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Native Rust coding agent for ISH: the library behind `ish code`."
+readme = "README.md"
+build = "build.rs"
+
+[features]
+default = ["native-tls"]
+# The TLS stack of the HTTPS calls (model providers, MCP over HTTP, webhooks): `native-tls` (the platform library) or `rustls-tls`; a build with
+# neither is for tests that make no HTTPS calls. The top of a build chooses; every crate above forwards both.
+native-tls = ["ish-caps/native-tls", "ish-engine/native-tls", "ish-models/native-tls"]
+rustls-tls = ["ish-caps/rustls-tls", "ish-engine/rustls-tls", "ish-models/rustls-tls"]
+# `rustls-tls-native-roots` adds the system's root certificates (or those of SSL_CERT_FILE / SSL_CERT_DIR) to the built-in ones of `rustls-tls`.
+rustls-tls-native-roots = ["ish-caps/rustls-tls-native-roots", "ish-engine/rustls-tls-native-roots", "ish-models/rustls-tls-native-roots"]
+
+[dependencies]
+async-trait.workspace = true
+ish-caps = { version = "0.2.1", path = "../ish-caps", default-features = false }
+ish-context = { version = "0.2.1", path = "../ish-context" }
+ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
+ish-engine = { version = "0.2.1", path = "../ish-engine", default-features = false }
+ish-models = { version = "0.2.1", path = "../ish-models", default-features = false }
+ish-storage = { version = "0.2.1", path = "../ish-storage" }
+chrono.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+url.workspace = true
+# Reads the key at a terminal without echo (Apache-2.0).
+rpassword = "7"
+
+[dev-dependencies]
+# With the hook that takes the OS sandbox away.
+ish-caps = { path = "../ish-caps", default-features = false, features = ["test-hooks"] }
+rusqlite.workspace = true
+tempfile = "3.10"
+
+# Its own main: a copy of this test program stands in for `docker`.
+[[test]]
+name = "container_option"
+harness = false
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+# The system credential stores `ish code login` uses (MIT or Apache-2.0).
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Authorization", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Threading"] }

@@ -11,7 +11,7 @@ namespace Ish.Harness.Conformance;
 
 internal static class HandlerSteps
 {
-    private static readonly string[] Steps = ["handler_overlap", "handler_cancel_poll", "async_handler_refusal", "host_task_cancel", "token_release", "lazy_close"];
+    private static readonly string[] Steps = ["handler_overlap", "handler_cancel_poll", "async_handler_refusal", "host_task_cancel", "token_release", "lazy_close", "storage_directory", "close_warnings", "failing_model_stream", "typed_history", "after_the_end"];
 
     /// <summary>The answer of a handler step, or null when `step` is not one.</summary>
     public static JsonNode? Run(JsonNode? step)
@@ -26,6 +26,11 @@ internal static class HandlerSteps
                 "async_handler_refusal" => AsyncHandlerRefusal(spec),
                 "host_task_cancel" => HostTaskCancel(),
                 "lazy_close" => LazyClose(),
+                "after_the_end" => AfterTheEnd(),
+                "storage_directory" => StorageDirectory(),
+                "close_warnings" => CloseWarnings(),
+                "failing_model_stream" => FailingModelStream(),
+                "typed_history" => TypedHistory(),
                 _ => TokenRelease(spec),
             };
         }
@@ -113,7 +118,7 @@ internal static class HandlerSteps
             {
                 fleet.Launch("worker", $"p{i}");
             }
-            fleet.Drain(30);
+            fleet.Drain(timeoutSeconds: 30);
             fleet.Close();
         }
         else
@@ -160,9 +165,12 @@ internal static class HandlerSteps
     {
         var outer = new Cancellation();
         var observed = 0;
+        using var finished = new ManualResetEventSlim();
         var handler = ToolHandler.Blocking((_n, _a, cancel) =>
         {
             outer.Cancel();
+            // The call ends at Rust's cancel, which may be before this function returns: poll late, so the read below has to wait for it.
+            Thread.Sleep(200);
             var deadline = DateTime.UtcNow.AddSeconds(5);
             while (DateTime.UtcNow < deadline)
             {
@@ -173,6 +181,7 @@ internal static class HandlerSteps
                 }
                 Thread.Sleep(5);
             }
+            finished.Set();
             return Js.El(JsonValue.Create("done"));
         });
         var workflow = Workflow();
@@ -181,6 +190,7 @@ internal static class HandlerSteps
         var code = Js.Str(Js.At(spec, "call")) == "async"
             ? CodeOf(() => RunOn(workflow, request, handlers, true, outer))
             : CodeOf(() => RunOn(workflow, request, handlers, false, outer));
+        finished.Wait(TimeSpan.FromSeconds(10));
         Close(workflow);
         return Js.Obj(("code", code), ("observed", Volatile.Read(ref observed) != 0));
     }
@@ -189,7 +199,7 @@ internal static class HandlerSteps
     {
         var invoked = 0;
         // C# has no blocking handler that returns an awaitable (the type of ToolHandler.Blocking is a plain value), so both forms register
-        // the handler as asynchronous; Rust refuses it through ish_ffi_callback_reject_async.
+        // the handler as asynchronous; Rust refuses it when it is told (ish_ffi_callback_answers_later).
         var handler = ToolHandler.Asynchronous(async (_n, _a, _c) =>
         {
             Interlocked.Exchange(ref invoked, 1);
@@ -272,6 +282,23 @@ internal static class HandlerSteps
         }, null);
 
     /// <summary>A class closed before its first use is closed (its handle is never made), whatever calls it next.</summary>
+    /// <summary>What an object kept past its call, or past its close, answers.</summary>
+    private static JsonNode AfterTheEnd()
+    {
+        Cancellation? kept = null;
+        var outer = new Cancellation();
+        using (var persistence = new Persistence(mode: WalMode.Memory))
+        {
+            new SideEffect(persistence).Execute("intent", "step", "keep", "stable_idempotency", (_, cancellation) => { kept = cancellation; return true; }, cancellation: outer);
+        }
+        var before = kept!.IsCancelled();
+        outer.Cancel();
+        var sandbox = new Sandbox(rootDir: Environment.GetEnvironmentVariable("ISH_CONFORMANCE_STORAGE_DIR"));
+        sandbox.Dispose();
+        var code = CodeOf(() => _ = sandbox.RootDir);
+        return Js.Obj(("cancelled_before", before), ("cancelled_after", kept.IsCancelled()), ("accessor_code", code));
+    }
+
     private static JsonNode LazyClose()
     {
         var metrics = new Metrics();
@@ -279,6 +306,68 @@ internal static class HandlerSteps
         var use = CodeOf(() => metrics.Snapshot());
         var second = CodeOf(metrics.Close) is null;
         return Js.Obj(("first_close_ok", first), ("use_code", use), ("second_close_ok", second));
+    }
+
+    /// <summary>A run whose history, built from the SDK's own message type, holds a user message with its content never set.</summary>
+    private static JsonNode TypedHistory()
+    {
+        var asked = false;
+        var code = "none";
+        var agent = new Agent(modelHandler: (_, _) =>
+        {
+            asked = true;
+            return new ModelResponse { Content = "answered" };
+        });
+        try { agent.Run("next", history: [new ChatMessage { Role = "user" }]); }
+        catch (IshException error) { code = error.Code; }
+        return Js.Obj(("code", code), ("model_asked", asked));
+    }
+
+    /// <summary>A streamed run whose model handler fails ends the event loop normally, and Result() reports the failure.</summary>
+    private static JsonNode FailingModelStream()
+    {
+        var agent = new Agent(modelHandler: (_, _) => throw new InvalidOperationException("the model is down"));
+        using var stream = agent.Stream("go");
+        string? loopCode = null;
+        string? resultCode = null;
+        try
+        {
+            foreach (var _ in stream) { }
+        }
+        catch (IshException error) { loopCode = error.Code; }
+        try { stream.Result(); }
+        catch (IshException error) { resultCode = error.Code; }
+        return Js.Obj(("loop_ended", loopCode is null), ("loop_code", loopCode ?? "none"), ("result_code", resultCode));
+    }
+
+    /// <summary>A sandbox that left nothing running holds no close warnings, before it is closed, after it, and after a second close.</summary>
+    private static JsonNode CloseWarnings()
+    {
+        var sandbox = new Sandbox(rootDir: Environment.GetEnvironmentVariable("ISH_CONFORMANCE_STORAGE_DIR"));
+        var before = sandbox.CloseWarnings() is null;
+        sandbox.Close();
+        var after = sandbox.CloseWarnings() is null;
+        sandbox.Close();
+        return Js.Obj(("before", before), ("after", after), ("closed_twice", sandbox.CloseWarnings() is null));
+    }
+
+    /// <summary>A Context built over a storage directory answers it from StorageDirectory() right after construction, and one built without answers none.</summary>
+    private static JsonNode StorageDirectory()
+    {
+        var directory = Environment.GetEnvironmentVariable("ISH_CONFORMANCE_STORAGE_DIR");
+        var withStorage = new Context(storageDir: directory);
+        var withoutStorage = new Context();
+        try
+        {
+            var found = withStorage.StorageDirectory(); // Rust answers the canonical path: absolute, and the directory it made carries the name asked for
+            return Js.Obj(("directory", found is not null && Path.IsPathRooted(found) && Path.GetFileName(found.TrimEnd('/', '\\')) == Path.GetFileName(directory!.TrimEnd('/', '\\'))),
+                ("no_directory", withoutStorage.StorageDirectory() is null));
+        }
+        finally
+        {
+            withStorage.Close();
+            withoutStorage.Close();
+        }
     }
 
     private static JsonNode TokenRelease(JsonNode spec)

@@ -9,16 +9,27 @@ repository.workspace = true
 description = "Core runtime, turn execution loop, parallel read-only tool batching, and checkpoint resumption for ISH."
 readme = "README.md"
 
+[features]
+default = ["native-tls"]
+# The TLS stack of the HTTPS calls (model providers, MCP over HTTP, webhooks): `native-tls` (the platform library) or `rustls-tls`; a build with
+# neither is for tests that make no HTTPS calls. The top of a build chooses; every crate above forwards both.
+native-tls = ["ish-caps/native-tls", "ish-models/native-tls"]
+rustls-tls = ["ish-caps/rustls-tls", "ish-models/rustls-tls"]
+# `rustls-tls-native-roots` adds the system's root certificates (or those of SSL_CERT_FILE / SSL_CERT_DIR) to the built-in ones of `rustls-tls`.
+rustls-tls-native-roots = ["ish-caps/rustls-tls-native-roots", "ish-models/rustls-tls-native-roots"]
+
 [dependencies]
 async-trait.workspace = true
 chrono.workspace = true
 futures.workspace = true
-ish-caps = { version = "0.2.0", path = "../ish-caps", default-features = false }
-ish-context = { version = "0.2.0", path = "../ish-context" }
-ish-data-plane = { version = "0.2.0", path = "../ish-data-plane" }
-ish-models = { version = "0.2.0", path = "../ish-models" }
-ish-storage = { version = "0.2.0", path = "../ish-storage" }
+ish-caps = { version = "0.2.1", path = "../ish-caps", default-features = false }
+ish-context = { version = "0.2.1", path = "../ish-context" }
+ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
+ish-models = { version = "0.2.1", path = "../ish-models", default-features = false }
+ish-storage = { version = "0.2.1", path = "../ish-storage" }
+libc.workspace = true
 parking_lot.workspace = true
+rusqlite.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -27,7 +38,13 @@ thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 uuid.workspace = true
+tempfile = "3.10"
 
 [dev-dependencies]
-rusqlite.workspace = true
-tempfile = "3.10"
+# The published schema of every event kind, checked against every event a test sends.
+jsonschema = { version = "0.55", default-features = false }
+# With the job supervisor's test switches.
+ish-caps = { path = "../ish-caps", default-features = false, features = ["test-hooks"] }
+ish-data-plane = { version = "0.2.1", path = "../ish-data-plane", features = ["acp-validate"] }
+# paused time: a test waits out the cancelled-call grace without taking it
+tokio = { workspace = true, features = ["test-util"] }

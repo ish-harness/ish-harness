@@ -15,6 +15,12 @@ member of each struct type one of three states (decision of the owner, contract-
   plain     Go non-pointer + omit tag, Rust non-Option + skip_serializing_if (Python, TypeScript, C#, Java render plain as optional)
 
 `nullable` is compared where the language writes it apart from optional: TypeScript (`| null`) and Python (`| None` on a required member).
+A request member renders `plain` only when Rust either reads its empty value exactly as absence, or refuses it while absence permits
+nothing the empty value would not; it renders `optional` when the empty value is valid with another meaning, or when absence permits
+more than the empty value would. The schema declares both of the other cases (`x-ish-empty-is-a-value`: the empty value is sent; for a
+refused empty value of a `plain` member, `x-ish-empty-is-refused`), and ish-core's plain_members_tests holds Rust to it. A list or map
+of the first kind stays `plain` in the description, because its empty value can be told from an unset one; Rust's is an `Option`.
+
 There is no allowlist and no baseline.
 
 Also checked, from the same `render` flags: the class members (`classes[X].members[]`, non-host, non-positional: a positional member is a
@@ -22,6 +28,9 @@ constructor parameter, checked by the signature gates) in Go, TypeScript, C#, Ja
 `Unpack[types.<Class>CreateRequest]` options type, covered by the type scan), and in C# the positional parameters (`render: required`:
 no default) and option parameters (`T? x = null`) of every public method. Go, Java, Rust, TypeScript and Python take a method's options as
 the request type, which the type scan covers.
+
+The read-only members of a class (`properties`, `close_properties`, `shadowed_properties`: what Rust answered when the object was opened or
+closed) must exist in every SDK: a described one that an emitter leaves out fails here.
 
 Scanned: the generated type sources of the six SDKs (sdks/typescript/src/types.ts, sdks/python/src/ish/types.py,
 sdks/go/ish/types/types.go, sdks/csharp/ish/Types.g.cs, sdks/java/.../types/*.java, crates/ish-harness/src/types.rs). Class and value
@@ -42,6 +51,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SDKS = ("python", "typescript", "go", "csharp", "java", "rust")
 NO_PLAIN = {"python", "typescript", "csharp", "java"}
+
+
+def wanted(state: str, sdk: str, empty_is_a_value: bool) -> str:
+    """How an SDK renders a member of this state: four have no plain members, and an unset list or map of Rust is an empty one, so Rust's is
+    optional where the core tells the two apart (`empty_is_a_value`)."""
+    return "optional" if state == "plain" and (sdk in NO_PLAIN or (sdk == "rust" and empty_is_a_value)) else state
+
+
+def empty_values(api: dict) -> set[tuple[str, str]]:
+    """(type or class, wire key) of every member whose empty list or map is a value that differs from an absent one."""
+    owners = [(n, t.get("fields") or []) for n, t in api["types"].items()] + [(n, c["members"]) for n, c in api["classes"].items()]
+    return {(name, m["key"]) for name, members in owners for m in members if m.get("empty_is_a_value")}
 
 
 # Every generated source file of each SDK (enumerated, not a hand-picked subset): types live in several files per emitter.
@@ -256,6 +277,16 @@ def class_expected(api: dict) -> dict:
     return out
 
 
+def _eager_handle(c: dict) -> bool:
+    """A handle a caller constructs directly: built eagerly by its constructor, which takes the required members then its options value."""
+    return c.get("kind") == "handle" and bool(c.get("constructible")) and (c.get("creator") or {}).get("kind") in ("operation", "entry")
+
+
+_API = json.loads((ROOT / "sdks/generator/describe/api.json").read_text(encoding="utf-8"))
+EAGER_OPTIONS = {n + ("OptionsInit" if n + "Options" in _API["types"] else "Options"): n for n, c in _API["classes"].items()
+                 if _eager_handle(c) and any(not m.get("positional") for m in c.get("members", []))}
+
+
 def scan_class_members() -> dict[str, dict]:
     res: dict[str, dict] = {s: {} for s in ("typescript", "go", "csharp", "java", "rust")}
     # Go: struct <Class> with json tags
@@ -265,7 +296,7 @@ def scan_class_members() -> dict[str, dict]:
             ty, key, omit = fm.groups()
             res["go"][(m.group(1), key)] = "required" if not omit else ("optional" if ty.startswith("*") else "plain")
     for m in re.finditer(r"^type (\w+) struct \{(.*?)^\}", go, re.S | re.M):
-        for fm in re.finditer(r"^\s+(\w+)\s+(?:\[\])?\*(\w+)\s+`json:\"-\"`", m.group(2), re.M):
+        for fm in re.finditer(r"^\s+(\w+)\s+(?:\[\])?(?:\*|core\.)(\w+)\s+`json:\"-\"`", m.group(2), re.M):
             res["go"][(m.group(1), snake(fm.group(1)))] = "optional"
     # TypeScript: `private readonly m: { a?: T; b: U; };`
     ts = all_text("typescript")
@@ -283,7 +314,7 @@ def scan_class_members() -> dict[str, dict]:
         ctor = re.search(r"^    public " + m.group(1) + r"\(([^)]*)\)", m.group(2), re.M)
         if ctor:
             for part in re.split(r",\s*(?![^<]*>)", ctor.group(1)):
-                pm = re.match(r"\s*(.+?)\s+(\w+)(\s*=\s*.+)?$", part)
+                pm = re.match(r"\s*(.+?)\s+@?(\w+)(\s*=\s*.+)?$", part)  # `@namespace`: a C# keyword escaped as an identifier
                 if pm:
                     res["csharp"][(m.group(1), snake(pm.group(2)))] = "required" if not pm.group(3) else ("optional" if pm.group(1).endswith("?") else "plain")
     for m in re.finditer(r"public (?:sealed )?(?:class|record) (\w+)[^\n]*\n\{(.*?)^\}", cs, re.S | re.M):
@@ -297,10 +328,12 @@ def scan_class_members() -> dict[str, dict]:
             for fm in re.finditer(r"^  private ([\w<>\[\], ?.]+) (\w+);$", src, re.M):
                 res["java"][(path.stem, snake(fm.group(2)))] = "required" if fm.group(1) in {"int", "long", "double", "boolean"} else "optional"
     # Rust: pub struct <Class> in classes.rs: Option = optional, other = plain
+    # an eager handle holds none of its members: they are the fields of its `<Type>Options` (`<Type>OptionsInit` where that is a schema type)
     rs = all_text("rust")
     for m in re.finditer(r"^pub struct (\w+) \{(.*?)^\}", rs, re.S | re.M):
+        owner = EAGER_OPTIONS.get(m.group(1), m.group(1))
         for fm in re.finditer(r"^    pub (?:r#)?(\w+): ([^,\n]+),", m.group(2), re.M):
-            res["rust"][(m.group(1), fm.group(1))] = "optional" if fm.group(2).startswith("Option<") else "plain"
+            res["rust"][(owner, fm.group(1))] = "optional" if fm.group(2).startswith("Option<") else "plain"
     return res
 
 
@@ -309,7 +342,7 @@ def csharp_methods(api: dict) -> tuple[Counter, list]:
     cs = all_text("csharp")
     sigs: dict[tuple[str, str], str] = {}
     for m in re.finditer(r"public (?:sealed |static |abstract )*(?:partial )?(?:class|record) (\w+)[^\n]*\n\{(.*?)^\}", cs, re.S | re.M):
-        for sm in re.finditer(r"^    public (?:static )?(?:async )?[^\n(]+? (\w+)\(([^)\n]*)\)\s*$", m.group(2), re.M):
+        for sm in re.finditer(r"^    public (?:static )?(?:async )?[^\n(]+? (\w+)\(([^)\n]*)\)\s*(?:=> [^\n]+)?$", m.group(2), re.M):
             sigs.setdefault((m.group(1), sm.group(1)), sm.group(2))
     c: Counter = Counter()
     bad = []
@@ -358,7 +391,7 @@ def split_params(text: str) -> list[str]:
         if ch in "<([{":
             depth += 1
         elif ch in ">)]}":
-            depth -= 1 if not (ch == ">" and cur.endswith("-")) else 0
+            depth -= 1 if not (ch == ">" and cur.endswith(("-", "="))) else 0
         if ch == "," and depth == 0:
             out.append(cur.strip())
             cur = ""
@@ -451,7 +484,7 @@ def _go(src: str) -> dict:
 def _cs(src: str) -> dict:
     res: dict = {}
     for m in re.finditer(r"public (?:sealed |static )*(?:partial )?(?:class|record) (\w+)[^\n]*\n\{(.*?)^\}", src, re.S | re.M):
-        for fm in re.finditer(r"^    public (?:static )?(?:async )?(?:([^\n(=]+?) )?(\w+)\(([^\n]*)\)\s*$", m.group(2), re.M):
+        for fm in re.finditer(r"^    public (?:static )?(?:async )?(?:([^\n(=]+?) )?(\w+)\(([^\n]*?)\)\s*(?:=> [^\n]+)?$", m.group(2), re.M):
             RETS.setdefault(("csharp", m.group(1), snake(fm.group(2))), (fm.group(1) or "").strip())
             names = []
             for part in split_params(fm.group(3)):
@@ -468,6 +501,8 @@ def _java(root: Path) -> dict:
         src = path.read_text(encoding="utf-8")
         for fm in re.finditer(r"^  public (?:static )?(?:<[^>]+> )?(?:([\w<>\[\], ?.]+) )?(\w+)\(" + PAREN + r"\)\s*(?:throws [\w, ]+)?\{", src, re.M):
             names = [part.split()[-1] for part in split_params(fm.group(3))]
+            if names[-1:] == ["options"]:
+                names = names[:-1]  # the options value (a constructor's `<Type>Options`, a method's request) is not a positional member
             key = (path.stem, snake(fm.group(2)))
             RETS.setdefault(("java", path.stem, snake(fm.group(2))), (fm.group(1) or "").strip())
             if key not in res or len(names) < len(res[key]):
@@ -560,9 +595,13 @@ def check_positional(api: dict) -> dict[str, list[tuple]]:
                 own = (me.get("call") or {}).get("handle_field")
                 if own and norm(own) in [norm(n) for n in got]:
                     out[sdk].append((f"{cname}.{me['name']}", "handle", "filled by the class", f"parameter {own}"))
-            # constructors: positional members, in order
+            # constructors: positional members, in order (then the options value, which the scan of each language leaves out)
             pos = [m["name"] for m in cls["members"] if m.get("positional")]
-            if pos and cls.get("constructible", True) and sdk != "go":  # Go builds classes as struct literals: no positional constructor
+            if sdk in ("csharp", "java"):
+                # a function the class may do without is a defaulted parameter in C# and left out of the shorter Java constructor: neither is
+                # in what these two scans read (the signature-parity gate holds that the function is still taken)
+                pos = [m["name"] for m in cls["members"] if m.get("positional") and (m.get("required") or not m.get("host"))]
+            if pos and cls.get("constructible", True) and (sdk != "go" or _eager_handle(cls)):  # a Go value class is a struct literal; a handle is `NewType(required..., opts)`
                 if sdk == "csharp" or sdk == "java":
                     got = table.get((cname, snake(cname)))
                 elif sdk == "go":
@@ -586,6 +625,30 @@ def result_form(sdk: str, ret: str, response: str | None) -> str:
     if response and re.search(r"\b" + re.escape(response) + r"\b", ret):
         return "whole"
     return "other"
+
+
+def csharp_read_only(src: str) -> set[tuple[str, str]]:
+    """The C# members written as an expression-bodied property (`public string? Path => ...`), which have no parameter list."""
+    return {(m.group(1), snake(name)) for m in re.finditer(r"public (?:sealed )?(?:partial )?class (\w+)[^\n]*\n\{(.*?)^\}", src, re.S | re.M)
+            for name in re.findall(r"^    public [^\n(=]+? (\w+) => ", m.group(2), re.M)}
+
+
+def check_read_only(api: dict, sigs: dict[str, dict] | None = None, csharp: set | None = None) -> dict[str, list[tuple]]:
+    """Every read-only member api.json describes on a public class is a member of that class in all six SDKs. A shadowed one (named like a
+    member the caller sets) is read as `Get<Name>` in Go and `get<Name>` in Java, and is a property in C#."""
+    sigs = scan_signatures() if sigs is None else sigs
+    csharp = csharp_read_only(all_text("csharp")) if csharp is None else csharp
+    out: dict[str, list[tuple]] = {s: [] for s in SDKS}
+    for sdk in SDKS:
+        have = {(cname, norm(name)) for cname, name in [*sigs[sdk], *(csharp if sdk == "csharp" else ())]}
+        for cname, cls in api["classes"].items():
+            if cls["internal"]:
+                continue
+            for kind in ("properties", "close_properties", "shadowed_properties"):
+                prefix = "get_" if kind == "shadowed_properties" and sdk in ("go", "java") else ""
+                out[sdk] += [(cname, p["name"], "a read-only member", "not rendered") for p in cls.get(kind, [])
+                             if (cname, norm(prefix + p["name"])) not in have]
+    return out
 
 
 def check_result_forms(api: dict) -> dict[str, list[tuple]]:
@@ -679,7 +742,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--list", type=int, default=5)
     args = ap.parse_args(argv)
     api = json.loads((ROOT / "sdks/generator/describe/api.json").read_text(encoding="utf-8"))
-    expected = expected_states(api)
+    expected, empties = expected_states(api), empty_values(api)
     missing = [sdk for sdk in SDKS if not (ROOT / SOURCES[sdk]).exists()]
     if missing:
         print(f"generated sources missing for {missing}: run python3 sdks/generator/generate.py", file=sys.stderr)
@@ -713,7 +776,7 @@ def main(argv: list[str]) -> int:
                 bad.append((key[0], key[1], "rendered", absent_kind(api, key[0], key[1])))
                 continue
             c["compared"] += 1
-            want = "optional" if state == "plain" and sdk in NO_PLAIN else state
+            want = wanted(state, sdk, key in empties)
             if got[0] != want:
                 c[f"{want}->{got[0]}"] += 1
                 bad.append((key[0], key[1], want, got[0]))
@@ -736,12 +799,14 @@ def main(argv: list[str]) -> int:
                 findings[sdk].append((f"class {cname}", name, "rendered", "not rendered"))
                 continue
             c["compared"] += 1
-            want = "optional" if state == "plain" and sdk in NO_PLAIN else state
+            want = wanted(state, sdk, (cname, key) in empties)
             if got != want:
                 c[f"{want}->{got}"] += 1
                 findings[sdk].append((f"class {cname}", name, want, got))
         class_counts[sdk] = c
     for sdk, bad in check_positional(api).items():
+        findings[sdk] += bad
+    for sdk, bad in check_read_only(api).items():
         findings[sdk] += bad
     one = check_one_render(api)
     for sdk in SDKS:

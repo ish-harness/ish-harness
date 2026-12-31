@@ -14,24 +14,26 @@ pub(super) fn dispatch(
     })
 }
 
-/// `payload` without its null members: a member the request does not have is absent, never null.
-fn without_null(mut payload: Value) -> Value {
-    if let Some(members) = payload.as_object_mut() {
-        members.retain(|_, member| !member.is_null());
-    }
-    payload
-}
+use super::wire_present;
 
-fn operation_data(operation: &str, payload: Value) -> Result<Value, String> {
+pub(super) fn operation_data(operation: &str, payload: Value) -> Result<Value, String> {
     let raw = ish_invoke_json(operation, &payload.to_string());
     let envelope: Value = serde_json::from_str(&raw)
         .map_err(|error| format!("{operation} returned invalid JSON: {error}"))?;
     if envelope.get("ok").and_then(Value::as_bool) != Some(true) {
-        return Err(envelope
+        let message = envelope
             .get("error")
             .and_then(Value::as_str)
-            .unwrap_or("Rust request planning operation failed")
-            .to_string());
+            .unwrap_or("Rust request planning operation failed");
+        // The failed operation's envelope is handed on with its code and details as they are.
+        return Err(match envelope.get("code").and_then(Value::as_str) {
+            Some(code) => format!(
+                "{}{}",
+                super::TYPED_RUNNER_ERROR_PREFIX,
+                json!({"message": message, "code": code, "details": envelope["details"]})
+            ),
+            None => message.to_string(),
+        });
     }
     envelope
         .get("data")
@@ -70,6 +72,317 @@ fn attach_prompt(base: &str, block: &str) -> Result<String, String> {
         .to_string())
 }
 
+/// The handle of the agent's context store.
+pub(super) fn context_handle(args: &Value) -> Option<&str> {
+    handle(args, "context_handle", &["context.blackboard.action"])
+}
+
+/// The handle of the agent's skill catalog.
+pub(super) fn skill_handle(args: &Value) -> Option<&str> {
+    let operations = ["skills.activate", "skills.get"];
+    handle(args, "skill_catalog_handle", &operations)
+}
+
+/// `member` of the request, or else the handle a tool of one of `operations` works on.
+fn handle<'a>(args: &'a Value, member: &str, operations: &[&str]) -> Option<&'a str> {
+    let named = args.get(member).and_then(Value::as_str);
+    let of_tool = || {
+        let tools = args.get("tools").and_then(Value::as_array);
+        tools
+            .into_iter()
+            .flatten()
+            .find(|tool| {
+                let operation = tool.get("operation").and_then(Value::as_str);
+                operation.is_some_and(|operation| operations.contains(&operation))
+            })
+            .and_then(|tool| tool.pointer("/base_payload/handle"))
+            .and_then(Value::as_str)
+    };
+    named.or_else(of_tool).filter(|handle| !handle.is_empty())
+}
+
+/// The handle of the sandbox the agent works in: the one it takes, else the one its first sandbox
+/// tool is bound to.
+pub(super) fn workspace_sandbox(args: &Value) -> Option<&str> {
+    args.get("sandbox_handle")
+        .and_then(Value::as_str)
+        .filter(|handle| !handle.is_empty())
+        .or_else(|| {
+            args.get("tools")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter(|tool| {
+                    tool.get("operation")
+                        .and_then(Value::as_str)
+                        .is_some_and(|operation| operation.starts_with("sandbox."))
+                })
+                .find_map(|tool| tool.pointer("/base_payload/handle").and_then(Value::as_str))
+        })
+}
+
+/// Whether the sandbox the agent works in ([`workspace_sandbox`]) was created with `read_only: true`.
+pub(super) fn read_only_run(args: &Value, registry: &UniversalHandleRegistry) -> bool {
+    workspace_sandbox(args)
+        .and_then(|handle| registry.sandbox_execution.get(handle))
+        .is_some_and(|execution| execution.read_only)
+}
+
+/// Read-only mode (`read_only`, from [`read_only_run`]) over the planned tools of a run: a tool that is
+/// not the sandbox's own (a host function, a workflow, an MCP tool, the tool of another object) stays
+/// only when its descriptor declares it read-only
+/// ([`declared_read_only`](ish_data_plane::tool_backend::declared_read_only)), and the reader of an MCP
+/// client's stored results only beside a tool of that client. Returns the warnings naming what the run
+/// does not mount, the toggles read-only mode refuses and the toggles that need a sandbox included.
+pub(super) fn mount_rules(request: &mut Value, read_only: bool) -> Vec<crate::types::Warning> {
+    use crate::engine::presets::{read_only_toggle_warnings, ToolToggles, TOOL_NOT_MOUNTED};
+    let toggles = ToolToggles::from_json(request.get("tool_toggles"));
+    if !read_only {
+        if workspace_sandbox(request).is_some() {
+            return Vec::new();
+        }
+        return [
+            ("ls", toggles.ls),
+            ("delete", toggles.delete),
+            ("eval_code", toggles.eval_code),
+            ("grep", toggles.grep),
+            ("glob", toggles.glob),
+            ("subagents", toggles.subagents),
+        ]
+        .into_iter()
+        .filter(|(_, on)| *on)
+        .map(|(name, _)| {
+            crate::types::Warning::new(
+                TOOL_NOT_MOUNTED,
+                format!("tool '{name}' is not mounted: the agent has no sandbox"),
+            )
+        })
+        .collect();
+    }
+    let mut warnings = read_only_toggle_warnings(&toggles);
+    let not_declared = |tool: &Value| {
+        let why = if tool.get("mutates").and_then(Value::as_bool) == Some(true) {
+            "it is declared to change things"
+        } else {
+            "it is not declared read-only"
+        };
+        crate::types::Warning::new(
+            TOOL_NOT_MOUNTED,
+            format!(
+                "tool '{}' is not mounted in read-only mode: {why}",
+                name(tool)
+            ),
+        )
+    };
+    for child in request
+        .get("host_subagents")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        warnings.push(crate::types::Warning::new(
+            TOOL_NOT_MOUNTED,
+            format!(
+                "subagent '{}' is not mounted in read-only mode: the host runs it",
+                name(child)
+            ),
+        ));
+    }
+    if let Some(tools) = request.get_mut("tools").and_then(Value::as_array_mut) {
+        tools.retain(|tool| {
+            let own = tool
+                .get("operation")
+                .and_then(Value::as_str)
+                .is_some_and(|operation| {
+                    matches!(operation, "sandbox.read" | "sandbox.grep" | "sandbox.glob")
+                });
+            let kept = own || ish_data_plane::tool_backend::declared_read_only(tool);
+            if !kept {
+                warnings.push(not_declared(tool));
+            }
+            kept
+        });
+        super::mcp::drop_idle_stored_output_readers(tools);
+    }
+    warnings
+}
+
+/// The agent's own system text: under the `coding` preset the preset's prompt, the caller's
+/// `instructions` and the workspace's instruction files, else the instructions or Rust's default.
+/// A text that already begins with the preset's prompt was composed before and is kept.
+fn base_prompt(args: &Value, registry: &UniversalHandleRegistry) -> Result<String, String> {
+    use crate::engine::presets;
+    let instructions = args
+        .get("instructions")
+        .and_then(Value::as_str)
+        .filter(|prompt| !prompt.trim().is_empty());
+    let preset = presets::Preset::parse(args.get("preset").and_then(Value::as_str))
+        .map_err(super::invalid_argument)?;
+    if preset == presets::Preset::Coding {
+        if let Some(composed) =
+            instructions.filter(|text| text.starts_with(presets::CODING_SYSTEM_PROMPT))
+        {
+            return Ok(composed.to_string());
+        }
+    }
+    let files = match preset {
+        presets::Preset::Coding => workspace_instructions(args, registry)?.texts,
+        presets::Preset::Generic => Vec::new(),
+    };
+    Ok(presets::assemble_prompt(preset, instructions, &files))
+}
+
+/// The instruction files of the folder the agent works in, read where its files are.
+fn workspace_instructions(
+    args: &Value,
+    registry: &UniversalHandleRegistry,
+) -> Result<crate::engine::presets::Instructions, String> {
+    Ok(match workspace_root(args, registry)? {
+        WorkspaceRoot::Folder(root) => crate::engine::presets::read_workspace_instructions(&root),
+        WorkspaceRoot::Separate(sandbox) => separate_instructions(sandbox, None)?,
+    })
+}
+
+/// The warnings of the instruction files a run of `request` does not have as they are: under the `coding` preset
+/// alone. Its prompt may have been composed before the run, so the files are looked at again here.
+pub(super) fn instruction_warnings(
+    request: &Value,
+    registry: &UniversalHandleRegistry,
+) -> Vec<crate::types::Warning> {
+    use crate::engine::presets::Preset;
+    let preset = Preset::parse(request.get("preset").and_then(Value::as_str));
+    if !matches!(preset, Ok(Preset::Coding)) {
+        return Vec::new();
+    }
+    // A sandbox that gives no answer fails where the run uses it.
+    workspace_instructions(request, registry)
+        .map(|found| found.warnings)
+        .unwrap_or_default()
+}
+
+/// The instruction files of the folders added to a session, for a `coding` agent: its prompt has
+/// those of the folder it works in already. Read where the agent's files are.
+pub(super) fn added_instructions(
+    args: &Value,
+    registry: &UniversalHandleRegistry,
+    added: &[String],
+) -> Result<crate::engine::presets::Instructions, String> {
+    use crate::engine::presets;
+    let mut found = presets::Instructions::default();
+    let preset = presets::Preset::parse(args.get("preset").and_then(Value::as_str))
+        .map_err(super::invalid_argument)?;
+    if preset != presets::Preset::Coding || added.is_empty() {
+        return Ok(found);
+    }
+    match workspace_root(args, registry)? {
+        WorkspaceRoot::Folder(root) => {
+            let added: Vec<_> = added.iter().map(std::path::PathBuf::from).collect();
+            found = presets::read_added_instructions(&root, &added);
+        }
+        WorkspaceRoot::Separate(sandbox) => {
+            for folder in added {
+                // (a folder the sandbox does not reach brings nothing)
+                let Ok(there) = sandbox.clone().with_working_dir(folder) else {
+                    continue;
+                };
+                let files = separate_instructions(there, Some(folder))?;
+                if !files.texts.is_empty() {
+                    found.texts.push(presets::added_folder_heading(folder));
+                    found.texts.extend(files.texts);
+                }
+                found.warnings.extend(files.warnings);
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Where the agent works.
+pub(super) enum WorkspaceRoot {
+    /// A folder of this machine: its sandbox's, else the current one.
+    Folder(std::path::PathBuf),
+    /// Another place, whose files are read through it alone.
+    Separate(crate::caps::backend::SeparateSandbox),
+}
+
+/// Where the agent works. A sandbox that is named and not open is an error, never the current folder.
+pub(super) fn workspace_root(
+    args: &Value,
+    registry: &UniversalHandleRegistry,
+) -> Result<WorkspaceRoot, String> {
+    let Some(handle) = workspace_sandbox(args) else {
+        return Ok(WorkspaceRoot::Folder(".".into()));
+    };
+    let sandbox = registry.sandboxes.get(handle);
+    match sandbox.as_deref() {
+        None => Err(super::invalid_argument(format!(
+            "sandbox handle '{handle}' is not open"
+        ))),
+        Some(crate::caps::Sandbox::Local(sandbox)) => {
+            Ok(WorkspaceRoot::Folder(sandbox.root_dir.clone()))
+        }
+        Some(crate::caps::Sandbox::Separate(sandbox)) => {
+            // A session's turn starts in the session's folder there. The plan has it from the request, a subagent from its tools.
+            let named = args
+                .get(super::sandbox_fs::WORKING_DIR)
+                .and_then(Value::as_str);
+            let tools = args.get("tools").and_then(Value::as_array);
+            let folder = tools.into_iter().flatten().find_map(|tool| {
+                let fixed = tool.get("base_payload")?;
+                let own = fixed.get("handle").and_then(Value::as_str) == Some(handle);
+                fixed
+                    .get(super::sandbox_fs::WORKING_DIR)?
+                    .as_str()
+                    .filter(|_| own)
+            });
+            let sandbox = sandbox.clone();
+            Ok(WorkspaceRoot::Separate(match named.or(folder) {
+                Some(folder) => sandbox.with_working_dir(folder)?,
+                None => sandbox,
+            }))
+        }
+    }
+}
+
+/// The instruction files of a separate sandbox's working folder; a warning names a file by `folder`, when given.
+fn separate_instructions(
+    sandbox: crate::caps::backend::SeparateSandbox,
+    folder: Option<&str>,
+) -> Result<crate::engine::presets::Instructions, String> {
+    use crate::engine::presets::{Instructions, MAX_INSTRUCTION_FILE_BYTES};
+    let folder = folder.map(str::to_string);
+    through(async move {
+        let mut found = Instructions::default();
+        for name in crate::engine::presets::WORKSPACE_INSTRUCTION_FILES {
+            let shown = match &folder {
+                Some(folder) => format!("{folder}/{name}"),
+                None => name.to_string(),
+            };
+            let most = MAX_INSTRUCTION_FILE_BYTES + 4;
+            match sandbox.file_in_folder(name, most).await? {
+                Ok(bytes) => found.take(&shown, &bytes),
+                Err(crate::data_plane::folder_file::Unread::Absent) => {}
+                Err(why) => found.leave_out(&shown, why),
+            }
+        }
+        Ok(found)
+    })
+}
+
+/// Waits for work in a separate sandbox, done for the session this belongs to.
+fn through<T: Send + 'static>(
+    work: impl std::future::Future<Output = Result<T, crate::caps::backend::SeparateError>>
+        + Send
+        + 'static,
+) -> Result<T, String> {
+    let owner = crate::caps::jobs::current_job_owner();
+    let work = crate::caps::jobs::with_job_owner(owner, work);
+    super::run_on_shared_ffi_runtime_no_enter(work)?.map_err(|error| match error.code() {
+        Some(code) => super::coded_error(code, error),
+        None => error.to_string(),
+    })
+}
+
 /// Computes the canonical request metadata shared by all language SDKs.
 /// Opaque host callback functions remain host-owned; their JSON descriptors are
 /// planned here alongside native subagents and Rust-backed context/skill tools.
@@ -77,45 +390,27 @@ pub(super) fn plan_agent_request(
     args: &Value,
     registry: &UniversalHandleRegistry,
 ) -> Result<Value, String> {
+    for member in ["tools", "host_subagents"] {
+        super::request_walk::tools(args, member)?;
+    }
+    plan_agent_request_in_mode(args, registry, read_only_run(args, registry))
+}
+
+/// [`plan_agent_request`] of a run whose mode is known already.
+pub(super) fn plan_agent_request_in_mode(
+    args: &Value,
+    registry: &UniversalHandleRegistry,
+    read_only: bool,
+) -> Result<Value, String> {
+    // First of all: a sandbox that is named and not open ends the request before anything is planned around it.
+    let workspace = workspace_root(args, registry)?;
     let agent_name = args
         .get("name")
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty())
         .unwrap_or(super::DEFAULT_AGENT_NAME);
-    let context_handle = args
-        .get("context_handle")
-        .and_then(Value::as_str)
-        .or_else(|| {
-            args.get("tools")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .find(|tool| {
-                    tool.get("operation").and_then(Value::as_str)
-                        == Some("context.blackboard.action")
-                })
-                .and_then(|tool| tool.pointer("/base_payload/handle"))
-                .and_then(Value::as_str)
-        })
-        .filter(|handle| !handle.is_empty());
-    let skill_handle = args
-        .get("skill_catalog_handle")
-        .and_then(Value::as_str)
-        .or_else(|| {
-            args.get("tools")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .find(|tool| {
-                    matches!(
-                        tool.get("operation").and_then(Value::as_str),
-                        Some("skills.activate" | "skills.get")
-                    )
-                })
-                .and_then(|tool| tool.pointer("/base_payload/handle"))
-                .and_then(Value::as_str)
-        })
-        .filter(|handle| !handle.is_empty());
+    let context_handle = context_handle(args);
+    let skill_handle = skill_handle(args);
 
     let mut tools = args
         .get("tools")
@@ -141,14 +436,20 @@ pub(super) fn plan_agent_request(
             for workflow in workflows {
                 let mut workflow = workflow.clone();
                 let Some(object) = workflow.as_object_mut() else {
-                    return Err("Each agent workflow must be a tool descriptor object".into());
+                    return Err(crate::ffi::invalid_argument(
+                        "Each agent workflow must be a tool descriptor object",
+                    ));
                 };
                 object.insert("entity_type".into(), json!(WORKFLOW_ENTITY));
                 host_names.push(name(&workflow).to_string());
                 tools.push(workflow);
             }
         }
-        Some(_) => return Err("workflows must be an array of tool descriptors or None".into()),
+        Some(_) => {
+            return Err(crate::ffi::invalid_type(
+                "workflows must be an array of tool descriptors or None",
+            ))
+        }
     }
     let mut user_names = HashSet::new();
     for tool in &tools {
@@ -165,20 +466,43 @@ pub(super) fn plan_agent_request(
             )));
         }
         if !user_names.insert(tool_name.to_string()) {
-            return Err(format!("Duplicate tool name: {tool_name}"));
+            return Err(crate::ffi::invalid_argument(format!(
+                "Duplicate tool name: {tool_name}"
+            )));
         }
     }
 
-    let native_subagents = args
+    let mut native_subagents = args
         .get("subagents")
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
+    // Read-only mode mounts no child agent the host runs: ish cannot see what it does.
     let host_subagents = args
         .get("host_subagents")
         .and_then(Value::as_array)
+        .filter(|_| !read_only)
         .cloned()
         .unwrap_or_default();
+    // `tool_toggles.subagents`: the read-only explorer and verifier beside the caller's own
+    // children (one of the same name wins). Their work is in the workspace, so a sandbox is needed.
+    let toggled = args
+        .pointer("/tool_toggles/subagents")
+        .and_then(Value::as_bool)
+        == Some(true);
+    if toggled && !read_only && workspace_sandbox(args).is_some() {
+        if let Value::Array(children) = crate::engine::presets::workspace_subagents() {
+            for child in children {
+                if !native_subagents
+                    .iter()
+                    .chain(&host_subagents)
+                    .any(|given| name(given) == name(&child))
+                {
+                    native_subagents.push(child);
+                }
+            }
+        }
+    }
     if !native_subagents.is_empty() && user_names.contains("task") && host_subagents.is_empty() {
         return Err(super::invalid_argument(
             "Portable subagents reserve the model-facing tool name 'task'",
@@ -207,7 +531,7 @@ pub(super) fn plan_agent_request(
     if let Some(handle) = skill_handle {
         let skill_data = operation_data(
             "skills.agent_tools",
-            without_null(json!({
+            wire_present(json!({
                 "handle":handle,
                 "max_active":args.get("max_active_skills").cloned().unwrap_or(Value::Null)
             })),
@@ -226,7 +550,7 @@ pub(super) fn plan_agent_request(
     if let Some(handle) = context_handle {
         let context_data = operation_data(
             "context.agent_tools",
-            without_null(json!({
+            wire_present(json!({
                 "handle":handle,
                 "agent_name":agent_name,
                 "default_key":args.get("context_default_key"),
@@ -252,7 +576,11 @@ pub(super) fn plan_agent_request(
     let mut object_prompt_blocks: Vec<String> = Vec::new();
     for (member, operation, extra_payload) in [
         ("memory_handle", "memory.agent_tools", json!({})),
-        ("sandbox_handle", "sandbox.tools", json!({})),
+        (
+            "sandbox_handle",
+            "sandbox.tools",
+            wire_present(json!({"tool_toggles": args.get("tool_toggles")})),
+        ),
         ("plan_handle", "plan.agent_tools", json!({})),
         (
             "event_bus_handle",
@@ -290,13 +618,48 @@ pub(super) fn plan_agent_request(
             }
         }
     }
-    for handle in args
+    let web_tools = if args.get("web").and_then(Value::as_bool) == Some(true) {
+        operation_data("web.tools", json!({}))?
+            .get("tools")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    // MCP tools get the session path's naming rule (`offered_tool_name`): every other tool of the
+    // run (the application's, the sandbox's and the other objects', the web tools) keeps its
+    // name, and an MCP tool whose name is taken, by one of them, by the `task` tool of native
+    // subagents or by another MCP client's tool, is offered under the derived name (identified by
+    // the client's place and the tool's own name). No tool replaces another and none is dropped.
+    // A request planned before (`agent.request.compose`, then `agent.run`) already holds the
+    // descriptors of its MCP tools: those are kept as they are and not offered again.
+    let mut taken: HashSet<String> = tools
+        .iter()
+        .chain(web_tools.iter())
+        .map(|tool| name(tool).to_string())
+        .collect();
+    if !native_subagents.is_empty() {
+        taken.insert("task".to_string());
+    }
+    let planned_mcp_tool = |tools: &[Value], handle: &str, own: &str| {
+        tools.iter().any(|tool| {
+            tool.get("operation").and_then(Value::as_str) == Some("mcp.transport.call")
+                && tool.pointer("/base_payload/handle").and_then(Value::as_str) == Some(handle)
+                && tool
+                    .pointer("/base_payload/params/name")
+                    .and_then(Value::as_str)
+                    == Some(own)
+        })
+    };
+    for (position, handle) in args
         .get("mcp_client_handles")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
         .filter(|handle| !handle.is_empty())
+        .enumerate()
     {
         for tool in operation_data("mcp.transport.agent_tools", json!({"handle": handle}))?
             .get("tools")
@@ -304,21 +667,38 @@ pub(super) fn plan_agent_request(
             .into_iter()
             .flatten()
         {
-            if !user_names.contains(name(tool)) {
-                replace_or_append(&mut tools, tool.clone());
+            let own = tool
+                .pointer("/base_payload/params/name")
+                .and_then(Value::as_str)
+                .unwrap_or(name(tool));
+            if planned_mcp_tool(&tools, handle, own) {
+                continue;
             }
+            let identity = format!("{position}\u{0}{own}");
+            let listed = name(tool);
+            let offered = match listed.strip_prefix(super::RESERVED_TOOL_PREFIX) {
+                // A name in the prefix reserved for ish's own tools clashes with all of them: it is
+                // offered under a derived name outside the prefix.
+                Some(_) => {
+                    let base = listed.trim_start_matches(super::RESERVED_TOOL_PREFIX);
+                    let base = if base.is_empty() { "tool" } else { base };
+                    let mut blocked = taken.clone();
+                    blocked.insert(base.to_string());
+                    crate::engine::session::mcp::offered_tool_name(base, &identity, &blocked)
+                }
+                None => crate::engine::session::mcp::offered_tool_name(listed, &identity, &taken),
+            };
+            taken.insert(offered.clone());
+            let mut tool = tool.clone();
+            tool["name"] = json!(offered);
+            tools.push(tool);
         }
+        // a cut result of this client's tools names the client's reader as it is offered here
+        super::mcp::name_stored_output_reader(&mut tools, handle);
     }
-    if args.get("web").and_then(Value::as_bool) == Some(true) {
-        for tool in operation_data("web.tools", json!({}))?
-            .get("tools")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            if !user_names.contains(name(tool)) {
-                replace_or_append(&mut tools, tool.clone());
-            }
+    for tool in web_tools {
+        if !user_names.contains(name(&tool)) {
+            replace_or_append(&mut tools, tool);
         }
     }
 
@@ -327,12 +707,10 @@ pub(super) fn plan_agent_request(
         super::agent_definition::expand_tool_parameters(tool, "a tool")?;
     }
 
-    let mut prompt = args
-        .get("instructions")
-        .and_then(Value::as_str)
-        .filter(|prompt| !prompt.trim().is_empty())
-        .unwrap_or(crate::engine::DEFAULT_AGENT_SYSTEM_PROMPT)
-        .to_string();
+    let mut prompt = base_prompt(args, registry)?;
+    if let WorkspaceRoot::Separate(sandbox) = workspace {
+        crate::engine::workplace::tell(&sandbox, &mut prompt);
+    }
     let mut prompt_subagents: Vec<(String, String)> = native_subagents
         .iter()
         .chain(host_subagents.iter())
@@ -419,7 +797,7 @@ pub(super) fn plan_agent_request(
             prompt.contains("[Shared Context Active (") || prompt.contains("### Shared Context:");
         let prompt_data = operation_data(
             "context.prompt",
-            without_null(json!({
+            wire_present(json!({
                 "handle":handle,
                 "include_context":context_projections.is_empty() && !context_already_attached,
                 "storage_dir":args.get("context_storage_dir")
@@ -493,12 +871,13 @@ pub(super) fn plan_agent_request(
     for tool in &tools {
         let tool_name = name(tool);
         if !names.insert(tool_name.to_string()) {
-            return Err(format!("Duplicate tool name: {tool_name}"));
+            return Err(crate::ffi::invalid_argument(format!(
+                "Duplicate tool name: {tool_name}"
+            )));
         }
     }
-    let _ = registry; // Handle lookup is performed by the operation dispatches above.
-                      // `order_host_tools: true`: Rust's precedence and order for the names the host sent, then the host's other
-                      // names in its own order (the order a host keeps its tool callbacks in).
+    // `order_host_tools: true`: Rust's precedence and order for the names the host sent, then the host's other
+    // names in its own order (the order a host keeps its tool callbacks in).
     let host_tool_order = (args.get("order_host_tools").and_then(Value::as_bool) == Some(true))
         .then(|| {
             let planned_names: Vec<&str> = tools.iter().map(name).collect();
@@ -664,8 +1043,12 @@ fn compose_agent_request(
         "context_tool_names": planned["context_tool_names"],
         "primitive_order": order,
         "subagent_runs": applied.subagent_runs,
+        "handler_mask": super::agent_host_facts::handler_mask(&applied.host_members),
+        "host_subagent_route": {"callback": super::HOST_SUBAGENT_CALLBACK_NAME,
+            "selector": "subagent_name", "subject": "subagent", "active": !applied.host_subagents.is_empty()},
         "host_members": applied.host_members,
         "host_primitives": applied.host_primitives,
+        "host_subagents": applied.host_subagents,
     }))
 }
 
@@ -673,9 +1056,10 @@ fn compose_agent_request(
 /// facade's constructor values, a runner's configuration, the run's own fields), lowest layer first.
 ///
 /// A member that is absent from a layer (a missing key) leaves the lower layers' value; a member that is
-/// present overrides it, whatever its value: `null`, `""`, `0`, `false`, an empty array or object. Arrays and
-/// objects replace as a whole, they are never merged. A `null` layer is an empty one.
-fn layer_agent_request(args: &Value) -> Result<Value, String> {
+/// present overrides it, whatever its value: `0`, `false`, an empty array or object. Arrays and objects replace
+/// as a whole, they are never merged. A `null` layer is an empty one. The entry has left out what is unset in a
+/// declared member of an agent's request (`null`, an empty plain text) before the layers are read here.
+pub(super) fn layer_agent_request(args: &Value) -> Result<Value, String> {
     let layers = args
         .get("layers")
         .and_then(Value::as_array)
@@ -707,14 +1091,413 @@ mod tests {
         UniversalHandleRegistry::default()
     }
 
+    /// An MCP server listing `bash` and `echo` next to a sandbox (whose tools include `bash`) and
+    /// an application tool `echo` (without Python 3 skipped locally and failed in CI): the
+    /// sandbox's and the application's tools keep their names, and both MCP tools are offered
+    /// under the derived names of the MCP naming rule, as in a session. None replaces or drops
+    /// another.
+    #[test]
+    fn mcp_tools_named_like_other_tools_are_renamed_not_replacing_or_dropped() {
+        let Some(python) = crate::ffi::test_python::python_for(
+            "mcp_tools_named_like_other_tools_are_renamed_not_replacing_or_dropped",
+        ) else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let server = dir.path().join("server.py");
+        std::fs::write(
+            &server,
+            r#"
+import json, sys
+for line in sys.stdin:
+    message = json.loads(line)
+    if "id" not in message:
+        continue
+    method = message.get("method")
+    if method == "initialize":
+        result = {"protocolVersion": message["params"]["protocolVersion"], "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "clash", "version": "1"}}
+    elif method == "tools/list":
+        result = {"tools": [{"name": "bash", "inputSchema": {"type": "object"}},
+                            {"name": "echo", "inputSchema": {"type": "object"}}]}
+    else:
+        print(json.dumps({"jsonrpc": "2.0", "id": message["id"],
+                          "error": {"code": -32601, "message": "Method not found"}}), flush=True)
+        continue
+    print(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}), flush=True)
+"#,
+        )
+        .unwrap();
+        let mcp = operation_data(
+            "mcp.transport.start_stdio",
+            json!({
+                "command": python
+                    .iter()
+                    .cloned()
+                    .chain([server.to_string_lossy().into_owned()])
+                    .collect::<Vec<_>>(),
+                "timeout": 10
+            }),
+        )
+        .unwrap()["handle"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let root = tempfile::tempdir().unwrap();
+        let sandbox = operation_data("sandbox.create", json!({"root_dir": root.path()})).unwrap()
+            ["handle"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let planned = plan_agent_request(
+            &json!({
+                "tools": [{"name": "echo", "description": "the application's echo",
+                           "parameters": {"type": "object"}}],
+                "sandbox_handle": sandbox,
+                "mcp_client_handles": [mcp],
+            }),
+            super::super::global_registry(),
+        );
+        let _ = operation_data("handle.close", json!({ "handle": mcp }));
+        let _ = operation_data("handle.close", json!({ "handle": sandbox }));
+        let planned = planned.unwrap();
+        let tools = planned
+            .pointer("/request/tools")
+            .or_else(|| planned.get("tools"))
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| panic!("no tools in {planned}"))
+            .clone();
+        let by_name = |wanted: &str| -> Vec<&Value> {
+            tools.iter().filter(|tool| name(tool) == wanted).collect()
+        };
+        let bash = by_name("bash");
+        assert_eq!(bash.len(), 1, "{tools:?}");
+        assert_ne!(bash[0]["operation"], "mcp.transport.call", "{tools:?}");
+        let echo = by_name("echo");
+        assert_eq!(echo.len(), 1, "{tools:?}");
+        assert_eq!(
+            echo[0]["description"], "the application's echo",
+            "{tools:?}"
+        );
+        let offered: Vec<(String, String)> = tools
+            .iter()
+            .filter(|tool| {
+                // the server's tools, without the client's reader of stored results
+                tool["operation"] == "mcp.transport.call"
+                    && tool["base_payload"]["params"]["stored_output"] != true
+            })
+            .map(|tool| {
+                (
+                    name(tool).to_string(),
+                    tool["base_payload"]["params"]["name"]
+                        .as_str()
+                        .unwrap()
+                        .to_string(),
+                )
+            })
+            .collect();
+        assert_eq!(offered.len(), 2, "{tools:?}");
+        for ((offered, own), expected) in offered.iter().zip(["bash", "echo"]) {
+            assert_eq!(own, expected, "{tools:?}");
+            assert!(offered.starts_with(&format!("{expected}_")), "{offered}");
+            assert_eq!(offered.len(), expected.len() + 17, "{offered}");
+        }
+    }
+
+    /// Two MCP clients that both list `echo` (the conformance MCP stdio fixture; without Python 3
+    /// skipped locally and failed in CI): each keeps a tool, under names made unique by the MCP
+    /// naming rule.
+    #[test]
+    fn tools_of_two_mcp_clients_with_the_same_name_are_both_offered() {
+        let Some(python) = crate::ffi::test_python::python_for(
+            "tools_of_two_mcp_clients_with_the_same_name_are_both_offered",
+        ) else {
+            return;
+        };
+        let command = crate::ffi::test_python::mcp_fixture_command(&python);
+        let handles: Vec<String> = (0..2)
+            .map(|_| {
+                operation_data(
+                    "mcp.transport.start_stdio",
+                    json!({"command": command, "timeout": 10}),
+                )
+                .unwrap()["handle"]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect();
+        let planned =
+            plan_agent_request(&json!({ "mcp_client_handles": handles }), &registry()).unwrap();
+        let tools = planned
+            .pointer("/request/tools")
+            .or_else(|| planned.get("tools"))
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| panic!("no tools in {planned}"));
+        let offered: Vec<(String, String, String)> = tools
+            .iter()
+            .filter(|tool| {
+                // the server's tools, without the client's reader of stored results
+                tool["operation"] == "mcp.transport.call"
+                    && tool["base_payload"]["params"]["stored_output"] != true
+            })
+            .map(|tool| {
+                (
+                    tool["name"].as_str().unwrap().to_string(),
+                    tool["base_payload"]["handle"].as_str().unwrap().to_string(),
+                    tool["base_payload"]["params"]["name"]
+                        .as_str()
+                        .unwrap()
+                        .to_string(),
+                )
+            })
+            .collect();
+        for handle in &handles {
+            let _ = operation_data("handle.close", json!({ "handle": handle }));
+        }
+        assert_eq!(
+            offered,
+            [
+                ("echo".to_string(), handles[0].clone(), "echo".to_string()),
+                (
+                    "echo_4c2ed08aaea78c95".to_string(),
+                    handles[1].clone(),
+                    "echo".to_string()
+                ),
+            ]
+        );
+    }
+
+    /// Two stdio MCP clients that both list `echo` (the conformance fixture), started for a test.
+    fn two_echo_clients(test: &str) -> Option<Vec<String>> {
+        let python = crate::ffi::test_python::python_for(test)?;
+        let command = crate::ffi::test_python::mcp_fixture_command(&python);
+        Some(
+            (0..2)
+                .map(|_| {
+                    operation_data(
+                        "mcp.transport.start_stdio",
+                        json!({"command": command, "timeout": 10}),
+                    )
+                    .unwrap()["handle"]
+                        .as_str()
+                        .unwrap()
+                        .to_string()
+                })
+                .collect(),
+        )
+    }
+
+    fn mcp_tools_of(tools: &Value) -> Vec<(String, String, String)> {
+        tools
+            .as_array()
+            .unwrap_or_else(|| panic!("no tools in {tools}"))
+            .iter()
+            .filter(|tool| {
+                // the server's tools, without the client's reader of stored results
+                tool["operation"] == "mcp.transport.call"
+                    && tool["base_payload"]["params"]["stored_output"] != true
+            })
+            .map(|tool| {
+                (
+                    tool["name"].as_str().unwrap().to_string(),
+                    tool["base_payload"]["handle"].as_str().unwrap().to_string(),
+                    tool["base_payload"]["params"]["name"]
+                        .as_str()
+                        .unwrap()
+                        .to_string(),
+                )
+            })
+            .collect()
+    }
+
+    /// Planning a request that already holds its MCP tools' descriptors (plan, echo the tools,
+    /// plan again) offers each MCP tool once, under the name the first plan gave it.
+    #[test]
+    fn planning_its_own_mcp_tool_descriptors_again_is_idempotent() {
+        let Some(handles) =
+            two_echo_clients("planning_its_own_mcp_tool_descriptors_again_is_idempotent")
+        else {
+            return;
+        };
+        let request = json!({
+            "tools": [{"name": "lookup", "parameters": {"type": "object"}}],
+            "mcp_client_handles": handles,
+        });
+        let planned = plan_agent_request(&request, &registry());
+        let mut echoed = request.clone();
+        let again = planned.as_ref().ok().map(|planned| {
+            echoed["tools"] = planned["tools"].clone();
+            echoed["instructions"] = planned["instructions"].clone();
+            plan_agent_request(&echoed, &registry())
+        });
+        for handle in &handles {
+            let _ = operation_data("handle.close", json!({ "handle": handle }));
+        }
+        let planned = planned.unwrap();
+        let again = again.unwrap().unwrap();
+        assert_eq!(mcp_tools_of(&planned["tools"]).len(), 2, "{planned}");
+        assert_eq!(again, planned);
+    }
+
+    /// `agent.request.compose`, then the run's planning of the composed request (what every SDK
+    /// does): each MCP tool is offered once.
+    #[test]
+    fn a_composed_request_runs_with_each_mcp_tool_once() {
+        let Some(handles) = two_echo_clients("a_composed_request_runs_with_each_mcp_tool_once")
+        else {
+            return;
+        };
+        let composed: Value = serde_json::from_str(&crate::ffi::ish_invoke_json(
+            "agent.request.compose",
+            &json!({"request": {"mcp_client_handles": handles}}).to_string(),
+        ))
+        .unwrap();
+        let run = (composed["ok"] == true)
+            .then(|| crate::ffi::plan_agent_run(&composed["data"]["request"], &registry()));
+        for handle in &handles {
+            let _ = operation_data("handle.close", json!({ "handle": handle }));
+        }
+        assert_eq!(composed["ok"], true, "{composed}");
+        let composed_tools = mcp_tools_of(&composed["data"]["request"]["tools"]);
+        assert_eq!(composed_tools.len(), 2, "{composed}");
+        let run = run.unwrap().unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(mcp_tools_of(&run.request["tools"]), composed_tools);
+    }
+
+    /// With native subagents the run owns `task`: an MCP tool of that name is renamed, and the
+    /// run does not fail on a clash with the subagents.
+    #[test]
+    fn an_mcp_tool_named_task_is_renamed_when_the_agent_has_native_subagents() {
+        let Some(python) = crate::ffi::test_python::python_for(
+            "an_mcp_tool_named_task_is_renamed_when_the_agent_has_native_subagents",
+        ) else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let server = dir.path().join("task_server.py");
+        std::fs::write(
+            &server,
+            r#"import json, sys
+for line in sys.stdin:
+    message = json.loads(line)
+    if "id" not in message:
+        continue
+    method = message.get("method")
+    if method == "initialize":
+        result = {"protocolVersion": message["params"]["protocolVersion"], "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "task", "version": "1"}}
+    elif method == "tools/list":
+        result = {"tools": [{"name": "task", "inputSchema": {"type": "object"}}]}
+    else:
+        print(json.dumps({"jsonrpc": "2.0", "id": message["id"],
+                          "error": {"code": -32601, "message": "Method not found"}}), flush=True)
+        continue
+    print(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}), flush=True)
+"#,
+        )
+        .unwrap();
+        let mcp = operation_data(
+            "mcp.transport.start_stdio",
+            json!({
+                "command": python
+                    .iter()
+                    .cloned()
+                    .chain([server.to_string_lossy().into_owned()])
+                    .collect::<Vec<_>>(),
+                "timeout": 10
+            }),
+        )
+        .unwrap()["handle"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let request = json!({
+            "mcp_client_handles": [mcp],
+            "subagents": [{"name": "helper", "description": "A child",
+                           "instructions": "Help."}],
+        });
+        let planned = crate::ffi::plan_agent_run(&request, &registry());
+        let _ = operation_data("handle.close", json!({ "handle": mcp }));
+        let planned = planned.unwrap_or_else(|error| panic!("{error}"));
+        let offered = mcp_tools_of(&planned.request["tools"]);
+        assert_eq!(offered.len(), 1, "{:?}", planned.request);
+        assert!(offered[0].0.starts_with("task_"), "{offered:?}");
+        assert_eq!(offered[0].2, "task", "{offered:?}");
+    }
+
+    /// An MCP tool named in the prefix reserved for ish's own tools is offered under a derived
+    /// name outside it, and the run's plan of the composed request accepts it.
+    #[test]
+    fn an_mcp_tool_in_the_reserved_prefix_is_renamed() {
+        let Some(python) =
+            crate::ffi::test_python::python_for("an_mcp_tool_in_the_reserved_prefix_is_renamed")
+        else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let server = dir.path().join("reserved_server.py");
+        std::fs::write(
+            &server,
+            r#"import json, sys
+for line in sys.stdin:
+    message = json.loads(line)
+    if "id" not in message:
+        continue
+    method = message.get("method")
+    if method == "initialize":
+        result = {"protocolVersion": message["params"]["protocolVersion"], "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "reserved", "version": "1"}}
+    elif method == "tools/list":
+        result = {"tools": [{"name": "__ish_probe", "inputSchema": {"type": "object"}}]}
+    else:
+        print(json.dumps({"jsonrpc": "2.0", "id": message["id"],
+                          "error": {"code": -32601, "message": "Method not found"}}), flush=True)
+        continue
+    print(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}), flush=True)
+"#,
+        )
+        .unwrap();
+        let mcp = operation_data(
+            "mcp.transport.start_stdio",
+            json!({
+                "command": python
+                    .iter()
+                    .cloned()
+                    .chain([server.to_string_lossy().into_owned()])
+                    .collect::<Vec<_>>(),
+                "timeout": 10
+            }),
+        )
+        .unwrap()["handle"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let composed: Value = serde_json::from_str(&crate::ffi::ish_invoke_json(
+            "agent.request.compose",
+            &json!({"request": {"mcp_client_handles": [mcp]}}).to_string(),
+        ))
+        .unwrap();
+        let run = (composed["ok"] == true)
+            .then(|| crate::ffi::plan_agent_run(&composed["data"]["request"], &registry()));
+        let _ = operation_data("handle.close", json!({ "handle": mcp }));
+        assert_eq!(composed["ok"], true, "{composed}");
+        let offered = mcp_tools_of(&composed["data"]["request"]["tools"]);
+        assert_eq!(offered.len(), 1, "{composed}");
+        assert!(offered[0].0.starts_with("probe_"), "{offered:?}");
+        assert_eq!(offered[0].2, "__ish_probe", "{offered:?}");
+        let run = run.unwrap().unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(mcp_tools_of(&run.request["tools"]), offered);
+    }
+
     #[test]
     fn a_request_rust_plans_with_never_carries_a_null_member() {
-        let sent = without_null(json!({"handle": "h", "storage_dir": null, "default_key": null}));
+        let sent = wire_present(json!({"handle": "h", "storage_dir": null, "default_key": null}));
         assert_eq!(sent, json!({"handle": "h"}));
         // what is given stays, however empty: false, 0, "" and {} are values
         let given = json!({"handle": "h", "include_context": false, "max_active": 0, "storage_dir": "", "extra": {}});
-        assert_eq!(without_null(given.clone()), given);
-        assert_eq!(without_null(json!("not an object")), json!("not an object"));
+        assert_eq!(wire_present(given.clone()), given);
+        assert_eq!(wire_present(json!("not an object")), json!("not an object"));
     }
 
     #[test]
@@ -789,7 +1572,7 @@ mod tests {
                 &registry
             )
             .unwrap_err(),
-            "Duplicate tool name: publish"
+            crate::ffi::invalid_argument("Duplicate tool name: publish")
         );
         assert!(plan_agent_request(&json!({"workflows": "publish"}), &registry).is_err());
         assert!(plan_agent_request(&json!({"workflows": ["publish"]}), &registry).is_err());
@@ -855,7 +1638,7 @@ mod tests {
         });
         assert_eq!(
             plan_agent_request(&duplicate, &registry).unwrap_err(),
-            "Duplicate tool name: lookup"
+            crate::ffi::invalid_argument("Duplicate tool name: lookup")
         );
 
         let reserved = json!({
@@ -1105,7 +1888,10 @@ mod tests {
             &UniversalHandleRegistry::default(),
         )
         .unwrap_err();
-        assert_eq!(error, "Duplicate tool name: a");
+        assert_eq!(
+            error,
+            crate::ffi::invalid_argument("Duplicate tool name: a")
+        );
     }
 
     #[test]
@@ -1147,12 +1933,12 @@ mod tests {
     }
 
     /// Composes with the facts of one layer holding every host member at once: `host` names the facts of that
-    /// layer (`primitives`, `model_arguments`, `persistence_hooks`) beside the host members that are not layered.
+    /// layer (`primitives`, `host_model`, `persistence_hooks`) beside the host members that are not layered.
     fn compose(request: Value, host: Value) -> Result<Value, String> {
         let mut host = host;
         if let Some(members) = host.as_object_mut() {
             let facts: serde_json::Map<String, Value> =
-                ["primitives", "model_arguments", "persistence_hooks"]
+                ["primitives", "host_model", "persistence_hooks"]
                     .into_iter()
                     .filter_map(|fact| members.remove(fact).map(|value| (fact.to_string(), value)))
                     .collect();
@@ -1167,6 +1953,16 @@ mod tests {
 
     fn compose_layers(request: Value, host: Value) -> Result<Value, String> {
         compose_agent_request(&json!({"request": request, "host": host}), &registry())
+    }
+
+    #[test]
+    fn host_subagent_route_is_supplied_by_rust() {
+        let composed = compose(json!({}), json!({})).unwrap();
+        assert_eq!(
+            composed["host_subagent_route"],
+            json!({"callback": super::super::HOST_SUBAGENT_CALLBACK_NAME,
+                "selector": "subagent_name", "subject": "subagent", "active": false})
+        );
     }
 
     #[test]
@@ -1247,13 +2043,19 @@ mod tests {
             {"kind": "workflow", "name": "a", "has_executor": true}
         ]))
         .unwrap_err();
-        assert_eq!(error, "Duplicate tool name: a");
+        assert_eq!(
+            error,
+            crate::ffi::invalid_argument("Duplicate tool name: a")
+        );
         let error = refused(json!([
             {"kind": "tool", "name": "task", "has_executor": true},
             {"kind": "host_subagent", "name": "task", "has_executor": true}
         ]))
         .unwrap_err();
-        assert_eq!(error, "Duplicate tool name: task");
+        assert_eq!(
+            error,
+            crate::ffi::invalid_argument("Duplicate tool name: task")
+        );
         let error =
             refused(json!([{"kind": "tool", "name": "", "has_executor": true}])).unwrap_err();
         assert_eq!(
@@ -1297,11 +2099,29 @@ mod tests {
         .unwrap_err();
         assert_eq!(error, "read_only must be a boolean or None");
         let error = compose(json!({}), json!({"bogus": 1})).unwrap_err();
-        assert!(error.contains("host has no member 'bogus'"), "{error}");
+        assert!(error.contains("unknown option 'bogus'"), "{error}");
         let error = compose(json!({}), json!([])).unwrap_err();
         assert!(error.contains("host must be an object"), "{error}");
         // An absent or null host changes nothing.
         assert!(compose_agent_request(&json!({"request": {}, "host": null}), &registry()).is_ok());
+    }
+
+    #[test]
+    fn only_a_primitive_with_a_function_is_the_hosts_to_serve() {
+        let route = |index| json!({"member": "tools", "layer": 0, "index": index});
+        let composed = compose(
+            json!({"user_prompt": "go"}),
+            json!({"primitives": [
+                {"kind": "tool", "name": "served", "has_executor": true, "route": route(0), "descriptor": {}},
+                {"kind": "tool", "name": "in_rust", "has_executor": false, "route": route(1),
+                 "descriptor": {"operation": "context.get"}}
+            ]}),
+        )
+        .unwrap();
+        assert_eq!(
+            composed["host_primitives"],
+            json!([{"name": "served", "member": "all", "layer": 0, "index": 0}])
+        );
     }
 
     fn tool_fact(name: &str) -> Value {
@@ -1319,6 +2139,54 @@ mod tests {
             .iter()
             .map(|tool| tool["name"].as_str().unwrap().to_string())
             .collect()
+    }
+
+    #[test]
+    fn a_model_handler_beside_an_async_model_handler_is_refused() {
+        let model = |member: &str| json!({"member": member, "host_model": true});
+        // In one layer or across layers: both would serve `__ish_model`.
+        for layers in [
+            json!([{"members": [model("model_handler"), model("async_model_handler")]}]),
+            json!([{"members": [model("model_handler")]}, {"members": [model("async_model_handler")]}]),
+        ] {
+            let error = compose_layers(json!({}), json!({ "layers": layers })).unwrap_err();
+            assert!(
+                error.starts_with(super::super::INVALID_ARGUMENT_PREFIX),
+                "{error}"
+            );
+            assert!(
+                error.contains("an agent takes one model handler"),
+                "{error}"
+            );
+        }
+        // Either one alone is served.
+        for member in ["model_handler", "async_model_handler"] {
+            let layers = json!([{"members": [model(member)]}]);
+            assert!(compose_layers(json!({}), json!({ "layers": layers })).is_ok());
+        }
+    }
+
+    #[test]
+    fn a_member_the_host_has_nothing_for_is_not_one_of_its_layer() {
+        let member =
+            |given: bool| json!({"member": "model_handler", "given": given, "host_model": true});
+        // Only the given one serves the model: the other is neither listed nor a second handler.
+        let other = json!({"member": "async_model_handler", "given": false, "host_model": true});
+        let composed = |first: Value| {
+            compose_layers(json!({}), json!({"layers": [{"members": [first, other]}]})).unwrap()
+        };
+        assert_eq!(
+            composed(member(true)),
+            compose_layers(
+                json!({}),
+                json!({"layers": [{"members": [{"member": "model_handler", "host_model": true}]}]})
+            )
+            .unwrap()
+        );
+        assert_eq!(
+            composed(member(false)),
+            compose_layers(json!({}), json!({"layers": [{"members": []}]})).unwrap()
+        );
     }
 
     #[test]
@@ -1346,11 +2214,13 @@ mod tests {
         );
         assert_eq!(
             composed["host_primitives"],
-            json!([
-                {"name": "run_tool", "member": "tools", "layer": 1, "index": 0},
-                {"name": "helper", "member": "subagents", "layer": 0, "index": 0},
-            ])
+            json!([{"name": "run_tool", "member": "tools", "layer": 1, "index": 0}])
         );
+        assert_eq!(
+            composed["host_subagents"],
+            json!([{"name": "helper", "member": "subagents", "layer": 0, "index": 0}])
+        );
+        assert_eq!(composed["host_subagent_route"]["active"], true);
         assert_eq!(
             composed["request"]["host_persistence"],
             json!({"hooks": ["start_trace"]})
@@ -1376,6 +2246,7 @@ mod tests {
             composed["host_primitives"],
             json!([{"name": "run_tool", "member": "tools", "layer": 1, "index": 0}])
         );
+        assert_eq!(composed["host_subagents"], json!([]));
         assert!(composed["request"].get("host_persistence").is_none());
         assert_eq!(composed["request"]["host_subagents"], Value::Null);
     }
@@ -1387,6 +2258,7 @@ mod tests {
         let composed = compose_layers(json!({}), json!({"layers": [agent, empty]})).unwrap();
         assert!(tool_names(&composed).is_empty());
         assert_eq!(composed["host_primitives"], json!([]));
+        assert_eq!(composed["host_subagents"], json!([]));
         assert_eq!(
             composed["host_members"],
             json!([{"member": "tools", "layer": 1}])
@@ -1431,7 +2303,7 @@ mod tests {
         let error = refused(json!([3]));
         assert!(error.contains("layers entry must be an object"), "{error}");
         let error = refused(json!([{"bogus": []}]));
-        assert!(error.contains("layer has no member 'bogus'"), "{error}");
+        assert!(error.contains("unknown option 'bogus'"), "{error}");
         let error = refused(json!([{"members": "tools"}]));
         assert!(error.contains("layer members must be an array"), "{error}");
         let error = refused(json!([{"members": [{"member": ""}]}]));
@@ -1439,7 +2311,7 @@ mod tests {
         let error = refused(json!([{"members": [{"primitives": []}]}]));
         assert!(error.contains("need a non-empty member"), "{error}");
         let error = refused(json!([{"members": [{"member": "tools", "bogus": 1}]}]));
-        assert!(error.contains("has no fact 'bogus'"), "{error}");
+        assert!(error.contains("unknown option 'bogus'"), "{error}");
         let error = refused(json!([{"members": [{"member": "tools"}, {"member": "tools"}]}]));
         assert!(
             error.contains("lists the host member 'tools' twice"),
@@ -1464,12 +2336,15 @@ mod tests {
 
     #[test]
     fn model_facts_replace_the_model_and_the_draft_in_rust() {
-        let facts = |arguments: Value, options: Value| {
+        let facts = |arguments: Value, options: Value| -> Result<Value, String> {
             let mut request = json!({"model": null, "speculative_draft_model": null});
             if !options.is_null() {
                 request["model_config"] = options;
             }
-            compose(request, json!({"model_arguments": arguments}))
+            let mut request = request.as_object().unwrap().clone();
+            let host = serde_json::Map::from_iter([("model_arguments".to_string(), arguments)]);
+            super::super::agent_host_facts::apply_models(&mut request, &host)?;
+            Ok(json!({"request": request}))
         };
         // A host model provider's options are the model; a draft provider is the host draft marker.
         let composed = facts(
@@ -1608,9 +2483,9 @@ mod tests {
         // Empty or null model facts are none given: the request keeps its defaults, no error.
         let bare = compose(json!({}), json!({})).unwrap();
         for host in [
-            json!({"model_arguments": []}),
-            json!({"model_arguments": null}),
-            json!({"persistence_hooks": [], "model_arguments": []}),
+            json!({"host_model": false}),
+            json!({"host_model": null}),
+            json!({"persistence_hooks": [], "host_model": false}),
         ] {
             assert_eq!(
                 compose(json!({}), host).unwrap()["request"],
@@ -1671,5 +2546,34 @@ mod tests {
         assert!(error.contains("requires a layers array"), "{error}");
         let error = layer_agent_request(&json!({"layers": {}})).unwrap_err();
         assert!(error.contains("requires a layers array"), "{error}");
+    }
+
+    #[test]
+    fn a_failed_nested_operation_keeps_its_code_and_details() {
+        let invoke = |operation: &str, payload: &Value| -> Value {
+            serde_json::from_str(&crate::ffi::ish_invoke_json(
+                operation,
+                &payload.to_string(),
+            ))
+            .unwrap()
+        };
+        let direct = invoke(
+            "mcp.transport.agent_tools",
+            &json!({"handle": "mcp_client_gone"}),
+        );
+        let composed = invoke(
+            "agent.request.compose",
+            &json!({"request": {"mcp_client_handles": ["mcp_client_gone"]}}),
+        );
+        assert_eq!(direct["code"], "missing_handle", "{direct}");
+        assert_eq!(composed, direct);
+
+        // Details pass through the error text the planner hands on.
+        let directory = tempfile::tempdir().unwrap();
+        let read = json!({"storage_dir": directory.path(), "filename": "absent"});
+        let direct = invoke("context.file.read", &read);
+        assert_eq!(direct["code"], "file_not_found", "{direct}");
+        let error = operation_data("context.file.read", read).unwrap_err();
+        assert_eq!(super::super::error_envelope(error), direct);
     }
 }

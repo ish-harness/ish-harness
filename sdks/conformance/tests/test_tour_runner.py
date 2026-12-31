@@ -125,10 +125,10 @@ def test_the_tripwire_records_a_connection_to_a_non_loopback_address_and_lets_lo
 
 
 def test_the_mask_is_narrow(tmp_path):
-    masked = rt.mask('{"latency_ms":0.41,"port":6371,"handle":"plan_b92afeb8","job_id":"job_0dbcab96","h":"cp_' + "a" * 32 + '","t":"[SECRET:d1ce50]"}', [tmp_path])
+    masked = rt.mask('{"latency_ms":0.41,"port":6371,"handle":"plan_' + "b" * 32 + '","job_id":"job_0dbcab96","h":"cp_' + "a" * 32 + '","t":"[SECRET:d1ce50]"}', [tmp_path])
     assert masked == '{"latency_ms":<n>,"port":<n>,"handle":"plan_<id>","job_id":"job_<id>","h":"cp_<id>","t":"[SECRET:<id>]"}'
     # what must stay visible: other numbers and keys, ids of another length or prefix, a secret token of another shape, a port as text
-    for kept in ('{"count":6371}', '{"port":"6371"}', '"plan_b92afe"', '"plan_b92afeb89"', '"agent_b92afeb8"', '"cp_' + "a" * 31 + '"',
+    for kept in ('{"count":6371}', '{"port":"6371"}', '"plan_b92afeb8"', '"plan_' + "b" * 31 + '"', '"plan_' + "b" * 33 + '"', '"job_0dbcab9"', '"job_0dbcab961"', '"agent_b92afeb8"', '"cp_' + "a" * 31 + '"',
                  "[SECRET:d1ce5]", "[SECRET:D1CE50]", "[OTHER:d1ce50]", '{"latency":0.41}', '{"latency_ms_total":3}'):
         assert rt.mask(kept, [tmp_path]) == kept, kept
 
@@ -137,3 +137,28 @@ def test_a_measured_duration_is_masked_but_a_constant_zero_is_not(tmp_path):
     assert rt.mask('{"duration_ms":0.58}', [tmp_path]) == '{"duration_ms":<n>}'
     assert rt.mask('{"duration_ms":0}', [tmp_path]) == '{"duration_ms":0}'
     assert rt.mask('{"avg_duration_ms":0.5}', [tmp_path]) == '{"avg_duration_ms":0.5}'
+
+
+def test_no_language_is_refused_before_anything_runs():
+    for langs in ("", ",", " , "):
+        try:
+            rt.main(["--langs", langs])
+        except SystemExit as stop:
+            assert stop.code == 2  # the argument error, before a library is looked for or a program built
+        else:
+            raise AssertionError(f"--langs {langs!r} was accepted")
+    with pytest.raises(ValueError):
+        rt.compare({}, [])
+
+
+def test_a_program_that_reads_its_input_gets_none(tmp_path):
+    """The tour serves MCP over stdio: it must not wait for the input of whoever runs the runner."""
+    runner = ("import os, sys\nsys.path.insert(0, sys.argv[1])\nimport run_tour\n"
+              "done = run_tour.sh([sys.executable, '-c', 'import sys; sys.stdin.read()'], sys.argv[2], dict(os.environ), 5)\n"
+              "sys.exit(done.returncode)")
+    held = subprocess.Popen([sys.executable, "-c", runner, str(TOUR), str(tmp_path)], stdin=subprocess.PIPE)  # never closed
+    try:
+        assert held.wait(timeout=60) == 0
+    finally:
+        held.kill()
+        held.stdin.close()

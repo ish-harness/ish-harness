@@ -11,10 +11,14 @@ struct JsonOperationStep {
 #[async_trait]
 impl StepFn for JsonOperationStep {
     async fn execute(&self, input: Value) -> Result<Value, String> {
-        let mut payload = input.as_object().cloned().unwrap_or_default();
-        if let Some(base) = self.base_payload.as_object() {
-            payload.extend(base.clone());
-        }
+        // The step's input and the step's own members make the payload: neither is dropped unread.
+        let object = |value: &Value, at: &str| match value {
+            Value::Null => Ok(serde_json::Map::new()),
+            Value::Object(members) => Ok(members.clone()),
+            _ => Err(super::invalid_type(format!("{at} must be an object"))),
+        };
+        let mut payload = object(&input, "input")?;
+        payload.extend(object(&self.base_payload, "base_payload")?);
         let response: Value = serde_json::from_str(&super::ish_invoke_json(
             &self.operation,
             &Value::Object(payload).to_string(),
@@ -30,6 +34,19 @@ impl StepFn for JsonOperationStep {
                 .to_string())
         }
     }
+}
+
+/// An approval or rejection of a snapshot the store does not have is a wrong `snapshot_id`.
+fn require_step_snapshot(
+    logger: &crate::persistence::SqliteWalLogger,
+    snapshot_id: &str,
+) -> Result<(), String> {
+    if let Ok(None) = logger.get_step_snapshot(snapshot_id) {
+        return Err(crate::ffi::invalid_argument(format!(
+            "Workflow approval snapshot '{snapshot_id}' was not found"
+        )));
+    }
+    Ok(())
 }
 
 pub(super) fn dispatch(
@@ -69,20 +86,21 @@ pub(super) fn dispatch(
                 Some(Value::String(name)) => Some(name.as_str()),
                 None | Some(Value::Null) => None,
                 _ => {
-                    return Err(
-                        "workflow.positions.next requires a string or null step_name".into(),
-                    )
+                    return Err(crate::ffi::invalid_argument(
+                        "workflow.positions.next requires a string or null step_name",
+                    ))
                 }
             };
             let mut positions = reg
                 .workflow_positions
                 .get_mut(handle)
-                .ok_or("Invalid workflow positions handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid workflow positions handle"))?;
             Ok(json!({"position": positions.next_position(step_name)}))
         }
         "workflow.step_key" => {
             let name = args.get("step_name").and_then(Value::as_str).unwrap_or("");
-            let position = args.get("position").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let position =
+                super::overrides::nonnegative_u64(args, "position")?.unwrap_or(0) as usize;
             let input = args.get("input").cloned().unwrap_or(Value::Null);
             Ok(
                 json!({"step_key": crate::workflows::step_replay_key(name, position, &input.to_string())?}),
@@ -119,9 +137,7 @@ pub(super) fn dispatch(
             serde_json::to_value(decision).map_err(|error| error.to_string())
         }
         "workflow.retry_policy" => {
-            let retries = args
-                .get("retries")
-                .and_then(Value::as_u64)
+            let retries = super::overrides::nonnegative_u64(args, "retries")?
                 .unwrap_or(0)
                 .min(20) as usize;
             let policy = crate::workflows::RetryPolicy::new(
@@ -146,11 +162,12 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             let snapshot_id = args
                 .get("snapshot_id")
                 .and_then(Value::as_str)
                 .unwrap_or("");
+            require_step_snapshot(&logger, snapshot_id)?;
             crate::workflows::approve_durable_step(&logger, snapshot_id)?;
             Ok(json!({"approved": true}))
         }
@@ -159,12 +176,13 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             let snapshot_id = args
                 .get("snapshot_id")
                 .and_then(Value::as_str)
                 .unwrap_or("");
             let feedback = args.get("feedback").and_then(Value::as_str);
+            require_step_snapshot(&logger, snapshot_id)?;
             crate::workflows::reject_durable_step(&logger, snapshot_id, feedback)?;
             Ok(json!({"rejected": true}))
         }
@@ -173,24 +191,40 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             let workflow_id = args
                 .get("workflow_id")
                 .and_then(Value::as_str)
-                .ok_or("workflow.reconcile_claim requires workflow_id")?;
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument("workflow.reconcile_claim requires workflow_id")
+                })?;
             let step_name = args
                 .get("step_name")
                 .and_then(Value::as_str)
-                .ok_or("workflow.reconcile_claim requires step_name")?;
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument("workflow.reconcile_claim requires step_name")
+                })?;
             let step_key = args
                 .get("step_key")
                 .and_then(Value::as_str)
-                .ok_or("workflow.reconcile_claim requires step_key")?;
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument("workflow.reconcile_claim requires step_key")
+                })?;
             let resolution = args
                 .get("resolution")
                 .and_then(Value::as_str)
-                .ok_or("workflow.reconcile_claim requires resolution")?;
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument("workflow.reconcile_claim requires resolution")
+                })?;
             let output = args.get("output").cloned();
+            let flag = |member| args.get(member).and_then(Value::as_bool).unwrap_or(false);
+            crate::workflows::check_claim_resolution(
+                resolution,
+                output.as_ref(),
+                flag("process_stopped"),
+                flag("safe_to_retry"),
+            )
+            .map_err(crate::ffi::invalid_argument)?;
             let snapshot_id = crate::workflows::reconcile_workflow_step_claim(
                 &logger,
                 workflow_id,
@@ -209,25 +243,34 @@ pub(super) fn dispatch(
         }
         "workflow.callback_step.prepare" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            let store: std::sync::Arc<dyn crate::workflows::DurableStepStore> =
-                if let Some(store) = reg.workflow_stores.get(handle) {
-                    store.clone()
-                } else {
-                    std::sync::Arc::new(
-                        reg.persistence
-                            .get(handle)
-                            .ok_or("Invalid persistence handle")?
-                            .clone(),
-                    )
-                };
+            let store: std::sync::Arc<dyn crate::workflows::DurableStepStore> = if let Some(store) =
+                reg.workflow_stores.get(handle)
+            {
+                store.clone()
+            } else {
+                std::sync::Arc::new(
+                    reg.persistence
+                        .get(handle)
+                        .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?
+                        .clone(),
+                )
+            };
             let workflow_id = args
                 .get("workflow_id")
                 .and_then(Value::as_str)
-                .ok_or("workflow.callback_step.prepare requires workflow_id")?;
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument(
+                        "workflow.callback_step.prepare requires workflow_id",
+                    )
+                })?;
             let step_name = args
                 .get("step_name")
                 .and_then(Value::as_str)
-                .ok_or("workflow.callback_step.prepare requires step_name")?;
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument(
+                        "workflow.callback_step.prepare requires step_name",
+                    )
+                })?;
             let step_key = args
                 .get("step_key")
                 .and_then(Value::as_str)
@@ -248,25 +291,32 @@ pub(super) fn dispatch(
         }
         "workflow.callback_step.finish" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            let store: std::sync::Arc<dyn crate::workflows::DurableStepStore> =
-                if let Some(store) = reg.workflow_stores.get(handle) {
-                    store.clone()
-                } else {
-                    std::sync::Arc::new(
-                        reg.persistence
-                            .get(handle)
-                            .ok_or("Invalid persistence handle")?
-                            .clone(),
-                    )
-                };
+            let store: std::sync::Arc<dyn crate::workflows::DurableStepStore> = if let Some(store) =
+                reg.workflow_stores.get(handle)
+            {
+                store.clone()
+            } else {
+                std::sync::Arc::new(
+                    reg.persistence
+                        .get(handle)
+                        .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?
+                        .clone(),
+                )
+            };
             let workflow_id = args
                 .get("workflow_id")
                 .and_then(Value::as_str)
-                .ok_or("workflow.callback_step.finish requires workflow_id")?;
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument(
+                        "workflow.callback_step.finish requires workflow_id",
+                    )
+                })?;
             let step_name = args
                 .get("step_name")
                 .and_then(Value::as_str)
-                .ok_or("workflow.callback_step.finish requires step_name")?;
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument("workflow.callback_step.finish requires step_name")
+                })?;
             let step_key = args
                 .get("step_key")
                 .and_then(Value::as_str)
@@ -277,12 +327,21 @@ pub(super) fn dispatch(
                 .get("duration_ms")
                 .and_then(Value::as_f64)
                 .unwrap_or(0.0);
+            if !duration_ms.is_finite() || duration_ms < 0.0 {
+                return Err(crate::ffi::invalid_argument(
+                    "workflow step duration_ms must be finite and non-negative",
+                ));
+            }
             let result = match args.get("status").and_then(Value::as_str) {
                 Some("completed") => Ok(args.get("output").cloned().unwrap_or(Value::Null)),
                 Some("failed") => Err(args
                     .get("error")
                     .and_then(Value::as_str)
-                    .ok_or("workflow.callback_step.finish requires error for failed status")?
+                    .ok_or_else(|| {
+                        crate::ffi::invalid_argument(
+                            "workflow.callback_step.finish requires error for failed status",
+                        )
+                    })?
                     .to_string()),
                 _ => {
                     return Err(super::invalid_argument(
@@ -306,18 +365,19 @@ pub(super) fn dispatch(
             let logger = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?
                 .clone();
             let operation = args
                 .get("operation")
                 .and_then(Value::as_str)
-                .ok_or("workflow.run_step requires operation")?
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument("workflow.run_step requires operation")
+                })?
                 .to_owned();
             if matches!(operation.as_str(), "agent.run" | "workflow.run_step") {
-                return Err(
-                    "Workflow step cannot recursively invoke agent.run or workflow.run_step"
-                        .to_string(),
-                );
+                return Err(crate::ffi::invalid_argument(
+                    "Workflow step cannot recursively invoke agent.run or workflow.run_step",
+                ));
             }
             let input = args.get("input").cloned().unwrap_or(Value::Null);
             let step_name = args
@@ -330,7 +390,8 @@ pub(super) fn dispatch(
                 .and_then(Value::as_str)
                 .unwrap_or("default")
                 .to_owned();
-            let position = args.get("position").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let position =
+                super::overrides::nonnegative_u64(args, "position")?.unwrap_or(0) as usize;
             let step_key = match args.get("step_key").and_then(Value::as_str) {
                 Some(key) => key.to_string(),
                 None => {
@@ -344,9 +405,7 @@ pub(super) fn dispatch(
                     .cloned()
                     .unwrap_or_else(|| json!({})),
             };
-            let retries = args
-                .get("retries")
-                .and_then(Value::as_u64)
+            let retries = super::overrides::nonnegative_u64(args, "retries")?
                 .unwrap_or(0)
                 .min(20) as usize;
             let backoff_seconds = args
@@ -392,11 +451,12 @@ pub(crate) fn refuse_unregistered_step_handlers(
 ) -> Result<(), String> {
     let registered = registered
         .as_array()
-        .ok_or("registered_handlers must be an array of strings")?
+        .ok_or_else(|| crate::ffi::invalid_type("registered_handlers must be an array of strings"))?
         .iter()
         .map(|name| {
-            name.as_str()
-                .ok_or("registered_handlers must be an array of strings")
+            name.as_str().ok_or_else(|| {
+                crate::ffi::invalid_type("registered_handlers must be an array of strings")
+            })
         })
         .collect::<Result<std::collections::HashSet<&str>, _>>()?;
     for node in graph["nodes"].as_array().into_iter().flatten() {

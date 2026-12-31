@@ -70,21 +70,21 @@ fn required<'a>(args: &'a Value, op: &str, name: &str) -> Result<&'a Value, Stri
 fn required_str<'a>(args: &'a Value, op: &str, name: &str) -> Result<&'a str, String> {
     required(args, op, name)?
         .as_str()
-        .ok_or_else(|| format!("{op} {name} must be a string"))
+        .ok_or_else(|| super::invalid_type(format!("{op} {name} must be a string")))
 }
 
 fn optional_str<'a>(args: &'a Value, op: &str, name: &str) -> Result<Option<&'a str>, String> {
     match args.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) => Ok(Some(text)),
-        Some(_) => Err(format!("{op} {name} must be a string")),
+        Some(_) => Err(super::invalid_type(format!("{op} {name} must be a string"))),
     }
 }
 
 fn array<'a>(args: &'a Value, op: &str, name: &str) -> Result<&'a Vec<Value>, String> {
     required(args, op, name)?
         .as_array()
-        .ok_or_else(|| format!("{op} {name} must be an array"))
+        .ok_or_else(|| super::invalid_type(format!("{op} {name} must be an array")))
 }
 
 fn messages(
@@ -96,8 +96,15 @@ fn messages(
     match args.get(name) {
         None | Some(Value::Null) if optional => Ok(Vec::new()),
         _ => serde_json::from_value(required(args, op, name)?.clone())
-            .map_err(|error| format!("invalid {name}: {error}")),
+            .map_err(|error| crate::ffi::invalid_argument(format!("invalid {name}: {error}"))),
     }
+}
+
+/// An optional list a run's history is compared with: its tool calls are held as the run holds them.
+fn stored_messages(args: &Value, op: &str, name: &str) -> Result<Vec<ChatMessage>, String> {
+    let mut stored = messages(args, op, name, true)?;
+    ish_data_plane::types::object_arguments(&mut stored);
+    Ok(stored)
 }
 
 pub(super) fn dispatch(
@@ -115,8 +122,14 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
     match op {
         "agent.options.validate" => {
             let options = required(args, op, "options")?;
-            super::validate_shared_agent_options(options)?;
-            super::agent_definition::prepare_agent_request(options)?;
+            if !options.is_object() {
+                return Err(super::invalid_type("options must be an object"));
+            }
+            // The options do not say whether a host model provider serves them, whose own options `model_config`
+            // then is: its keys are checked by the call that runs the agent.
+            super::agent_definition::checked_agent(options, true)?;
+            super::host_persistence::hooks_of(options)?;
+            super::check_approved_actions(options)?;
             // The identity defaults a host keeps on its agent object come from Rust.
             let mut answer = json!({
                 "valid": true,
@@ -140,9 +153,10 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
             Ok(json!({"valid": true}))
         }
         "tool.execution_metadata.normalize" => {
-            let normalized = ish_data_plane::tool_backend::normalize_tool_execution_metadata(
-                required(args, op, "descriptor")?,
-            )?;
+            let descriptor = required(args, op, "descriptor")?;
+            super::request_walk::tool(descriptor, "descriptor")?;
+            let normalized =
+                ish_data_plane::tool_backend::normalize_tool_execution_metadata(descriptor)?;
             Ok(json!({
                 "read_only": normalized.read_only,
                 "mutates": normalized.mutates,
@@ -155,10 +169,17 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
             let base_payload = tool.get("base_payload").cloned().unwrap_or(Value::Null);
             let arguments_field = optional_str(tool, op, "arguments_field")?;
             let arguments = args.get("arguments").cloned().unwrap_or(Value::Null);
-            Ok(json!({
-                "operation": operation,
-                "payload": super::operation_tool_payload(&base_payload, arguments_field, &arguments),
-            }))
+            let name = optional_str(tool, op, "name")?.unwrap_or("");
+            let schema = super::operation_tool_schema(tool)?;
+            let payload = super::operation_tool_payload(
+                name,
+                &schema,
+                &base_payload,
+                arguments_field,
+                &arguments,
+            )
+            .map_err(super::invalid_argument)?;
+            Ok(json!({"operation": operation, "payload": payload}))
         }
         "tool.operation.result" => {
             let tool = required(args, op, "tool")?;
@@ -172,13 +193,15 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
                 None => Ok(json!({"text": null})),
             }
         }
-        "tool.schema_from_signature" => ish_data_plane::schema::schema_from_signature(args),
+        "tool.schema_from_signature" => ish_data_plane::schema::schema_from_signature(args)
+            .map_err(crate::ffi::invalid_argument),
         "approval.actions.validate" => {
             ish_data_plane::approvals::validate_approved_actions(array(
                 args,
                 op,
                 "approved_actions",
-            )?)?;
+            )?)
+            .map_err(crate::ffi::invalid_argument)?;
             Ok(json!({"valid": true}))
         }
         "approval.actions.index" => {
@@ -190,11 +213,18 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
             }))
         }
         "runner.checkpoint.validate_controls" => {
+            let resume = match args.get("resume_checkpoint") {
+                None | Some(Value::Null) => false,
+                Some(Value::Bool(resume)) => *resume,
+                Some(_) => {
+                    return Err(super::invalid_type(format!(
+                        "{op} resume_checkpoint must be a boolean"
+                    )))
+                }
+            };
             super::validate_runner_checkpoint_controls(
                 optional_str(args, op, "checkpoint_run_id")?,
-                args.get("resume_checkpoint")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
+                resume,
                 optional_str(args, op, "execution_fingerprint")?,
             )?;
             Ok(json!({"valid": true}))
@@ -204,34 +234,37 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
             let config = match args.get("model_config") {
                 None | Some(Value::Null) => None,
                 Some(value) if value.is_object() => Some(value),
-                Some(_) => return Err("model_config must be an object".into()),
+                Some(_) => return Err(super::invalid_type("model_config must be an object")),
             };
             let fingerprint = if explicit.is_some() {
                 crate::fingerprint::checkpoint_execution_fingerprint(None, explicit)
             } else {
                 crate::fingerprint::checkpoint_execution_fingerprint(config, None)
-            }?;
+            }
+            .map_err(crate::ffi::invalid_argument)?;
             Ok(json!({"fingerprint": fingerprint}))
         }
         "runner.options.validate" => {
             let worker_id = args.get("worker_id").cloned().unwrap_or(Value::Null);
             let timeout = match args.get("timeout_seconds") {
                 None | Some(Value::Null) => None,
-                Some(value) if value.is_boolean() => {
-                    return Err("timeout must be a positive finite number".into())
-                }
                 Some(value) => Some(
                     value
                         .as_f64()
-                        .ok_or("timeout must be a positive finite number")?,
+                        .ok_or_else(|| super::invalid_type("timeout must be a number"))?,
                 ),
             };
+            if timeout.is_some_and(|seconds| !seconds.is_finite() || seconds <= 0.0) {
+                return Err(super::invalid_argument(
+                    "timeout_seconds must be a positive finite number",
+                ));
+            }
             super::validate_runner_execution_options(&worker_id, timeout)?;
             Ok(json!({"valid": true, "worker_id": worker_id.as_i64()}))
         }
         "runner.transcript.new_run_messages" => {
             let history = messages(args, op, "history", false)?;
-            let previous = messages(args, op, "previous_history", true)?;
+            let previous = stored_messages(args, op, "previous_history")?;
             let prompt = optional_str(args, op, "user_prompt")?.unwrap_or("");
             Ok(json!({
                 "messages": crate::runner::transcript::new_run_history_messages(&history, &previous, prompt)
@@ -239,8 +272,8 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
         }
         "runner.transcript.after_persisted_prefix" => {
             let history = messages(args, op, "history", false)?;
-            let persisted = messages(args, op, "persisted_session_history", true)?;
-            let caller = messages(args, op, "caller_history", true)?;
+            let persisted = stored_messages(args, op, "persisted_session_history")?;
+            let caller = stored_messages(args, op, "caller_history")?;
             let prompt = optional_str(args, op, "user_prompt")?.unwrap_or("");
             Ok(json!({
                 "messages": crate::runner::transcript::messages_after_persisted_session_prefix(
@@ -274,12 +307,16 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
         "model.generate" => {
             let timeout = match args.get("timeout") {
                 None | Some(Value::Null) => None,
-                Some(value) => Some(value.as_f64().ok_or("timeout must be a number")?),
+                Some(value) => Some(
+                    value
+                        .as_f64()
+                        .ok_or_else(|| super::invalid_type("timeout must be a number"))?,
+                ),
             };
             let configuration = super::agent_definition::resolve_model_members(args)?
                 .ok_or_else(|| super::invalid_argument("model.generate requires model"))?;
-            let backend =
-                crate::models::config::model_backend_from_config(&configuration, timeout)?;
+            let backend = crate::models::config::model_backend_from_config(&configuration, timeout)
+                .map_err(super::caller_mistake)?;
             // `prompt` is the user message that follows the earlier `messages`.
             let mut history = match args.get("messages") {
                 None | Some(Value::Null) => Vec::new(),
@@ -291,12 +328,20 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
             let tools = match args.get("tools") {
                 None | Some(Value::Null) => Vec::new(),
                 Some(Value::Array(tools)) => tools.clone(),
-                Some(_) => return Err("tools must be an array".into()),
+                Some(_) => return Err(super::invalid_type("tools must be an array")),
             };
-            super::ensure_outside_tokio_runtime()?;
+            // The call's token ends the wait, also while the provider has not answered.
+            let cancel = super::call_cancellation().unwrap_or_default();
             let response = super::run_on_shared_ffi_runtime(async move {
-                backend.generate_with_tools(&history, &tools).await
-            })??;
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => None,
+                    response = backend
+                        .generate_with_tools_and_schema_model_error(&history, &tools, None) => Some(response),
+                }
+            })?
+            .ok_or(super::OPERATION_CANCELLED)?
+            .map_err(model_call_error)?;
             serde_json::to_value(response).map_err(|error| error.to_string())
         }
         "schema.minify" => Ok(json!({
@@ -345,16 +390,20 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
             // The command a tool is about to run is checked at the `tool_input` stage unless a `stage` is given.
             let stage = optional_str(args, op, "stage")?.unwrap_or("tool_input");
             if !matches!(stage, "tool_input" | "tool_output") {
-                return Err(format!("unsupported tool guardrail stage: {stage}"));
+                return Err(crate::ffi::invalid_argument(format!(
+                    "unsupported tool guardrail stage: {stage}"
+                )));
             }
             let payload = required_str(args, op, "command")?;
             let mut checkers = Vec::new();
             for name in array(args, op, "handles")? {
-                let name = name.as_str().ok_or("handles must be strings")?;
+                let name = name
+                    .as_str()
+                    .ok_or_else(|| super::invalid_type("handles must be strings"))?;
                 checkers.push(
                     reg.guardrails
                         .get(name)
-                        .ok_or("Invalid guardrail handle")?
+                        .ok_or_else(|| crate::ffi::invalid_argument("Invalid guardrail handle"))?
                         .clone(),
                 );
             }
@@ -371,8 +420,12 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
                 .get("length")
                 .and_then(Value::as_u64)
                 .and_then(|length| usize::try_from(length).ok())
+                // A SHA-256 digest, which answers for a value that is not hex, has 64 characters.
+                .filter(|length| *length <= 64)
                 .ok_or_else(|| {
-                    super::invalid_argument("otel.hex requires a non-negative integer length")
+                    super::invalid_argument(
+                        "otel.hex requires a non-negative integer length of at most 64",
+                    )
                 })?;
             Ok(
                 json!({"hex": crate::interceptors::to_otel_hex(required_str(args, op, "value")?, length)}),
@@ -389,7 +442,7 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
             let log = reg
                 .a2a_logs
                 .get(handle(args))
-                .ok_or("Invalid A2A log handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid A2A log handle"))?;
             Ok(json!({
                 "retained_bytes": log.retained_bytes(),
                 "max_messages": log.max_messages(),
@@ -400,13 +453,13 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
             let table = reg
                 .blob_tables
                 .get(handle(args))
-                .ok_or("Invalid blob table handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid blob table handle"))?;
             Ok(json!({"len": table.len()}))
         }
         "data.blob.clear_cache" => {
             reg.blob_tables
                 .get(handle(args))
-                .ok_or("Invalid blob table handle")?
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid blob table handle"))?
                 .clear_cache();
             Ok(json!({"cleared": true}))
         }
@@ -414,14 +467,14 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
             let logger = reg
                 .persistence
                 .get(handle(args))
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             Ok(json!({"wal_mode": logger.wal_mode()}))
         }
         "persistence.step.result" => {
             let logger = reg
                 .persistence
                 .get(handle(args))
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             let record = logger
                 .get_step_result(
                     required_str(args, op, "workflow_id")?,
@@ -441,7 +494,7 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
             let logger = reg
                 .persistence
                 .get(handle(args))
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             let traces = logger
                 .list_spans_by_trace()
                 .map_err(|error| error.to_string())?;
@@ -460,16 +513,26 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
             let logger = reg
                 .persistence
                 .get(handle(args))
-                .ok_or("Invalid persistence handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?;
             Ok(json!({"samples": logger.commit_latency_samples()}))
         }
         "sandbox.resolve" => {
             let sandbox = reg
                 .sandboxes
                 .get(handle(args))
-                .ok_or("Invalid sandbox handle")?;
-            let resolved = sandbox.resolve(required_str(args, op, "path")?)?;
-            Ok(json!({"path": resolved.to_string_lossy()}))
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid sandbox handle"))?;
+            let path = required_str(args, op, "path")?;
+            let resolved = match sandbox.value() {
+                crate::caps::Sandbox::Local(sandbox) => sandbox
+                    .resolve(path)
+                    .map_err(super::sandbox_fs::sandbox_error_code)?
+                    .to_string_lossy()
+                    .into_owned(),
+                crate::caps::Sandbox::Separate(sandbox) => sandbox
+                    .resolve(path)
+                    .map_err(super::sandbox_fs::sandbox_error_code)?,
+            };
+            Ok(json!({"path": resolved}))
         }
         _ => unreachable!("portable_helpers::OPERATIONS lists every operation run() handles"),
     }
@@ -478,6 +541,13 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
 /// SHA-256 over raw bytes (`data`, a `bytes` member) with an optional forced backend, answering the digest and
 /// the backend that computed it, as the native `hash_sha256` helper did.
 pub(super) fn sha256_bytes(args: &Value) -> Result<Option<Value>, String> {
+    // A `text` that is no string is refused, never hashed as the empty one.
+    if args
+        .get("text")
+        .is_some_and(|text| !text.is_null() && !text.is_string())
+    {
+        return Err(super::invalid_type("text must be a string"));
+    }
     let data =
         match args.get("data") {
             None | Some(Value::Null) => {
@@ -493,9 +563,13 @@ pub(super) fn sha256_bytes(args: &Value) -> Result<Option<Value>, String> {
             Some(Value::String(encoded)) => base64::engine::general_purpose::STANDARD
                 .decode(encoded)
                 .map_err(|error| format!("data is not valid base64: {error}"))?,
-            Some(_) => return Err("data must be a base64 string".into()),
+            Some(_) => return Err(super::invalid_type("data must be a base64 string")),
         };
-    let forced = optional_str(args, "crypto.sha256", "forced_backend")?;
+    let forced = super::overrides::choice(
+        args,
+        "forced_backend",
+        &["software-scalar", "aarch64-crypto", "apple-commoncrypto"],
+    )?;
     let (digest, info) = crate::crypto::hash_sha256_with_backend(&data, forced);
     Ok(Some(json!({
         "sha256": digest,
@@ -504,4 +578,10 @@ pub(super) fn sha256_bytes(args: &Value) -> Result<Option<Value>, String> {
         "cpu_features": info.cpu_features,
         "payload_bytes": info.payload_bytes,
     })))
+}
+
+/// A failed `model.generate` has the code and details an agent run gives the same failure
+/// (`model_failure`, a request that ran out its `timeout` included; `auth_required` without a key).
+pub(super) fn model_call_error(error: crate::models::ModelError) -> String {
+    super::typed_runner_error_text(&error.into())
 }

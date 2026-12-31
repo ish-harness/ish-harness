@@ -1,178 +1,70 @@
-"""The native-library lookup: ONE definition, rendered identically into every SDK that loads a library.
+"""Native loader policy and its published descriptions, owned by ish-core.
 
-This runs before libish_core is loaded, so Rust cannot decide it; the generator owns it. Everything below (the order, the
-platform table, the error each failure raises) is emitted into the SDK description (describe/api.json `runtime.library`), into
-the loader of every SDK (Python, TypeScript, Go, C#, Java; Rust links the core in process and has no loader), into the README
-"Library lookup" sections and into the per-SDK lookup tests (emit/native_tests.py), from the data in this file.
-
-The lookup, in this order; the first step that yields a path decides:
-
-1. the environment variable ISH_NATIVE_LIBRARY (trimmed; blank is none): it must name an existing regular file. There is no
-   client or options object, so no public API can hand the loader a path (rule 1 of docs/design/simple-agent-api.md);
-2. the copy bundled with the package, at `native/<os>-<arch>/<file>` under the package root (PLATFORMS), when that file exists
-   (a Go build embeds the file of its platform's module, and the copy is extracted like the jar's);
-3. the platform file name (libish_core.so, libish_core.dylib or ish_core.dll), resolved by the system loader.
-
-A path that is not an existing regular file in step 1 is `library_not_found`. A NUL byte in the configured path (before or after trimming, in any
-step that handles a path) is the catalogue's `nul_byte`: the loader refuses it before it asks the operating system, whose own text differs per
-platform. Rust links the core in process and has no loader, so no library path exists there; its `nul_byte` is the one of the call boundary (a
-string that cannot become a C string), not of the lookup. The loader's other failures are
-`library_load_failed` (the system loader refused the file), `library_symbol_missing` (an entry point is absent),
-`library_abi_mismatch` (Rust's own answer to ish_ffi_abi_check, passed through ish_ffi_envelope_normalize like every answer;
-a NULL answer is `native_null`). `library_already_loaded` is gone: the library is loaded once, on first use, and nothing a caller
-can pass later names another file, so no second, different file can be requested.
+Loaders execute the policy before the library can be called. This module only
+adapts the shared schema to the generator's existing data interfaces.
 """
-
 from __future__ import annotations
 
-ENV = "ISH_NATIVE_LIBRARY"
-FILES = {"linux": "libish_core.so", "macos": "libish_core.dylib", "windows": "ish_core.dll"}
-# The names a runtime reports for its processor, mapped to the table's architecture.
-ARCHITECTURES = {"x86_64": "x86_64", "amd64": "x86_64", "x64": "x86_64", "aarch64": "aarch64", "arm64": "aarch64"}
-ARCHITECTURE_KEYS = ("x86_64", "aarch64")
-BUNDLED_DIRECTORY = "native"
-# The operating system key of every runtime: windows, macos, else linux.
-PLATFORMS = [(system, arch) for system in FILES for arch in ARCHITECTURE_KEYS]
-# The platforms the release builds and bundles (the lookup table lists every platform the SDKs recognise).
-SHIPPED = [("linux", "x86_64"), ("linux", "aarch64"), ("macos", "aarch64"), ("windows", "x86_64")]
-# What "the package root" is in each SDK that bundles.
-PACKAGE_ROOT = {
-    "python": "the `ish` package directory (`ish/native/<os>-<arch>/<file>` in a platform wheel)",
-    "typescript": "the package root (`native/<os>-<arch>/<file>` beside `dist/` in the npm package)",
-    "csharp": "the application's base directory (the NuGet package copies `native/<os>-<arch>/<file>` there)",
-    "java": "the jar's resources (`/native/<os>-<arch>/<file>`, extracted to a content-addressed temporary file before loading)",
-    "go": "the platform module's root (`native/<os>-<arch>/<file>` embedded with `go:embed` in the per-platform module of the build, extracted to a content-addressed temporary file before loading)",
-}
-# The per-platform Go modules (sdks/go/native/<goos>-<goarch>, module path <GO_MODULE>/native/<goos>-<goarch>): one for every SHIPPED platform, so
-# `go get` downloads the library of the user's platform only. A build tag selects the module of the build; the loader extracts its embedded
-# file like Java's.
-GO_MODULE = "github.com/ish-harness/ish-harness/sdks/go"
-GO_OS = {"linux": "linux", "macos": "darwin", "windows": "windows"}
-GO_ARCH = {"x86_64": "amd64", "aarch64": "arm64"}
-SDKS = tuple(PACKAGE_ROOT)
-# The ONE generated file of each SDK that holds the lookup (Rust links the core in process and has none). check_glue.py lets only this file
-# touch the file system, and only for the capabilities in LOADER_CAPABILITIES; every other source of every SDK may not.
-LOADER_FILES = {
-    "python": "sdks/python/src/ish/_loader.py",
-    "typescript": "sdks/typescript/src/native.ts",
-    "go": "sdks/go/internal/native/loader.go",
-    "csharp": "sdks/csharp/native/Native.g.cs",
-    "java": "sdks/java/src/main/java/io/github/ishharness/internal/Kernel.java",
-}
-# lookup: is-regular-file and same-file identity (and the environment read) the lookup needs; extract: Java and Go write the bundled copy (a jar
-# entry, an embedded file) to a content-addressed file, because the system loader cannot open either.
-LOADER_CAPABILITIES = {"python": ("lookup",), "typescript": ("lookup",), "go": ("lookup", "extract"), "csharp": ("lookup",), "java": ("lookup", "extract")}
-FAILURES = {
-    "nul_byte": "a path or string handed to the native side contains a NUL byte (the lookup refuses it before the operating system sees it)",
-    "library_not_found": "step 1 named a path that is not an existing regular file (details: path)",
-    "library_load_failed": "the system loader refused the file (details: path; the operating system's own text is the cause)",
-    "library_symbol_missing": "the library lacks an entry point (details: symbol)",
-    "library_abi_mismatch": "Rust's answer to ish_ffi_abi_check (details: found, major, minor)",
-    "native_null": "ish_ffi_abi_check answered NULL",
-}
-# The lookup tests: (name, configured, outcome), `configured` being the value of ISH_NATIVE_LIBRARY (None: unset). `{file}` is an
-# existing regular file, `{directory}` an existing directory, `{missing}` a path that does not exist. An outcome is `path:<text>` (that
-# path), `not_found:<text>` (library_not_found with that `path` detail), `nul_byte` (the catalogue's nul_byte) or `platform` (the bundled copy or the platform file name: the
-# file name of this platform).
-CASES = [
-    ("environment_file", "{file}", "path:{file}"),
-    ("environment_file_is_trimmed", "  {file}  ", "path:{file}"),
-    ("environment_missing", "{missing}", "not_found:{missing}"),
-    ("environment_directory", "{directory}", "not_found:{directory}"),
-    ("environment_nul_byte", "a\x00b", "nul_byte"),
-    ("environment_nul_byte_in_blank", "  \x00", "nul_byte"),
-    ("blank_environment_falls_through", "  ", "platform"),
-    ("nothing_given_falls_through", None, "platform"),
-]
-# The bundled-path tests: (operating system key, processor name as a runtime reports it) -> the package-relative path, or None.
-BUNDLED_CASES = [
-    *[(system, arch, f"{BUNDLED_DIRECTORY}/{system}-{arch}/{FILES[system]}") for system, arch in PLATFORMS],
-    ("linux", "amd64", f"{BUNDLED_DIRECTORY}/linux-x86_64/{FILES['linux']}"),
-    ("linux", "arm64", f"{BUNDLED_DIRECTORY}/linux-aarch64/{FILES['linux']}"),
-    ("macos", "x64", f"{BUNDLED_DIRECTORY}/macos-x86_64/{FILES['macos']}"),
-    ("windows", "ARM64", f"{BUNDLED_DIRECTORY}/windows-aarch64/{FILES['windows']}"),
-    ("linux", "riscv64", None),
-    ("linux", "", None),
-    ("freebsd", "x86_64", None),
-]
+from copy import deepcopy
+import json
+from pathlib import Path
+
+_POLICY = json.loads((Path(__file__).resolve().parents[3] / "crates/ish-core/schemas/native-library.json").read_text(encoding="utf-8"))
+_CONSTANTS = _POLICY["constants"]
+
+ENV = _CONSTANTS["ENV"]
+TRIM = _CONSTANTS["TRIM"]
+UNANSWERED_CODES = tuple(_CONSTANTS["UNANSWERED_CODES"])
+PRELOAD_CODES = tuple(_CONSTANTS["PRELOAD_CODES"])
+NOT_AN_ENVELOPE = _CONSTANTS["NOT_AN_ENVELOPE"]
+FILES = _CONSTANTS["FILES"]
+WINDOWS_SEARCH = _CONSTANTS["WINDOWS_SEARCH"]
+ARCHITECTURES = _CONSTANTS["ARCHITECTURES"]
+ARCHITECTURE_KEYS = tuple(_CONSTANTS["ARCHITECTURE_KEYS"])
+BUNDLED_DIRECTORY = _CONSTANTS["BUNDLED_DIRECTORY"]
+NON_ASCII_FOLDER = _CONSTANTS["NON_ASCII_FOLDER"]
+PLATFORMS = [tuple(row) for row in _CONSTANTS["PLATFORMS"]]
+SHIPPED = [tuple(row) for row in _CONSTANTS["SHIPPED"]]
+EXTRACTION_FOLDER = _CONSTANTS["EXTRACTION_FOLDER"]
+WINDOWS_SYSTEM_ACCOUNTS = tuple(_CONSTANTS["WINDOWS_SYSTEM_ACCOUNTS"])
+WINDOWS_OWNER_RIGHTS = _CONSTANTS["WINDOWS_OWNER_RIGHTS"]
+WINDOWS_ENCLOSING_ACCOUNTS = tuple(_CONSTANTS["WINDOWS_ENCLOSING_ACCOUNTS"])
+WINDOWS_SWAP_RIGHTS = _CONSTANTS["WINDOWS_SWAP_RIGHTS"]
+CACHE_ROOTS = _CONSTANTS["CACHE_ROOTS"]
+EXTRACTION = tuple(_CONSTANTS["EXTRACTION"])
+PACKAGE_ROOT = _CONSTANTS["PACKAGE_ROOT"]
+GO_MODULE = _CONSTANTS["GO_MODULE"]
+GO_OS = _CONSTANTS["GO_OS"]
+GO_ARCH = _CONSTANTS["GO_ARCH"]
+SDKS = tuple(_CONSTANTS["SDKS"])
+LOADER_FILES = _CONSTANTS["LOADER_FILES"]
+WINDOWS_SHARE_STARTS = tuple(_CONSTANTS["WINDOWS_SHARE_STARTS"])
+WINDOWS_DRIVE_ROOTS = tuple(_CONSTANTS["WINDOWS_DRIVE_ROOTS"])
+LOADER_CAPABILITIES = {sdk: tuple(caps) for sdk, caps in _CONSTANTS["LOADER_CAPABILITIES"].items()}
+FAILURES = _CONSTANTS["FAILURES"]
+CASES = [tuple(row) for row in _CONSTANTS["CASES"]]
+BUNDLED_CASES = [tuple(row) for row in _CONSTANTS["BUNDLED_CASES"]]
 
 
 def go_modules() -> list[dict]:
-    """The per-platform Go modules, one per SHIPPED platform: directory, module path, the Go build constraint and the bundled file."""
-    return [{"dir": f"native/{GO_OS[system]}-{GO_ARCH[arch]}", "module": f"{GO_MODULE}/native/{GO_OS[system]}-{GO_ARCH[arch]}", "goos": GO_OS[system], "goarch": GO_ARCH[arch],
-             "constraint": f"{GO_OS[system]} && {GO_ARCH[arch]}", "bundled": f"{BUNDLED_DIRECTORY}/{system}-{arch}/{FILES[system]}"} for system, arch in SHIPPED]
+    return deepcopy(_POLICY["go_modules"])
 
 
 def bundled_relative(system: str, machine: str) -> str | None:
-    """The package-relative path of the bundled copy for an operating system key and a processor name, or None."""
-    arch = ARCHITECTURES.get(machine.lower())
-    return f"{BUNDLED_DIRECTORY}/{system}-{arch}/{FILES[system]}" if arch and system in FILES else None
+    return _POLICY["bundled_paths"].get(system, {}).get(machine.lower())
 
 
 def table() -> list[dict]:
-    return [{"os": system, "arch": arch, "file": FILES[system], "bundled": bundled_relative(system, arch)} for system, arch in PLATFORMS]
+    return deepcopy(_POLICY["table"])
 
 
 def comment(prefix: str) -> str:
-    """The lookup as the comment every loader carries."""
-    lines = [
-        "Library lookup, the same in every ISH SDK. The first step that yields a path decides:",
-        f"1. {ENV}, trimmed (blank is none); it must name an existing regular file;",
-        f"2. the copy bundled with the package at {BUNDLED_DIRECTORY}/<os>-<arch>/<file> under the package root, when that file exists;",
-        f"3. the platform file name ({FILES['linux']}, {FILES['macos']} or {FILES['windows']}) for the system loader.",
-        "A path that is not an existing regular file in step 1 is library_not_found. The library is loaded once, on first use.",
-    ]
-    return "\n".join(f"{prefix} {line}" for line in lines)
+    return "\n".join(prefix + line for line in _POLICY["comment_lines"])
 
 
 def describe() -> dict:
-    """The `runtime.library` section of the SDK description."""
-    return {
-        "description": "The only language-specific code: loading the native library and the raw FFI binding. Rust has none (it links the core in process). "
-                       "The lookup is one algorithm, identical in every SDK that loads a library.",
-        "environment": ENV,
-        "lookup": [
-            {"step": "environment", "source": f"{ENV} (trimmed; blank is none)", "rule": "must name an existing regular file, else library_not_found {path}"},
-            {"step": "bundled", "source": f"the copy bundled with the package at {BUNDLED_DIRECTORY}/<os>-<arch>/<file> under the package root",
-             "rule": "used when that file exists; an unlisted operating system or processor finds nothing; where the system loader cannot open the copy (a jar entry, a Go embedded file) it is first extracted to a content-addressed temporary file"},
-            {"step": "system", "source": "the platform file name for the system loader", "rule": "always yields a path"},
-        ],
-        "operating_systems": {"windows": "the Windows family", "macos": "macOS (darwin)", "linux": "every other operating system"},
-        "architectures": ARCHITECTURES,
-        "platforms": table(),
-        "shipped": [f"{system}-{arch}" for system, arch in SHIPPED],
-        "package_root": PACKAGE_ROOT,
-        "loader_file": LOADER_FILES,
-        "loader_capabilities": {sdk: list(caps) for sdk, caps in LOADER_CAPABILITIES.items()},
-        "one_library": "A process loads the library once, on first use; no public API can name another file afterwards, so there is no library_already_loaded.",
-        "failures": FAILURES,
-        "abi": "After loading, the SDK calls ish_ffi_abi_check(major, minor) and opens its answer like every native answer (ish_ffi_envelope_normalize first); a NULL answer is native_null and a failure answer is Rust's library_abi_mismatch.",
-        "cases": [{"name": name, "environment": configured, "outcome": outcome} for name, configured, outcome in CASES],
-        "bundled_cases": [{"os": system, "processor": machine, "path": path} for system, machine, path in BUNDLED_CASES],
-    }
+    return deepcopy(_POLICY["description"])
 
 
 def markdown(sdk: str) -> str:
-    """The README "Library lookup" section of an SDK: the same text in every SDK, plus the SDK's package root."""
-    root = PACKAGE_ROOT[sdk]
-    bundled = f"2. The copy bundled with the package, when it exists: `{BUNDLED_DIRECTORY}/<os>-<arch>/<file>` under {root}."
-    rows = "\n".join(f"| {system} | {arch} | `{BUNDLED_DIRECTORY}/{system}-{arch}/{FILES[system]}` |" for system, arch in PLATFORMS)
-    shipped = f"\nThe releases bundle {', '.join(f'`{s}-{a}`' for s, a in SHIPPED)}; the other rows are recognised, but no release carries them.\n"
-    return f"""### Library lookup
-
-The first step that yields a path decides, in this order, identically in every ISH SDK:
-
-1. The `{ENV}` environment variable, trimmed; blank is none. It must name an existing regular file. The SDKs have no client or options object, so this is the only way to name a library.
-{bundled}
-3. The platform file name (`{FILES['linux']}`, `{FILES['macos']}` or `{FILES['windows']}`) for the system loader.
-
-A path in step 1 that is not an existing regular file fails with `library_not_found` (detail `path`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.
-
-The library is loaded once, on first use, and stays loaded for the process.
-
-| OS | Architecture | Bundled copy |
-| --- | --- | --- |
-{rows}
-
-The operating system is `windows`, `macos` or else `linux`. The architecture is `x86_64` (`x86_64`, `amd64`, `x64`) or `aarch64` (`aarch64`, `arm64`); any other processor finds nothing in step 2.
-{shipped}"""
+    return _POLICY["markdown"][sdk]

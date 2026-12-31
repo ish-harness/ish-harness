@@ -40,6 +40,8 @@ class Emitter(ClassesMixin):
 
         params = ", ".join(f"{param(p['name'])}: {one(p['type'])}" for p in sig["params"])
         ret = "void" if sig["returns"] is None else one(sig["returns"])
+        if sig.get("awaitable"):  # called on the event loop for as long as the object lives: an async function serves it as well
+            return f"({params}) => ({ret} | Promise<{ret}>)"
         return f"({params}) => {'Promise<' + ret + '>' if is_async else ret}"
 
     def tty(self, t: dict) -> str:
@@ -72,7 +74,7 @@ class Emitter(ClassesMixin):
             return "Tool[]"
         if kind == "subagents":
             return "Subagent[]"
-        fn = self.fn_ty(h["signature"], name.startswith("async_"))
+        fn = self.fn_ty(h["signature"], bool(h.get("async_function")))
         return f"{{ [name: string]: {fn} }}" if kind == "functions_by_name" else fn
 
     def member_ty(self, f: dict) -> str:
@@ -125,7 +127,8 @@ class Emitter(ClassesMixin):
         used = sorted({w for w in re.findall(r"(?<![\w.])[A-Z][A-Za-z0-9]*", code) if w in self.d["classes"] and not self.d["classes"][w]["internal"]})
         runtime = [w for w in ("Cancellation", "JsonObject", "ModelChunks") if re.search(rf"(?<![\w.]){w}\b", code)]
         return ((f'import type {{ {", ".join(used)} }} from "./classes.js";\n' if used else "")
-                + (f'import type {{ {", ".join(runtime)} }} from "./runtime.js";\n' if runtime else "") + "\n")
+                + (f'import type {{ {", ".join(runtime)} }} from "./runtime.js";\n' if runtime else "")
+                + ('import { checkMembers, hideSecrets } from "./runtime.js";\n' if "checkMembers(" in body else "") + "\n")
 
     def enum_ts(self, t: dict) -> str:
         n = t["name"]
@@ -152,8 +155,11 @@ class Emitter(ClassesMixin):
         lines.append("}\n\n")
         if t.get("string_shorthand"):
             n, member = t["name"], t["string_shorthand"]
-            lines.append(f"export class {n} {{\n  /** The value naming only its `{member}` (the schema's string shorthand): Rust resolves the rest. */\n"
-                         f"  static fromName(value: string): {n} {{\n    return {{ {member}: value }};\n  }}\n}}\n\n")
+            secret, pairs = ([f.get("key") or f["name"] for f in t["fields"] if f.get(mark)] + ["extra"] * bool(mark == "secret" and t.get("secret_extra")) for mark in ("secret", "pairs"))
+            lines.append(f"export class {n} {{\n  /** The value of the members given. Rust refuses a value that is no object of members, and a member it does not know (`extra` holds one). */\n"
+                         f"  constructor(members?: {n}) {{\n    checkMembers({lit(n)}, {lit(snake_words(n))}, members, arguments.length);\n    return Object.create(new.target.prototype, Object.getOwnPropertyDescriptors(Object(members)));\n  }}\n\n"
+                         f"  /** The value naming only its `{member}` (the schema's string shorthand): Rust resolves the rest. */\n"
+                         f"  static fromName(value: string): {n} {{\n    return new {n}({{ {member}: value }});\n  }}\n}}\nhideSecrets({n}, {json.dumps(secret)}, {json.dumps(pairs)});\n\n")
         return "".join(lines)
 
     # ---- errors ----
@@ -163,39 +169,42 @@ class Emitter(ClassesMixin):
     def error_ts(self) -> str:
         classes = self.d["errors"]["classes"]
         named = sorted({spec["x-ish-type"] for v in classes.values() for spec in v["details"].values() if spec.get("x-ish-type")})
+        scalars = {m: "number" if t == ["integer"] else t[0] for v in classes.values() for m, s in v["details"].items()
+                   if (t := [x for x in (s["type"] if isinstance(s["type"], list) else [s["type"]]) if x != "null"]) in (["string"], ["integer"], ["number"], ["boolean"])}
         out = [BANNER, "// One error hierarchy generated from the catalogue (crates/ish-core/schemas/error-codes.json). The message is Rust's, verbatim.\n\n",
                (f'import type {{ {", ".join(named)} }} from "./types.js";\n\n' if named else ""),
-               'import { encode, openEnvelope } from "./runtime.js";\n'
-               'import { loadedNative, loadNative } from "./native.js";\n\n'
+               'import { encode, openEnvelope, unionAnswer } from "./runtime.js";\n'
+               'import * as loader from "./native.js";\nimport { loadedNative, loadNative } from "./native.js";\n\n'
                "type JsonObject = { [key: string]: unknown };\n"
-               "type Factory = (message: string, details: JsonObject) => IshError;\n"
+               "type Factory = (message: string, details: JsonObject) => IshError;\n/** The raw details of a typed error the caller made: its record as Rust writes it now. */\nconst recorded = (error: IshError, record: object): void => void Object.defineProperty(error, \"rawDetails\", { enumerable: true, configurable: true, get: () => (unionAnswer(loadNative(), \"RecordDetails\", record) as unknown as { members: JsonObject }).members });\n/** With no library (a failure of the loader) there is nothing to read the members with: the scalar members of the catalogue, each of its type. */\n" f"const unloaded = (details: JsonObject): JsonObject => Object.fromEntries(Object.entries(details).filter(([name, value]) => typeof value === ({json.dumps(scalars)} as JsonObject)[name]));\n"
                "/** A failure envelope as Rust's ish_ffi_envelope_normalize answers it: a non-empty code and an object of details. */\n"
-               "type Failure = { error: string; code: string; details: JsonObject };\n\n"
-               "/** The typed details of an error: Rust's `ish_ffi_error_details` decides which members are present, of which kind, and whether the class's required members are there. */\n"
+               "type Failure = { error: string; code: string; details: JsonObject; cause?: string };\n\n"
+               "/** The typed details of an error: Rust's `ish_ffi_error_details` decides which members are present and of which kind. */\n"
                "function typedDetailsOf<T>(code: string, details: JsonObject): T | undefined {\n"
-               "  const native = loadedNative();\n  if (native === undefined) return undefined;\n  const answer = openEnvelope(native.ish_ffi_error_details(code, encode(details)) as string | null) as { details: T | null };\n"
-               "  return answer.details ?? undefined;\n}\n\n",
-               doc("The base of every error of the SDK: Rust's message verbatim, its stable code, its details (an object, Rust's) and, when a host callback failed, the host's own error as the cause.")
-               + "export class IshError extends Error {\n  /** The stable machine code; absent on an error that has none (Rust's root error takes an optional code). */\n  readonly code: string | undefined;\n  /** The details object. */\n  readonly details: JsonObject;\n\n"
+               "  const native = loadedNative();\n  if (native === undefined) return undefined;\n  const answer = openEnvelope(native.ish_ffi_error_details(code, encode(details)) as string | null) as { details: T | null };\n  return answer.details ?? undefined;\n}\n\n",
+               doc("The base of every error of the SDK: Rust's message verbatim, its stable code, its raw details (an object, Rust's) and, when a host callback failed, the host's own error as the cause.")
+               + "export class IshError extends Error {\n  /** The stable machine code; absent on an error that has none (Rust's root error takes an optional code). */\n  readonly code: string | undefined;\n  /** The details object as Rust sent it, or the record of an error the caller made. */\n  readonly rawDetails: JsonObject;\n\n"
                "  constructor(message: string, code: string | undefined, details: JsonObject, cause?: Error) {\n    super(message, cause === undefined ? undefined : { cause });\n"
-               "    this.name = new.target.name;\n    this.code = code;\n    this.details = details;\n  }\n\n"
+               "    this.name = new.target.name;\n    this.code = code;\n    this.rawDetails = details;\n  }\n\n"
                "  /** The catalogue type of the error's code (`ApprovalRequired`); `Ish` for the base error (a code the catalogue does not know). */\n  get type(): string {\n    return \"Ish\";\n  }\n\n"
                "  /** The text the error prints: Rust's message, as in every SDK. */\n  override toString(): string {\n    return this.message;\n  }\n}\n\n"]
         factories = []
         detailed: list[tuple[list[str], str]] = []
         for cls, v in classes.items():
-            first = v["codes"][0]
+            first = v["default_code"]
             body = []
             fields = []
             for member, spec in v["details"].items():
                 ts0 = [x for x in (spec["type"] if isinstance(spec["type"], list) else [spec["type"]]) if x != "null"]
                 one0 = spec.get("x-ish-type") or (self.DETAIL_TYPES[ts0[0]] if len(ts0) == 1 else "unknown")
+                if spec.get("x-ish-list") and spec.get("x-ish-type"):
+                    one0 += "[]"
                 fields.append(f"  /** The `{member}` details member. */\n  {prop(member)}?: {one0};\n")
             if fields:
                 out.append(doc(f"The details members of a {cls} error.") + f"export type {cls}Details = {{\n" + "".join(fields) + "};\n\n")
-                body.append(f"  /** The details of the error, typed: Rust decides which members are present and of which kind (a member that is absent or of another kind is undefined). */\n  declare readonly details: {cls}Details;\n")
+                body.append(f"  /** The details of the error, typed: Rust decides which members are present and of which kind (undefined when a required member is absent or of another kind). */\n  declare readonly details: {cls}Details | undefined;\n")
                 detailed.append((v["codes"], cls))
-            ctor = (f"  constructor(message: string, details: {cls}Details) {{\n    super(message, {lit(first)}, details as unknown as JsonObject);\n  }}\n\n" if fields
+            ctor = (f"  constructor(message: string, details: {cls}Details) {{\n    super(message, {lit(first)}, {{}});\n    recorded(this, details);\n    this.details = details;\n  }}\n\n" if fields
                     else f"  constructor(message: string) {{\n    super(message, {lit(first)}, {{}});\n  }}\n\n")
             out.append(doc(v["doc"]) + f"export class {cls}Error extends IshError {{\n" + ctor
                        + f"  override get type(): string {{\n    return {lit(cls)};\n  }}\n" + (chr(10) + "".join(body).rstrip() + chr(10) if body else "") + "}\n\n")
@@ -205,17 +214,17 @@ class Emitter(ClassesMixin):
         out.append("const FACTORIES: { [code: string]: Factory } = {\n" + "".join(factories) + "};\n\n"
                    "/** The codes whose error class types its details. */\nconst DETAILED = new Set<string>(" + json.dumps(coded) + ");\n\n"
                    "/** The error of a code: the catalogue class of the code; a code outside the catalogue is the catalogue's malformed envelope (no fallback class). */\n"
-                   "function errorOf(message: string, code: string, details: JsonObject): IshError {\n  const factory = FACTORIES[code];\n  return factory === undefined ? hostError(\"envelope_malformed\", {}, new Error(`code ${code} is not in the catalogue`)) : factory(message, details);\n}\n\n"
+                   "function errorOf(message: string, code: string, details: JsonObject): IshError {\n  const factory = FACTORIES[code];\n  return factory === undefined ? new IshError(message, code, details) : factory(message, details);\n}\n\n"
                    "/** The `cause` member of an error: the failure it came from, when there is one. */\nfunction causeMember(cause: unknown): { cause?: unknown } {\n  return cause === undefined ? {} : { cause };\n}\n\n"
                    "/** The typed error of a failure envelope Rust normalised: the class of its code (the catalogue's malformed envelope for a code outside the catalogue), Rust's message verbatim. */\n"
                    "export function fromEnvelope(envelope: Failure, cause?: unknown): IshError {\n"
-                   "  const error = errorOf(envelope.error, envelope.code, envelope.details);\n  if (!Object.hasOwn(FACTORIES, envelope.code)) return error;\n"
-                   "  const typed = DETAILED.has(envelope.code) ? typedDetailsOf<JsonObject>(envelope.code, envelope.details) : undefined;\n"
-                   "  return Object.assign(error, { code: envelope.code, details: typed ?? envelope.details }, causeMember(cause));\n}\n\n"
+                   "  const error = errorOf(envelope.error, envelope.code, envelope.details);\n"
+                   "  const typed = () => ({ details: loadedNative() === undefined ? unloaded(envelope.details) : typedDetailsOf<JsonObject>(envelope.code, envelope.details) });\n"
+                   "  return Object.defineProperty(Object.assign(error, { code: envelope.code }, DETAILED.has(envelope.code) ? typed() : {}, causeMember(cause)), \"rawDetails\", { value: envelope.details });\n}\n\n"
                    "/** The error of a failure the SDK raises itself (error-codes.json host_codes): Rust's own failure envelope of the code (ish_ffi_host_error fills the message from the details), opened as every envelope is; the host library's own text is only the cause. */\n"
                    "export function hostError(code: string, details?: JsonObject, cause?: unknown): IshError {\n"
                    "  const native = loadNative();\n"
-                   "  const envelope = envelopeOf(native.ish_ffi_host_error(code, details === undefined ? null : encode(details)) as string | null, (raw) => native.ish_ffi_envelope_normalize(raw) as string | null, JSON.parse);\n"
+                   "  const envelope = JSON.parse(native.ish_ffi_host_error(code, details === undefined ? null : encode(details)) as string) as Failure;\n"
                    "  return fromEnvelope(envelope, cause);\n}\n\n"
                    "/**\n * The data of a success envelope, or the typed error of a failure envelope (its cause: `causeOf(details)`). `normalize` is Rust's\n"
                    " * ish_ffi_envelope_normalize: it answers an envelope whose failure always has a code and an object of details, and the catalogue's\n"
@@ -223,12 +232,15 @@ class Emitter(ClassesMixin):
                    " * answer is raised as it is: native_null when it answers no text, envelope_malformed when its answer does not parse.\n */\n"
                    "function envelopeOf(text: string | null, normalize: (raw: string | null) => string | null, parse: (text: string) => unknown): { ok: boolean; data: unknown } & Failure {\n"
                    "  const answer = normalize(text);\n"
-                   "  if (answer === null) throw hostError(\"native_null\");\n"
-                   "  try {\n    return parse(answer) as { ok: boolean; data: unknown } & Failure;\n  } catch (error) {\n    throw hostError(\"envelope_malformed\", {}, error);\n  }\n}\n\n"
+                   "  if (answer === null) throw loader.ofAnswer.hostError(\"native_null\");\n"
+                   "  try {\n    return parse(answer) as { ok: boolean; data: unknown } & Failure;\n  } catch (error) {\n    if (error instanceof IshError) throw error;  // Rust's own, of a question the parse asked\n    throw loader.ofAnswer.hostError(\"envelope_malformed\", error);\n  }\n}\n\n"
+                   "/** What a failure came from: the host's own error that Rust names in its details, or the text of Rust's cause. */\n"
+                   "function causeFor(envelope: Failure, causeOf?: (details: JsonObject) => unknown): unknown {\n"
+                   "  return causeOf?.(envelope.details) ?? (envelope.cause === undefined ? undefined : new Error(envelope.cause));\n}\n\n"
                    "export function openText(text: string | null, normalize: (raw: string | null) => string | null, parse: (text: string) => unknown, causeOf?: (details: JsonObject) => unknown): unknown {\n"
                    "  const envelope = envelopeOf(text, normalize, parse);\n"
                    "  if (envelope.ok) return envelope.data ?? null;\n"
-                   "  throw fromEnvelope(envelope, causeOf?.(envelope.details));\n}\n")
+                   "  throw fromEnvelope(envelope, causeFor(envelope, causeOf));\n}\n")
         return "".join(out)
 
     # ---- handlers ----
@@ -298,13 +310,6 @@ export const operations = new Operations();
         used = sorted({w for w in re.findall(r"(?<![\w.])[A-Z][A-Za-z0-9]*", code) if w in self.T and self.T[w].get("public") is not False})
         return "import type { " + ", ".join(used) + ' } from "./types.js";\n' if used else ""
 
-    def class_imports(self, text: str, own: str = "") -> str:
-        """`import type { ... } from "./classes.js"` of the classes a module's text names."""
-        code = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
-        code = re.sub(r'"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`', '""', code)
-        used = sorted({w for w in re.findall(r"(?<![\w.])[A-Z][A-Za-z0-9]*", code) if w in self.d["classes"] and w != own})
-        return "import type { " + ", ".join(used) + ' } from "./classes.js";\n' if used else ""
-
     # ---- shapes ----
     def shape_ref(self, t: dict) -> list | str | int:
         """What a member holds, for the codec walk of shapes.ts: 0 for any JSON, scalar codes ('s','i','n','b','e'), else [kind, name or what it holds]
@@ -323,40 +328,28 @@ export const operations = new Operations();
         return {"string": "s", "integer": "i", "number": "n", "boolean": "b", "bytes": "y"}.get(k, 0)
 
     def shapes_ts(self) -> str:
-        """The shape of every struct and union (member key -> what it holds) and the request and response of every operation: a
-        typed member that is null is unset, so the SDK leaves it out of a request and reads it as absent in an answer."""
-        rows, unions, union_rows = [], [], []
+        """The shape of every struct and union (member key -> what it holds) and the response of every operation: a typed member
+        that is null is read as absent in an answer. A request is shaped by Rust, at the entry point it is sent to."""
+        rows = []
         for name in sorted(self.T):
             t = self.T[name]
             if t["kind"] == "struct":
-                members = {f["key"]: self.shape_ref(f["type"]) for f in t["fields"]}
-                route = {f["key"]: ("hidden" if f.get("shown") is False else "known") for f in t["fields"]}
-                rows.append(f"  {json.dumps(name)}: {{ open: {json.dumps(bool(t['open']))}, keep: {json.dumps(t.get('extra') == 'keep')}, fields: {json.dumps(members, separators=(',', ':'))}"
-                            + f", route: {json.dumps(route, separators=(',', ':'))} }},\n")
-            elif t["kind"] == "union":
-                fields: dict = {}
-                for variant in t["variants"]:
-                    for f in self.T[variant]["fields"]:
-                        shape = self.shape_ref(f["type"])
-                        if fields.setdefault(f["key"], shape) != shape:
-                            raise SystemExit(f"union {name}: the member {f['key']} has two shapes in its variants")
-                union_rows.append(f"  {json.dumps(name)}: {{ open: false, keep: false, route: {{}}, fields: {json.dumps(fields, separators=(',', ':'))} }},\n")
-                unions.append(f"  {json.dumps(name)}: {json.dumps(t['variants'], separators=(',', ':'))},\n")
+                members = {f["key"]: self.shape_ref(f["type"]) for f in t["fields"]} | ({"extra": 0} if t.get("extra") == "send" else {})  # its member, so an unknown name stays off the value
+                route = {f["key"]: ("hidden" if f.get("shown") is False else "known") for f in t["fields"]} | ({"extra": "known"} if t.get("extra") == "send" else {})
+                secret, pairs = ([f["key"] for f in t["fields"] if f.get(mark)] + ["extra"] * bool(mark == "secret" and t.get("secret_extra")) for mark in ("secret", "pairs"))
+                rows.append(f"  {json.dumps(name)}: {{ open: {json.dumps(bool(t['open']))}, keep: {json.dumps(t.get('extra') in ('keep', 'send'))}, fields: {json.dumps(members, separators=(',', ':'))}"
+                            + f", route: {json.dumps(route, separators=(',', ':'))}{f', secret: {json.dumps(secret)}, pairs: {json.dumps(pairs)}' if secret else ''} }},\n")
         ops = []
         for op, o in sorted(self.d["operations"].items()):
             if not o["internal"]:
-                req = self.shape_ref({"k": "type", "name": o["request"]}) if o["request"] else 0
                 resp = self.shape_ref({"k": "type", "name": o["response"]}) if o["response"] else 0
-                ops.append(f"  {json.dumps(op)}: [{json.dumps(req)}, {json.dumps(resp)}],\n")
-        return (BANNER + "// What each typed member holds, so a null member is read as unset: the SDK never sends one and never reads one.\n\n"
+                ops.append(f"  {json.dumps(op)}: {json.dumps(resp)},\n")
+        return (BANNER + "// What each typed member holds, so an answer is materialized and a null member of it read as unset.\n\n"
                 "export type Ref = 0 | \"s\" | \"i\" | \"n\" | \"b\" | \"e\" | \"y\" | [\"s\" | \"u\", string] | [\"l\" | \"m\", Ref];\n"
-                "export interface StructShape { open: boolean; keep: boolean; route: { [key: string]: string }; fields: { [key: string]: Ref } }\n\n"
+                "export interface StructShape { open: boolean; keep: boolean; route: { [key: string]: string }; fields: { [key: string]: Ref }; secret?: string[]; pairs?: string[] }\n\n"
                 "export const SHAPES: { [type: string]: StructShape } = {\n" + "".join(rows) + "};\n\n"
-                "export const UNIONS: { [type: string]: string[] } = {\n" + "".join(unions) + "};\n\n"
-                "/** The fields of every union: its variants' fields in one table (the generator checks that a key two variants hold has one shape). */\n"
-                "export const UNION_SHAPES: { [type: string]: StructShape } = {\n" + "".join(union_rows) + "};\n\n"
-                "/** The request and the response type of each operation (empty when it has none). */\n"
-                "export const OPERATIONS: { [operation: string]: [Ref, Ref] } = {\n" + "".join(ops) + "};\n")
+                "/** The response type of each operation (0 when it has none). */\n"
+                "export const OPERATIONS: { [operation: string]: Ref } = {\n" + "".join(ops) + "};\n")
 
     # ---- index and namespaces ----
     def public_classes(self) -> list[str]:
@@ -394,11 +387,15 @@ export const operations = new Operations();
         classes, enums, types_, runtime = self.top_split()
         assert set(runtime) <= {"Cancellation", "ModelChunks"}, runtime
         valued = {n for n in types_ if self.T[n].get("string_shorthand")}  # a type with a constructor of its own is a value as well
+        inits = sorted(self.init_name(n) for n, c in self.d["classes"].items()
+                       if c["kind"] == "handle" and c.get("constructible") and not c.get("internal") and (c.get("creator") or {}).get("kind") in ("operation", "entry")
+                       and any(not m.get("positional") and not m.get("host") for m in c.get("members", [])))
         lines = [
             BANNER,
             "// The ISH Harness TypeScript SDK: the typed public API over the Rust core, generated from the one SDK description\n",
             "// (sdks/generator/describe/api.json). There is no client: the native library loads on first use.\n",
             f'export {{ {", ".join(sorted(classes))} }} from "./classes.js";\n',
+            (f'export type {{ {", ".join(inits)} }} from "./classes.js";\n' if inits else ""),
             (f'export {{ {", ".join(enums)} }} from "./types.js";\n' if enums else ""),
             (f'export type {{ {", ".join(t for t in types_ if t not in valued)} }} from "./types.js";\n' if types_ else ""),
             (f'export {{ {", ".join(sorted(valued))} }} from "./types.js";\n' if valued else ""),
@@ -425,7 +422,7 @@ export const operations = new Operations();
             "files": ["dist", *(lib.bundled_relative(s, a) for s, a in lib.SHIPPED), "README.md", "LICENSE"],
             "scripts": {"build": "tsc -p tsconfig.json", "build:native": "node scripts/build-native.mjs", "check:package": "node scripts/verify-package.mjs",
                         "prepack": "npm run check:package", "typecheck": "tsc -p tsconfig.json --noEmit", "typecheck:tests": "tsc -p test/tsconfig.json",
-                        "test": "npm run build && npm run typecheck:tests && node --test --test-concurrency=1 test/*.test.mjs"},
+                        "test": "npm run build && npm run typecheck:tests && node --import ./test/home.mjs --test --test-concurrency=1 test/*.test.mjs"},
             "engines": {"node": ">=22"}, "dependencies": {"koffi": "~3.3.8"},
             "devDependencies": {"@types/node": "^22.20.5", "typescript": "^5.9.3"},
         }
@@ -441,7 +438,7 @@ def _render_files(description: dict, header_text: str) -> dict[str, str]:
     e = Emitter(description)
     runtime = (HERE / "typescript" / "runtime.ts").read_text(encoding="utf-8")
     close_op = description["handle_kinds"]["persistence"]["close"]
-    runtime = runtime.replace("@@CLOSE_OP@@", close_op).replace("@@REQUIRE_OP@@", "host.state.require").replace("@@BLOCKING_MASK@@", str(description["runtime"]["session"]["blocking_call_mask"]))
+    runtime = runtime.replace("@@CLOSE_OP@@", close_op).replace("@@RELEASE_OP@@", description["runtime"]["finalizers"]["operation"]).replace("@@BLOCKING_MASK@@", str(description["runtime"]["session"]["blocking_call_mask"])).replace("@@MAX_DEPTH@@", str(description["runtime"]["json_codec"]["max_depth"])).replace("@@REDACTED@@", description["runtime"]["debug_text"]["placeholder"])
     return {
         "src/native.ts": native_ts(description, header_text),
         "src/runtime.ts": BANNER + runtime,

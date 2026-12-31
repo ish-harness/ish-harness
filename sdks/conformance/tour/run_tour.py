@@ -47,6 +47,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+import own_home  # noqa: E402
+
 DOC = ROOT / "docs/design/simple-api-tour.md"
 FIXTURE = ROOT / "sdks/conformance/fixtures/mcp_stdio_server.py"
 LANGS = ("python", "typescript", "go", "csharp", "java", "rust")
@@ -75,10 +78,10 @@ COMMON_SUBSTITUTIONS = [
 SUBSTITUTIONS: dict[str, list[tuple[str, str, int | None]]] = {
     "python": [(r"HttpServer\(\[serve\]\)", "HttpServer([serve], port=0)", 1)],
     "typescript": [(r"new HttpServer\(\[serve\]\)", "new HttpServer([serve], { port: 0 })", 1)],
-    "go": [(r"&ish\.HttpServer\{Tools: \[\]ish\.Tool\{serve\}\}", "&ish.HttpServer{Tools: []ish.Tool{serve}, Port: new(0)}", 1)],
-    "csharp": [(r"new HttpServer\(\[serve\]\)", "new HttpServer([serve]) { Port = 0 }", 1)],
-    "java": [(r"new HttpServer\(List\.of\(serve\)\)", "new HttpServer(List.of(serve)).withPort(0)", 1)],
-    "rust": [(r"HttpServer::new\(\[&serve\]\)", "HttpServer::new([&serve]).port(0)", 1)],
+    "go": [(r"ish\.NewHttpServer\(\[\]ish\.Tool\{serve\}, ish\.HttpServerOptionsInit\{\}\)", "ish.NewHttpServer([]ish.Tool{serve}, ish.HttpServerOptionsInit{Port: new(0)})", 1)],
+    "csharp": [(r"new HttpServer\(\[serve\]\)", "new HttpServer([serve], port: 0)", 1)],
+    "java": [(r"new HttpServer\(List\.of\(serve\), new HttpServerOptionsInit\(\)\)", "new HttpServer(List.of(serve), new HttpServerOptionsInit().withPort(0))", 1)],
+    "rust": [(r"HttpServer::new\(\[&serve\], HttpServerOptionsInit::new\(\)\)", "HttpServer::new([&serve], HttpServerOptionsInit::new().port(0))", 1)],
 }
 
 SKILL = "---\nname: data-analyst\ndescription: Analyse tabular data\n---\n# Data analyst\nInspect the columns first.\n"
@@ -276,7 +279,10 @@ def tool(name: str, path: str | None = None) -> str:
 
 def sh(command: list[str], cwd: Path, env: dict[str, str], timeout: int = BUILD_TIMEOUT) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run([tool(command[0], env.get("PATH")), *command[1:]], cwd=cwd, env=env, text=True, capture_output=True, timeout=timeout)
+        with own_home.fresh(env) as isolated:  # never the caller's user folder, for a build or a program
+            # no input: a program that serves stdin (the tour's MCP server) reads its end, not the caller's terminal or pipe
+            return subprocess.run([tool(command[0], isolated.get("PATH")), *command[1:]], cwd=cwd, env=isolated, text=True,
+                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         return subprocess.CompletedProcess(command, 124, "", f"timeout after {timeout}s: {exc}")
     except FileNotFoundError as exc:
@@ -389,6 +395,7 @@ def build_and_run(language: str, work: Path, urls: dict[str, str], env: dict[str
             return fail("cargo build", done)
         command = [str(Path(env["CARGO_TARGET_DIR"]) / "debug" / ("ish-tour.exe" if sys.platform == "win32" else "ish-tour"))]
 
+    # the program alone has a user's folder of its own: the tools that built it have their caches in the one of this process
     done = sh(command, cwd, {**env, **TRIPWIRE.environment()} if TRIPWIRE else env, RUN_TIMEOUT)
     external = [TRIPWIRE.hits.pop() for _ in range(len(TRIPWIRE.hits))] if TRIPWIRE else []
     if external:
@@ -416,8 +423,9 @@ VOLATILE = [
     (re.compile(r'("(?:latency_ms|port)"\s*:\s*)\d+(?:\.\d+)?(?:[eE][-+]?\d+)?'), r"\1<n>"),
     # A duration Rust measured (a fractional number); the constant integer 0 of an evaluation is not hidden:
     (re.compile(r'("duration_ms"\s*:\s*)-?\d+\.\d+(?:[eE][-+]?\d+)?'), r"\1<n>"),
-    # By exact id format (random per run): plan and job handles (8 hex), control-plane handles (32 hex), secret tokens (6 hex).
-    (re.compile(r"\b(plan|job)_[0-9a-f]{8}\b"), r"\1_<id>"),
+    # By exact id format (random per run): plan handles and control-plane handles (32 hex), job ids (8 hex), secret tokens (6 hex).
+    (re.compile(r"\bplan_[0-9a-f]{32}\b"), "plan_<id>"),
+    (re.compile(r"\bjob_[0-9a-f]{8}\b"), "job_<id>"),
     (re.compile(r"\bcp_[0-9a-f]{32}\b"), "cp_<id>"),
     (re.compile(r"\[SECRET:[0-9a-f]{6}\]"), "[SECRET:<id>]"),
     (re.compile(r"(?:127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0):\d+"), "<addr>"),
@@ -437,6 +445,8 @@ def mask(text: str, directories: list[Path]) -> str:
 
 def compare(outputs: dict[str, str], directories: list[Path]) -> list[str]:
     """Byte-identical comparison of the masked outputs; returns one entry per difference."""
+    if not outputs:
+        raise ValueError("no output to compare: no language ran")
     masked = {language: mask(text, directories).rstrip("\n").split("\n") for language, text in outputs.items()}
     reference_language = "python" if "python" in masked else next(iter(masked))
     reference = masked[reference_language]
@@ -466,6 +476,8 @@ def main(argv: list[str] | None = None) -> int:
     unknown = sorted(set(languages) - set(LANGS))
     if unknown:
         parser.error(f"unknown languages: {', '.join(unknown)}")
+    if not languages:
+        parser.error("no language to run: --langs names none")
 
     blocks = extract_blocks(DOC.read_text(encoding="utf-8"))
     problems = check_sources(blocks, args.extract)

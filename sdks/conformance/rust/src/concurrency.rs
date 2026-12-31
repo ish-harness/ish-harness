@@ -34,8 +34,23 @@ pub fn step(step: &Value) -> Option<Result<Value, InvokeError>> {
     if step.get("host_task_cancel").is_some() {
         return Some(host_task_cancel());
     }
+    if step.get("after_the_end").is_some() {
+        return Some(after_the_end());
+    }
     if step.get("lazy_close").is_some() {
         return Some(lazy_close());
+    }
+    if step.get("typed_history").is_some() {
+        return Some(typed_history());
+    }
+    if step.get("failing_model_stream").is_some() {
+        return Some(failing_model_stream());
+    }
+    if step.get("close_warnings").is_some() {
+        return Some(close_warnings());
+    }
+    if step.get("storage_directory").is_some() {
+        return Some(storage_directory());
     }
     step.get("token_release")
         .map(|spec| token_release(spec["scenario"].as_str().unwrap_or_default()))
@@ -132,11 +147,12 @@ fn handler_overlap(spec: &Value) -> Result<Value, InvokeError> {
                 overlap_handler(overlap.clone(), json!("done")),
             )]);
             let worker = host::subagent("worker", handlers["worker"].clone());
-            let mut fleet = ish_harness::Fleet::new([worker]);
+            let mut options = ish_harness::FleetOptions::new();
             if let Some(bound) = spec["max_concurrency"].as_i64() {
-                fleet = fleet.max_concurrency(bound);
+                options = options.max_concurrency(bound);
             }
-            reported_bound = json!(fleet.max_concurrency);
+            reported_bound = json!(options.max_concurrency);
+            let fleet = ish_harness::Fleet::new([worker], options).map_err(failed)?;
             for index in 0..items {
                 fleet
                     .launch("worker", format!("p{index}"))
@@ -180,12 +196,16 @@ fn handler_cancel_poll(spec: &Value) -> Result<Value, InvokeError> {
     let outer = Cancellation::new();
     let observed = Arc::new(AtomicBool::new(false));
     let (call_cancel, seen) = (outer.clone(), observed.clone());
+    let (finish, finished) = std::sync::mpsc::channel();
     let step: Step = Arc::new(move |name, _args, cancel| {
         if name == "after" {
             return Ok(json!({"ok": 1}));
         }
         call_cancel.cancel();
+        // The call ends at Rust's cancel, which may be before this function returns: poll late, so the read below has to wait for it.
+        std::thread::sleep(Duration::from_millis(200));
         seen.store(poll_until_cancelled(Some(cancel)), Ordering::SeqCst);
+        let _ = finish.send(());
         Ok(json!({"ok": 1}))
     });
     let outcome = if asynchronous {
@@ -198,6 +218,7 @@ fn handler_cancel_poll(spec: &Value) -> Result<Value, InvokeError> {
     } else {
         wf::run_graph(&handle, &request, Handlers::Steps(step), Some(&outer))
     };
+    let _ = finished.recv_timeout(PATIENCE * 2);
     let _ = host::call("handle.close", json!({"handle": handle}));
     Ok(json!({"code": code_of(&outcome), "observed": observed.load(Ordering::SeqCst)}))
 }
@@ -295,15 +316,139 @@ fn open_stream(failing: bool) -> Result<ish_harness::AgentStream, Error> {
     host::open_stream(json!({"user_prompt": "go"}), handlers, None)
 }
 
-/// `lazy_close`: a class closed before its first use is closed (its handle is never made), whatever calls it next.
+/// `after_the_end`: what an object kept past its call, or past its close, answers.
+fn after_the_end() -> Result<Value, InvokeError> {
+    use ish_harness::types::{
+        SideEffectCapabilityTier, TransactionalSideEffectRunRequest, WalMode,
+    };
+    let persistence =
+        ish_harness::Persistence::new(ish_harness::PersistenceOptions::new().mode(WalMode::MEMORY))
+            .map_err(failed)?;
+    let outer = Cancellation::new();
+    let kept = Arc::new(std::sync::Mutex::new(None));
+    let keep = kept.clone();
+    ish_harness::SideEffect::new(&persistence)
+        .execute_with(
+            "intent",
+            "step",
+            "keep",
+            SideEffectCapabilityTier::STABLE_IDEMPOTENCY,
+            move |_, cancellation| {
+                *keep.lock().expect("kept") = Some(cancellation);
+                Ok::<bool, Error>(true)
+            },
+            TransactionalSideEffectRunRequest::new().cancellation(outer.clone()),
+        )
+        .map_err(failed)?;
+    persistence.close().map_err(failed)?;
+    let kept = kept
+        .lock()
+        .expect("kept")
+        .clone()
+        .expect("the function ran");
+    let before = kept.is_cancelled();
+    outer.cancel();
+    let directory = std::env::var("ISH_CONFORMANCE_STORAGE_DIR").unwrap_or_default();
+    let sandbox = ish_harness::Sandbox::new(ish_harness::SandboxOptions::new().root_dir(directory))
+        .map_err(failed)?;
+    sandbox.close().map_err(failed)?;
+    Ok(
+        json!({"cancelled_before": before, "cancelled_after": kept.is_cancelled(), "accessor_code": code_of(&sandbox.root_dir())}),
+    )
+}
+
+/// `lazy_close`: a class closed before its first use is closed (closing twice is fine), and whatever calls it next fails with `handle_closed`.
 fn lazy_close() -> Result<Value, InvokeError> {
-    let metrics = ish_harness::Metrics::new();
+    let metrics = ish_harness::Metrics::new().map_err(failed)?;
     let first = metrics.close();
     let used = metrics.snapshot();
     let second = metrics.close();
     Ok(
         json!({"first_close_ok": first.is_ok(), "use_code": code_of(&used), "second_close_ok": second.is_ok()}),
     )
+}
+
+/// `typed_history`: a run whose history, built from the SDK's own message type, holds a user message with its content never set.
+fn typed_history() -> Result<Value, InvokeError> {
+    use ish_harness::types::{AgentRunRequest, ChatMessage, ModelResponse};
+    let asked = Arc::new(AtomicBool::new(false));
+    let seen = asked.clone();
+    let agent = ish_harness::Agent::new().model_handler(move |_, _| {
+        seen.store(true, Ordering::SeqCst);
+        Ok(ModelResponse::new().content("answered"))
+    });
+    let history = [ChatMessage::new().role("user")];
+    let run = agent.run_with("next", AgentRunRequest::new().history(history));
+    let code = run
+        .err()
+        .map_or("none".to_string(), |e| e.code().unwrap_or("unknown").into());
+    Ok(json!({"code": code, "model_asked": asked.load(Ordering::SeqCst)}))
+}
+
+/// `failing_model_stream`: a streamed run whose model handler fails ends the event loop normally, and result() reports the failure.
+fn failing_model_stream() -> Result<Value, InvokeError> {
+    let agent = ish_harness::Agent::new().model_handler(|_request, _chunks| {
+        Err(ish_harness::errors::Error::new(
+            "the model is down",
+            None,
+            serde_json::Map::new(),
+            None,
+        ))
+    });
+    let stream = agent.stream("go").map_err(failed)?;
+    let mut loop_code = None;
+    loop {
+        match stream.next() {
+            Ok(Some(_)) => {}
+            Ok(None) => break,
+            Err(error) => {
+                loop_code = Some(error.code().unwrap_or("unknown").to_string());
+                break;
+            }
+        }
+    }
+    let result_code = code_of(&stream.result());
+    stream.close().map_err(failed)?;
+    Ok(
+        json!({"loop_ended": loop_code.is_none(), "loop_code": loop_code.as_deref().unwrap_or("none"), "result_code": result_code}),
+    )
+}
+
+/// `close_warnings`: a sandbox that left nothing running holds no close warnings, before it is closed, after it, and after a second close.
+fn close_warnings() -> Result<Value, InvokeError> {
+    let directory = std::env::var("ISH_CONFORMANCE_STORAGE_DIR").unwrap_or_default();
+    let sandbox = ish_harness::Sandbox::new(ish_harness::SandboxOptions::new().root_dir(directory))
+        .map_err(failed)?;
+    let before = sandbox.close_warnings().map_err(failed)?;
+    sandbox.close().map_err(failed)?;
+    let after = sandbox.close_warnings().map_err(failed)?;
+    sandbox.close().map_err(failed)?;
+    let again = sandbox.close_warnings().map_err(failed)?;
+    Ok(
+        json!({"before": before.is_none(), "after": after.is_none(), "closed_twice": again.is_none()}),
+    )
+}
+
+/// `storage_directory`: a Context built over a storage directory answers it from `storage_directory()` right after construction, and one
+/// built without a storage directory answers none.
+fn storage_directory() -> Result<Value, InvokeError> {
+    let directory = std::env::var("ISH_CONFORMANCE_STORAGE_DIR").unwrap_or_default();
+    let with_storage = ish_harness::Context::new(
+        ish_harness::ContextOptions::new().storage_dir(directory.clone()),
+    )
+    .map_err(failed)?;
+    let without_storage =
+        ish_harness::Context::new(ish_harness::ContextOptions::new()).map_err(failed)?;
+    let found = with_storage.storage_directory().map_err(failed)?;
+    let none = without_storage.storage_directory().map_err(failed)?;
+    let _ = with_storage.close();
+    let _ = without_storage.close();
+    // Rust answers the canonical path: absolute, and the directory it made carries the name asked for.
+    let named = found.as_deref().is_some_and(|found| {
+        let found = std::path::Path::new(found);
+        found.is_absolute() && found.file_name() == std::path::Path::new(&directory).file_name()
+    });
+    Ok(json!({"directory": named, "no_directory": none.is_none()}))
 }
 
 /// `token_release`: the end of a stream, and a close that fails in Rust, leave no native token behind.

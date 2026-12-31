@@ -24,12 +24,17 @@ pub fn sanitize_data_plane(
                     "${1}[REDACTED_TOKEN]",
                 ),
                 (
-                    r#"(?i)(api[_-]?key\s*[:=]\s*['"]?)[a-zA-Z0-9_\-]{16,}['"]?"#,
+                    // The quote after the name is the one that closes a JSON key.
+                    r#"(?i)(api[_-]?key['"]?\s*[:=]\s*['"]?)[a-zA-Z0-9_\-]{16,}"#,
                     "${1}[REDACTED_API_KEY]",
                 ),
                 (
-                    r#"(?i)(password\s*[:=]\s*['"]?)[^\s'"]{6,}['"]?"#,
-                    "${1}[REDACTED_PASSWORD]",
+                    // A quoted password ends at the quote that closes it, not at a space or an escaped quote.
+                    concat!(
+                        r#"(?is)(password['"]?\s*[:=]\s*)(?:"#,
+                        r#"(")(?:[^"\\]|\\.){6,}(")|(')(?:[^'\\]|\\.){6,}(')|(['"]?)[^\s'"]{6,})"#,
+                    ),
+                    "${1}${2}${4}${6}[REDACTED_PASSWORD]${3}${5}",
                 ),
                 (r"sk-[a-zA-Z0-9]{20,}", "[REDACTED_KEY]"),
                 (r"AKIA[0-9A-Z]{16}", "[REDACTED_AWS_KEY]"),
@@ -65,11 +70,23 @@ pub fn sanitize_data_plane(
         }
     }
     for (pat, repl) in custom_patterns {
-        if let Ok(re) = Regex::new(pat) {
-            san = re.replace_all(&san, repl.as_str()).to_string();
-        }
+        // What a pattern that cannot be read should have hidden is not known.
+        let Ok(re) = Regex::new(pat) else {
+            return "[REDACTED]".to_string();
+        };
+        san = re.replace_all(&san, repl.as_str()).to_string();
     }
     san
+}
+
+/// Why one of the custom mask patterns of a policy cannot be used, so that the policy is refused.
+pub fn check_mask_patterns(patterns: &[(String, String)]) -> Result<(), String> {
+    for (pattern, _) in patterns {
+        if let Err(error) = Regex::new(pattern) {
+            return Err(format!("invalid custom mask pattern '{pattern}': {error}"));
+        }
+    }
+    Ok(())
 }
 
 pub fn check_network_domain(
@@ -237,6 +254,43 @@ mod network_domain_tests {
     }
 }
 
+#[cfg(test)]
+mod access_rule_tests {
+    use super::{NativeDataPlanePolicy, RegisterAccessRule};
+
+    /// A name that holds `*` or `?` at the place of a pattern's `*` does not pass a deny rule by.
+    #[test]
+    fn a_deny_rule_matches_names_that_hold_wildcard_characters() {
+        for (agent, target, source) in [
+            ("bot*", "admin_drop", "db_read"),
+            ("bot?", "admin_*x", "db_read"),
+            ("bot1", "admin_drop", "db_*x"),
+        ] {
+            let rule = |mode: &str| RegisterAccessRule {
+                agent_pattern: "bot*".into(),
+                source_tool_pattern: "db_*".into(),
+                target_tool_pattern: Some("admin_*".into()),
+                mode: mode.into(),
+            };
+            for (mode, default_mode, allowed) in [("deny", "allow", false), ("allow", "deny", true)]
+            {
+                let policy = NativeDataPlanePolicy::with_sanitization(
+                    vec![rule(mode)],
+                    default_mode,
+                    false,
+                    false,
+                    Vec::new(),
+                );
+                assert_eq!(
+                    policy.check_access_with_target(agent, target, source),
+                    allowed,
+                    "{mode} {agent} {target} {source}"
+                );
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct RegisterAccessRule {
     pub agent_pattern: String,
@@ -257,8 +311,6 @@ pub struct NativeDataPlanePolicy {
     #[serde(default)]
     pub custom_patterns: Vec<(String, String)>,
 }
-
-pub type DataPlanePolicy = NativeDataPlanePolicy;
 
 /// Action being performed by a host-provided data-plane policy callback.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -548,5 +600,64 @@ mod policy_callback_tests {
             .unwrap_err(),
             "Custom sanitization callback returned a non-string payload"
         );
+    }
+}
+
+#[cfg(test)]
+mod custom_pattern_tests {
+    use super::{check_mask_patterns, sanitize_data_plane};
+
+    #[test]
+    fn a_mask_pattern_that_cannot_be_read_is_refused_and_hides_the_payload() {
+        let broken = [("customer-(".to_string(), "<c>".to_string())];
+        let error = check_mask_patterns(&broken).unwrap_err();
+        assert!(error.contains("customer-("), "{error}");
+        assert!(check_mask_patterns(&[("a+".into(), "b".into())]).is_ok());
+        assert_eq!(
+            sanitize_data_plane("customer-42", false, false, &broken),
+            "[REDACTED]"
+        );
+    }
+
+    #[test]
+    fn a_quoted_password_is_redacted_to_its_closing_quote() {
+        let clean = |text: &str| sanitize_data_plane(text, true, false, &[]);
+        for (text, expected) in [
+            (
+                r#"password="two words" next"#,
+                r#"password="[REDACTED_PASSWORD]" next"#,
+            ),
+            (
+                r#"{"password": "abc\"defghi", "n": 1}"#,
+                r#"{"password": "[REDACTED_PASSWORD]", "n": 1}"#,
+            ),
+            (
+                "password = 'it is a secret' next",
+                "password = '[REDACTED_PASSWORD]' next",
+            ),
+            (
+                r#"password: "don't tell" next"#,
+                r#"password: "[REDACTED_PASSWORD]" next"#,
+            ),
+            // as before: without a quote, or with one that never closes, the first word goes
+            (
+                "password=abcdefgh next",
+                "password=[REDACTED_PASSWORD] next",
+            ),
+            (
+                r#"password="abcdefgh next"#,
+                r#"password="[REDACTED_PASSWORD] next"#,
+            ),
+            (
+                r#"password="abc" and "other words""#,
+                r#"password="abc" and "other words""#,
+            ),
+            (
+                r#"{"api_key": "abcdefghijklmnop1234"}"#,
+                r#"{"api_key": "[REDACTED_API_KEY]"}"#,
+            ),
+        ] {
+            assert_eq!(clean(text), expected, "{text}");
+        }
     }
 }

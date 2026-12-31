@@ -245,7 +245,6 @@ internal static partial class Runner
                 ("mask_secrets", true),
                 ("mask_pii", true))));
         var defDpH = Phase4Handle(Host.Invoke("data_policy.create", Js.Obj()));
-        Host.Invoke("permissions.check_file_tool", Js.Obj(("handle", permH), ("tool_name", "read"), ("path", "/safe/config")));
         var permDefAllow = Js.Clone(Js.At(Host.Invoke(
             "permissions.check",
             Js.Obj(("handle", defP), ("operation", "read"), ("path", "/unmatched"))), "allowed"));
@@ -567,9 +566,9 @@ internal static partial class Runner
         JsonNode? FileToolDecision(string tool, string path) => Js.At(Host.Invoke(
             "permissions.check_file_tool",
             Js.Obj(("handle", permH), ("tool_name", tool), ("path", path))), "decision");
-        var pRead = Js.Clone(Js.At(FileToolDecision("read_file", "secret/api-key"), "allowed"));
-        var pExp = Js.Clone(FileToolDecision("read_file", "secret/api-key"));
-        var pWrite = Js.Clone(Js.At(FileToolDecision("write_file", "secret/config"), "allowed"));
+        var pRead = Js.Clone(Js.At(FileToolDecision("read", "secret/api-key"), "allowed"));
+        var pExp = Js.Clone(FileToolDecision("read", "secret/api-key"));
+        var pWrite = Js.Clone(Js.At(FileToolDecision("write", "secret/config"), "allowed"));
         var pUnk = Js.Clone(Js.At(FileToolDecision("custom_tool", "secret/api-key"), "allowed"));
         var pUnkExp = Js.Clone(FileToolDecision("custom_tool", "secret/api-key"));
 

@@ -39,7 +39,7 @@ output differs, or an SDK source file exists that the generator did not write.
 |---|---|
 | `check_generated.py` | a generator failure, committed output that differs from the generator's, a source file the generator did not write, any hand-written line (the cap is 0), a kernel that spells an operation name |
 | `check_glue.py` | glue not declared in `glue.json`, a budget overrun, or a banned primitive in schema-derived code |
-| `check_template_decisions.py` | a decision (a branch on what Rust should decide) in a runtime template, an emitter string or generated SDK source |
+| `check_template_decisions.py` | a decision (a branch on what Rust should decide) in a runtime template, an emitter string or generated SDK source. Its line rules list spellings; `decision_syntax.py` reads the syntax tree of every template and generated source (tree-sitter, the `dev` extra of `sdks/python`) and finds the same decisions however they are spelled: a default of a member of `api.json`, a fallback, a limit, a length of time, a respelled name, a cache in an instance field |
 | `api_lock.py` | an SDK whose public API differs from its lock in `api/` (`--update` refreshes a lock and prints the classification: breaking or additive) |
 | `measure.py` | counts each SDK's non-blank, non-comment lines, the unit of the budget `sdks/conformance/check_sdk_size_budget.py` ratchets |
 

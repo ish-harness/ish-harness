@@ -109,25 +109,27 @@ public final class Sockets {
     return names;
   }
 
-  static io.github.ishharness.HttpServer openSocketServer(List<String> handlers, JsonNode options) {
+  static io.github.ishharness.HttpServer openSocketServer(List<String> handlers, JsonNode given) {
     Map<String, ToolHandler> table = socketHandlers();
     table.keySet().retainAll(handlers);
     List<Tool> tools = new java.util.ArrayList<>();
     table.forEach((name, handler) -> tools.add(AgentRun.tool(name, null, handler)));
-    io.github.ishharness.HttpServer server = new io.github.ishharness.HttpServer(tools);
-    if (options != null && !options.isNull()) {
+    HttpServerOptionsInit options = new HttpServerOptionsInit();
+    if (given != null && !given.isNull()) {
       try {
-        HttpServerOptions given = Host.typed(HttpServerOptions.class, options);
-        server.withHost(given.getHost()).withPort(given.getPort()).withAuthToken(given.getAuthToken())
-            .withMaxBodyBytes(given.getMaxBodyBytes()).withRequestTimeoutSeconds(given.getRequestTimeoutSeconds())
-            .withHandlerTimeoutMs(given.getHandlerTimeoutMs()).withKeepaliveSeconds(given.getKeepaliveSeconds())
-            .withPublicBaseUrl(given.getPublicBaseUrl()).withWebhookUrl(given.getWebhookUrl())
-            .withWebhookTimeoutSeconds(given.getWebhookTimeoutSeconds()).withWebhookMaxRedirects(given.getWebhookMaxRedirects())
-            .withStreamEvents(given.getStreamEvents()).withAllowPrivateWebhooks(given.getAllowPrivateWebhooks());
+        HttpServerOptions typed = Host.typed(HttpServerOptions.class, given);
+        options.withHost(typed.getHost()).withPort(typed.getPort()).withAuthToken(typed.getAuthToken())
+            .withMaxBodyBytes(typed.getMaxBodyBytes()).withRequestTimeoutSeconds(typed.getRequestTimeoutSeconds())
+            .withHandlerTimeoutMs(typed.getHandlerTimeoutMs()).withKeepaliveSeconds(typed.getKeepaliveSeconds())
+            .withPublicBaseUrl(typed.getPublicBaseUrl()).withWebhookUrl(typed.getWebhookUrl())
+            .withWebhookTimeoutSeconds(typed.getWebhookTimeoutSeconds()).withWebhookMaxRedirects(typed.getWebhookMaxRedirects())
+            .withStreamEvents(typed.getStreamEvents()).withAllowPrivateWebhooks(typed.getAllowPrivateWebhooks())
+            .withMaxConnections(typed.getMaxConnections());
       } catch (IshError error) {
         throw Host.InvokeError.from(error);
       }
     }
+    io.github.ishharness.HttpServer server = new io.github.ishharness.HttpServer(tools, options);
     return server;
   }
 
@@ -139,6 +141,16 @@ public final class Sockets {
   }
 
   /** Send raw bytes and read until the server closes the connection (5 s at most). */
+  /** A string, or a list of strings put together (so that one can name an earlier answer). */
+  static String joined(JsonNode value) {
+    if (!value.isArray()) {
+      return value.asText("");
+    }
+    StringBuilder joined = new StringBuilder();
+    value.forEach(part -> joined.append(part.asText("")));
+    return joined.toString();
+  }
+
   static String socketExchange(long port, byte[] raw) {
     try (Socket socket = new Socket("127.0.0.1", (int) port)) {
       socket.setSoTimeout(5000);
@@ -163,15 +175,65 @@ public final class Sockets {
     }
   }
 
+  /** `held_connections`: that many connections opened and kept idle (sending nothing) while the requests are sent, then
+   * closed; 200 ms after they open, so the server has accepted them. */
+  static List<Socket> heldConnections(long port, JsonNode count) {
+    List<Socket> held = new ArrayList<>();
+    int wanted = count != null && count.isIntegralNumber() ? count.asInt() : 0;
+    try {
+      for (int index = 0; index < wanted; index++) {
+        held.add(new Socket("127.0.0.1", (int) port));
+      }
+    } catch (IOException error) {
+      closeAll(held);
+      throw new UncheckedIOException(error);
+    }
+    if (!held.isEmpty()) {
+      sleep(200);
+    }
+    return held;
+  }
+
+  static void closeAll(List<Socket> held) {
+    for (Socket socket : held) {
+      try {
+        socket.close();
+      } catch (IOException ignored) {
+        // closing an idle connection
+      }
+    }
+  }
+
+  /** `refused_options`: an HttpServer opened with these options must be refused; Rust's error code and message. */
+  private static JsonNode refusedServer(JsonNode spec) {
+    JsonNode options = spec.get("refused_options");
+    if (options == null || options.isNull()) {
+      return null;
+    }
+    List<String> handlers = spec.path("handlers").isArray() ? namesOf(spec.get("handlers")) : List.of("run", "stream", "stream_next", "stream_close");
+    try {
+      openSocketServer(handlers, options).close();
+    } catch (Host.InvokeError error) {
+      return o("code", error.code, "error", error.message);
+    } catch (IshError error) {
+      return o("code", error.getCode(), "error", error.getMessage());
+    }
+    ObjectNode none = Host.F.objectNode();
+    none.putNull("code");
+    none.putNull("error");
+    return none;
+  }
+
   public static JsonNode httpServerSocketResults(JsonNode testCase) {
     JsonNode spec = at(testCase, "socket");
     JsonNode defaults = inv("server.validate_bind", o());
     try (io.github.ishharness.HttpServer server = openSocketServer(at(spec, "handlers").isArray() ? namesOf(at(spec, "handlers")) : List.of("run", "stream", "stream_next", "stream_close"), at(spec, "options"))) {
-      JsonNode handle = Host.F.textNode(server.handleId());
+      JsonNode handle = Host.F.textNode(io.github.ishharness.internal.Handled.id(server));
       JsonNode before = inv("http_server.address", o("handle", handle));
       JsonNode started = inv("http_server.start", o("handle", handle));
       Long portValue = u64(at(started, "port"));
       long port = portValue == null ? 0 : portValue;
+      List<Socket> held = heldConnections(port, spec.get("held_connections"));
       ObjectNode exchanges = Host.F.objectNode();
       JsonNode requests = at(spec, "requests");
       if (requests.isObject()) {
@@ -181,15 +243,25 @@ public final class Sockets {
           exchanges.put(request.getKey(), socketExchange(port, raw));
         }
       }
+      closeAll(held);
       // A client that leaves: its running handler is cancelled (__ish_cancel with its request id).
       int beforeCancel = cancelledCount();
       byte[] disconnect = latin1(s(at(spec, "disconnect")));
-      try (Socket socket = new Socket("127.0.0.1", (int) port)) {
-        socket.getOutputStream().write(disconnect);
-        socket.getOutputStream().flush();
-        sleep(200);
-      } catch (IOException error) {
-        throw new UncheckedIOException(error);
+      // Its handler never answers; an answer within 200 ms is a refusal, as while the server still counts the held connections: 5 s at most.
+      long admittedBy = System.nanoTime() + 5_000_000_000L;
+      for (boolean silent = false; !silent && System.nanoTime() < admittedBy;) {
+        try (Socket socket = new Socket("127.0.0.1", (int) port)) {
+          socket.setSoTimeout(200);
+          socket.getOutputStream().write(disconnect);
+          socket.getOutputStream().flush();
+          socket.getInputStream().read();
+        } catch (java.net.SocketTimeoutException error) {
+          silent = true;
+        } catch (java.net.SocketException refused) {
+          // the server closed it: the next one is tried
+        } catch (IOException error) {
+          throw new UncheckedIOException(error);
+        }
       }
       long deadline = System.nanoTime() + 5_000_000_000L;
       while (cancelledCount() == beforeCancel && System.nanoTime() < deadline) {
@@ -198,7 +270,7 @@ public final class Sockets {
       boolean disconnectCancelled = cancelledCount() > beforeCancel;
       JsonNode stopped = inv("http_server.stop", o("handle", handle));
       JsonNode stoppedAgain = inv("http_server.stop", o("handle", handle));
-      return o(
+      ObjectNode results = (ObjectNode) o(
           "default_host", at(defaults, "host"),
           "default_port", at(defaults, "port"),
           "default_max_body_bytes", at(defaults, "max_body_bytes"),
@@ -209,6 +281,11 @@ public final class Sockets {
           "client_disconnect_cancelled", disconnectCancelled,
           "stopped", at(stopped, "stopped"),
           "stopped_again", at(stoppedAgain, "stopped"));
+      JsonNode refused = refusedServer(spec);
+      if (refused != null) {
+        results.set("refused", refused);
+      }
+      return results;
     }
   }
 

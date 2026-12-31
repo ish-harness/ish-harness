@@ -1,13 +1,13 @@
 use parking_lot::RwLock;
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 use uuid::Uuid;
 
 mod artifact_io;
 pub use artifact_io::{
     context_check_storage_path, context_check_storage_path_optional, context_create_storage_dir,
-    context_read_file, context_write_file, offload_large_output,
+    context_read_file, context_write_file, offload_large_output, OUTSIDE_STORAGE,
 };
 
 mod async_jobs;
@@ -15,9 +15,10 @@ pub use async_jobs::{AsyncJobStore, AsyncJobStoreError};
 
 mod evaluation;
 pub use evaluation::{
-    aggregate_eval_results, evaluate_case_assertions, evaluate_case_execution_failure,
-    evaluate_case_result, evaluate_case_suite, evaluate_expected_tool_calls,
-    normalize_integral_numbers, validate_eval_cases, ExpectedToolCall,
+    aggregate_eval_results, apply_safety_assertions, check_assertion, evaluate_case_assertions,
+    evaluate_case_execution_failure, evaluate_case_result, evaluate_case_suite,
+    evaluate_expected_tool_calls, evaluate_safety_assertions, normalize_integral_numbers,
+    validate_eval_cases, ExpectedToolCall,
 };
 
 /// Generate an opaque identifier in the shared format used by all language bindings.
@@ -245,6 +246,17 @@ impl Default for A2AMessageLog {
     }
 }
 
+/// The words that refuse a member `name` that is not one of `options`, as every refusal of an option nothing
+/// declares says it.
+pub fn unknown_option(name: &str, options: &[&str]) -> String {
+    let mut options = options.to_vec();
+    options.sort_unstable();
+    format!(
+        "unknown option '{name}'; options are [{}]",
+        options.join(", ")
+    )
+}
+
 /// The A2A message a host hands back to the router, as the history will hold it. A message names its sender, recipient,
 /// action and `message_id` as strings and its `timestamp` as a number (a message from `a2a.message.create` has all of
 /// them); a message without one is refused, so the history always decodes the same in every SDK. A missing `payload` and
@@ -268,19 +280,17 @@ pub fn validate_a2a_message(message: &Value) -> Result<Value, String> {
         None | Some(Value::Null) | Some(Value::String(_)) => {}
         Some(_) => return Err("A2A message correlation_id must be a string or null".into()),
     }
-    if let Some(extra) = object.keys().find(|key| {
-        !matches!(
-            key.as_str(),
-            "sender"
-                | "recipient"
-                | "action"
-                | "payload"
-                | "message_id"
-                | "correlation_id"
-                | "timestamp"
-        )
-    }) {
-        return Err(format!("A2A message has an unknown member {extra}"));
+    const MEMBERS: [&str; 7] = [
+        "sender",
+        "recipient",
+        "action",
+        "payload",
+        "message_id",
+        "correlation_id",
+        "timestamp",
+    ];
+    if let Some(extra) = object.keys().find(|key| !MEMBERS.contains(&key.as_str())) {
+        return Err(unknown_option(extra, &MEMBERS));
     }
     let mut stored = object.clone();
     for member in ["payload", "correlation_id"] {
@@ -343,6 +353,36 @@ pub fn validate_http_server_bind(host: &str, has_auth_token: bool) -> Result<(),
     Ok(())
 }
 
+/// Whether `token` can be a bearer token of a local HTTP server: one or more visible ASCII
+/// characters (no space, no control character). A token with surrounding whitespace could never
+/// match a header value, whose spaces are trimmed; both servers refuse one at start.
+pub fn check_http_auth_token(token: &str) -> Result<(), String> {
+    if token.trim().is_empty() {
+        return Err("must not be empty (leave it unset to serve without a token)".to_string());
+    }
+    if !token.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return Err(
+            "must be visible ASCII characters only (no spaces or control characters)".to_string(),
+        );
+    }
+    Ok(())
+}
+
+/// Whether the Authorization header values of a request carry `token`: exactly one header, the
+/// `Bearer` scheme (any case), one space and the token, compared in constant time. A blank token
+/// matches nothing. Both local servers decide authorization here.
+pub fn http_bearer_matches(authorizations: &[&str], token: &str) -> bool {
+    let [value] = authorizations else {
+        return false;
+    };
+    let given = value
+        .get(..7)
+        .filter(|scheme| scheme.eq_ignore_ascii_case("bearer "))
+        .and(value.get(7..));
+    let matches = constant_time_eq(given.unwrap_or("").as_bytes(), token.as_bytes());
+    given.is_some() && !token.trim().is_empty() && matches
+}
+
 pub fn validate_http_request(
     authorization_header: &str,
     auth_token: Option<&str>,
@@ -350,8 +390,8 @@ pub fn validate_http_request(
     max_body_bytes: usize,
 ) -> Result<(), (u16, String)> {
     if let Some(token) = auth_token {
-        let expected = format!("Bearer {token}");
-        if !constant_time_eq(authorization_header.as_bytes(), expected.as_bytes()) {
+        // a blank token admits nobody: it is never "no token"
+        if !http_bearer_matches(&[authorization_header], token) {
             return Err((401, "Unauthorized".to_string()));
         }
     }
@@ -361,28 +401,175 @@ pub fn validate_http_request(
     Ok(())
 }
 
-/// Validate the request framing metadata that must agree across host transports.
-/// Socket parsers still decode HTTP framing, while Rust defines which transfer
-/// codings the agent endpoint accepts.
+/// How a request body is framed, from its Transfer-Encoding and Content-Length headers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HttpRequestBody {
+    /// Neither header: no body.
+    None,
+    /// The declared Content-Length.
+    Length(u64),
+    /// `Transfer-Encoding: chunked`.
+    Chunked,
+}
+
+fn framing_refusal(message: &str) -> (u16, String) {
+    (400, message.to_string())
+}
+
+/// Optional whitespace (RFC 9110 5.6.3): spaces and horizontal tabs only. `str::trim` would also
+/// remove other Unicode whitespace (U+00A0, U+0085, ...), which a proxy keeps.
+pub fn trim_ows(text: &str) -> &str {
+    text.trim_matches([' ', '\t'])
+}
+
+/// A token (RFC 9110 5.6.2): a header name or a method.
+pub fn is_http_token(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte))
+}
+
+/// A control character other than HTAB, or DEL: never part of a field value or a chunk line.
+fn is_http_ctl(byte: u8) -> bool {
+    (byte < 0x20 && byte != b'\t') || byte == 0x7f
+}
+
+/// One header line of a request head, without its CRLF: the lowercased name and the value without
+/// its optional whitespace. The name must be a token (so whitespace before the colon and a folded
+/// line are refused) and the value must hold no control character but HTAB. Both local servers
+/// parse every header line here, so the two cannot read a head differently.
+pub fn http_field_line(line: &str) -> Result<(String, String), (u16, String)> {
+    let Some((name, value)) = line.split_once(':') else {
+        return Err(framing_refusal("malformed header line"));
+    };
+    if !is_http_token(name) {
+        return Err(framing_refusal("malformed header name"));
+    }
+    if value.bytes().any(is_http_ctl) {
+        return Err(framing_refusal("malformed header value"));
+    }
+    Ok((name.to_ascii_lowercase(), trim_ows(value).to_string()))
+}
+
+/// Why a chunk-size line was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChunkSizeError {
+    /// Not `1*HEXDIG [OWS] [";" extension]`, or a control character in it (400).
+    Malformed,
+    /// More than a 64-bit size (over any body limit: 413).
+    TooLarge,
+}
+
+/// The size of a chunk from its size line (RFC 9112 7.1), without the CRLF: one or more hex digits
+/// (no sign, no whitespace before them), optional spaces or tabs, and an optional `;` extension
+/// with no control character, which is ignored. Both local servers read chunked bodies with it.
+pub fn http_chunk_size(line: &[u8]) -> Result<u64, ChunkSizeError> {
+    let digits = line
+        .iter()
+        .take_while(|byte| byte.is_ascii_hexdigit())
+        .count();
+    let rest = &line[digits..];
+    let rest = &rest[rest
+        .iter()
+        .take_while(|&&byte| byte == b' ' || byte == b'\t')
+        .count()..];
+    if digits == 0 || (!rest.is_empty() && rest[0] != b';') || line.iter().copied().any(is_http_ctl)
+    {
+        return Err(ChunkSizeError::Malformed);
+    }
+    let significant = line[..digits]
+        .iter()
+        .skip_while(|&&byte| byte == b'0')
+        .copied()
+        .collect::<Vec<u8>>();
+    if significant.len() > 16 {
+        return Err(ChunkSizeError::TooLarge);
+    }
+    Ok(significant.iter().fold(0_u64, |size, &byte| {
+        size * 16 + u64::from((byte as char).to_digit(16).unwrap_or(0))
+    }))
+}
+
+/// Whether a request asked for `100 Continue`, from every Expect header value: none is `false`;
+/// exactly one `100-continue` is `true`; anything else is 417, as RFC 9110 10.1.1 allows.
+pub fn http_expects_continue(expectations: &[&str]) -> Result<bool, (u16, String)> {
+    match expectations {
+        [] => Ok(false),
+        [one] if trim_ows(one).eq_ignore_ascii_case("100-continue") => Ok(true),
+        _ => Err((417, "only Expect: 100-continue is supported".to_string())),
+    }
+}
+
+/// The transfer codings the agent endpoints accept: exactly one `chunked` and no Content-Length.
+fn check_transfer_codings(
+    transfer_encodings: &[&str],
+    has_content_length: bool,
+) -> Result<bool, (u16, String)> {
+    match transfer_encodings {
+        [] => Ok(false),
+        [only] if trim_ows(only).eq_ignore_ascii_case("chunked") => {
+            if has_content_length {
+                Err(framing_refusal("Invalid request body framing"))
+            } else {
+                Ok(true)
+            }
+        }
+        // a repeated header, a list ("chunked, identity", "chunked,"), another coding or an
+        // empty value: two parsers could disagree on where the body ends, so none is accepted
+        _ => Err(framing_refusal("Unsupported Transfer-Encoding")),
+    }
+}
+
+/// The body framing of a request, from its HTTP version and every Transfer-Encoding and every
+/// Content-Length header value (one entry per header line). Both local HTTP servers decide framing
+/// here, so a request one refuses the other refuses too: a Content-Length must be digits only and
+/// every copy the same; a Transfer-Encoding must be a single header whose value is `chunked`, and
+/// only on HTTP/1.1; the two together are refused. Only spaces and tabs around a value are
+/// ignored. Every refusal is 400.
+pub fn http_request_body_framing(
+    http11: bool,
+    transfer_encodings: &[&str],
+    content_lengths: &[&str],
+) -> Result<HttpRequestBody, (u16, String)> {
+    if !http11 && !transfer_encodings.is_empty() {
+        // HTTP/1.0 has no transfer codings (RFC 9112 6.1): a proxy reads such a body differently
+        return Err(framing_refusal(
+            "Transfer-Encoding is not accepted on an HTTP/1.0 request",
+        ));
+    }
+    let mut declared: Option<&str> = None;
+    for value in content_lengths {
+        let value = trim_ows(value);
+        let digits = !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit());
+        if !digits || declared.is_some_and(|first| first != value) {
+            return Err(framing_refusal("Invalid Content-Length"));
+        }
+        declared = Some(value);
+    }
+    if check_transfer_codings(transfer_encodings, declared.is_some())? {
+        return Ok(HttpRequestBody::Chunked);
+    }
+    match declared {
+        None => Ok(HttpRequestBody::None),
+        // more digits than a u64 holds: over any body limit
+        Some(value) => Ok(HttpRequestBody::Length(value.parse().unwrap_or(u64::MAX))),
+    }
+}
+
+/// Validate the request framing metadata that must agree across host transports, given as one
+/// Transfer-Encoding value (empty when absent) and whether a Content-Length was sent. The local
+/// servers, which see every header, use [`http_request_body_framing`].
 pub fn validate_http_request_framing(
     transfer_encoding: &str,
     has_content_length: bool,
 ) -> Result<(), (u16, String)> {
-    let transfer_encoding = transfer_encoding.trim();
-    if transfer_encoding.is_empty() {
-        return Ok(());
-    }
-    let codings = transfer_encoding
-        .split(',')
-        .map(str::trim)
-        .collect::<Vec<_>>();
-    if codings.len() != 1 || !codings[0].eq_ignore_ascii_case("chunked") {
-        return Err((400, "Unsupported Transfer-Encoding".to_string()));
-    }
-    if has_content_length {
-        return Err((400, "Invalid request body framing".to_string()));
-    }
-    Ok(())
+    let codings: &[&str] = if trim_ows(transfer_encoding).is_empty() {
+        &[]
+    } else {
+        &[transfer_encoding]
+    };
+    check_transfer_codings(codings, has_content_length).map(|_| ())
 }
 
 /// Build the language-neutral action plan for the built-in agent HTTP routes.
@@ -404,7 +591,7 @@ pub fn plan_http_route(
                 json!({"action":"run", "prompt": body.get("prompt").and_then(Value::as_str).unwrap_or("")}),
             )
         }
-        (_, "/stream") => {
+        ("GET" | "POST", "/stream") => {
             let prompt = if method == "POST" {
                 parse_http_json_body(body_bytes)?
                     .get("prompt")
@@ -420,6 +607,8 @@ pub fn plan_http_route(
                 "ndjson":accept.to_ascii_lowercase().contains("ndjson") || format.eq_ignore_ascii_case("ndjson")
             }))
         }
+        // no other method runs the agent
+        (_, "/stream") => Ok(json!({"action":"method_not_allowed", "allow":"GET, POST"})),
         ("GET", "/events") => {
             let topic = first_query_value(&query, "topic")
                 .filter(|value| !value.is_empty())
@@ -439,9 +628,14 @@ pub fn plan_http_route(
                 "GET" => Ok(json!({"action":"approval_lookup", "snapshot_id":snapshot_id})),
                 "POST" => {
                     let body = parse_http_json_body(body_bytes)?;
+                    let known = |name: &&String| ["approved", "feedback"].contains(&name.as_str());
+                    if let Some(name) = body.as_object().and_then(|b| b.keys().find(|k| !known(k)))
+                    {
+                        return Err(unknown_option(name, &["approved", "feedback"]));
+                    }
                     Ok(json!({
                         "action":"approval_resume", "snapshot_id":snapshot_id,
-                        "approved":body.get("approved").and_then(Value::as_bool).unwrap_or(true),
+                        "approved":approval_answer(&body)?,
                         "feedback":body.get("feedback").cloned().unwrap_or(Value::Null)
                     }))
                 }
@@ -449,6 +643,22 @@ pub fn plan_http_route(
             }
         }
         _ => Ok(json!({"action":"not_found", "path":path})),
+    }
+}
+
+/// The error of an approval answer without `approved`.
+pub const APPROVAL_ANSWER_REQUIRED: &str = "approved is required: true or false";
+
+/// The error of an `approved` that is not a boolean.
+pub const APPROVAL_ANSWER_NOT_BOOLEAN: &str = "approved must be a boolean";
+
+/// The `approved` member of a request that answers an approval. The same request carries the rejection, so an answer
+/// that is left out or null is no approval: it is an error, like a value that is not a boolean (`"false"`, `0`, an object).
+pub fn approval_answer(request: &Value) -> Result<bool, String> {
+    match request.get("approved") {
+        None | Some(Value::Null) => Err(APPROVAL_ANSWER_REQUIRED.into()),
+        Some(Value::Bool(approved)) => Ok(*approved),
+        Some(_) => Err(APPROVAL_ANSWER_NOT_BOOLEAN.into()),
     }
 }
 
@@ -464,7 +674,11 @@ fn parse_http_json_body(body_bytes: &[u8]) -> Result<Value, String> {
 }
 
 fn split_http_target(target: &str) -> (String, String) {
-    let target = if let Some((_, rest)) = target.split_once("://") {
+    // a `://` inside a path or query is not an absolute target
+    let absolute = (!target.starts_with('/'))
+        .then(|| target.split_once("://"))
+        .flatten();
+    let target = if let Some((_, rest)) = absolute {
         rest.find(['/', '?'])
             .map(|index| &rest[index..])
             .unwrap_or("/")
@@ -524,6 +738,17 @@ mod http_route_tests {
     use serde_json::json;
 
     #[test]
+    fn a_method_the_stream_route_does_not_take_runs_nothing() {
+        for method in ["PUT", "DELETE", "PATCH", "OPTIONS", "HEAD", "PROPFIND"] {
+            assert_eq!(
+                plan_http_route(method, "/stream?prompt=p", b"", "").unwrap(),
+                json!({"action":"method_not_allowed","allow":"GET, POST"}),
+                "{method}"
+            );
+        }
+    }
+
+    #[test]
     fn plans_builtin_http_routes() {
         assert_eq!(
             plan_http_route("GET", "/health", b"", "").unwrap(),
@@ -555,6 +780,11 @@ mod http_route_tests {
             plan_http_route("GET", "/events?topic=", b"", "").unwrap(),
             json!({"action":"events","topic":"*"})
         );
+        // a URL inside a query does not make the target absolute
+        assert_eq!(
+            plan_http_route("GET", "/events?topic=http://a/b", b"", "").unwrap(),
+            json!({"action":"events", "topic":"http://a/b"})
+        );
         assert_eq!(
             plan_http_route("GET", "http://localhost?topic=events", b"", "").unwrap(),
             json!({"action":"not_found","path":"/"})
@@ -580,10 +810,66 @@ mod http_route_tests {
     }
 
     #[test]
+    fn a_message_with_a_member_it_does_not_declare_names_the_ones_it_does() {
+        let message = json!({
+            "sender": "a", "recipient": "b", "action": "query", "message_id": "m", "timestamp": 1, "sendr": "a"
+        });
+        assert_eq!(
+            crate::protocols::validate_a2a_message(&message).unwrap_err(),
+            "unknown option 'sendr'; options are [action, correlation_id, message_id, payload, recipient, sender, \
+             timestamp]"
+        );
+    }
+
+    /// Only `true` approves: no answer, a misspelt one and a value that is not a boolean are bad requests.
+    #[test]
+    fn only_a_boolean_answers_an_approval() {
+        for path in ["/resume/snap-2", "/v1/approvals/snap-2"] {
+            for body in [
+                r#"{"approved":"false"}"#,
+                r#"{"approved":0}"#,
+                r#"{"approved":{}}"#,
+            ] {
+                assert_eq!(
+                    plan_http_route("POST", path, body.as_bytes(), "").unwrap_err(),
+                    "approved must be a boolean",
+                    "{path} {body}"
+                );
+            }
+            for body in ["", "{}", r#"{"approved":null}"#, r#"{"feedback":"no"}"#] {
+                assert_eq!(
+                    plan_http_route("POST", path, body.as_bytes(), "").unwrap_err(),
+                    "approved is required: true or false",
+                    "{path} {body}"
+                );
+            }
+            for body in [
+                r#"{"approve":false}"#,
+                r#"{"approved":true,"Feedback":"x"}"#,
+            ] {
+                let error = plan_http_route("POST", path, body.as_bytes(), "").unwrap_err();
+                assert!(
+                    error.starts_with("unknown option '"),
+                    "{path} {body}: {error}"
+                );
+            }
+            for approved in [true, false] {
+                let body = json!({"approved": approved}).to_string();
+                let route = plan_http_route("POST", path, body.as_bytes(), "").unwrap();
+                assert_eq!(route["approved"], approved, "{path} {body}");
+            }
+        }
+    }
+
+    #[test]
     fn rejects_non_object_or_invalid_json_for_body_routes() {
         assert!(plan_http_route("POST", "/run", b"not-json", "").is_err());
         assert!(plan_http_route("POST", "/run", b"[]", "").is_err());
         assert!(plan_http_route("POST", "/stream", b"{}", "").is_ok());
+        assert_eq!(
+            plan_http_route("HEAD", "/stream?prompt=p", b"", "").unwrap(),
+            json!({"action":"method_not_allowed","allow":"GET, POST"})
+        );
         assert!(plan_http_route("GET", "/health", b"not-json", "").is_ok());
     }
 }
@@ -606,6 +892,190 @@ mod http_framing_tests {
             (400, "Invalid request body framing".to_string())
         );
     }
+
+    #[test]
+    fn every_transfer_encoding_and_content_length_header_is_judged() {
+        use super::{http_request_body_framing as framing, HttpRequestBody};
+        let framing = |te: &[&str], cl: &[&str]| framing(true, te, cl);
+        let refused = |te: &[&str], cl: &[&str]| framing(te, cl).unwrap_err().1;
+        assert_eq!(framing(&[], &[]), Ok(HttpRequestBody::None));
+        assert_eq!(framing(&[" Chunked "], &[]), Ok(HttpRequestBody::Chunked));
+        assert_eq!(framing(&[], &["5", " 5"]), Ok(HttpRequestBody::Length(5)));
+        assert_eq!(
+            framing(&[], &["99999999999999999999999"]),
+            Ok(HttpRequestBody::Length(u64::MAX))
+        );
+        for te in [
+            &["chunked", "chunked"][..],
+            &["chunked", "identity"],
+            &["gzip", "chunked"],
+            &["chunked, identity"],
+            &["chunked,"],
+            &["identity"],
+            &[""],
+            // only spaces and tabs are optional whitespace: a proxy reads these as another coding
+            &["\u{b}chunked"],
+            &["\u{a0}chunked"],
+            &["\u{85}chunked"],
+            &["chunked\u{2028}"],
+        ] {
+            assert_eq!(refused(te, &[]), "Unsupported Transfer-Encoding", "{te:?}");
+        }
+        assert_eq!(framing(&["\tchunked "], &[]), Ok(HttpRequestBody::Chunked));
+        assert_eq!(
+            super::http_request_body_framing(false, &["chunked"], &[])
+                .unwrap_err()
+                .0,
+            400,
+            "HTTP/1.0 has no transfer codings"
+        );
+        assert_eq!(
+            super::http_request_body_framing(false, &[], &["2"]),
+            Ok(HttpRequestBody::Length(2))
+        );
+        assert_eq!(
+            refused(&["chunked"], &["2"]),
+            "Invalid request body framing"
+        );
+        for cl in [
+            &["5", "6"][..],
+            &["5", "05"],
+            &["5, 5"],
+            &["+5"],
+            &["-1"],
+            &[""],
+            &["5 5"],
+            &["\u{c}5"],
+            &["\u{85}5"],
+            &["\u{a0}5"],
+        ] {
+            assert_eq!(refused(&[], cl), "Invalid Content-Length", "{cl:?}");
+        }
+    }
+
+    #[test]
+    fn a_chunk_size_line_is_hex_digits_and_an_optional_extension() {
+        use super::{http_chunk_size as size, ChunkSizeError::*};
+        assert_eq!(size(b"0"), Ok(0));
+        assert_eq!(size(b"1a"), Ok(26));
+        assert_eq!(size(b"1A ; name=value"), Ok(26));
+        assert_eq!(size(b"5\t;x"), Ok(5));
+        assert_eq!(size(b"5 "), Ok(5));
+        assert_eq!(size(b"0000000000000000000010"), Ok(16));
+        assert_eq!(size(b"ffffffffffffffff"), Ok(u64::MAX));
+        assert_eq!(size(b"10000000000000000"), Err(TooLarge));
+        for line in [
+            &b""[..],
+            b"+2",
+            b"-2",
+            b" 2",
+            b"\x0b2",
+            b"2\x0b",
+            b"0x2",
+            b"2 3",
+            b"5;x\nA",
+            b"5;x\r",
+            b"5;\x7f",
+            b"g",
+            "\u{a0}2".as_bytes(),
+        ] {
+            assert_eq!(
+                size(line),
+                Err(Malformed),
+                "{:?}",
+                String::from_utf8_lossy(line)
+            );
+        }
+    }
+
+    #[test]
+    fn a_header_line_has_a_token_name_and_a_value_without_controls() {
+        use super::http_field_line as line;
+        assert_eq!(
+            line("Content-Length: \t5 \t"),
+            Ok(("content-length".into(), "5".into()))
+        );
+        assert_eq!(line("X:"), Ok(("x".into(), String::new())));
+        assert_eq!(
+            line("X: caf\u{e9}\u{a0}"),
+            Ok(("x".into(), "caf\u{e9}\u{a0}".into())),
+            "obs-text is kept, and only SP and HTAB are trimmed"
+        );
+        for bad in [
+            "Content-Length\u{a0}: 5",
+            "Content-Length : 5",
+            " X: a",
+            "\tX: a",
+            ": a",
+            "X a",
+            "X: a\nTransfer-Encoding: chunked",
+            "X: a\rb",
+            "X: a\0b",
+            "X: a\u{7f}",
+            "X\u{1}: a",
+        ] {
+            assert_eq!(line(bad).unwrap_err().0, 400, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn only_one_expect_100_continue_is_met() {
+        use super::http_expects_continue as expects;
+        assert_eq!(expects(&[]), Ok(false));
+        assert_eq!(expects(&["100-Continue"]), Ok(true));
+        for bad in [&["100-continue", "100-continue"][..], &["gzip"], &[""]] {
+            assert_eq!(expects(bad).unwrap_err().0, 417, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn constant_time_comparison_agrees_with_equality() {
+        use super::constant_time_eq;
+        assert!(constant_time_eq(b"abc", b"abc"));
+        assert!(constant_time_eq(b"", b""));
+        assert!(!constant_time_eq(b"abc", b"abd"));
+        assert!(!constant_time_eq(b"abc", b"ab"));
+        assert!(!constant_time_eq(b"ab", b"abc"));
+        assert!(!constant_time_eq(b"ab", b"ab\0"), "a NUL is not the end");
+    }
+
+    #[test]
+    fn a_bearer_token_matches_one_exact_header() {
+        use super::{check_http_auth_token as check, http_bearer_matches as matches};
+        assert!(matches(&["Bearer s3cret"], "s3cret"));
+        assert!(matches(&["bearer s3cret"], "s3cret"));
+        for given in [
+            &["Bearer s3cre"][..],
+            &["Bearer s3cret "],
+            &["Bearer  s3cret"],
+            &["Basic s3cret"],
+            &["s3cret"],
+            &[],
+            &["Bearer s3cret", "Bearer s3cret"],
+        ] {
+            assert!(!matches(given, "s3cret"), "{given:?}");
+        }
+        assert!(!matches(&["Bearer "], ""), "a blank token admits nobody");
+        assert!(!matches(&["Bearer  "], " "));
+        assert_eq!(
+            super::validate_http_request("Bearer ", Some(""), 0, 10)
+                .unwrap_err()
+                .0,
+            401
+        );
+        assert!(check("s3cret").is_ok());
+        for bad in [
+            "",
+            "  ",
+            " s3cret",
+            "s3cret ",
+            "s3\tcret",
+            "s3\u{1}cret",
+            "s3cr\u{e9}t",
+        ] {
+            assert!(check(bad).is_err(), "{bad:?}");
+        }
+    }
 }
 
 fn hex_nibble(byte: u8) -> Option<u8> {
@@ -617,171 +1087,18 @@ fn hex_nibble(byte: u8) -> Option<u8> {
     }
 }
 
+/// Constant-time comparison: the longer value is always walked, so the time does not tell where
+/// the values differ, nor (by an early return) whether their lengths do.
 fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
-    if left.len() != right.len() {
-        return false;
+    let mut diff = (left.len() ^ right.len()) as u64;
+    for index in 0..left.len().max(right.len()) {
+        let (a, b) = (
+            left.get(index).copied().unwrap_or(0),
+            right.get(index).copied().unwrap_or(0),
+        );
+        diff |= u64::from(a ^ b);
     }
-    left.iter()
-        .zip(right)
-        .fold(0_u8, |diff, (a, b)| diff | (a ^ b))
-        == 0
-}
-
-#[derive(Clone, Default)]
-pub struct AcpSessionManager {
-    sessions: Arc<RwLock<HashMap<String, String>>>,
-}
-
-impl AcpSessionManager {
-    pub fn new() -> Self {
-        Self {
-            sessions: Arc::new(RwLock::new(HashMap::new())),
-        }
-    }
-
-    pub fn get_session_status(&self, sid: &str) -> Option<String> {
-        self.sessions.read().get(sid).cloned()
-    }
-
-    /// Returns `(needs_agent_prompt, response_or_prompt_tuple)`
-    /// If `needs_agent_prompt` is false, `response_json` is ready to return.
-    /// If `needs_agent_prompt` is true, returns `(true, req_id_json, session_id, prompt)`.
-    pub fn handle_rpc(&self, line: &str) -> (bool, String, Option<String>, String) {
-        let parsed: Value = match serde_json::from_str(line.trim()) {
-            Ok(v) => v,
-            Err(_) => {
-                let err = json!({"jsonrpc": "2.0", "id": Value::Null, "error": {"code": -32700, "message": "Parse error"}});
-                return (false, err.to_string(), None, String::new());
-            }
-        };
-        // JSON-RPC envelopes are protocol data, so reject malformed requests
-        // before dispatching methods or mutating session state.
-        if !parsed.is_object()
-            || parsed.get("jsonrpc").and_then(Value::as_str) != Some("2.0")
-            || parsed.get("method").and_then(Value::as_str).is_none()
-        {
-            let id = parsed.get("id").cloned().unwrap_or(Value::Null);
-            let err = jsonrpc_error(id, -32600, "Invalid Request");
-            return (false, err.to_string(), None, String::new());
-        }
-        let req_id = parsed.get("id").cloned().unwrap_or(Value::Null);
-        if parsed.get("id").is_some_and(|id| {
-            !(id.is_null() || id.is_string() || id.as_i64().is_some() || id.as_u64().is_some())
-        }) {
-            let err = jsonrpc_error(Value::Null, -32600, "Invalid Request");
-            return (false, err.to_string(), None, String::new());
-        }
-        let method = parsed.get("method").and_then(|m| m.as_str()).unwrap_or("");
-        let params = parsed.get("params").cloned().unwrap_or_else(|| json!({}));
-        if !(params.is_object() || params.is_array()) {
-            let err = jsonrpc_error(req_id, -32600, "Invalid Request");
-            return (false, err.to_string(), None, String::new());
-        }
-
-        match method {
-            "initialize" => {
-                let resp = json!({
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": {
-                        "protocolVersion": "0.1.0",
-                        "serverInfo": {"name": "ish-acp", "version": "0.1.0"},
-                        "capabilities": {"sessions": true, "streaming": true}
-                    }
-                });
-                (false, resp.to_string(), None, String::new())
-            }
-            "session/create" => {
-                let sid = format!("sess_{}", &Uuid::new_v4().simple().to_string()[..8]);
-                self.sessions
-                    .write()
-                    .insert(sid.clone(), "ready".to_string());
-                let resp = json!({
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": {"sessionId": sid}
-                });
-                (false, resp.to_string(), Some(sid), String::new())
-            }
-            "session/cancel" => {
-                let sid_opt = params
-                    .get("sessionId")
-                    .and_then(|s| s.as_str())
-                    .map(|s| s.to_string());
-                let Some(ref sid) = sid_opt else {
-                    return (
-                        false,
-                        jsonrpc_error(req_id, -32602, "sessionId is required").to_string(),
-                        None,
-                        String::new(),
-                    );
-                };
-                let mut sessions = self.sessions.write();
-                let Some(status) = sessions.get_mut(sid) else {
-                    return (
-                        false,
-                        jsonrpc_error(req_id, -32001, "Unknown session").to_string(),
-                        Some(sid.clone()),
-                        String::new(),
-                    );
-                };
-                *status = "cancelled".to_string();
-                let resp = json!({
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": {"cancelled": true}
-                });
-                (false, resp.to_string(), sid_opt, String::new())
-            }
-            "session/prompt" => {
-                let prompt = params
-                    .get("prompt")
-                    .and_then(|p| p.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                let sid = params
-                    .get("sessionId")
-                    .and_then(|s| s.as_str())
-                    .map(|s| s.to_string());
-                let Some(ref sid) = sid else {
-                    return (
-                        false,
-                        jsonrpc_error(req_id, -32602, "sessionId is required").to_string(),
-                        None,
-                        String::new(),
-                    );
-                };
-                match self.sessions.read().get(sid).map(String::as_str) {
-                    None => {
-                        return (
-                            false,
-                            jsonrpc_error(req_id, -32001, "Unknown session").to_string(),
-                            Some(sid.clone()),
-                            String::new(),
-                        );
-                    }
-                    Some("cancelled") => {
-                        return (
-                            false,
-                            jsonrpc_error(req_id, -32002, "Session is cancelled").to_string(),
-                            Some(sid.clone()),
-                            String::new(),
-                        );
-                    }
-                    Some(_) => {}
-                }
-                (true, req_id.to_string(), Some(sid.clone()), prompt)
-            }
-            _ => {
-                let resp = json!({
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "error": {"code": -32601, "message": format!("Method '{}' not found", method)}
-                });
-                (false, resp.to_string(), None, String::new())
-            }
-        }
-    }
+    diff == 0
 }
 
 #[cfg(test)]
@@ -903,52 +1220,6 @@ mod a2a_message_log_tests {
         assert_eq!(log.retained_bytes(), 0);
         assert!(log.history(None).is_empty());
     }
-}
-
-#[cfg(test)]
-mod protocol_envelope_tests {
-    use super::AcpSessionManager;
-    use serde_json::Value;
-
-    #[test]
-    fn acp_rejects_invalid_jsonrpc_envelopes_before_session_mutation() {
-        let manager = AcpSessionManager::new();
-        for request in [
-            r#"{"id":1,"method":"session/create"}"#,
-            r#"{"jsonrpc":"1.0","id":2,"method":"session/create"}"#,
-            r#"{"jsonrpc":"2.0","id":[],"method":"session/create"}"#,
-            r#"{"jsonrpc":"2.0","id":3,"method":"session/create","params":"bad"}"#,
-            r#"[1,2,3]"#,
-        ] {
-            let (needs_prompt, response, session_id, prompt) = manager.handle_rpc(request);
-            assert!(!needs_prompt);
-            assert!(session_id.is_none());
-            assert!(prompt.is_empty());
-            let response: Value = serde_json::from_str(&response).unwrap();
-            assert_eq!(response["error"]["code"], -32600);
-        }
-        assert!(manager.sessions.read().is_empty());
-    }
-
-    #[test]
-    fn acp_accepts_valid_object_and_array_params() {
-        let manager = AcpSessionManager::new();
-        let (_, response, _, _) = manager
-            .handle_rpc(r#"{"jsonrpc":"2.0","id":"init","method":"initialize","params":{}}"#);
-        assert!(response.contains("ish-acp"));
-        let (_, response, session, _) =
-            manager.handle_rpc(r#"{"jsonrpc":"2.0","id":2,"method":"session/create","params":[]}"#);
-        assert!(response.contains("sessionId"));
-        assert!(session.is_some());
-    }
-}
-
-fn jsonrpc_error(id: Value, code: i64, message: &str) -> Value {
-    json!({
-        "jsonrpc": "2.0",
-        "id": id,
-        "error": {"code": code, "message": message}
-    })
 }
 
 #[cfg(test)]

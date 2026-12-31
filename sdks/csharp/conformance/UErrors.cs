@@ -121,7 +121,8 @@ internal static class UErrors
         return Js.Obj(
             ("reason", details.Reason),
             ("snapshot_id_present", !string.IsNullOrEmpty(details.SnapshotId)),
-            ("action", action is null ? null : Js.Obj(("name", action.Name), ("id", action.Id), ("arguments", Js.FromEl(Codec.ToElement(action.Arguments))))));
+            ("action", action is null ? null : Js.Obj(("name", action.Name), ("id", action.Id), ("arguments", Js.FromEl(Codec.ToElement(action.Arguments))))),
+            ("spent", details.Spent is null ? null : Js.Obj(("turns", details.Spent.Turns), ("tool_calls", details.Spent.ToolCalls))));
     }
 
     /// <summary>`host_tool_approval`: a host tool raises the SDK's ApprovalRequired error with details
@@ -156,7 +157,33 @@ internal static class UErrors
         {
             paused = error;
         }
+        Func<JsonNode?, Cancellation, string> unreadable = (_, _) => throw new ApprovalRequiredError(
+            "Approval required: needs sign-off",
+            new ApprovalRequiredDetails
+            {
+                Reason = "needs sign-off",
+                Spent = new RunSpent { Turns = 1, ToolCalls = 1, CostUsd = -1, CostEstimateComplete = true },
+            });
+        // a resume claim settled as `failed` ends `uncertain`. The claim is of an earlier pause, held while this
+        // run is made: Rust does not tie the two, so this shows the outcome a host may give, not one Rust chose
+        var store = Js.At(Js.At(Call("persistence.create", Js.Obj(("mode", "memory"))), "data"), "handle");
+        Call("persistence.snapshot.save", Js.Obj(("handle", store?.DeepClone()), ("snapshot_id", "snap_unreadable"),
+            ("payload", Js.Obj(("snapshot_id", "snap_unreadable"), ("trace_id", "tr_unreadable"), ("status", "pending_approval"),
+                ("step_index", 0), ("history_json", "[]"),
+                ("pending_actions_json", "[{\"id\":\"call_1\",\"name\":\"ship\",\"arguments\":{}}]")))));
+        var session = Js.At(Js.At(Call("approval.resume.session.begin",
+            Js.Obj(("persistence_handle", store?.DeepClone()), ("snapshot_id", "snap_unreadable"), ("approved", true))), "data"), "handle");
+        var refusing = new Probe(ToolCallScript("ship"), unreadable);
+        var refused = Host.Envelope(() => RunRaw(refusing, ToolRequest("ship"), null));
+        var settled = Call("approval.resume.session.settle", Js.Obj(("handle", session?.DeepClone()), ("outcome", "failed")));
+        var claim = Call("persistence.snapshot.get_resume_claim", Js.Obj(("handle", store?.DeepClone()), ("snapshot_id", "snap_unreadable")));
+        Call("handle.close", Js.Obj(("handle", session?.DeepClone())));
+        Call("handle.close", Js.Obj(("handle", store?.DeepClone())));
         return Js.Obj(
+            ("unreadable_spent", Js.Obj(("code", Js.At(refused, "code")),
+                ("names_member", Js.At(refused, "error")?.ToString().Contains("`spent`") == true), ("model_calls", refusing.ModelCalls),
+                ("settled_status", Js.At(Js.At(settled, "data"), "status")?.DeepClone()),
+                ("claim_status", Js.At(Js.At(Js.At(claim, "data"), "claim"), "status")?.DeepClone()))),
             ("error_type", ErrorType(EnvelopeCode(envelope))),
             ("code", Js.At(envelope, "code")),
             ("message", Js.At(envelope, "error")),
@@ -218,6 +245,11 @@ internal static class UErrors
             if (item is null) break;
             eventTypes.Add(item.EventType);
         }
+        var eventsAfterEnd = 0; // a loop over an ended stream has nothing left
+        foreach (var _ in stream)
+        {
+            eventsAfterEnd++;
+        }
         try
         {
             stream.Result();
@@ -277,6 +309,17 @@ internal static class UErrors
         {
             resultAfterClose = failure.Code;
         }
+        JsonNode? loopAfterClose = null;
+        try
+        {
+            foreach (var _ in stream2)
+            {
+            }
+        }
+        catch (IshException failure)
+        {
+            loopAfterClose = failure.Code;
+        }
         // Opening does not start the run: a close before any pull never does; a Result() before any pull never does; the first pull does.
         var lazyProbe = new Probe(ToolCallScript("lookup"), (_, _) => "found");
         var lazy = streamRequest(lazyProbe);
@@ -309,11 +352,50 @@ internal static class UErrors
                 ("result_before_pull", resultBeforePull),
                 ("model_calls_after_result_before_pull", modelCallsAfterResultBeforePull), ("run_started_by_pull", runStartedByPull))),
             ("event_types", eventTypes),
-            ("early_stop", Js.Obj(("events_seen", eventsSeen), ("closed", closed), ("next_after_close", nextAfterClose), ("result_after_close", resultAfterClose))));
+            ("events_after_end", eventsAfterEnd),
+            ("early_stop", Js.Obj(("events_seen", eventsSeen), ("closed", closed), ("next_after_close", nextAfterClose), ("result_after_close", resultAfterClose), ("loop_after_close", loopAfterClose))));
         // Rust drops the streams at the end of the scope, the later one first.
         stream2.Dispose();
         stream.Dispose();
         return result;
+    }
+
+    /// <summary>`queued_tool_after_cancel`: a blocking run is cancelled while the first of two calls that change something runs; the second never starts.</summary>
+    public static JsonNode QueuedToolAfterCancel()
+    {
+        var started = new JsonArray();
+        var token = new Cancellation();
+        static JsonNode Write(string path) => Js.Obj(("id", "call_" + path), ("name", "write"), ("arguments", Js.Obj(("path", path))));
+        // Declared parallel, so Rust asks for both calls at once.
+        var request = Js.Obj(("user_prompt", "go"), ("tools", Js.Arr(Js.Obj(("name", "write"), ("description", "Write a file."), ("parallel_safe", true),
+            ("parameters", Js.Obj(("type", "object"), ("properties", Js.Obj(("path", Js.Obj(("type", "string")))))))))));
+        var envelope = Run(new Probe([Js.Obj(("tool_calls", Js.Arr(Write("a"), Write("b")))), Js.Obj(("content", "done"))], (arguments, _) =>
+        {
+            lock (started) started.Add(Js.Str(Js.At(arguments, "path")));
+            Thread.Sleep(300); // the second call is asked for meanwhile
+            token.Cancel();
+            return "written";
+        }), request, token);
+        return Js.Obj(("started", started.Count), ("stop_reason", Js.Get(envelope, "data", "stop_reason")), ("tool_calls_count", Js.Get(envelope, "data", "tool_calls_count")));
+    }
+
+    /// <summary>`tool_timeout_code`: a tool misses the deadline of its request (the case has the core give it one): the run that raises tool errors
+    /// ends with `handler_timeout`, the model of the other one reads the error and goes on.</summary>
+    public static JsonNode ToolTimeoutCode()
+    {
+        static JsonNode Outcome(string toolErrors)
+        {
+            var request = ToolRequest("slow");
+            request["tool_errors"] = toolErrors;
+            var envelope = Run(new Probe(ToolCallScript("slow"), (_, _) =>
+            {
+                Thread.Sleep(3000);
+                return "late";
+            }), request, null);
+            var code = EnvelopeCode(envelope);
+            return Js.Obj(("code", code), ("error_type", code is null ? null : ErrorType(code)), ("content", Js.Get(envelope, "data", "content")));
+        }
+        return Js.Obj(("raise", Outcome("raise")), ("report", Outcome("report")));
     }
 
     /// <summary>`cancel_code`: a host tool blocks until its own cancellation fires; the caller cancels mid-run.</summary>
@@ -362,10 +444,9 @@ internal static class UErrors
             Js.Obj(("user_prompt", "go")),
             token);
         return Js.Obj(
-            ("code", Js.At(envelope, "code")),
-            ("error_type", ErrorType(EnvelopeCode(envelope))),
+            ("stop_reason", Js.At(Js.At(envelope, "data"), "stop_reason")),
             ("tool_saw_cancel", Volatile.Read(ref sawCancel) != 0),
-            ("precancelled_code", Js.At(precancelled, "code")));
+            ("precancelled_stop_reason", Js.At(Js.At(precancelled, "data"), "stop_reason")));
     }
 
     /// <summary>`host_failure_codes`: one host callback fails and the run ends with the catalogue code Rust decides
@@ -384,6 +465,7 @@ internal static class UErrors
             ("stream_handler_failed", "stream", "", "host refused"),
             ("handler_timeout", "lifecycle", "", "HandlerTimeout: host callback 'hook' did not complete within 5 ms"),
             ("status_lookup_not_provided", "lifecycle", "", "Status lookup required but not provided"),
+            ("policy_callback", "policy", "ambiguity", "host refused"),
         ];
         var results = new JsonObject();
         foreach (var (name, via, code, message) in scenarios)
@@ -396,10 +478,44 @@ internal static class UErrors
                 "model" => handlers with { Model = Host.ModelHandlerOf(_ => throw new IshException(message, code, new Dictionary<string, JsonElement>(), null)) },
                 "lifecycle" => handlers with { Lifecycle = Host.LifecycleHandlerOf(_ => throw new IshException(message, code, new Dictionary<string, JsonElement>(), null)) },
                 "stream" => handlers with { Stream = Host.FailingStreamHandler(() => new IshException(message, code, new Dictionary<string, JsonElement>(), null)) },
+                // the policy is asked about the tool call's literal argument before the tool runs
+                "policy" => handlers with { PolicyDecision = Host.PolicyHandlerOf(_ => throw new IshException(message, code, new Dictionary<string, JsonElement>(), null)) },
                 _ => handlers,
             };
+            if (via == "policy") request!["sanitize_literal_arguments"] = true;
             var envelope = Host.Envelope(() => Host.RunAgent(request, handlers, null));
             results[name] = Js.Obj(("code", Js.At(envelope, "code")), ("error_type", ErrorType(EnvelopeCode(envelope))));
+        }
+        // the host's model reports a code with details: the run's error is the SDK's class of that code, with typed details
+        (string Code, object Details)[] typed =
+        [
+            ("auth_required", new { variables = new[] { "OPENAI_API_KEY", "AZURE_AI_KEY" } }),
+            ("interrupted", new { stop_reason = "interrupted" }),
+            ("job_not_ended", new { job_id = "job-7" }),
+        ];
+        foreach (var (code, members) in typed)
+        {
+            var details = JsonSerializer.SerializeToElement(members).EnumerateObject().ToDictionary(member => member.Name, member => member.Value);
+            var request = Js.Clone(ToolRequest("lookup"));
+            var handlers = ProbeHandlers(new Probe(ToolCallScript("lookup"), (_, _) => throw new IshException("host refused", code, details, null)), request);
+            handlers = handlers with { Model = Host.ModelHandlerOf(_ => throw new IshException("host refused", code, details, null)) };
+            IshException? raised = null;
+            try
+            {
+                Host.RunAgent(request, handlers, null);
+            }
+            catch (IshException error)
+            {
+                raised = error;
+            }
+            JsonNode? read = raised switch
+            {
+                AuthRequiredError error => Js.Obj(("variables", Js.FromEl(JsonSerializer.SerializeToElement(error.Details?.Variables)))),
+                InterruptedError error => Js.Obj(("stop_reason", error.Details?.StopReason)),
+                JobNotEndedError error => Js.Obj(("job_id", error.Details?.JobId)),
+                _ => null,
+            };
+            results[code] = Js.Obj(("code", raised?.Code), ("error_type", ErrorType(raised?.Code)), ("typed_details", read));
         }
         return results;
     }
@@ -533,7 +649,9 @@ internal static class UErrors
         }
         JsonNode? nanCode = null;
         JsonNode? nanMessage = null;
-        var nan = Call("events.publish", Js.Obj(("handle", bus), ("topic", "n"), ("payload", Js.Obj(("n", "\u0000ish:NaN\u0000")))));
+        // The typed request holds a NaN, which JSON cannot: it is handed to the call, not written as a payload first.
+        var published = new Ish.Harness.Types.EventsPublishRequest { Handle = Js.Str(bus)!, Topic = "n", Payload = new Dictionary<string, object?> { ["n"] = double.NaN } };
+        var nan = Host.Envelope(() => { Core.Call<Ish.Harness.Types.EventsPublishResponse>("events.publish", published); return null; });
         nanCode = Js.Clone(Js.At(nan, "code"));
         nanMessage = Js.Clone(Js.At(nan, "error"));
         Call("handle.close", Js.Obj(("handle", bus)));

@@ -19,6 +19,7 @@
     "rust-module-path": {
       "crates": [
         "ish_caps",
+        "ish_code",
         "ish_context",
         "ish_core",
         "ish_data_plane",
@@ -38,6 +39,7 @@
     "native-constant": {
       "crates": [
         "ish_caps",
+        "ish_code",
         "ish_context",
         "ish_core",
         "ish_data_plane",
@@ -92,7 +94,8 @@
     },
     "model-http-transport": {
       "crates": [
-        "ish_models"
+        "ish_models",
+        "ish_data_plane"
       ],
       "kinds": [
         "function",
@@ -107,7 +110,7 @@
         "transport.rs",
         "sse.rs"
       ],
-      "text": "The provider HTTP client and server-sent-event line parser (connect/retry/backoff settings, shared client, gateway header parsing). Network plumbing under model.generate; SDKs never configure or call it, and conformance runs against a deterministic mock model."
+      "text": "The provider HTTP client and the server-sent-event decoder it shares with the MCP HTTP transport (connect/retry/backoff settings, shared client, gateway header parsing, event framing and size limits). Network plumbing under model.generate and mcp.transport.*; SDKs never configure or call it, and conformance runs against a deterministic mock model and a local MCP server."
     },
     "host-binding-error": {
       "crates": [
@@ -124,6 +127,26 @@
         "errors.rs"
       ],
       "text": "An error class the host SDKs raise about their own native binding: loading the native library, the call envelope and the JSON codec (api.json errors.host: NativeLibrary, NativeCall, Codec). The Rust crate calls the core in process, so Rust never raises them and no cross-SDK conformance case can trigger them; the class exists in the crate so the error catalogue is the same in all six SDKs. Verified against api.json: the error class must be listed under errors.host."
+    },
+    "coding-agent-application": {
+      "crates": [
+        "ish_code"
+      ],
+      "kinds": [
+        "module",
+        "use",
+        "function",
+        "struct",
+        "struct_field",
+        "trait",
+        "enum",
+        "variant",
+        "constant",
+        "type_alias",
+        "assoc_const",
+        "static"
+      ],
+      "text": "ish-code is the native coding-agent application (the library behind `ish code`: its CLI, settings and configuration files, headless runner, trajectory export and ACP front end). It composes the same Rust crates the SDKs reach through operations (sessions, the coding tools, the model call) and has no counterpart in the described API; conformance asserts the behaviour it builds on through the session and agent cases, and the application itself through its own tests."
     }
   },
   "native": [
@@ -137,6 +160,21 @@
     },
     {
       "crate": "ish_caps",
+      "kinds": [
+        "constant"
+      ],
+      "reason": "native-constant"
+    },
+    {
+      "crate": "ish_code",
+      "kinds": [
+        "module",
+        "use"
+      ],
+      "reason": "rust-module-path"
+    },
+    {
+      "crate": "ish_code",
       "kinds": [
         "constant"
       ],
@@ -283,6 +321,30 @@
     },
     {
       "crate": "ish_data_plane",
+      "source": "folder_file.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "skills.|memory.|session."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "mask_budget.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "server."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "request_members.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
       "source": "paths.rs",
       "reason": "platform-path-normalization"
     },
@@ -293,6 +355,11 @@
     },
     {
       "crate": "ish_models",
+      "source": "sse.rs",
+      "reason": "model-http-transport"
+    },
+    {
+      "crate": "ish_data_plane",
       "source": "sse.rs",
       "reason": "model-http-transport"
     },
@@ -433,6 +500,14 @@
     },
     {
       "crate": "ish_models",
+      "source": "extra.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
       "source": "config.rs",
       "link": {
         "kind": "operation_group",
@@ -553,6 +628,14 @@
     },
     {
       "crate": "ish_storage",
+      "source": "upgrade.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "persistence."
+      }
+    },
+    {
+      "crate": "ish_storage",
       "source": "connector.rs",
       "link": {
         "kind": "operation_group",
@@ -578,6 +661,14 @@
     {
       "crate": "ish_storage",
       "source": "lib.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "persistence."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "private_fs.rs",
       "link": {
         "kind": "operation_group",
         "id": "persistence."
@@ -776,6 +867,14 @@
     },
     {
       "crate": "ish_data_plane",
+      "source": "net.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
       "source": "crypto.rs",
       "link": {
         "kind": "operation_group",
@@ -851,7 +950,7 @@
       "source": "protocols.rs",
       "link": {
         "kind": "operation_group",
-        "id": "a2a.|acp.|agui.|eval."
+        "id": "a2a.|agui.|eval."
       }
     },
     {
@@ -888,6 +987,14 @@
     },
     {
       "crate": "ish_data_plane",
+      "source": "tool_arguments.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
       "source": "tool_backend.rs",
       "link": {
         "kind": "operation_group",
@@ -917,9 +1024,723 @@
         "kind": "error",
         "id": "IshError"
       }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "session/",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "workplace.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "http_api/",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "acp/",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "sse/",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "counting.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "model_adapter.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "presets.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "replies.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "schedule.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "atif.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "session.|trace."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "configuration.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "settings.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "stuck.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "tool_args.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "window.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "window_runtime.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "usage_scopes.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent.|async_fleet."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "call.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "effort.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "images.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "limits.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "provider.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "reply_limit.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "textcalls.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
+      "source": "wire.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "events/",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "redact.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "access.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "changes/",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "settings/",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "blocking.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent.|session."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "steering.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_engine",
+      "source": "tool_results.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "change_preview.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "command_rule/",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "hook_command.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "live_output.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "workspace.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "events.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "acp/",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_data_plane",
+      "source": "canonical_json.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "agent."
+      }
+    },
+    {
+      "crate": "ish_core",
+      "source": "session_http.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_server",
+      "source": "sessions.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "coding_tools.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "file_tools.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "shell.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "output_cap.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "output_mask.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "output_fork.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "session_outputs.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "session_reach.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "hidden_text.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "confine/",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "jobs/",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "backend/",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "quiet_pipe.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "own_program.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "trusted_file.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "session."
+      }
+    },
+    {
+      "crate": "ish_code",
+      "kinds": [
+        "module",
+        "use",
+        "function",
+        "struct",
+        "struct_field",
+        "trait",
+        "enum",
+        "variant",
+        "constant",
+        "type_alias",
+        "assoc_const",
+        "static"
+      ],
+      "reason": "coding-agent-application"
     }
   ],
   "type_links": {
+    "SubagentEnded": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "StreamSubagent": {
+      "kind": "operation_group",
+      "id": "agent."
+    },
+    "SubagentCompaction": {
+      "kind": "operation_group",
+      "id": "session.|agent."
+    },
+    "AvailableCommands": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "CheckpointCreated": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "CheckpointsChanged": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "CompactionEnded": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "CompactionKind": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "CompactionStarted": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "CompactionTrigger": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "ConfigChanged": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "DeliveredAs": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "ErrorReport": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "FileChange": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "FilesChanged": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "FoldersChanged": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "HookOutcome": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "HookRun": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "HookSource": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "HookState": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "JobEnded": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "JobStarted": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "ModeChanged": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "ModeReason": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "PermissionOutcome": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "PermissionResolved": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "PlanEntry": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "PlanEntryStatus": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "PlanPriority": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "PlanResolved": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "PlanSteps": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "QuestionResolved": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "QueueChange": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "QueueChanged": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "QueueReason": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "RefusedBy": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "RuleChange": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "RulesChanged": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "SessionClosed": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "SessionCommand": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "SessionForked": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "SessionInfoChanged": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "SessionWarning": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "StreamRetry": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "TextChunk": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "ToolCallStatus": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "ToolConfinement": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "ToolEnd": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "ToolOutput": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "ToolStart": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "ToolUpdate": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "TurnEnd": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "TurnSource": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "TurnStart": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "TurnStopReason": {
+      "kind": "operation_group",
+      "id": "session."
+    },
+    "UsageReport": {
+      "kind": "operation_group",
+      "id": "session."
+    },
     "AbiVersion": {
       "kind": "operation_group",
       "id": "abi."

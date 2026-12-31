@@ -126,7 +126,7 @@ final class SimpleApi {
   }
 
   /** Sets one member of the definition (its wire name) through the Agent's own `with<Member>` setter. */
-  private static Agent member(Agent agent, String key, JsonNode value) {
+  static Agent member(Agent agent, String key, JsonNode value) {
     StringBuilder camel = new StringBuilder("with");
     boolean upper = true;
     for (char ch : key.toCharArray()) {
@@ -144,7 +144,8 @@ final class SimpleApi {
     }
     Method chosen = setters.stream().filter(method -> fits(method.getParameterTypes()[0], value)).findFirst().orElse(setters.get(0));
     Class<?> type = chosen.getParameterTypes()[0];
-    Object argument = type == Object.class ? Host.MAPPER.convertValue(value, Object.class) : Host.MAPPER.convertValue(value, type);
+    // a type of the SDK is read by its own codec (its wire names); a plain value by Jackson
+    Object argument = type.getPackageName().startsWith("io.github.ishharness") ? Host.typed(type, value) : Host.MAPPER.convertValue(value, type);
     try {
       return (Agent) chosen.invoke(agent, argument);
     } catch (ReflectiveOperationException error) {
@@ -186,7 +187,7 @@ final class SimpleApi {
           agent = agent.withTools(tools);
         }
         case "context" -> {
-          Context context = new Context();
+          Context context = new Context(new ContextOptions());
           for (Iterator<Map.Entry<String, JsonNode>> set = entry.getValue().path("set").fields(); set.hasNext();) {
             Map.Entry<String, JsonNode> value = set.next();
             context.set(value.getKey(), Host.MAPPER.convertValue(value.getValue(), Object.class));
@@ -263,7 +264,16 @@ final class SimpleApi {
    * a host model function (the mock answers a streamed request with other content). */
   static JsonNode baseRun(JsonNode testCase, JsonNode modelConfig) {
     writeSkills(testCase);
-    AgentRunResponse response = agentOf(testCase, modelConfig, new AtomicInteger(), new ArrayList<>(), null).run(promptOf(testCase));
+    List<Context> held = new ArrayList<>();
+    AgentRunResponse response;
+    try {
+      response = agentOf(testCase, modelConfig, new AtomicInteger(), held, null).run(promptOf(testCase));
+    } finally {
+      // The case's own reference to a context it holds ends with the call; the agent only borrowed it.
+      for (Context context : held) {
+        context.close();
+      }
+    }
     STREAMED.put("base_response", response);
     return Host.toJson(response);
   }
@@ -423,6 +433,19 @@ final class SimpleApi {
     return out;
   }
 
+  /** A plain `Tool` whose function answers with a future. */
+  private static JsonNode functionAnswersLater(JsonNode testCase) {
+    java.util.function.Function<Scripted, Agent> agent = model -> new Agent().withName("assistant").withModelHandler(model).withTools(List.of(
+        new Tool("get_weather", "Current weather for a city.", "city: string", (arguments, cancellation) -> java.util.concurrent.CompletableFuture.supplyAsync(() -> "Sunny in x"))));
+    ObjectNode out = obj();
+    out.set("blocking", code(() -> agent.apply(new Scripted("get_weather")).run(promptOf(testCase))));
+    Scripted model = new Scripted("get_weather");
+    AgentRunResponse response = agent.apply(model).runAsync(promptOf(testCase)).join();
+    out.putObject("asynchronous").put("content", response.getContent())
+        .put("model_saw_result", model.messages.get(model.messages.size() - 1).toString().contains("Sunny in x"));
+    return out;
+  }
+
   private static JsonNode agentBorrowsContext(JsonNode testCase) {
     List<Context> held = new ArrayList<>();
     Scripted model = new Scripted(null);
@@ -434,7 +457,13 @@ final class SimpleApi {
     if (!model.messages.isEmpty()) {
       for (JsonNode message : model.messages.get(0)) {
         if ("system".equals(message.path("role").asText())) {
-          system = message.path("content").asText("");
+          StringBuilder joined = new StringBuilder();
+          for (JsonNode part : message.path("content")) {
+            if ("text".equals(part.path("type").asText())) {
+              joined.append(part.path("text").asText(""));
+            }
+          }
+          system = joined.toString();
           break;
         }
       }
@@ -485,9 +514,45 @@ final class SimpleApi {
     return out;
   }
 
+  private static JsonNode toolSkillCatalog(JsonNode testCase) {
+    List<Skills> catalogs = List.of(new Skills(), new Skills());
+    for (Skills catalog : catalogs) {
+      catalog.register("deploy", "---\nname: deploy\ndescription: d\n---\nbody");
+    }
+    catalogs.get(1).activate("deploy");
+    List<String> names = List.of("shut", "open");
+    List<Tool> tools = new ArrayList<>();
+    for (int i = 0; i < names.size(); i++) {
+      tools.add(new Tool(names.get(i), names.get(i), "city: string", (arguments, cancel) -> "x")
+          .withRequiresSkill("deploy").withSkills(catalogs.get(i)));
+    }
+    Scripted model = new Scripted(null);
+    new Agent().withTools(tools).withModelHandler(model).run(promptOf(testCase));
+    catalogs.forEach(Skills::close);
+    ObjectNode out = obj();
+    out.put("shut_offered", model.tools.get(0).contains("shut"));
+    out.put("open_offered", model.tools.get(0).contains("open"));
+    return out;
+  }
+
+  private static JsonNode evalSuiteStore(JsonNode testCase) {
+    try (Persistence store = new Persistence(new PersistenceOptions().withMode(WalMode.of("memory")))) {
+      List<EvalArtifactCase> cases = List.of(new EvalArtifactCase().withId("only")
+          .withObserved(Map.of("content", "one")).withExpected(Map.of("expected_output_contains", "one")));
+      EvalSuiteResponse suite = Evaluation.buildSuite(cases, new EvalSuiteRequest().withPersistence(store).withRunId("suite-1"));
+      EvalArtifact stored = Evaluation.loadRun("suite-1", new EvalRunGetRequest().withPersistence(store));
+      ObjectNode out = obj();
+      ArrayNode built = out.putArray("suite_case_ids");
+      suite.getCases().forEach(result -> built.add(result.getId()));
+      ArrayNode loaded = out.putArray("stored_case_ids");
+      stored.getCases().forEach(result -> loaded.add(result.getId()));
+      return out;
+    }
+  }
+
   private static Sandbox sandboxOf(JsonNode testCase) {
     String root = storage(testCase);
-    return root.isEmpty() ? new Sandbox() : new Sandbox().withRootDir(root);
+    return root.isEmpty() ? new Sandbox(new SandboxOptions()) : new Sandbox(new SandboxOptions().withRootDir(root));
   }
 
   /** `facade_required_positional`. ObjectTable.store takes no positional text in the Java SDK (its text and data members are
@@ -496,13 +561,13 @@ final class SimpleApi {
     Sandbox sandbox = sandboxOf(testCase);
     String written = sandbox.writeFile("notes.txt", "hello");
     String read = sandbox.readFile("notes.txt");
-    ObjectTable table = new ObjectTable();
+    ObjectTable table = new ObjectTable(new ObjectTableOptions());
     String reference = table.store("large tool output");
-    SecretMasker masker = new SecretMasker();
+    SecretMasker masker = new SecretMasker(new SecretMaskerOptions());
     masker.register("sk-live-123");
-    Mailbox mailbox = new Mailbox();
+    Mailbox mailbox = new Mailbox(new MailboxOptions());
     Long sent = mailbox.send("jobs", Map.of("id", 1));
-    DataPolicy policy = new DataPolicy();
+    DataPolicy policy = new DataPolicy(new DataPolicyOptions());
     DataPolicyEngineCheckResponse allowed = policy.check("fetch_page", "send_email");
     ObjectNode out = obj();
     out.put("write_file_ok", written != null);
@@ -542,17 +607,17 @@ final class SimpleApi {
   private static JsonNode facadeBareResult(JsonNode testCase) {
     Sandbox sandbox = sandboxOf(testCase);
     sandbox.writeFile("notes.txt", "hello");
-    BlobTable blobs = new BlobTable();
+    BlobTable blobs = new BlobTable(new BlobTableOptions());
     JsonNode stored = Host.toJson(blobs.store("report body"));
     blobs.close();
     ArrayNode members = Host.F.arrayNode();
     new TreeSet<String>(iterableKeys(stored)).stream().filter(key -> !key.equals("extra")).forEach(members::add);
     ObjectNode out = obj();
     out.put("read_file", typeName(sandbox.readFile("notes.txt")));
-    SecretMasker masker = new SecretMasker();
+    SecretMasker masker = new SecretMasker(new SecretMaskerOptions());
     out.put("mask", typeName(masker.mask("abc")));
     masker.close();
-    Mailbox mailbox = new Mailbox();
+    Mailbox mailbox = new Mailbox(new MailboxOptions());
     out.put("mailbox_pop_empty", typeName(mailbox.pop()));
     mailbox.close();
     out.set("blob_store_members", members);
@@ -594,6 +659,38 @@ final class SimpleApi {
     }
   }
 
+  /** The codes of a store's warnings. */
+  private static ArrayNode warningCodes(List<Warning> warnings) {
+    ArrayNode codes = Host.MAPPER.createArrayNode();
+    if (warnings != null) {
+      warnings.forEach(warning -> codes.add(warning.getCode()));
+    }
+    return codes;
+  }
+
+  /** `store_warnings`: the codes warnings() answers on each class that opens a store file, for a file ish made private and
+   * for one it could not (a link, whose target ish leaves as it is). */
+  private static JsonNode storeWarnings(JsonNode testCase) {
+    String folder = storage(testCase);
+    ObjectNode out = obj();
+    try (Persistence store = new Persistence(new PersistenceOptions().withPath(Path.of(folder, "private.db").toString()))) {
+      out.set("persistence_private", warningCodes(store.warnings()));
+    }
+    try (Persistence store = new Persistence(new PersistenceOptions().withPath(Path.of(folder, "persistence.db").toString()))) {
+      store.warnings().forEach(read -> read.withCode("")); // what is read is the caller's own: the next read is whole
+      out.set("persistence_read_again", warningCodes(store.warnings()));
+      out.set("persistence", warningCodes(store.warnings()));
+    }
+    try (Mailbox mailbox = new Mailbox(new MailboxOptions().withPath(Path.of(folder, "mailbox.db").toString()))) {
+      out.set("mailbox", warningCodes(mailbox.warnings()));
+    }
+    try (ControlPlaneServer server = new ControlPlaneServer(new ControlPlaneServerOptions().withPort(0L).withWorkspace(folder)
+        .withDatabasePath("control.sqlite3").withAdminApiKey("conformance-admin-key-0123456789abcdef"))) {
+      out.set("control_plane", warningCodes(server.warnings()));
+    }
+    return out;
+  }
+
   private static JsonNode mailboxPath(JsonNode testCase) {
     Path directory = Path.of(storage(testCase));
     try {
@@ -602,17 +699,17 @@ final class SimpleApi {
       throw new IllegalStateException(error);
     }
     String path = directory.resolve("mailbox.db").toString();
-    Mailbox memory = new Mailbox();
+    Mailbox memory = new Mailbox(new MailboxOptions());
     String withoutPath = mailboxFamily(() -> memory.send("jobs", Map.of("id", 1)));
     memory.close();
-    Mailbox memoryAgain = new Mailbox();
+    Mailbox memoryAgain = new Mailbox(new MailboxOptions());
     boolean survived = memoryAgain.pop() != null;
     memoryAgain.close();
-    Mailbox durable = new Mailbox().withPath(path);
+    Mailbox durable = new Mailbox(new MailboxOptions().withPath(path));
     String withPath = mailboxFamily(() -> durable.send("jobs", Map.of("id", 2)));
     durable.send("jobs", Map.of("id", 3));
     durable.close();
-    Mailbox reopened = new Mailbox().withPath(path);
+    Mailbox reopened = new Mailbox(new MailboxOptions().withPath(path));
     MailboxMessage first = reopened.pop();
     MailboxMessage second = reopened.pop();
     MailboxMessage third = reopened.pop();
@@ -628,7 +725,7 @@ final class SimpleApi {
   }
 
   private static JsonNode sideEffectIdempotency(JsonNode testCase) {
-    Persistence persistence = new Persistence().withMode(WalMode.of("memory"));
+    Persistence persistence = new Persistence(new PersistenceOptions().withMode(WalMode.of("memory")));
     SideEffect effect = new SideEffect(persistence);
     AtomicInteger calls = new AtomicInteger();
     BiFunction<ObjectNode, Cancellation, Object> send = (arguments, cancellation) -> {
@@ -638,7 +735,7 @@ final class SimpleApi {
     Object first = effect.execute("intent-1", "step-1", "send_email", SideEffectCapabilityTier.STABLE_IDEMPOTENCY, send);
     Object again = effect.execute("intent-1", "step-1", "send_email", SideEffectCapabilityTier.STABLE_IDEMPOTENCY, send);
     Object nextStep = effect.execute("intent-1", "step-2", "send_email", SideEffectCapabilityTier.STABLE_IDEMPOTENCY, send);
-    JsonNode stored = Host.invoke("persistence.intent.get", obj().put("handle", persistence.handleId()).put("intent_id", "intent-1"));
+    JsonNode stored = Host.invoke("persistence.intent.get", obj().put("handle", io.github.ishharness.internal.Handled.id(persistence)).put("intent_id", "intent-1"));
     JsonNode intent = stored.has("intent") ? stored.get("intent") : stored;
     persistence.close();
     ObjectNode out = obj();
@@ -656,20 +753,20 @@ final class SimpleApi {
       called.add(name);
       return Map.of("city", "Oslo", "days", 3);
     };
-    Graph graph = new Graph().withEntry("plan");
+    Graph graph = new Graph(new GraphOptions().withEntry("plan"));
     graph.addNode("plan", step.apply("plan"));
     graph.addNode("book", step.apply("book"));
     graph.addEdge("plan", "book");
     graph.addEdge("book", "END");
     Boolean valid = graph.validate().getValid();
     JsonNode response;
-    try (Workflow trip = new Workflow("trip-1")) {
+    try (Workflow trip = new Workflow("trip-1", new WorkflowOptions())) {
       response = Host.toJson(trip.runGraph(graph, Map.of("city", "Oslo")));
     }
     graph.close();
     ObjectNode unknownNodeError = Host.F.objectNode();
     try {
-      Graph unknown = new Graph().withEntry("plan");
+      Graph unknown = new Graph(new GraphOptions().withEntry("plan"));
       unknown.addNode("plan", step.apply("plan"));
       unknown.addEdge("plan", "missing");
       try {
@@ -677,7 +774,7 @@ final class SimpleApi {
       } catch (IshError ignored) {
         // Rust's runner ignores the validation outcome and still runs the graph.
       }
-      try (Workflow trip = new Workflow("trip-2"); Graph kept = unknown) {
+      try (Workflow trip = new Workflow("trip-2", new WorkflowOptions()); Graph kept = unknown) {
         trip.runGraph(unknown, Map.of("city", "Oslo"));
       }
     } catch (IshError error) {
@@ -727,6 +824,34 @@ final class SimpleApi {
   private static final List<String> HOST_MEMBERS = List.of("cancellation", "engine", "fallback", "status_lookup", "model_handler",
       "async_model_handler", "draft_model_handler", "on_event", "on_lifecycle", "on_tool_stage", "policy_handler", "persistence_hooks");
 
+  private static JsonNode sandboxCallOfAHostTool(JsonNode testCase) {
+    String secret = "correct-horse-battery";
+    String line = "found " + secret + " " + "word ".repeat(30) + "\n";
+    List<String> shown = java.util.Collections.synchronizedList(new ArrayList<>());
+    try (Sandbox sandbox = sandboxOf(testCase);
+        SecretMasker masker = new SecretMasker(new SecretMaskerOptions().withKnownSecrets(List.of(secret)))) {
+      sandbox.writeFile("log.txt", line.repeat(100));
+      Tool look = new Tool("look", "Look.", "city: string", (arguments, cancellation) -> {
+        shown.add(sandbox.grep("found"));
+        return "looked";
+      });
+      Agent agent = new Agent().withTools(List.of(look)).withModelHandler(new Scripted("look")).withSecretMasker(masker);
+      String content = agent.run(promptOf(testCase)).getContent();
+      // the answer names the file with all of the output
+      String named = Arrays.stream(shown.get(0).split("[\\s\"'`\\[\\](),;]+")).map(word -> word.replaceAll("\\.+$", ""))
+          .filter(word -> word.endsWith(".out")).findFirst().orElseThrow();
+      String stored = Files.readString(Path.of(named), StandardCharsets.UTF_8);
+      String masked = "found " + "*".repeat(secret.length()) + " word";
+      ObjectNode out = obj();
+      out.put("content", content);
+      out.put("secret_stored", stored.contains(secret));
+      out.put("masked_lines", stored.split(java.util.regex.Pattern.quote(masked), -1).length - 1);
+      return out;
+    } catch (IOException error) {
+      throw new IllegalStateException(error);
+    }
+  }
+
   private static JsonNode optionalFunctionOption(JsonNode testCase) {
     int before = traceRows().size();
     Agent agent = agentOf(testCase, null, new AtomicInteger(), new ArrayList<>(), hosted(new Scripted(null)));
@@ -734,9 +859,9 @@ final class SimpleApi {
     String uncancelled = agent.run(promptOf(testCase), new AgentRunRequest().withCancellation(new Cancellation())).getContent();
     Cancellation cancelled = new Cancellation();
     cancelled.cancel();
-    ObjectNode withCancelled = code(() -> agent.run(promptOf(testCase), new AgentRunRequest().withCancellation(cancelled)));
+    AgentRunResponse withCancelled = agent.run(promptOf(testCase), new AgentRunRequest().withCancellation(cancelled));
     List<Object> invoked = java.util.Collections.synchronizedList(new ArrayList<>());
-    DataPolicy policy = new DataPolicy();
+    DataPolicy policy = new DataPolicy(new DataPolicyOptions());
     policy.check("fetch_page", "send_email", new DataPolicyEngineCheckRequest().withEngine((request, cancellation) -> {
       invoked.add(request);
       return Map.of("allowed", true);
@@ -766,7 +891,7 @@ final class SimpleApi {
     ObjectNode out = obj();
     out.putObject("without_options").put("content", without);
     out.putObject("with_uncancelled").put("content", uncancelled);
-    out.putObject("with_cancelled").set("code", withCancelled.get("code"));
+    out.putObject("with_cancelled").put("stop_reason", withCancelled.getStopReason().value());
     out.put("function_option_invoked", !invoked.isEmpty());
     ArrayNode members = out.putArray("host_members_sent_to_rust");
     sent.forEach(members::add);
@@ -791,6 +916,28 @@ final class SimpleApi {
     return Host.F.textNode(message.contains(member) ? member : message);
   }
 
+  private static JsonNode functionLessHostValues(JsonNode testCase) {
+    String prompt = promptOf(testCase);
+    Scripted model = new Scripted("minify");
+    Tool minify = new Tool("minify", "Minify.", "city: string", null).withOperation("schema.minify")
+        .withBasePayload(Map.of("schema", Map.of("type", "object", "title", "T")));
+    new Agent().withTools(List.of(minify)).withModelHandler(model).run(prompt);
+    Tool bare = new Tool("bare", "Bare.", "city: string", null);
+    ObjectNode out = obj();
+    for (JsonNode message : model.messages.get(1)) {
+      if ("tool".equals(message.path("role").asText())) {
+        out.set("operation_result", message.get("content"));
+      }
+    }
+    out.set("tool", firstUse(() -> new Agent().withTools(List.of(bare)).withModelHandler(new Scripted(null)).run(prompt)));
+    out.set("workflow", firstUse(() -> new Agent().withWorkflows(List.of(bare)).withModelHandler(new Scripted(null)).run(prompt)));
+    out.set("subagent", firstUse(() -> new Agent().withSubagents(List.of(new Subagent("helper", "Helps.", null))).withModelHandler(new Scripted(null)).run(prompt)));
+    try (McpServer server = new McpServer(new McpServerOptions().withServerName("s").withServerVersion("1"))) {
+      out.set("mcp_server", firstUse(() -> server.handle(obj().put("jsonrpc", "2.0").put("id", 1).put("method", "tools/list"), List.of(bare))));
+    }
+    return out;
+  }
+
   private static JsonNode firstUseError(JsonNode testCase) {
     Path directory = Path.of(storage(testCase));
     Path notADirectory = directory.resolve("not-a-directory");
@@ -800,17 +947,17 @@ final class SimpleApi {
     } catch (IOException error) {
       throw new IllegalStateException(error);
     }
-    DocumentIndex index = new DocumentIndex("");
-    ObjectNode indexError = firstUse(() -> index.search("install"));
-    Sandbox sandbox = new Sandbox().withRootDir(notADirectory.toString());
-    ObjectNode sandboxError = firstUse(() -> sandbox.writeFile("a.txt", "x"));
+    DocumentIndex[] index = new DocumentIndex[1];
+    ObjectNode indexError = firstUse(() -> index[0] = new DocumentIndex("", new DocumentIndexOptions()));
+    Sandbox[] sandbox = new Sandbox[1];
+    ObjectNode sandboxError = firstUse(() -> sandbox[0] = new Sandbox(new SandboxOptions().withRootDir(notADirectory.toString())));
     Agent agent = new Agent().withModel("openai:gpt-4o").withModelConfig(Map.of("provider", "openai_chat", "name", "gpt-4o"));
     ObjectNode agentError = firstUse(agent::validate);
     ObjectNode out = obj();
-    ObjectNode documentIndex = out.putObject("document_index").put("constructed", true);
+    ObjectNode documentIndex = out.putObject("document_index").put("constructed", indexError.get("code").isNull());
     documentIndex.set("code", indexError.get("code"));
     documentIndex.set("message_names", names("source", indexError));
-    ObjectNode sandboxOut = out.putObject("sandbox").put("constructed", true);
+    ObjectNode sandboxOut = out.putObject("sandbox").put("constructed", sandboxError.get("code").isNull());
     sandboxOut.set("code", sandboxError.get("code"));
     sandboxOut.set("message_names", names("root_dir", sandboxError));
     ObjectNode agentOut = out.putObject("agent_validate");
@@ -889,17 +1036,33 @@ final class SimpleApi {
       Map.entry("agent_run_host_overrides", Coverage020::agentRunHostOverrides),
       Map.entry("fleet_registered_order", Coverage020::fleetRegisteredOrder),
       Map.entry("fleet_drains_to_completed", Coverage020::fleetDrain),
+      Map.entry("host_subagent_usage", Coverage021::hostSubagentUsage),
+      Map.entry("fleet_job_usage", Coverage021::fleetJobUsage),
+      Map.entry("stream_attempts", Coverage021::streamAttempts),
+      Map.entry("chunk_refused", Coverage021::chunkRefused),
+      Map.entry("pinned_close", Coverage021::pinnedClose),
+      Map.entry("sandbox_backend", SandboxCases::backend),
+      Map.entry("sandbox_backend_sessions", SandboxCases::backendSessions),
+      Map.entry("sandbox_container_options", SandboxCases::containerOptions),
       Map.entry("wasi_module_bytes", Coverage020::wasi),
       Map.entry("agent_stream_definition", SimpleApi::agentStreamDefinition),
       Map.entry("async_tool_blocking_run", SimpleApi::asyncToolBlockingRun),
+      Map.entry("function_answers_later", SimpleApi::functionAnswersLater),
       Map.entry("agent_borrows_context", SimpleApi::agentBorrowsContext),
       Map.entry("agent_skill_paths", SimpleApi::agentSkillPaths),
+      Map.entry("tool_skill_catalog", SimpleApi::toolSkillCatalog),
+      Map.entry("eval_suite_store", SimpleApi::evalSuiteStore),
       Map.entry("facade_required_positional", SimpleApi::facadeRequiredPositional),
       Map.entry("facade_bare_result", SimpleApi::facadeBareResult),
       Map.entry("mailbox_path", SimpleApi::mailboxPath),
+      Map.entry("store_warnings", SimpleApi::storeWarnings),
+      Map.entry("public_surface", PublicSurface::run),
+      Map.entry("public_runs", PublicRuns::run),
       Map.entry("side_effect_idempotency", SimpleApi::sideEffectIdempotency),
       Map.entry("workflow_run_graph", SimpleApi::workflowRunGraph),
       Map.entry("optional_function_option", SimpleApi::optionalFunctionOption),
+      Map.entry("sandbox_call_of_a_host_tool", SimpleApi::sandboxCallOfAHostTool),
+      Map.entry("function_less_host_values", SimpleApi::functionLessHostValues),
       Map.entry("first_use_error", SimpleApi::firstUseError),
       Map.entry("filled_members", SimpleApi::filledMembers));
 

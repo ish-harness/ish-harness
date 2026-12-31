@@ -4,6 +4,7 @@ import sys
 import re
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -45,8 +46,71 @@ def findings(**changes):
 
 
 class SignatureParityTests(unittest.TestCase):
+    def test_a_public_handle_on_a_class_is_reported_and_no_field_is_excused_for_ending_in_handle(self):
+        def handles(name: str | None) -> list:
+            with tempfile.TemporaryDirectory() as directory, unittest.mock.patch.object(gate, "CLASS_MEMBERS_ALL", gate.CLASS_MEMBERS_ALL | {"thing"}), \
+                    unittest.mock.patch.dict(gate.HANDLE_FIELDS, {"thing": {"handle", "thinghandle"}}):
+                for sdk, lines in LOCKS.items():
+                    extra = [f"ish.values: field Thing.{name}: str"] if sdk == "python" and name else []
+                    (Path(directory) / f"{sdk}.txt").write_text("\n".join(lines + extra) + "\n", encoding="utf-8")
+                return [r for r in gate.run(Path(directory)).rows if r["feature"].startswith("Thing") and "handle" in r["feature"].lower()]
+
+        # a field only one SDK declares needs parity, whatever its name ends in
+        self.assertTrue(handles("native_handle"))
+        self.assertTrue(handles("handle_id"))
+        # the handle's own names are private state: declared in a public lock at all, they are a finding
+        self.assertTrue(handles("thing_handle"))
+        self.assertTrue(handles("handle"))
+        # a handle no lock declares needs no parity
+        self.assertEqual(handles(None), [])
+
+    def test_a_function_that_may_be_left_out_has_each_languages_form(self):
+        function = "function: Callable"
+        forms = {
+            "python": ["ish.values: def Thing.__init__(self, name: str, function: Callable | None=None) -> None"],
+            "typescript": ["index: Thing.constructor(name: string, function_?: (arguments_: JsonObject) => unknown)"],
+            "csharp": ["Thing.g/Thing: public Thing(string name, Func<JsonObject, object>? function = default)"],
+            "java": ["Thing: public Thing(String name)", "Thing: public Thing(String name, Function<ObjectNode, Object> function)"],
+            "rust": ["fn ish.Thing::new(name: impl Into<String>, function: impl Fn(Map<String, Json>) -> Result<R, Error>) -> Thing", "impl ish.Thing: Default"],
+        }
+
+        def constructed(**changed):
+            with tempfile.TemporaryDirectory() as directory, unittest.mock.patch.dict(gate.OMISSIBLE, {"thing": "function"}):
+                for sdk, lines in LOCKS.items():
+                    (Path(directory) / f"{sdk}.txt").write_text("\n".join([*(lines[:1] if sdk in forms else lines), *{**forms, **changed}.get(sdk, [])]) + "\n", encoding="utf-8")
+                return [r for r in gate.run(Path(directory)).rows if r["feature"] == "Thing.new (ctor)"]
+
+        self.assertEqual(constructed(), [], function)
+        for sdk, lines in {"python": ["ish.values: def Thing.__init__(self, name: str, function: Callable) -> None"], "java": forms["java"][1:],
+                           "rust": forms["rust"][:1]}.items():
+            rows = constructed(**{sdk: lines})
+            self.assertTrue(any(row["sdks"] == [sdk] and "leaving 'function' out" in row["detail"] for row in rows), (sdk, rows))
+
     def test_identical_signatures_in_five_languages_have_no_finding(self):
         self.assertEqual(findings(), [])
+
+    def test_gos_formatting_hook_is_debug_text_and_any_other_format_is_a_feature(self):
+        run = "func ish.(*Thing) Run(request ThingRequest) (*ThingResponse, error)"
+        self.assertEqual(findings(go=(run, run + "\nfunc ish.(Thing) Format(s fmt.State, verb rune)")), [])
+        rows = findings(go=(run, run + "\nfunc ish.(*Thing) Format(request ThingRequest) (*ThingResponse, error)"))
+        self.assertTrue(any("format" in row["feature"].lower() for row in rows), rows)
+
+    def test_a_value_type_with_a_string_shorthand_has_one_constructor_in_typescript(self):
+        def constructed(*lines):
+            own = {"typescript": ["index: export declare class ModelConfig", *(f"index: ModelConfig.constructor({line})" for line in lines)]}
+            with tempfile.TemporaryDirectory() as directory:
+                for sdk, declared in LOCKS.items():
+                    (Path(directory) / f"{sdk}.txt").write_text("\n".join([*declared, *own.get(sdk, [])]) + "\n", encoding="utf-8")
+                return [r for r in gate.run(Path(directory)).rows if r["rule"] == "construction" and r["feature"] == "ModelConfig.new (ctor)"]
+
+        self.assertEqual(constructed("members?: ModelConfig"), [])
+        for wrong in ((), ("members: ModelConfig",), ("members?: object",), ("name: string",), ("members?: ModelConfig", "name: string")):
+            self.assertEqual(len(constructed(*wrong)), 1, wrong)
+
+    def test_a_constructor_of_any_other_value_type_is_a_finding(self):
+        run = LOCKS["typescript"][1]
+        rows = findings(typescript=(run, "index: Thing.constructor(members?: Thing)\n" + run))
+        self.assertTrue(any("new" in r["feature"] for r in rows), rows)
 
     def test_an_optional_request_in_one_sdk_only_is_a_signature_difference(self):
         # a required positional that one SDK makes optional is not the options form (the trailing optional parameters are `request-shape`'s)
@@ -281,18 +345,25 @@ class SignatureParityTests(unittest.TestCase):
             async_rows = [r for r in gate.run(Path(directory)).rows if r["rule"] == "async-form" and r["feature"] == "Subagent.is" and r["sdks"] == ["java"]]
         self.assertTrue(async_rows, async_rows)
 
-    def test_java_root_error_accepts_raw_details_and_rejects_missing_or_non_json(self):
-        self.assertEqual(self.committed_findings(feature=lambda r: r["rule"] == "error-class" and r["sdks"] == ["java"]), [])
+    def test_every_root_error_has_the_raw_details_and_none_has_details(self):
+        self.assertEqual(self.committed_findings(feature=lambda r: r["rule"] == "error-class"), [])
         real = Path(__file__).resolve().parents[2] / "generator" / "api"
-        for new_line, want in [("", "root error has no details"), ("IshError: public int getRawDetails()", "details is int, not JSON")]:
+        raw = "IshError: public Map<String, JsonNode> getRawDetails()"
+        for sdk, old, new, want in [
+            ("java", raw, "", "root error has no rawdetails"),
+            ("java", raw, "IshError: public int getRawDetails()", "rawdetails is int, not JSON"),
+            ("java", raw, raw + "\nIshError: public Map<String, JsonNode> getDetails()", "has details, but no record"),
+            ("go", "func errors.(*RunnerClosedError) Error() string", "func errors.(*RunnerClosedError) Error() string\nfield errors.RunnerClosedError.Details map[string]any", "has details, but no record"),
+        ]:
             with tempfile.TemporaryDirectory() as directory:
                 for lock in real.glob("*.txt"):
                     text = lock.read_text(encoding="utf-8")
-                    if lock.stem == "java":
-                        text = text.replace("IshError: public Map<String, JsonNode> getRawDetails()", new_line)
+                    if lock.stem == sdk:
+                        self.assertIn(old, text)
+                        text = text.replace(old, new)
                     (Path(directory) / lock.name).write_text(text, encoding="utf-8")
-                rows = [r for r in gate.run(Path(directory)).rows if r["rule"] == "error-class" and r["sdks"] == ["java"]]
-            self.assertTrue(any(want in r["detail"] for r in rows), (new_line, rows))
+                rows = [r for r in gate.run(Path(directory)).rows if r["rule"] == "error-class" and r["sdks"] == [sdk]]
+            self.assertTrue(any(want in r["detail"] for r in rows), (new, rows))
 
     def test_bytes_and_runnable_canonicalisation(self):
         import sdk_signature_model as ssm
@@ -529,7 +600,7 @@ class HostFormTests(unittest.TestCase):
     def test_a_go_range_iterator_is_the_iteration_protocol(self):
         locks = {sdk: [] for sdk in LOCKS}
         stream = {"python": ["ish.streams: class ThingStream()", "ish.streams: def ThingStream.__iter__(self) -> ThingStream"],
-                  "go": ["type ish.ThingStream struct", "func ish.(*ThingStream) Events() iter.Seq[string]"]}
+                  "go": ["type ish.ThingStream struct", "func ish.(*ThingStream) Events() iter.Seq2[string, error]"]}
         self.assertEqual(locks, {sdk: [] for sdk in LOCKS})
         rows = findings_with(stream, "ThingStream")
         self.assertFalse(any("extra members" in r["detail"] and r["sdks"] == ["go"] for r in rows), rows)  # `Events` is `iter`, not an extra member
@@ -543,3 +614,107 @@ class HostFormTests(unittest.TestCase):
         kind["typescript"].append("index: ThingKind.constructor(name: string)")  # one SDK that needs an argument is a real difference
         rows = findings_with(kind, "ThingKind")
         self.assertTrue(any(r["rule"] in ("member", "signature") and "ctor" in r["feature"] for r in rows), rows)
+
+
+class EagerConstructionTests(unittest.TestCase):
+    """0.2.1: a handle is built by its constructor, which takes the required members positionally, then ONE options value: Python
+    `**options`, C# optional named parameters, TypeScript/Go/Rust/Java `<Type>Options` (declared by those four only). The handle used is the real
+    `DocumentIndex` of api.json (`source` required; format_hint, full_read_chars, max_output_chars, max_read_lines optional)."""
+
+    OPTION_FIELDS = ("format_hint", "full_read_chars", "max_output_chars", "max_read_lines")
+    GOOD = {
+        "python": ["ish.facades: class DocumentIndex(Object)",
+                   "ish.facades: def DocumentIndex.__init__(self, source: str, /, **options: Unpack[types._DocumentIndexCreateRequestOptions]) -> None",
+                   "ish.types: class _DocumentIndexCreateRequestOptions(TypedDict, total=False)",
+                   "ish.types: field _DocumentIndexCreateRequestOptions.format_hint: str",
+                   "ish.types: field _DocumentIndexCreateRequestOptions.full_read_chars: int",
+                   "ish.types: field _DocumentIndexCreateRequestOptions.max_output_chars: int",
+                   "ish.types: field _DocumentIndexCreateRequestOptions.max_read_lines: int"],
+        "typescript": ["index: export declare class DocumentIndex",
+                       "index: DocumentIndex.constructor(source: string, options?: DocumentIndexOptions)",
+                       "index.types: export interface DocumentIndexOptions",
+                       "index.types: DocumentIndexOptions.format_hint?: string",
+                       "index.types: DocumentIndexOptions.full_read_chars?: number | bigint",
+                       "index.types: DocumentIndexOptions.max_output_chars?: number | bigint",
+                       "index.types: DocumentIndexOptions.max_read_lines?: number | bigint"],
+        "go": ["type ish.DocumentIndex struct", "type ish.DocumentIndexOptions struct",
+               "func ish.NewDocumentIndex(source string, opts DocumentIndexOptions) (*DocumentIndex, error)",
+               'field ish.DocumentIndexOptions.FormatHint string `json:"format_hint,omitzero"`',
+               'field ish.DocumentIndexOptions.FullReadChars *int `json:"full_read_chars,omitzero"`',
+               'field ish.DocumentIndexOptions.MaxOutputChars *int `json:"max_output_chars,omitzero"`',
+               'field ish.DocumentIndexOptions.MaxReadLines *int `json:"max_read_lines,omitzero"`'],
+        "csharp": ["Classes.g: public sealed class DocumentIndex : IDisposable, IAsyncDisposable",
+                   "Classes.g/DocumentIndex: public DocumentIndex(string source, long? maxOutputChars = default, long? maxReadLines = default, "
+                   "long? fullReadChars = default, string? formatHint = default)"],
+        "java": ["DocumentIndex: public final class DocumentIndex implements AutoCloseable, HandleOwner",
+                 "DocumentIndex: public DocumentIndex(String source, DocumentIndexOptions options)",
+                 "DocumentIndexOptions: public final class DocumentIndexOptions",
+                 "DocumentIndexOptions: public DocumentIndexOptions()",
+                 "DocumentIndexOptions: public DocumentIndexOptions withFormatHint(String value)",
+                 "DocumentIndexOptions: public DocumentIndexOptions withFullReadChars(Long value)",
+                 "DocumentIndexOptions: public DocumentIndexOptions withMaxOutputChars(Long value)",
+                 "DocumentIndexOptions: public DocumentIndexOptions withMaxReadLines(Long value)",
+                 "DocumentIndexOptions: public Long getFullReadChars()", "DocumentIndexOptions: public Long getMaxOutputChars()",
+                 "DocumentIndexOptions: public Long getMaxReadLines()", "DocumentIndexOptions: public String getFormatHint()"],
+        "rust": ["struct ish.DocumentIndex", "struct ish.DocumentIndexOptions",
+                 "fn ish.DocumentIndex::new(source: impl Into<String>, opts: DocumentIndexOptions) -> Result<DocumentIndex, Error>",
+                 "fn ish.DocumentIndexOptions::new() -> DocumentIndexOptions",
+                 "field ish.DocumentIndexOptions.format_hint: String", "field ish.DocumentIndexOptions.full_read_chars: Option<i64>",
+                 "field ish.DocumentIndexOptions.max_output_chars: Option<i64>", "field ish.DocumentIndexOptions.max_read_lines: Option<i64>"],
+    }
+
+    def rows(self, **changes):
+        """The construction findings of DocumentIndex(Options) when each SDK's lines are replaced by `changes[sdk]` (a function of the good lines)."""
+        extra = {sdk: (changes[sdk](lines) if sdk in changes else lines) for sdk, lines in self.GOOD.items()}
+        return [r for r in findings_with(extra, "DocumentIndex") if r["rule"] in ("construction", "overload")]
+
+    def test_the_declared_forms_have_no_finding(self):
+        self.assertEqual(self.rows(), [])
+
+    def test_a_go_constructor_without_the_options_value_is_found(self):
+        rows = self.rows(go=lambda ls: [l.replace(", opts DocumentIndexOptions", "") for l in ls])
+        self.assertTrue(any(r["sdks"] == ["go"] and "`opts: DocumentIndexOptions`" in r["detail"] for r in rows), rows)
+
+    def test_a_rust_constructor_that_is_not_the_one_the_design_names_is_found(self):
+        rows = self.rows(rust=lambda ls: [l.replace("source: impl Into<String>, opts", "opts") for l in ls])
+        self.assertTrue(any(r["sdks"] == ["rust"] and "constructor must take" in r["detail"] for r in rows), rows)
+
+    def test_java_takes_the_options_class_and_its_handle_has_no_with_setter(self):
+        rows = self.rows(java=lambda ls: [l.replace(", DocumentIndexOptions options", "") for l in ls])
+        self.assertTrue(any(r["sdks"] == ["java"] and "constructor must take" in r["detail"] for r in rows), rows)
+        rows = self.rows(java=lambda ls: [*ls, "DocumentIndex: public DocumentIndex withFormatHint(String value)"])
+        self.assertTrue(any(r["sdks"] == ["java"] and "no `with<Member>` setter" in r["detail"] for r in rows), rows)
+
+    def test_typescript_takes_an_optional_options_parameter_and_declares_the_type(self):
+        rows = self.rows(typescript=lambda ls: [l.replace("options?: DocumentIndexOptions", "options: DocumentIndexOptions") for l in ls])
+        self.assertTrue(any(r["sdks"] == ["typescript"] and "an optional parameter" in r["detail"] for r in rows), rows)
+        rows = self.rows(typescript=lambda ls: [l for l in ls if "DocumentIndexOptions.full_read_chars" not in l])
+        self.assertTrue(any(r["sdks"] == ["typescript"] and "lacks the members ['fullreadchars']" in r["detail"] for r in rows), rows)
+        rows = self.rows(typescript=lambda ls: [l for l in ls if "DocumentIndexOptions." not in l and "interface DocumentIndexOptions" not in l])
+        self.assertTrue(any(r["sdks"] == ["typescript"] and "options type of DocumentIndex's constructor is not declared" in r["detail"] for r in rows), rows)
+
+    def test_python_and_csharp_take_the_members_directly_and_declare_no_options_type(self):
+        rows = self.rows(python=lambda ls: [l.replace("**options: Unpack[types._DocumentIndexCreateRequestOptions]", "options: dict") for l in ls])
+        self.assertTrue(any(r["sdks"] == ["python"] and "`**options`" in r["detail"] for r in rows), rows)
+        rows = self.rows(csharp=lambda ls: [*ls, "Classes.g: public sealed record DocumentIndexOptions"])
+        self.assertTrue(any(r["sdks"] == ["csharp"] and "takes its members directly" in r["detail"] for r in rows), rows)
+        rows = self.rows(csharp=lambda ls: [l.replace("long? maxReadLines = default, ", "") for l in ls])
+        self.assertTrue(any(r["sdks"] == ["csharp"] and "optional parameters" in r["detail"] for r in rows), rows)
+
+    def test_a_member_the_constructor_takes_as_another_type_is_found(self):
+        # a required (positional) member
+        rows = self.rows(go=lambda ls: [l.replace("NewDocumentIndex(source string,", "NewDocumentIndex(source int,") for l in ls])
+        self.assertTrue(any(r["sdks"] == ["go"] and "member source is taken as different types" in r["detail"] for r in rows), rows)
+        # an optional member: a C# parameter, a field of the Python `**options` TypedDict, a field of the options type
+        rows = self.rows(csharp=lambda ls: [l.replace("long? maxReadLines", "string? maxReadLines") for l in ls])
+        self.assertTrue(any(r["sdks"] == ["csharp"] and "member maxreadlines is taken as different types" in r["detail"] for r in rows), rows)
+        rows = self.rows(python=lambda ls: [l.replace("max_read_lines: int", "max_read_lines: str") for l in ls])
+        self.assertTrue(any(r["sdks"] == ["python"] and "member maxreadlines is taken as different types" in r["detail"] for r in rows), rows)
+        rows = self.rows(rust=lambda ls: [l.replace("full_read_chars: Option<i64>", "full_read_chars: Option<bool>") for l in ls])
+        self.assertTrue(any(r["sdks"] == ["rust"] and "member fullreadchars is taken as different types" in r["detail"] for r in rows), rows)
+
+    def test_a_value_class_keeps_the_go_struct_literal_and_a_handle_does_not(self):
+        self.assertTrue(gate.excused("go", "agent", ("ctor", False, "new")))  # a value class: a Go struct literal
+        self.assertFalse(gate.excused("go", "documentindex", ("ctor", False, "new")))  # an eager handle: `NewDocumentIndex` is compared
+        self.assertEqual(gate.options_name("HttpServer"), "HttpServerOptionsInit")  # `HttpServerOptions` is a schema type
+        self.assertEqual(gate.options_name("Sandbox"), "SandboxOptions")

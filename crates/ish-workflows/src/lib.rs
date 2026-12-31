@@ -13,11 +13,11 @@ pub use sequence::{
 };
 pub use step_store::DurableStepStore;
 
+use graph::DEFAULT_GRAPH_MAX_STEPS;
 pub use graph::{
-    Condition, ConditionOp, ConditionalBranch, GraphRunOutcome as WorkflowRunOutcome,
-    GraphStepHandler as StepHandler, StateReducer, GRAPH_CANCELLED_ERROR,
+    Condition, ConditionOp, ConditionalBranch, ConditionalEdges, GraphNode, GraphNodeKind,
+    StateReducer, StepHandler, WorkflowGraph, WorkflowRunOutcome, GRAPH_CANCELLED_ERROR,
 };
-use graph::{ConditionalEdges, GraphNode, GraphNodeKind, WorkflowGraph, DEFAULT_GRAPH_MAX_STEPS};
 
 use crate::persistence::SqliteWalLogger;
 use async_trait::async_trait;
@@ -114,7 +114,7 @@ impl RetryPolicy {
 pub fn step_replay_key(name: &str, position: usize, input_json: &str) -> Result<String, String> {
     let input: Value = serde_json::from_str(input_json)
         .map_err(|e| format!("invalid workflow step input: {e}"))?;
-    let canonical = serde_json::to_vec(&input).map_err(|e| e.to_string())?;
+    let canonical = ish_data_plane::canonical_json::to_vec(&input).map_err(|e| e.to_string())?;
     let digest = Sha256::digest(canonical);
     Ok(format!(
         "{}#{}:{}",
@@ -136,7 +136,8 @@ pub fn step_execution_cache_key(
 ) -> Result<String, String> {
     let input: Value = serde_json::from_str(input_json)
         .map_err(|e| format!("invalid workflow step input: {e}"))?;
-    let canonical = serde_json::to_vec(&(name, step_key, input)).map_err(|e| e.to_string())?;
+    let canonical = ish_data_plane::canonical_json::to_vec(&(name, step_key, input))
+        .map_err(|e| e.to_string())?;
     let digest = Sha256::digest(canonical);
     Ok(format!(
         "workflow_step_cache_v1:{}",
@@ -244,20 +245,13 @@ pub fn reject_durable_step(
         .map_err(|e| format!("Workflow rejection update failed: {e}"))
 }
 
-/// Resolve a crash-ambiguous workflow execution after inspecting its external
-/// effects. Retrying requires explicit caller confirmation; completed
-/// reconciliation writes a replayable snapshot atomically with the claim.
-#[allow(clippy::too_many_arguments)]
-pub fn reconcile_workflow_step_claim(
-    logger: &SqliteWalLogger,
-    workflow_id: &str,
-    step_name: &str,
-    step_key: &str,
+/// What a claim may be resolved with, whatever the store holds.
+pub fn check_claim_resolution(
     resolution: &str,
-    output: Option<Value>,
+    output: Option<&Value>,
     process_stopped: bool,
     safe_to_retry: bool,
-) -> Result<Option<String>, String> {
+) -> Result<(), String> {
     if !process_stopped {
         return Err(
             "claim resolution requires confirmation that the original process has stopped".into(),
@@ -276,6 +270,24 @@ pub fn reconcile_workflow_step_claim(
             "Unsupported workflow claim resolution '{resolution}'"
         ));
     }
+    Ok(())
+}
+
+/// Resolve a crash-ambiguous workflow execution after inspecting its external
+/// effects. Retrying requires explicit caller confirmation; completed
+/// reconciliation writes a replayable snapshot atomically with the claim.
+#[allow(clippy::too_many_arguments)]
+pub fn reconcile_workflow_step_claim(
+    logger: &SqliteWalLogger,
+    workflow_id: &str,
+    step_name: &str,
+    step_key: &str,
+    resolution: &str,
+    output: Option<Value>,
+    process_stopped: bool,
+    safe_to_retry: bool,
+) -> Result<Option<String>, String> {
+    check_claim_resolution(resolution, output.as_ref(), process_stopped, safe_to_retry)?;
 
     let output_json = output
         .as_ref()
@@ -547,7 +559,7 @@ pub fn prepare_durable_step_with_store(
     input: Value,
     requires_approval: bool,
 ) -> Result<DurableStepPreparation, String> {
-    let input_json = serde_json::to_string(&input).map_err(|e| e.to_string())?;
+    let input_json = ish_data_plane::canonical_json::to_string(&input);
     let existing = logger
         .read(workflow_id, step_name, step_key)
         .map_err(|e| format!("Workflow persistence read failed: {e}"))?;
@@ -687,7 +699,7 @@ pub fn finish_durable_step_with_store(
     if !duration_ms.is_finite() || duration_ms < 0.0 {
         return Err("workflow step duration_ms must be finite and non-negative".into());
     }
-    let input_json = serde_json::to_string(input).map_err(|e| e.to_string())?;
+    let input_json = ish_data_plane::canonical_json::to_string(input);
     match result {
         Ok(output) => {
             let output_json = serde_json::to_string(&output).map_err(|e| e.to_string())?;
@@ -812,9 +824,6 @@ pub struct WorkflowStepDefinition {
     pub compensate: Option<Arc<dyn StepFn>>,
     pub dependencies: Vec<StepId>,
 }
-
-pub type WorkflowStep = WorkflowStepDefinition;
-pub type WorkflowEngine = Workflow;
 
 impl WorkflowStepDefinition {
     pub fn new(id: impl Into<StepId>, name: impl Into<String>, handler: Arc<dyn StepFn>) -> Self {
@@ -1319,6 +1328,36 @@ mod durable_recovery_tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
+    fn step_input_is_stored_with_sorted_keys_whatever_the_host_order() {
+        let logger = SqliteWalLogger::in_memory().unwrap();
+        let input = serde_json::json!({"z": 1, "a": {"y": 2, "b": 3}});
+        let sorted = r#"{"a":{"b":3,"y":2},"z":1}"#;
+        assert!(matches!(
+            prepare_durable_step(&logger, "wf", "step", "key", input.clone(), false).unwrap(),
+            DurableStepPreparation::Execute { .. }
+        ));
+        assert_eq!(
+            logger.get_workflow_step_claims("wf").unwrap()[0].input_json,
+            sorted
+        );
+        finish_durable_step(
+            &logger,
+            "wf",
+            "step",
+            "key",
+            &input,
+            Ok(serde_json::json!(1)),
+            1.0,
+        )
+        .unwrap();
+        let steps = logger.get_workflow_steps("wf").unwrap();
+        assert!(!steps.is_empty());
+        for step in steps {
+            assert_eq!(step.input_json.as_deref(), Some(sorted));
+        }
+    }
+
+    #[test]
     fn workflow_facade_builds_and_validates_declarative_control_flow() {
         let mut workflow = Workflow::declarative("start");
         workflow
@@ -1476,6 +1515,83 @@ mod durable_recovery_tests {
                 .unwrap_err()
                 .contains("active or unresolved prior execution")
         );
+    }
+
+    struct Echo;
+
+    #[async_trait]
+    impl StepHandler for Echo {
+        async fn execute(&self, handler: &str, input: Value) -> Result<Value, String> {
+            Ok(match input.get("item") {
+                Some(item) if handler == "each" => item.clone(),
+                _ => Value::String(handler.to_string()),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn every_pending_branch_and_item_is_listed_and_completed_items_are_kept() {
+        let logger = SqliteWalLogger::in_memory().unwrap();
+        let spec = serde_json::json!({
+            "entry": "start",
+            "nodes": [
+                {"id": "start", "handler": "start", "output_key": "start"},
+                {"id": "one", "handler": "one", "output_key": "one", "requires_approval": true},
+                {"id": "many", "kind": "map_fan_out", "handler": "each", "items_path": "items",
+                 "output_key": "many", "requires_approval": true},
+                {"id": "join", "handler": "join", "output_key": "join", "join": true}
+            ],
+            "edges": {"one": ["join"], "many": ["join"], "join": ["END"]},
+            "parallel_edges": {"start": ["one", "many"]}
+        })
+        .to_string();
+        let run = || async {
+            let outcome = Workflow::run_spec_json(
+                &logger,
+                "wf",
+                serde_json::json!({"items": [10, 11, 12]}),
+                &spec,
+                &Echo,
+            )
+            .await
+            .unwrap();
+            serde_json::to_value(outcome).unwrap()
+        };
+        let approvals = |outcome: &Value| {
+            outcome["approvals"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|approval| {
+                    (
+                        approval["action"]["name"].as_str().unwrap().to_string(),
+                        approval["snapshot_id"].as_str().unwrap().to_string(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+
+        let first = run().await;
+        let pending = approvals(&first);
+        let nodes: Vec<&str> = pending.iter().map(|(node, _)| node.as_str()).collect();
+        assert_eq!(nodes, ["one", "many", "many", "many"]);
+        assert_eq!(first["approval"], first["approvals"][0]);
+        assert_eq!(first["snapshot_id"], pending[0].1.as_str());
+
+        // The branch and the first and last item.
+        for at in [0, 1, 3] {
+            approve_durable_step(&logger, &pending[at].1).unwrap();
+        }
+        let second = run().await;
+        assert_eq!(second["state"]["one"], "one");
+        assert_eq!(second["state"]["many"], serde_json::json!([10, null, 12]));
+        let pending = approvals(&second);
+        assert_eq!(pending.len(), 1);
+
+        approve_durable_step(&logger, &pending[0].1).unwrap();
+        let last = run().await;
+        assert_eq!(last["status"], "completed");
+        assert_eq!(last["state"]["many"], serde_json::json!([10, 11, 12]));
     }
 
     #[test]

@@ -5,7 +5,7 @@ members = [
 resolver = "2"
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 rust-version = "1.97"
 authors = ["Harish Mashetty"]
@@ -14,15 +14,18 @@ repository = "https://github.com/ish-harness/ish-harness"
 
 [workspace.dependencies]
 base64 = "0.22.1"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = { version = "1.0", features = ["float_roundtrip", "arbitrary_precision"] }
+serde = { version = "1.0", features = ["derive", "rc"] }
+# preserve_order: the members of an answer keep the order Rust wrote them in, on the wire and in what a model reads.
+serde_json = { version = "1.0", features = ["float_roundtrip", "arbitrary_precision", "preserve_order"] }
 serde_yaml = "0.9"
 tokio = { version = "1.38", features = ["full"] }
 tokio-util = "0.7"
-rusqlite = { version = "0.41", features = ["bundled", "fallible_uint"] }
+rusqlite = { version = "0.41", features = ["bundled", "fallible_uint", "backup"] }
 uuid = { version = "1.8", features = ["v4", "fast-rng"] }
 chrono = { version = "0.4", features = ["serde"] }
 sha2 = "0.10"
+subtle = "2.6"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 hex = "0.4"
 dashmap = "6.0"
 parking_lot = "0.12"
@@ -30,15 +33,14 @@ libc = "0.2"
 thiserror = "1.0"
 async-trait = "0.1"
 futures = "0.3"
-reqwest = { version = "0.12", features = ["json", "stream", "blocking"] }
+# No TLS stack here: every crate that makes HTTPS calls has the two features `native-tls` and `rustls-tls` and the top of a build picks one.
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "blocking", "charset", "http2", "system-proxy"] }
 url = "2.5.9"
-eventsource-stream = "0.2"
 encoding_rs = "0.8"
 regex = "1.10"
 tracing = "0.1"
-wasmtime = { version = "50.0.3", default-features = false, features = ["cranelift", "runtime", "std", "wat"] }
+wasmtime = { version = "50.0.3", default-features = false, features = ["async", "cranelift", "runtime", "std", "wat"] }
 wasmtime-wasi = { version = "50.0.3", default-features = false, features = ["p1"] }
-pythonize = "0.30"
 
 [profile.release]
 opt-level = 3

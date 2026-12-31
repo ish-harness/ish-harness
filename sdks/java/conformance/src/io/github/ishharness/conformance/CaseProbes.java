@@ -281,7 +281,7 @@ public final class CaseProbes {
       return;
     }
     String sb = h(inv("sandbox.create", o("root_dir", ".")));
-    List<JsonNode> fsTools = arr(at(inv("sandbox.tools", o()), "tools"));
+    List<JsonNode> fsTools = arr(at(inv("sandbox.tools", o("tool_toggles", o("ls", true, "delete", true, "grep", true, "glob", true))), "tools"));
     List<JsonNode> webTools = arr(at(inv("web.tools", o()), "tools"));
     JsonNode fileUrlErr = at(inv("web.fetch_page", o("url", "file:///tmp/blocked", "max_chars", 64)), "output");
     JsonNode wasi = inv("sandbox.wasm.execute", o(
@@ -324,7 +324,7 @@ public final class CaseProbes {
     String editedContent = s(at(inv("sandbox.read_file", o("handle", b, "path", "operations/docs/readme.txt", "offset", 1, "limit", 200)), "output"));
     String listing = s(at(inv("sandbox.ls", o("handle", b, "path", "operations/docs")), "output"));
     String globRes = s(at(inv("sandbox.glob", o("handle", b, "pattern", "*.txt", "path", "operations/docs")), "output"));
-    String grepRes = s(at(inv("sandbox.grep", o("handle", b, "query", "gamma", "path", "operations/docs", "case_sensitive", true)), "output"));
+    String grepRes = s(at(inv("sandbox.grep", o("handle", b, "pattern", "gamma", "path", "operations/docs", "case_sensitive", true)), "output"));
     JsonNode procRes = inv("sandbox.process.execute", o("handle", b, "command", "printf sandbox-process-ok", "timeout_ms", 5000));
     JsonNode procSbRes = inv("sandbox.process.execute", o("handle", b, "command", "printf sandbox-mode-parity-ok", "timeout_ms", 5000, "process_sandbox", true));
     close(b);
@@ -392,7 +392,7 @@ public final class CaseProbes {
     JsonNode listed;
     JsonNode called;
     JsonNode again;
-    try (McpServer server = new McpServer().withServerName("host-tools").withServerVersion("1.0.0")) {
+    try (McpServer server = new McpServer(new McpServerOptions().withServerName("host-tools").withServerVersion("1.0.0"))) {
       listed = j(server.handle(listing, tools));
       called = j(server.handle(o("jsonrpc", "2.0", "id", 2, "method", "tools/call",
           "params", o("name", "add", "arguments", o("a", 40, "b", 2))), tools));
@@ -456,7 +456,7 @@ public final class CaseProbes {
         "server_name", "conformance",
         "server_version", "1.0.0"));
 
-    A2aRouter router = new A2aRouter();
+    A2aRouter router = new A2aRouter(new A2aRouterOptions());
     router.registerEndpoint("worker", new A2aEndpointRegisterRequest().withHasHandler(true));
     java.util.function.Supplier<List<Tool>> endpoints = () -> List.of(new Tool("worker", "", "",
         (message, cancel) -> "received: " + s(at(message, "payload", "task"))));
@@ -477,36 +477,13 @@ public final class CaseProbes {
     JsonNode a2aAnswer = at(a2aSend, "result");
     router.close();
 
-    A2aRouter limited = new A2aRouter().withMaxMessages(1);
+    A2aRouter limited = new A2aRouter(new A2aRouterOptions().withMaxMessages(1));
     limited.registerEndpoint("worker", new A2aEndpointRegisterRequest().withHasHandler(true));
     request.apply(limited, new String[] {"worker", "first"});
     request.apply(limited, new String[] {"worker", "second"});
     List<JsonNode> limHist = history.apply(limited);
     boolean a2aSingleCap = limHist.size() == 1 && "second".equals(str(at(limHist.get(0), "payload", "task")));
     limited.close();
-
-    AcpServer acp = new AcpServer();
-    Function<JsonNode, JsonNode> serve = line -> {
-      List<Tool> turn = List.of(new Tool("agent_prompt", "", "", (args, cancel) -> "handled: " + s(at(args, "prompt"))));
-      return Host.toJson(acp.serveRpc(text(line), turn));
-    };
-    serve.apply(o("id", 3, "jsonrpc", "2.0", "method", "initialize"));
-    JsonNode acpCreated = serve.apply(o("id", 4, "jsonrpc", "2.0", "method", "session/create"));
-    String sid = s(at(acpCreated, "result", "sessionId"));
-    JsonNode acpPrompted = serve.apply(o(
-        "id", 5, "jsonrpc", "2.0", "method", "session/prompt",
-        "params", o("prompt", "check build", "sessionId", sid)));
-    JsonNode acpAnswer = at(acpPrompted, "result", "response");
-    List<String> acpKeys = new ArrayList<>();
-    if (at(acpPrompted, "result").isObject()) {
-      at(acpPrompted, "result").fieldNames().forEachRemaining(acpKeys::add);
-    }
-    Collections.sort(acpKeys);
-    JsonNode acpTurnResult = o(
-        "keys", acpKeys,
-        "session_id_echoed", sid.equals(str(at(acpPrompted, "result", "sessionId"))));
-    JsonNode acpStatus = Host.F.textNode(acp.sessionStatus(sid));
-    acp.close();
 
     for (String[] event : new String[][] {{"thought", "Analyzing"}, {"token", "ok"}}) {
       inv("agui.event.validate", o("event_type", event[0], "data", event[1], "timestamp", Probes.nowSecs()));
@@ -554,9 +531,6 @@ public final class CaseProbes {
         "a2a_history_count", a2aHistLen,
         "a2a_unknown_recipient_rejected", a2aUnknownRecipientRejected,
         "a2a_single_capacity_override_enforced", a2aSingleCap,
-        "acp_answer", acpAnswer,
-        "acp_turn_result", acpTurnResult,
-        "acp_status", acpStatus,
         "agui_events", a(a("thought", "Analyzing"), a("token", "ok")),
         "mcp_transport", o(
             "generic_request_pong", Boolean.TRUE.equals(bool(at(stPong, "pong"))),
@@ -605,14 +579,6 @@ public final class CaseProbes {
     List<JsonNode> gaps = arr(at(inv("events.mailbox.delivery_gaps", o("handle", mb)), "delivery_gaps"));
     JsonNode mcpDef = inv("mcp.client.request", o("id", 1, "method", "tools/list", "params", o()));
     JsonNode mcpOvr = inv("mcp.client.request", o("id", "x", "method", "tools/list", "params", o(), "protocol_version", "2026-07-28", "client_name", "case-client", "client_version", "2"));
-    String acp = h(inv("acp.create", o()));
-    JsonNode acpC = inv("acp.handle_rpc", o("handle", acp, "request", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/create\"}"));
-    String sid = s(at(acpC, "session_id"));
-    JsonNode ready = at(inv("acp.session_status", o("handle", acp, "session_id", sid)), "status");
-    inv("acp.handle_rpc", o("handle", acp, "request", text(o("id", 2, "jsonrpc", "2.0", "method", "session/cancel", "params", o("sessionId", sid)))));
-    JsonNode cancelled = at(inv("acp.session_status", o("handle", acp, "session_id", sid)), "status");
-    JsonNode invalidAcp = at(inv("acp.handle_rpc", o("handle", acp, "request", "{}")), "response");
-
     String a2a = h(inv("a2a.create", o("max_messages", 2)));
     for (String v : List.of("first", "second", "third")) {
       JsonNode msg = at(inv("a2a.message.create", o("handle", a2a, "sender", "a", "recipient", "b", "action", "query", "payload", o("value", v), "correlation_id", "group")), "message");
@@ -644,8 +610,6 @@ public final class CaseProbes {
         "mcp_default_version", at(mcpDef, "params", "_meta", "io.modelcontextprotocol/protocolVersion"),
         "mcp_override_client", at(mcpOvr, "params", "_meta", "io.modelcontextprotocol/clientInfo", "name"),
         "mcp_id_mismatch_rejected", isErr("mcp.client.result", o("response", o("jsonrpc", "2.0", "id", 2, "result", o()), "expected_id", 1)),
-        "acp_statuses", a(ready, cancelled),
-        "acp_invalid_request_code", at(invalidAcp, "error", "code"),
         "a2a_retained_payload_order", retainedVals,
         "a2a_correlation_count", a2aHist.size(),
         "agui_sse", aguiSse,
@@ -654,7 +618,6 @@ public final class CaseProbes {
         "json_roundtrip_unicode", at(unicodeReq, "params", "value"),
         "json_roundtrip_nested", Boolean.TRUE.equals(bool(at(unicodeReq, "params", "nested", "ok"))));
     close(a2a);
-    close(acp);
     close(mb);
     close(ev);
   }
@@ -769,7 +732,6 @@ public final class CaseProbes {
         "mask_secrets", true,
         "mask_pii", true)));
     String defDp = h(inv("data_policy.create", o()));
-    inv("permissions.check_file_tool", o("handle", perm, "tool_name", "read", "path", "/safe/config"));
     JsonNode permDefAllow = at(inv("permissions.check", o("handle", defP, "operation", "read", "path", "/unmatched")), "allowed");
     JsonNode permExpCheck = inv("permissions.check", o("handle", perm, "operation", "read", "path", "/safe/config"));
     JsonNode permDefDeny = at(inv("permissions.check", o("handle", perm, "operation", "write", "path", "/unmatched")), "allowed");
@@ -963,9 +925,9 @@ public final class CaseProbes {
     }
     JsonNode searchMetadata = at(inv("bm25.search", o("handle", bm, "query", "aster", "top_k", 5)), "results", 0, "metadata");
 
-    JsonNode pRead = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "read_file", "path", "secret/api-key")), "decision", "allowed");
-    JsonNode pExp = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "read_file", "path", "secret/api-key")), "decision");
-    JsonNode pWrite = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "write_file", "path", "secret/config")), "decision", "allowed");
+    JsonNode pRead = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "read", "path", "secret/api-key")), "decision", "allowed");
+    JsonNode pExp = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "read", "path", "secret/api-key")), "decision");
+    JsonNode pWrite = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "write", "path", "secret/config")), "decision", "allowed");
     JsonNode pUnk = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "custom_tool", "path", "secret/api-key")), "decision", "allowed");
     JsonNode pUnkExp = at(inv("permissions.check_file_tool", o("handle", perm, "tool_name", "custom_tool", "path", "secret/api-key")), "decision");
 
@@ -1113,7 +1075,7 @@ public final class CaseProbes {
     Host.MemoryConnector graphConnector = new Host.MemoryConnector();
     Persistence graphStore = Host.connector(graphConnector.storage(), o("mode", "memory", "capacity", 128, "overflow_policy", "reject"));
     try {
-      String persistenceHandle = graphStore.handleId();
+      String persistenceHandle = io.github.ishharness.internal.Handled.id(graphStore);
       JsonNode graph = parse("""
           {
             "entry": "start", "max_steps": 24,
@@ -1435,7 +1397,7 @@ public final class CaseProbes {
       default -> {}
     }
     switch (kind) {
-      case "metrics_interceptor_facade", "otel_interceptor_facade", "otel_exporter_telemetry", "mcp_client_facade", "mcp_tool_set_facade", "model_providers_facade" ->
+      case "metrics_interceptor_facade", "otel_interceptor_facade", "otel_exporter_telemetry", "otel_exporter_memory_limit", "mcp_client_facade", "mcp_tool_set_facade", "model_providers_facade" ->
           c.workflowResults = j(Probes.observabilityMcpFacadeResults(c.testCase));
       default -> {}
     }
@@ -1477,7 +1439,7 @@ public final class CaseProbes {
   private static JsonNode approvalResumeRustHelpersWith(String store) {
     JsonNode history = at(inv("approval.resume.history", parse("""
         {
-          "history": [{"role":"assistant","content":"seed"}],
+          "history": [{"role":"assistant","content":[{"type":"text","text":"seed"}]}],
           "warning":"[ENVIRONMENT DRIFT WARNING: 1 files modified.]",
           "actions":[
             {"id":"call_success","name":"write","arguments":{}},
@@ -1558,7 +1520,7 @@ public final class CaseProbes {
   static JsonNode workflowAdapter() {
     Map<String, JsonNode> rows = new HashMap<>();
     Function<StorageRequest, Object> adapter = storageRequest -> {
-      JsonNode request = io.github.ishharness.internal.Unions.encodeStorageRequest(storageRequest);
+      JsonNode request = io.github.ishharness.internal.Wire.folded(io.github.ishharness.internal.Unions.encodeStorageRequest(storageRequest));
       String method = s(at(request, "method"));
       JsonNode payload = at(request, "arguments");
       String key = strOr(at(payload, "workflow_id"), "") + "/" + strOr(at(payload, "step_name"), "") + "/" + strOr(at(payload, "step_key"), "");
@@ -1593,7 +1555,7 @@ public final class CaseProbes {
     Persistence adapterStore = Host.connector(adapter, o("mode", "memory", "workflow_adapter", true,
             "connector_methods", a("get_step_result", "claim_workflow_step", "save_step_result")));
     try {
-      String handle = adapterStore.handleId();
+      String handle = io.github.ishharness.internal.Handled.id(adapterStore);
       JsonNode request = o("handle", handle, "workflow_id", "adapter-workflow", "step_name", "work",
           "step_key", "fixed", "input", o("value", 1));
       JsonNode prepared = inv("workflow.callback_step.prepare", request.deepCopy());
@@ -1897,8 +1859,8 @@ public final class CaseProbes {
     JsonNode suiteFinalization = inv("eval.suite", parse("""
         {
           "cases": [
-            {"id":"first","input":"one","expected_output_contains":"1"},
-            {"id":"second","input":"two","expected_output_contains":"2"}
+            {"id":"first","input":"one","expected":{"expected_output_contains":"1"}},
+            {"id":"second","input":"two","expected":{"expected_output_contains":"2"}}
           ],
           "captures": [
             {"id":"second","observed":{"content":"2","history":[],"duration_ms":2}},
@@ -2274,6 +2236,8 @@ public final class CaseProbes {
       case "host_tool_approval" -> UErrors.hostToolApproval();
       case "stream_pull" -> UErrors.streamPull();
       case "cancel_code" -> UErrors.cancelCode();
+      case "queued_tool_after_cancel" -> UErrors.queuedToolAfterCancel();
+      case "tool_timeout_code" -> UErrors.toolTimeoutCode();
       case "host_failure_codes" -> UErrors.hostFailureCodes();
       case "workflow_pending_raise" -> UErrors.workflowPendingRaise();
       case "event_bus_wait" -> UErrors.eventBusWait();
@@ -2295,6 +2259,7 @@ public final class CaseProbes {
       case "agent_stream_forms" -> Leftovers.agentStreamForms();
       case "agent_policy_forms" -> Leftovers.agentPolicyForms();
       case "host_handler_forms" -> Leftovers.hostHandlerForms();
+      case "refused_handler_notice" -> Leftovers.refusedHandlerNotice();
       case "callable_requirements" -> Leftovers.callableRequirements();
       case "host_argument_checks" -> Leftovers.hostArgumentChecks();
       case "required_member_missing" -> Leftovers.requiredMemberMissing();
@@ -2350,6 +2315,8 @@ public final class CaseProbes {
         "host_tool_approval_results", uError.apply("host_tool_approval"),
         "stream_pull_results", uError.apply("stream_pull"),
         "cancel_code_results", uError.apply("cancel_code"),
+        "queued_tool_after_cancel_results", uError.apply("queued_tool_after_cancel"),
+        "tool_timeout_code_results", uError.apply("tool_timeout_code"),
         "host_failure_codes_results", uError.apply("host_failure_codes"),
         "workflow_pending_raise_results", uError.apply("workflow_pending_raise"),
         "event_bus_wait_results", uError.apply("event_bus_wait"),
@@ -2367,6 +2334,7 @@ public final class CaseProbes {
         "agent_stream_forms_results", c.leftoverResult.apply("agent_stream_forms"),
         "agent_policy_forms_results", c.leftoverResult.apply("agent_policy_forms"),
         "host_handler_forms_results", c.leftoverResult.apply("host_handler_forms"),
+        "refused_handler_notice_results", c.leftoverResult.apply("refused_handler_notice"),
         "callable_requirements_results", c.leftoverResult.apply("callable_requirements"),
         "host_argument_checks_results", c.leftoverResult.apply("host_argument_checks"),
         "required_member_missing_results", c.leftoverResult.apply("required_member_missing"),

@@ -9,13 +9,18 @@
 //!
 //! The callback is called on Rust-owned threads, possibly several at once:
 //!
-//! * `<subagent name>` with `{"job_id", "prompt"}` runs one job on its own thread and must return
-//!   the subagent output as a JSON string. A failing handler (nonzero status) fails the job; if a
+//! * `<subagent name>` with `{"job_id", "prompt", "delegation"}` runs one job on its own thread and must
+//!   return the subagent output as a JSON string. `delegation` is the job's usage scope: a handler that
+//!   forwards it unchanged as `delegation` on its nested `agent.run` counts that run's usage as the
+//!   job's (`AsyncJob.usage`) and, while the launching run lasts, in that run's totals and budgets. A failing handler (nonzero status) fails the job; if a
 //!   cancel was requested first, the job counts as cancelled instead.
 //! * `__ish_cancel` with `{"job_id"}` asks the host to stop that job's handler; the handler is
 //!   expected to return soon afterwards. The host answers `false` when that job's handler is not
 //!   running on its side (yet): Rust asks again until it is delivered or the job finished, so the
-//!   host keeps no cancel bookkeeping of its own. Any other answer ends the request.
+//!   host keeps no cancel bookkeeping of its own. Any other answer ends the request. A failure (nonzero
+//!   status), like a cancel Rust could not send, is the error of the `cancel` call that asked; the job
+//!   stays recorded as cancelled. A close has no error to give: it only tries again while no thread can
+//!   be started to send the cancel from.
 //!
 //! Each job also carries a cancellation token passed to [`HostCall::call_cancelable`]: the
 //! completion form `ish_ffi_async_jobs_open_fleet_completion` stops waiting for the job's request
@@ -29,13 +34,18 @@ use super::async_jobs;
 use super::handles::UniversalHandleRegistry;
 use super::host_ops::HostCall;
 use super::next_handle;
+use crate::engine::subagents::{
+    check_recursion_guard, current_delegation, delegation_refusal, DelegationState,
+    DEFAULT_MAX_DEPTH,
+};
+use crate::engine::usage_scopes::JobUsageScope;
 use crate::protocols::AsyncJobStore;
 use parking_lot::{Condvar, Mutex};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
-use std::thread::{JoinHandle, ThreadId};
+use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
@@ -47,6 +57,55 @@ const DEFAULT_DRAIN_SECONDS: f64 = 30.0;
 /// First and longest wait between two `__ish_cancel` calls the host answered `false`.
 const CANCEL_RETRY_START: Duration = Duration::from_micros(100);
 const CANCEL_RETRY_MAX: Duration = Duration::from_millis(5);
+/// The thread a `__ish_cancel` is sent from.
+const CANCEL_THREAD: &str = "ish-async-fleet-cancel";
+
+/// Why the host was not told to cancel a job.
+#[derive(Debug)]
+enum CancelFailure {
+    /// No thread could be started to call the host from: nothing was sent.
+    NotSent(String),
+    /// The host's `__ish_cancel` failed or panicked.
+    Failed(String),
+}
+
+impl std::fmt::Display for CancelFailure {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotSent(error) | Self::Failed(error) => out.write_str(error),
+        }
+    }
+}
+
+/// Run `send` on a thread of its own, which keeps the host callback out of any Tokio context of the
+/// caller.
+fn on_cancel_thread(
+    send: impl FnOnce() -> Result<(), String> + Send + 'static,
+) -> Result<(), CancelFailure> {
+    #[cfg(test)]
+    if super::test_pause::thread_refused(CANCEL_THREAD) {
+        return Err(CancelFailure::NotSent(format!(
+            "failed to start {CANCEL_THREAD} thread: refused"
+        )));
+    }
+    let started = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let ran = started.clone();
+    super::run_on_host_callback_thread_sync(CANCEL_THREAD, move || {
+        ran.store(true, std::sync::atomic::Ordering::SeqCst);
+        send()
+    })
+    .and_then(|sent| sent)
+    .map_err(|error| {
+        if started.load(std::sync::atomic::Ordering::SeqCst) {
+            CancelFailure::Failed(error)
+        } else {
+            CancelFailure::NotSent(error)
+        }
+    })
+}
+
+/// The job threads of a fleet, with their ids (a close never joins its own thread).
+type JobThreads = Vec<(ThreadId, super::host_threads::HostThread<()>)>;
 
 /// One job between `start` and the end of its thread.
 struct RunningJob {
@@ -62,22 +121,32 @@ struct FleetState {
     running: HashMap<String, RunningJob>,
     /// Job threads currently inside the host handler (bounded by `max_concurrency`).
     active: usize,
-    threads: Vec<(ThreadId, JoinHandle<()>)>,
+    threads: JobThreads,
     /// `__ish_cancel` helper threads that have not finished yet. `shutdown` waits for them so the
     /// host callback is never released while one of them can still call it.
     pending_cancels: usize,
     /// The number of jobs the close cancelled, set once the close has finished (`on_close` ran). A close that
     /// finds the fleet closing waits for it and answers the same.
     closed_with: Option<usize>,
+    /// The same number, set when the close starts (a close that does not wait answers it).
+    closing_with: Option<usize>,
 }
 
 thread_local! {
-    /// True on a `__ish_cancel` helper thread, so a cancel handler that closes its own fleet does
-    /// not wait for itself.
-    static ON_CANCEL_HELPER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The fleets (`FleetInner` addresses) with a `__ish_cancel` helper that waits for this thread: on a
+    /// helper thread its own fleet, after those of the helpers it was started from (a cancel handler that
+    /// closes another fleet). A close must not wait for those helpers. Empty on other threads.
+    static CANCEL_WAITERS: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
     /// The fleet (`FleetInner` address) whose job or cancel-helper thread this is, or 0. A close that arrives
     /// on such a thread while the fleet closes must not wait: the close is waiting for that thread.
     static FLEET_THREAD: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The jobs cancelled by a close this thread's handler made, to be ended once the handler returned.
+    static CLOSE_AT_END: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// The number of `fleet`'s `__ish_cancel` helpers that wait for the calling thread.
+fn cancel_waiters(fleet: usize) -> usize {
+    CANCEL_WAITERS.with(|waiters| waiters.borrow().iter().filter(|own| **own == fleet).count())
 }
 
 /// Marks one `__ish_cancel` helper as finished, even on a panic.
@@ -107,16 +176,37 @@ struct FleetInner {
     max_concurrency: Option<usize>,
     /// Wakes job threads waiting for a free handler slot.
     slots: Condvar,
+    /// The handles the fleet's options name, open while the fleet is.
+    _pins: super::handles::Pins,
+    /// The usage scope of each job this fleet launched, by job id, kept after the job ends.
+    usages: Mutex<HashMap<String, JobUsageScope>>,
 }
 
-/// A delegation fleet. Dropping the last reference shuts it down like `close`.
+/// A delegation fleet. Dropping the last reference closes it like a release of its handle, without
+/// waiting for its handlers.
 pub(crate) struct AsyncFleet {
     inner: Arc<FleetInner>,
 }
 
 impl Drop for AsyncFleet {
     fn drop(&mut self) {
-        self.inner.shutdown();
+        self.inner.close_in_background();
+    }
+}
+
+/// Ends the job's usage scope when dropped: the job keeps its numbers, and the runs it was launched
+/// under are let go. `start` makes one with the scope and the job's thread owns it, so it also ends for a
+/// thread that never started.
+struct EndUsage {
+    inner: Arc<FleetInner>,
+    job_id: String,
+}
+
+impl Drop for EndUsage {
+    fn drop(&mut self) {
+        if let Some(usage) = self.inner.usages.lock().get(&self.job_id) {
+            usage.end();
+        }
     }
 }
 
@@ -124,10 +214,13 @@ impl Drop for AsyncFleet {
 struct JobGuard {
     inner: Arc<FleetInner>,
     job_id: String,
+    usage: Option<EndUsage>,
 }
 
 impl Drop for JobGuard {
     fn drop(&mut self) {
+        // Before the job leaves the table: whoever saw the fleet idle reads an ended job.
+        self.usage.take();
         let mut state = self.inner.state.lock();
         state.running.remove(&self.job_id);
         if state.running.is_empty() {
@@ -147,32 +240,34 @@ impl FleetInner {
 
     /// Ask the host to cancel the job's handler. Does nothing for a job that is not running; a job
     /// whose handler was not called yet is cancelled in Rust without a host notice.
-    fn cancel_job(self: &Arc<Self>, job_id: &str) {
-        let flag = {
+    fn cancel_job(self: &Arc<Self>, job_id: &str) -> Result<(), CancelFailure> {
+        {
             let mut state = self.state.lock();
             let Some(job) = state.running.get(job_id) else {
-                return;
+                return Ok(());
             };
-            let flag = job.token.clone();
+            // The token fires under the lock: `run_job` decides under it whether to call the handler, so
+            // it either sees the token cancelled, or has set `host_called` and the host is told below.
+            job.token.cancel();
             if !job.host_called {
                 drop(state);
-                flag.cancel();
+                super::test_pause::at("async_fleet.cancel.untold", &self.store_handle);
                 self.slots.notify_all();
-                return;
+                return Ok(());
             }
             state.pending_cancels += 1;
-            flag
-        };
+        }
         let _pending = CancelGuard(self.clone());
-        flag.cancel();
         let inner = self.clone();
         let id = job_id.to_owned();
-        // A fresh thread keeps the host callback out of any Tokio context of the caller.
-        let _ = super::run_on_host_callback_thread_sync("ish-async-fleet-cancel", move || {
-            ON_CANCEL_HELPER.with(|flag| flag.set(true));
+        let mut waiters = CANCEL_WAITERS.with(|waiters| waiters.borrow().clone());
+        waiters.push(Arc::as_ptr(self) as usize);
+        on_cancel_thread(move || {
+            CANCEL_WAITERS.with(|own| *own.borrow_mut() = waiters);
             FLEET_THREAD.with(|fleet| fleet.set(Arc::as_ptr(&inner) as usize));
-            inner.deliver_cancel(&id);
-        });
+            let _close = CloseAtEnd(inner.clone());
+            inner.deliver_cancel(&id)
+        })
     }
 
     /// Send `__ish_cancel` until the host has it. The host answers `false` while the job's
@@ -180,15 +275,12 @@ impl FleetInner {
     /// until the host answers anything else or the job is no longer running under this cancel.
     /// The host therefore keeps only its running handlers: Rust owns the cancel that arrives
     /// early and never sends one after the handler returned.
-    fn deliver_cancel(&self, job_id: &str) {
+    fn deliver_cancel(&self, job_id: &str) -> Result<(), String> {
         let args = json!({"job_id": job_id});
         let mut backoff = CANCEL_RETRY_START;
         loop {
-            if !matches!(
-                self.host.call(CANCEL_HANDLER, &args),
-                Ok(Value::Bool(false))
-            ) {
-                return;
+            if self.host.call(CANCEL_HANDLER, &args)? != Value::Bool(false) {
+                return Ok(());
             }
             let still_cancelling = {
                 let state = self.state.lock();
@@ -198,11 +290,23 @@ impl FleetInner {
                     .is_some_and(|job| job.token.is_cancelled())
             };
             if !still_cancelling {
-                return;
+                return Ok(());
             }
             std::thread::sleep(backoff);
             backoff = (backoff * 2).min(CANCEL_RETRY_MAX);
         }
+    }
+
+    /// `job` (an `AsyncJob` record) with its `usage` when this fleet launched it.
+    fn with_usage(&self, mut job: Value) -> Value {
+        let usage = job
+            .get("job_id")
+            .and_then(Value::as_str)
+            .and_then(|id| self.usages.lock().get(id).map(JobUsageScope::usage));
+        if let (Some(usage), Some(object)) = (usage, job.as_object_mut()) {
+            object.insert("usage".into(), json!(usage));
+        }
+        job
     }
 
     /// Run the job's subagent handler on its own thread and record the outcome.
@@ -227,10 +331,30 @@ impl FleetInner {
         if state.closed {
             drop(state);
             // The fleet closed between planning and scheduling: the job never runs.
-            let _ = self.store.cancel(&job_id);
+            self.store
+                .record_callback_result(&job_id, "", None, true)
+                .map_err(|error| {
+                    format!(
+                        "{CLOSED_ERROR}; job '{job_id}' could not be recorded as cancelled: {error}"
+                    )
+                })?;
             return Err(CLOSED_ERROR.into());
         }
         state.threads.retain(|(_, thread)| !thread.is_finished());
+        // Created on the launching thread: inside a run's tool call it is that run's scope.
+        let usage = JobUsageScope::launch();
+        let delegation = DelegationState {
+            usage_scope: Some(usage.id().to_owned()),
+            // A job launched by a run is that run's child; one a host launches outside any run
+            // starts a chain.
+            ..current_delegation().unwrap_or(DelegationState {
+                depth: 0,
+                max_depth: DEFAULT_MAX_DEPTH,
+                chain: Vec::new(),
+                usage_scope: None,
+            })
+        };
+        self.usages.lock().insert(job_id.clone(), usage);
         state.running.insert(
             job_id.clone(),
             RunningJob {
@@ -240,40 +364,68 @@ impl FleetInner {
         );
         let inner = self.clone();
         let thread_job = job_id.clone();
-        let spawned = std::thread::Builder::new()
-            .name("ish-async-subagent".into())
-            .spawn(move || inner.run_job(thread_job, name, prompt, flag));
+        let ends = EndUsage {
+            inner: self.clone(),
+            job_id: job_id.clone(),
+        };
+        let log = tracing::dispatcher::get_default(Clone::clone);
+        let spawned = super::spawn_thread("ish-async-subagent", move || {
+            tracing::dispatcher::with_default(&log, || {
+                inner.run_job(ends, thread_job, name, prompt, delegation, flag)
+            })
+        });
         match spawned {
             Ok(thread) => {
                 state.threads.push((thread.thread().id(), thread));
                 Ok(())
             }
-            Err(error) => {
+            Err(message) => {
                 state.running.remove(&job_id);
                 if state.running.is_empty() {
                     self.idle.notify_all();
                 }
                 drop(state);
-                let message = format!("failed to start subagent thread: {error}");
-                let _ = self
-                    .store
-                    .record_callback_result(&job_id, "", Some(&message), false);
+                // The job carries the failure; a store that cannot take it leaves only the launch to.
+                self.store
+                    .record_callback_result(&job_id, "", Some(&message), false)
+                    .map_err(|error| {
+                        format!(
+                            "{message}; job '{job_id}' could not be recorded as failed: {error}"
+                        )
+                    })?;
                 Ok(())
             }
         }
     }
 
+    /// Record the outcome of a job nothing waits for: a store that cannot take it is logged.
+    fn record(&self, job_id: &str, result: &str, error: Option<&str>, cancelled: bool) {
+        if let Err(error) = self
+            .store
+            .record_callback_result(job_id, result, error, cancelled)
+        {
+            crate::warnings::ish_warn!(
+                "the outcome of async job {job_id} could not be recorded: {error}"
+            );
+        }
+    }
+
     fn run_job(
         self: Arc<Self>,
+        ends: EndUsage,
         job_id: String,
         name: String,
         prompt: String,
+        delegation: DelegationState,
         cancel: CancellationToken,
     ) {
         FLEET_THREAD.with(|fleet| fleet.set(Arc::as_ptr(&self) as usize));
+        // Declared first, so dropped last: after the handler returned and the job is recorded.
+        let _close = CloseAtEnd(self.clone());
         let _guard = JobGuard {
             inner: self.clone(),
             job_id: job_id.clone(),
+            usage: Some(ends),
         };
         // Wait for a handler slot when the fleet bounds its concurrency.
         {
@@ -285,7 +437,7 @@ impl FleetInner {
             }
             if cancel.is_cancelled() || state.closed {
                 drop(state);
-                let _ = self.store.record_callback_result(&job_id, "", None, true);
+                self.record(&job_id, "", None, true);
                 return;
             }
             state.active += 1;
@@ -296,7 +448,7 @@ impl FleetInner {
         let outcome = catch_unwind(AssertUnwindSafe(|| {
             self.host.call_cancelable_awaited(
                 &name,
-                &json!({"job_id": job_id, "prompt": prompt}),
+                &json!({"job_id": job_id, "prompt": prompt, "delegation": delegation}),
                 &cancel,
             )
         }));
@@ -322,9 +474,7 @@ impl FleetInner {
                 false,
             ),
         };
-        let _ = self
-            .store
-            .record_callback_result(&job_id, &result, error.as_deref(), cancelled);
+        self.record(&job_id, &result, error.as_deref(), cancelled);
     }
 
     /// Cancel every running job, wait for the job threads, then release the host callback: when it
@@ -334,28 +484,100 @@ impl FleetInner {
     /// from its own thread, and a close from one of the fleet's own handler or cancel threads does not wait
     /// for the close that is waiting for that thread (it answers 0).
     fn shutdown(self: &Arc<Self>) -> usize {
-        let (running, threads) = {
-            let mut state = self.state.lock();
-            if state.closed {
-                if FLEET_THREAD.with(|fleet| fleet.get()) == Arc::as_ptr(self) as usize {
+        match self.begin_close() {
+            Some((running, threads)) => self.finish_close(running, threads),
+            None => {
+                let mut state = self.state.lock();
+                let this = Arc::as_ptr(self) as usize;
+                if FLEET_THREAD.with(|fleet| fleet.get()) == this || cancel_waiters(this) > 0 {
                     return state.closed_with.unwrap_or(0);
                 }
                 while state.closed_with.is_none() {
                     self.close_done.wait(&mut state);
                 }
-                return state.closed_with.unwrap_or(0);
+                state.closed_with.unwrap_or(0)
             }
-            state.closed = true;
-            self.slots.notify_all();
-            (
-                state.running.keys().cloned().collect::<Vec<_>>(),
-                std::mem::take(&mut state.threads),
-            )
+        }
+    }
+
+    /// Close without waiting (the release of the handle: `handle.close`, also from a finalizer or from
+    /// inside one of the fleet's own handlers): the fleet refuses new work and its jobs' tokens fire at
+    /// once; a Rust thread then asks the host to stop the running handlers, joins the job threads and runs
+    /// `on_close` (the host keeps its callback until then, as the entry points require). The number of
+    /// running jobs the close cancelled; a fleet already closing answers what its first close answered.
+    fn close_in_background(self: &Arc<Self>) -> usize {
+        let Some((running, threads)) = self.begin_close() else {
+            let state = self.state.lock();
+            return state.closing_with.or(state.closed_with).unwrap_or(0);
         };
         let cancelled = running.len();
+        let work = Arc::new(Mutex::new(Some((running, threads))));
+        let handed = work.clone();
+        let inner = self.clone();
+        let log = tracing::dispatcher::get_default(Clone::clone);
+        let spawned = std::thread::Builder::new()
+            .name("ish-async-fleet-close".into())
+            .spawn(move || {
+                if let Some((running, threads)) = handed.lock().take() {
+                    tracing::dispatcher::with_default(&log, || {
+                        inner.finish_close(running, threads)
+                    });
+                }
+                super::host_threads::leave();
+            });
+        if spawned.is_err() {
+            // No thread to hand the wait to: finish the close here, as `shutdown` does.
+            if let Some((running, threads)) = work.lock().take() {
+                self.finish_close(running, threads);
+            }
+        }
+        cancelled
+    }
+
+    /// The first close marks the fleet closed and fires every running job's token: the running jobs and
+    /// the job threads it hands to [`Self::finish_close`]. `None` when a close already started.
+    fn begin_close(self: &Arc<Self>) -> Option<(Vec<String>, JobThreads)> {
+        let mut state = self.state.lock();
+        if state.closed {
+            return None;
+        }
+        state.closed = true;
+        state.closing_with = Some(state.running.len());
+        for job in state.running.values() {
+            job.token.cancel();
+        }
+        self.slots.notify_all();
+        Some((
+            state.running.keys().cloned().collect::<Vec<_>>(),
+            std::mem::take(&mut state.threads),
+        ))
+    }
+
+    /// The rest of a close: record the jobs as cancelled, ask the host to stop their handlers, join the
+    /// job threads, wait for the cancel helpers, then run `on_close`.
+    fn finish_close(self: &Arc<Self>, running: Vec<String>, threads: JobThreads) -> usize {
+        let cancelled = running.len();
         for job_id in running {
-            let _ = self.store.cancel(&job_id);
-            self.cancel_job(&job_id);
+            self.record(&job_id, "", None, true);
+            // The join below waits for the handler, so the host has to hear of the cancel: try again
+            // while no thread can be started to send it from, until the job ends by itself.
+            let mut backoff = CANCEL_RETRY_START;
+            loop {
+                match self.cancel_job(&job_id) {
+                    Ok(()) => break,
+                    Err(CancelFailure::NotSent(_)) => {}
+                    Err(CancelFailure::Failed(error)) => {
+                        // A close answers only its count, so the log is where this is told.
+                        crate::warnings::ish_warn!(
+                            "a close could not cancel the handler of job {job_id}: {error}"
+                        );
+                        break;
+                    }
+                }
+                super::test_pause::at("async_fleet.close.unsent", &self.store_handle);
+                std::thread::sleep(backoff);
+                backoff = (backoff * 2).min(CANCEL_RETRY_MAX);
+            }
         }
         let current = std::thread::current().id();
         for (id, thread) in threads {
@@ -364,20 +586,43 @@ impl FleetInner {
             }
         }
         {
-            // Another thread may still be inside a `__ish_cancel` host call; a helper that closes
-            // its own fleet is itself the one pending cancel (its caller waits on it).
-            let own = usize::from(ON_CANCEL_HELPER.with(|flag| flag.get()));
+            // Another thread may still be inside a `__ish_cancel` host call; the helpers of this fleet
+            // that wait for this thread cannot finish before this close does.
+            let own = cancel_waiters(Arc::as_ptr(self) as usize);
             let mut state = self.state.lock();
             while state.pending_cancels > own {
+                super::test_pause::at("async_fleet.close.cancels", &self.store_handle);
                 self.cancels_done.wait(&mut state);
             }
         }
+        if FLEET_THREAD.with(|fleet| fleet.get()) == Arc::as_ptr(self) as usize {
+            // The handler that closed its own fleet has not returned, and the host keeps its callback
+            // until it has: its thread ends the close then ([`CloseAtEnd`]).
+            CLOSE_AT_END.with(|end| end.set(Some(cancelled)));
+        } else {
+            self.closed(cancelled);
+        }
+        cancelled
+    }
+
+    /// The end of a close, once no handler runs: `on_close`, and the waiting closes go on.
+    fn closed(&self, cancelled: usize) {
         if let Some(on_close) = self.on_close.lock().take() {
             on_close();
         }
         self.state.lock().closed_with = Some(cancelled);
         self.close_done.notify_all();
-        cancelled
+    }
+}
+
+/// Ends, as a job or cancel thread does, a close that a handler on it made.
+struct CloseAtEnd(Arc<FleetInner>);
+
+impl Drop for CloseAtEnd {
+    fn drop(&mut self) {
+        if let Some(cancelled) = CLOSE_AT_END.with(|end| end.take()) {
+            self.0.closed(cancelled);
+        }
     }
 }
 
@@ -398,6 +643,9 @@ impl AsyncFleet {
         arguments: Value,
     ) -> Result<Value, String> {
         self.inner.ensure_open()?;
+        if tool_name == "launch_subagent" {
+            self.refuse_cycle(&arguments)?;
+        }
         let result = async_jobs::dispatch(
             "async_jobs.tool_action",
             &json!({
@@ -420,24 +668,83 @@ impl AsyncFleet {
                     .pointer("/job/job_id")
                     .and_then(Value::as_str)
                     .unwrap_or("");
-                self.inner.cancel_job(job_id);
+                self.inner.cancel_job(job_id).map_err(|error| {
+                    format!(
+                        "job '{job_id}' is cancelled, but the host could not be told to stop its \
+                         handler: {error}"
+                    )
+                })?;
             }
             _ => {}
         }
         Ok(result)
     }
 
-    /// Wait until no job thread is running. `false` means the timeout elapsed first.
-    fn drain(&self, timeout: Duration) -> bool {
+    /// Refuse to launch an agent that is already running in the launching run's chain, before a job
+    /// exists (code `subagent_cycle`, as for a host subagent). The depth limit is checked by the
+    /// nested run that receives the job's `delegation`, whose own `max_depth` takes precedence.
+    fn refuse_cycle(&self, arguments: &Value) -> Result<(), String> {
+        let Some(parent) = current_delegation() else {
+            return Ok(());
+        };
+        let name = arguments
+            .get("subagent_name")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if !self
+            .inner
+            .subagents
+            .lock()
+            .iter()
+            .any(|known| known == name)
+        {
+            return Ok(());
+        }
+        let guard = check_recursion_guard(name, parent.depth, &parent.chain, i64::MAX);
+        match delegation_refusal(&guard, parent.max_depth, name) {
+            Some(refusal) => Err(super::delegation_refusal_error(&refusal)),
+            None => Ok(()),
+        }
+    }
+
+    /// Wait until no job thread is running. `false` means the timeout elapsed first; an error, that
+    /// the call was cancelled while it waited (the jobs keep running).
+    fn drain(&self, timeout: Duration, cancel: Option<CancellationToken>) -> Result<bool, String> {
+        /// How often a waiting drain looks at its call's token.
+        const CANCEL_CHECK: Duration = Duration::from_millis(20);
         let deadline = Instant::now() + timeout;
         let mut state = self.inner.state.lock();
         while !state.running.is_empty() {
-            if self.inner.idle.wait_until(&mut state, deadline).timed_out() {
-                return state.running.is_empty();
+            super::test_pause::at("async_fleet.drain.wait", &self.inner.store_handle);
+            if cancel.as_ref().is_some_and(CancellationToken::is_cancelled) {
+                return Err("StreamCancelled: execution cancelled".into());
             }
+            let now = Instant::now();
+            if now >= deadline {
+                return Ok(false);
+            }
+            // Without a token nothing but a job's end or the deadline can end the wait.
+            let next = match cancel {
+                Some(_) => deadline.min(now + CANCEL_CHECK),
+                None => deadline,
+            };
+            self.inner.idle.wait_until(&mut state, next);
         }
-        true
+        Ok(true)
     }
+}
+
+/// A name a fleet may serve: not blank, and none of Rust's own, under which the host is called for something else
+/// (`__ish_cancel` asks it to stop a job).
+fn check_subagent_name(name: &str) -> Result<(), String> {
+    AsyncJobStore::validate_subagent_name(name).map_err(super::invalid_argument)?;
+    let reserved = super::RESERVED_TOOL_PREFIX;
+    if name.starts_with(reserved) {
+        return Err(super::invalid_argument(format!(
+            "Tool names beginning '{reserved}' are reserved for Rust-defined invocations: {name}"
+        )));
+    }
+    Ok(())
 }
 
 /// Open a fleet: validate the subagent names, register the job store and the fleet, and return
@@ -455,16 +762,21 @@ pub(crate) fn open_fleet(
         None | Some(Value::Null) => {}
         Some(Value::Array(names)) => {
             for name in names {
-                let name = name
-                    .as_str()
-                    .ok_or("subagents must be an array of strings")?;
-                AsyncJobStore::validate_subagent_name(name).map_err(|error| error.to_string())?;
-                if seen.insert(name.to_owned()) {
-                    subagents.push(name.to_owned());
+                let name = name.as_str().ok_or_else(|| {
+                    crate::ffi::invalid_type("subagents must be an array of strings")
+                })?;
+                check_subagent_name(name)?;
+                if !seen.insert(name.to_owned()) {
+                    return Err(super::host_dispatch::duplicate_name(name));
                 }
+                subagents.push(name.to_owned());
             }
         }
-        Some(_) => return Err("subagents must be an array of strings".into()),
+        Some(_) => {
+            return Err(crate::ffi::invalid_type(
+                "subagents must be an array of strings",
+            ))
+        }
     }
     // Unset keeps Rust's defaults: unbounded concurrency, SQLite synchronous FULL.
     let max_concurrency = super::overrides::positive_usize(options, "max_concurrency")?;
@@ -474,7 +786,7 @@ pub(crate) fn open_fleet(
         Some(Value::String(path)) => {
             AsyncJobStore::open_sqlite_with_synchronous(path, synchronous)?
         }
-        Some(_) => return Err("db_path must be a string".into()),
+        Some(_) => return Err(crate::ffi::invalid_type("db_path must be a string")),
     };
     let store_handle = next_handle("async_jobs");
     let handle = next_handle("async_fleet");
@@ -492,28 +804,48 @@ pub(crate) fn open_fleet(
                 threads: Vec::new(),
                 pending_cancels: 0,
                 closed_with: None,
+                closing_with: None,
             }),
             idle: Condvar::new(),
             cancels_done: Condvar::new(),
             close_done: Condvar::new(),
             max_concurrency,
             slots: Condvar::new(),
+            _pins: super::handles::Pins::of(options),
+            usages: Mutex::new(HashMap::new()),
         }),
     };
+    let warnings = json!(store.warnings());
     reg.async_jobs.insert(store_handle.clone(), store);
     reg.async_fleets.insert(handle.clone(), Arc::new(fleet));
-    Ok(json!({"handle": handle, "store_handle": store_handle, "max_concurrency": max_concurrency}))
+    Ok(json!({
+        "handle": handle, "store_handle": store_handle, "max_concurrency": max_concurrency,
+        "warnings": warnings,
+    }))
 }
 
-/// Close a fleet handle: cancel its running jobs, wait until every handler has returned, call `on_close`
-/// and release the job store. The number of running jobs it cancelled; `None` when the handle is not an
-/// open fleet (unknown, or whose close has finished). The handle stays registered until the close is over, so
-/// a second close that arrives meanwhile waits for it and answers the same.
+/// `handle.release` of a fleet (its SDK object was collected: a finalizer, Cleaner or destructor runs
+/// this): forget the handle and its job store and close the fleet without waiting for its handlers
+/// ([`FleetInner::close_in_background`]), so a finalizer thread never blocks on a handler. The number of
+/// running jobs the close cancelled; `None` when the handle is not an open fleet.
+pub(super) fn release_fleet(reg: &UniversalHandleRegistry, handle: &str) -> Option<usize> {
+    let (_, fleet) = reg.async_fleets.remove(handle)?;
+    reg.async_jobs.remove(fleet.store_handle());
+    super::uses::forget(handle);
+    Some(fleet.inner.close_in_background())
+}
+
+/// `handle.close` and `async_fleet.close`: cancel the fleet's running jobs, wait until every handler has
+/// returned (a handler that closes its own fleet is not waited for), call `on_close` and release the job
+/// store. The number of running jobs it cancelled; `None` when the handle is not an open fleet (unknown,
+/// or whose close has finished). The handle stays registered until the close is over, so a second close
+/// that arrives meanwhile waits for it and answers the same.
 pub(super) fn close_fleet(reg: &UniversalHandleRegistry, handle: &str) -> Option<usize> {
     let fleet = reg.async_fleets.get(handle)?.value().clone();
     let cancelled = fleet.shutdown();
     reg.async_fleets.remove(handle);
     reg.async_jobs.remove(fleet.store_handle());
+    super::uses::forget(handle);
     Some(cancelled)
 }
 
@@ -522,13 +854,13 @@ fn fleet(reg: &UniversalHandleRegistry, args: &Value) -> Result<Arc<AsyncFleet>,
     reg.async_fleets
         .get(handle)
         .map(|entry| entry.value().clone())
-        .ok_or_else(|| INVALID_HANDLE.to_string())
+        .ok_or_else(|| crate::ffi::invalid_argument(INVALID_HANDLE))
 }
 
 fn required_str<'a>(args: &'a Value, field: &str, op: &str) -> Result<&'a str, String> {
     args.get(field)
         .and_then(Value::as_str)
-        .ok_or_else(|| format!("{op} requires {field}"))
+        .ok_or_else(|| crate::ffi::invalid_argument(format!("{op} requires {field}")))
 }
 
 /// The arguments of a fleet tool call: the `arguments` object when present, otherwise every
@@ -543,7 +875,7 @@ fn tool_arguments(args: &Value) -> Result<Value, String> {
             rest.remove("tool_name");
             Ok(Value::Object(rest))
         }
-        Some(_) => Err("arguments must be an object".into()),
+        Some(_) => Err(crate::ffi::invalid_type("arguments must be an object")),
     }
 }
 
@@ -584,7 +916,7 @@ pub(super) fn dispatch(
             let fleet = fleet(reg, args)?;
             fleet.inner.ensure_open()?;
             let name = required_str(args, "name", op)?;
-            AsyncJobStore::validate_subagent_name(name).map_err(|error| error.to_string())?;
+            check_subagent_name(name)?;
             let mut subagents = fleet.inner.subagents.lock();
             let added = !subagents.iter().any(|known| known == name);
             if added {
@@ -595,7 +927,11 @@ pub(super) fn dispatch(
         "async_fleet.tool_action" => {
             let fleet = fleet(reg, args)?;
             let tool_name = required_str(args, "tool_name", op)?;
-            fleet.tool_action(reg, tool_name, tool_arguments(args)?)
+            let mut result = fleet.tool_action(reg, tool_name, tool_arguments(args)?)?;
+            if let Some(job) = result.get_mut("job").filter(|job| job.is_object()) {
+                *job = fleet.inner.with_usage(job.take());
+            }
+            Ok(result)
         }
         "async_fleet.launch" => {
             let fleet = fleet(reg, args)?;
@@ -604,14 +940,14 @@ pub(super) fn dispatch(
                 "launch_subagent",
                 json!({
                     "subagent_name": required_str(args, "subagent_name", op)?,
-                    "prompt": args.get("prompt").and_then(Value::as_str).unwrap_or(""),
+                    "prompt": async_jobs::member_text(args, "prompt")?.unwrap_or(""),
                 }),
             )?;
             let text = result["text"].clone();
             if result.get("action").and_then(Value::as_str) != Some("launch") {
                 return Err(text.as_str().unwrap_or("launch was refused").to_owned());
             }
-            Ok(json!({"job": result["job"], "text": text}))
+            Ok(json!({"job": fleet.inner.with_usage(result["job"].clone()), "text": text}))
         }
         "async_fleet.cancel" => {
             let fleet = fleet(reg, args)?;
@@ -624,11 +960,16 @@ pub(super) fn dispatch(
         "async_fleet.get" => {
             let fleet = fleet(reg, args)?;
             let job_id = required_str(args, "job_id", op)?;
-            Ok(json!({"job": fleet.inner.store.get(job_id)?}))
+            Ok(json!({"job": fleet.inner.with_usage(json!(fleet.inner.store.get(job_id)?))}))
         }
         "async_fleet.list" => {
             let fleet = fleet(reg, args)?;
-            Ok(json!({"jobs": fleet.inner.store.list()?}))
+            let jobs = fleet.inner.store.list()?;
+            let jobs: Vec<Value> = jobs
+                .into_iter()
+                .map(|job| fleet.inner.with_usage(job))
+                .collect();
+            Ok(json!({"jobs": jobs}))
         }
         "async_fleet.drain" => {
             let fleet = fleet(reg, args)?;
@@ -637,9 +978,14 @@ pub(super) fn dispatch(
                 Some(value) => value
                     .as_f64()
                     .filter(|value| value.is_finite() && *value >= 0.0)
-                    .ok_or("timeout_seconds must be a non-negative number")?,
+                    .ok_or_else(|| {
+                        crate::ffi::invalid_argument(
+                            "timeout_seconds must be a non-negative number",
+                        )
+                    })?,
             };
-            let idle = fleet.drain(Duration::from_secs_f64(seconds.min(86_400.0)));
+            let timeout = Duration::from_secs_f64(seconds.min(86_400.0));
+            let idle = fleet.drain(timeout, super::call_cancellation())?;
             Ok(json!({"idle": idle, "running": fleet.inner.state.lock().running.len()}))
         }
         "async_fleet.close" => {
@@ -656,6 +1002,7 @@ pub(super) fn dispatch(
 
 #[cfg(test)]
 mod tests {
+    use super::super::log_capture::Warnings;
     use super::*;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::mpsc;
@@ -771,8 +1118,38 @@ mod tests {
     }
 
     #[test]
-    fn open_validates_names_dedupes_and_registers_handles() {
-        let fixture = open(json!({"subagents": ["a", "b", "a"]}), echo).unwrap();
+    fn a_reserved_name_is_no_subagents() {
+        for name in [super::CANCEL_HANDLER, "__ish_model"] {
+            let refused = open(json!({"subagents": ["a", name]}), echo).err().unwrap();
+            assert!(
+                refused.contains("are reserved for Rust-defined invocations"),
+                "{refused}"
+            );
+            assert!(refused.contains(name), "{refused}");
+        }
+        let fixture = open(json!({"subagents": ["a"]}), echo).unwrap();
+        let refused = super::dispatch(
+            "async_fleet.register_subagent",
+            &json!({"handle": fixture.handle, "name": super::CANCEL_HANDLER}),
+            &fixture.reg,
+        )
+        .unwrap()
+        .unwrap_err();
+        assert!(
+            refused.contains("are reserved for Rust-defined invocations"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn open_validates_names_refuses_a_duplicate_and_registers_handles() {
+        assert_eq!(
+            open(json!({"subagents": ["a", "b", "a"]}), echo)
+                .err()
+                .unwrap(),
+            "Duplicate tool name: a"
+        );
+        let fixture = open(json!({"subagents": ["a", "b"]}), echo).unwrap();
         assert!(fixture.handle.starts_with("async_fleet_"));
         assert_eq!(fixture.reg.async_fleets.len(), 1);
         let store_handle = fixture
@@ -843,7 +1220,7 @@ mod tests {
             )
             .unwrap()
             .unwrap_err(),
-            INVALID_HANDLE
+            crate::ffi::invalid_argument(INVALID_HANDLE)
         );
     }
 
@@ -936,11 +1313,18 @@ mod tests {
         let job = fixture.job(&id);
         assert_eq!(job["status"], "completed");
         assert_eq!(job["result"], "did build it");
+        // The job's delegation carries its usage scope, an opaque id (usage_scope_tests covers it).
+        let mut calls = fixture.calls();
+        let scope = calls[0].1["delegation"]
+            .as_object_mut()
+            .and_then(|delegation| delegation.remove("usage_scope"));
+        assert!(scope.is_some_and(|id| id.as_str().is_some_and(|id| id.starts_with("us_"))));
         assert_eq!(
-            fixture.calls(),
+            calls,
             [(
                 "worker".to_string(),
-                json!({"job_id": id, "prompt": "build it"})
+                json!({"job_id": id, "prompt": "build it",
+                       "delegation": {"depth": 0, "max_depth": 3, "chain": []}})
             )]
         );
         let checked = fixture
@@ -1121,6 +1505,50 @@ mod tests {
     }
 
     #[test]
+    fn a_cancel_that_races_the_start_of_a_job_never_lets_its_handler_run_untold() {
+        let (release, held) = mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        let fixture = open(
+            json!({"subagents": ["slow"], "max_concurrency": 1}),
+            move |name, args| {
+                if name != CANCEL_HANDLER && args["prompt"] == "first" {
+                    let _ = held.lock().recv_timeout(Duration::from_secs(20));
+                }
+                Ok(json!("done"))
+            },
+        )
+        .unwrap();
+        let first = fixture.launch("slow", "first");
+        fixture.wait_started(&first);
+        let queued = fixture.launch("slow", "queued");
+        let fleet = fleet(&fixture.reg, &json!({"handle": fixture.handle})).unwrap();
+        let store = fleet.store_handle().to_owned();
+        // While the cancel is between deciding that the host has nothing to stop and its end, the queued job
+        // gets the handler slot and runs as far as it goes.
+        let (inner, job) = (fleet.inner.clone(), queued.clone());
+        let release = Mutex::new(release);
+        super::super::test_pause::set("async_fleet.cancel.untold", &store, move || {
+            let _ = release.lock().send(());
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while inner.state.lock().running.contains_key(&job) {
+                assert!(Instant::now() < deadline, "the queued job never ended");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+        fixture
+            .op("async_fleet.cancel", json!({"job_id": queued}))
+            .unwrap();
+        super::super::test_pause::clear(&store);
+        fixture.drain();
+        assert_eq!(fixture.job(&queued)["status"], "cancelled");
+        let calls = fixture.calls();
+        assert!(
+            calls.iter().all(|(_, args)| args["job_id"] != queued),
+            "{calls:?}"
+        );
+    }
+
+    #[test]
     fn max_concurrency_bounds_the_handlers_running_at_once() {
         let running = Arc::new(AtomicUsize::new(0));
         let peak = Arc::new(AtomicUsize::new(0));
@@ -1219,26 +1647,248 @@ mod tests {
         assert!(started.lock().contains(&id));
     }
 
+    /// A fleet whose job runs until the sender is told or `__ish_cancel` reaches `cancel`.
+    fn released_fleet(
+        options: Value,
+        cancel: impl Fn() -> Result<Value, String> + Send + Sync + 'static,
+    ) -> (Fixture, mpsc::Sender<()>) {
+        let (release, held) = mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        let told = release.clone();
+        let told = Mutex::new(told);
+        let fixture = open(options, move |name, _| {
+            if name == CANCEL_HANDLER {
+                let answer = cancel();
+                if answer.is_ok() {
+                    let _ = told.lock().send(());
+                }
+                return answer;
+            }
+            let _ = held.lock().recv_timeout(Duration::from_secs(10));
+            Err("context canceled".into())
+        })
+        .unwrap();
+        (fixture, release)
+    }
+
+    #[test]
+    fn a_cancel_that_no_thread_can_send_is_the_error_of_the_cancel_call() {
+        let (fixture, release) = released_fleet(json!({"subagents": ["slow"]}), || Ok(json!(null)));
+        let id = fixture.launch("slow", "x");
+        fixture.wait_started(&id);
+        let refused = super::super::test_pause::refuse_threads(CANCEL_THREAD);
+        let error = fixture
+            .op("async_fleet.cancel", json!({"job_id": id}))
+            .unwrap_err();
+        drop(refused);
+        assert!(error.contains("could not be told"), "{error}");
+        assert!(error.contains("failed to start"), "{error}");
+        release.send(()).unwrap();
+        fixture.drain();
+        assert_eq!(fixture.job(&id)["status"], "cancelled");
+    }
+
+    #[test]
+    fn a_failing_or_panicking_cancel_handler_is_the_error_of_the_cancel_call() {
+        type Cancel = fn() -> Result<Value, String>;
+        let cases: [(Cancel, &str); 2] = [
+            (|| Err("cannot stop it".into()), "cannot stop it"),
+            (|| panic!("boom"), "thread panicked"),
+        ];
+        for (cancel, said) in cases {
+            let (fixture, release) = released_fleet(json!({"subagents": ["slow"]}), cancel);
+            let id = fixture.launch("slow", "x");
+            fixture.wait_started(&id);
+            let error = fixture
+                .op("async_fleet.cancel", json!({"job_id": id}))
+                .unwrap_err();
+            assert!(error.contains(said), "{error}");
+            release.send(()).unwrap();
+            fixture.drain();
+            assert_eq!(fixture.job(&id)["status"], "cancelled");
+        }
+    }
+
+    #[test]
+    fn a_close_that_cannot_start_the_cancel_thread_tries_again_until_the_host_is_told() {
+        let (fixture, _release) =
+            released_fleet(json!({"subagents": ["slow"]}), || Ok(json!(null)));
+        let id = fixture.launch("slow", "x");
+        fixture.wait_started(&id);
+        let store = handle_of(&fixture).store_handle().to_owned();
+        let refused = Mutex::new(Some(super::super::test_pause::refuse_threads(
+            CANCEL_THREAD,
+        )));
+        super::super::test_pause::set("async_fleet.close.unsent", &store, move || {
+            refused.lock().take();
+        });
+        fixture.op("async_fleet.close", json!({})).unwrap();
+        super::super::test_pause::clear(&store);
+        let calls = fixture.calls();
+        assert!(
+            calls.iter().any(|(name, _)| name == CANCEL_HANDLER),
+            "{calls:?}"
+        );
+    }
+
+    #[test]
+    fn a_job_thread_that_cannot_start_fails_the_job_or_else_the_launch() {
+        let dir = std::env::temp_dir().join(format!("ish-fleet-{}", next_handle("t")));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("jobs.db");
+        let fixture = open(
+            json!({"subagents": ["worker"], "db_path": path.to_str().unwrap()}),
+            echo,
+        )
+        .unwrap();
+        let _refused = super::super::test_pause::refuse_threads("ish-async-subagent");
+        let id = fixture.launch("worker", "x");
+        let job = fixture.job(&id);
+        assert_eq!(job["status"], "failed", "{job}");
+        assert!(
+            job["error"].as_str().unwrap().contains("failed to start"),
+            "{job}"
+        );
+        let fleet = fixture.reg.async_fleets.get(&fixture.handle).unwrap();
+        assert!(fleet.inner.usages.lock()[&id].has_ended());
+        // A store that takes new jobs but no update: the failure cannot be recorded.
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER no_update BEFORE UPDATE ON ish_async_jobs
+                 BEGIN SELECT RAISE(ABORT, 'no room left'); END",
+            )
+            .unwrap();
+        let error = fixture
+            .op(
+                "async_fleet.launch",
+                json!({"subagent_name": "worker", "prompt": "y"}),
+            )
+            .unwrap_err();
+        assert!(error.contains("failed to start"), "{error}");
+        assert!(error.contains("no room left"), "{error}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_close_logs_a_cancel_handler_that_fails() {
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let (release_tx, release_rx) = (Mutex::new(release_tx), Mutex::new(release_rx));
+        let fixture = open(json!({"subagents": ["worker"]}), move |name, _| {
+            if name == CANCEL_HANDLER {
+                let _ = release_tx.lock().send(());
+                return Err("the host lost the job".into());
+            }
+            release_rx
+                .lock()
+                .recv_timeout(Duration::from_secs(10))
+                .map_err(|error| error.to_string())?;
+            Ok(json!("done"))
+        })
+        .unwrap();
+        let id = fixture.launch("worker", "x");
+        fixture.wait_started(&id);
+        let log = Warnings::default();
+        let _log = tracing::subscriber::set_default(log.clone());
+        assert_eq!(close_fleet(&fixture.reg, &fixture.handle), Some(1));
+        let fields = log.fields();
+        assert!(fields.iter().any(|field| field.contains(&id)), "{fields:?}");
+        assert!(
+            fields
+                .iter()
+                .any(|field| field.contains("the host lost the job")),
+            "{fields:?}"
+        );
+    }
+
+    /// A store that takes new jobs but no update.
+    fn refuse_updates(path: &std::path::Path) {
+        rusqlite::Connection::open(path)
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER no_update BEFORE UPDATE ON ish_async_jobs
+                 BEGIN SELECT RAISE(ABORT, 'no room left'); END",
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn an_outcome_the_store_cannot_take_is_logged_or_returned() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("jobs.db");
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let (release_tx, release_rx) = (Mutex::new(release_tx), Mutex::new(release_rx));
+        let fixture = open(
+            json!({"subagents": ["worker"], "db_path": path.to_str().unwrap()}),
+            move |name, _| {
+                if name == CANCEL_HANDLER {
+                    let _ = release_tx.lock().send(());
+                    return Ok(json!(null));
+                }
+                release_rx
+                    .lock()
+                    .recv_timeout(Duration::from_secs(10))
+                    .map_err(|error| error.to_string())?;
+                Ok(json!("done"))
+            },
+        )
+        .unwrap();
+        let log = Warnings::default();
+        let _log = tracing::subscriber::set_default(log.clone());
+        let id = fixture.launch("worker", "x");
+        fixture.wait_started(&id);
+        let inner = fixture
+            .reg
+            .async_fleets
+            .get(&fixture.handle)
+            .unwrap()
+            .inner
+            .clone();
+        let late = inner.store.create("worker", "late").unwrap();
+        refuse_updates(&path);
+        assert_eq!(close_fleet(&fixture.reg, &fixture.handle), Some(1));
+        // Once by the close and once by the job's thread.
+        let told = log
+            .fields()
+            .iter()
+            .filter(|field| field.contains("no room left"))
+            .count();
+        assert_eq!(told, 2, "{:?}", log.fields());
+        // A job that reaches `start` after the close: the launch gets both.
+        let error = inner.start(&late).unwrap_err();
+        assert!(error.contains(CLOSED_ERROR), "{error}");
+        assert!(error.contains("no room left"), "{error}");
+    }
+
     #[test]
     fn a_handler_that_succeeds_after_a_cancel_does_not_resurrect_the_job() {
         let (release_tx, release_rx) = mpsc::channel::<()>();
         let release_rx = Mutex::new(release_rx);
+        let succeeded = Arc::new(AtomicBool::new(false));
+        let returning = succeeded.clone();
         let fixture = open(json!({"subagents": ["stubborn"]}), move |name, _| {
             if name == CANCEL_HANDLER {
                 return Ok(json!(null));
             }
-            let _ = release_rx.lock().recv_timeout(Duration::from_secs(10));
+            release_rx
+                .lock()
+                .recv_timeout(Duration::from_secs(10))
+                .map_err(|error| error.to_string())?;
+            returning.store(true, Ordering::SeqCst);
             Ok(json!("late result"))
         })
         .unwrap();
         let id = fixture.launch("stubborn", "x");
+        // Cancelled before the handler was called, the job would never have a result to resurrect it.
+        fixture.wait_started(&id);
         fixture
             .op("async_fleet.cancel", json!({"job_id": id}))
             .unwrap();
         release_tx.send(()).unwrap();
         fixture.drain();
+        assert!(succeeded.load(Ordering::SeqCst), "the handler succeeded");
         let job = fixture.job(&id);
-        assert_eq!(job["status"], "cancelled");
+        assert_eq!(job["status"], "cancelled", "{job}");
         assert_ne!(job["result"], "late result");
     }
 
@@ -1303,7 +1953,7 @@ mod tests {
         for op in ["async_fleet.get", "async_fleet.list"] {
             assert_eq!(
                 fixture.op(op, json!({"job_id": first})).unwrap_err(),
-                INVALID_HANDLE
+                crate::ffi::invalid_argument(INVALID_HANDLE)
             );
         }
         assert_eq!(
@@ -1364,7 +2014,7 @@ mod tests {
         let canceller = {
             let fleet = fleet.clone();
             let id = id.clone();
-            std::thread::spawn(move || fleet.inner.cancel_job(&id))
+            std::thread::spawn(move || fleet.inner.cancel_job(&id).unwrap())
         };
         entered_rx
             .recv_timeout(Duration::from_secs(10))
@@ -1384,6 +2034,134 @@ mod tests {
         canceller.join().unwrap();
         closer.join().unwrap();
         assert_eq!(fixture.closed.load(Ordering::SeqCst), 1);
+    }
+
+    fn handle_of(fixture: &Fixture) -> Arc<AsyncFleet> {
+        fleet(&fixture.reg, &json!({"handle": fixture.handle})).unwrap()
+    }
+
+    #[test]
+    fn closing_another_fleet_from_a_cancel_handler_waits_for_that_fleets_cancel_helpers() {
+        // Fleet B: a cancel helper that stays inside the host until released.
+        let (entered_tx, entered_rx) = mpsc::channel::<()>();
+        let entered_tx = Mutex::new(entered_tx);
+        let (release, held) = mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        let seen = Arc::new(AtomicBool::new(false));
+        let cancel_seen = seen.clone();
+        let b = open(json!({"subagents": ["slow"]}), move |name, _| {
+            if name == CANCEL_HANDLER {
+                cancel_seen.store(true, Ordering::SeqCst);
+                let _ = entered_tx.lock().send(());
+                let _ = held.lock().recv_timeout(Duration::from_secs(20));
+                return Ok(json!(null));
+            }
+            while !cancel_seen.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err("context canceled".into())
+        })
+        .unwrap();
+        let b_job = b.launch("slow", "x");
+        b.wait_started(&b_job);
+        let b_fleet = handle_of(&b);
+        let canceller = {
+            let (fleet, job) = (b_fleet.clone(), b_job.clone());
+            std::thread::spawn(move || {
+                fleet.inner.cancel_job(&job).unwrap();
+            })
+        };
+        entered_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        b.drain();
+        // Fleet A: its cancel handler closes fleet B.
+        let closing = b_fleet.clone();
+        let asked = Arc::new(AtomicBool::new(false));
+        let a_asked = asked.clone();
+        let a = open(json!({"subagents": ["slow"]}), move |name, _| {
+            if name == CANCEL_HANDLER {
+                closing.shutdown();
+                a_asked.store(true, Ordering::SeqCst);
+                return Ok(json!(null));
+            }
+            while !a_asked.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err("context canceled".into())
+        })
+        .unwrap();
+        let a_job = a.launch("slow", "x");
+        a.wait_started(&a_job);
+        let (waits, waiting) = mpsc::channel::<()>();
+        let waits = Mutex::new(waits);
+        let store = b_fleet.store_handle().to_owned();
+        super::super::test_pause::set("async_fleet.close.cancels", &store, move || {
+            let _ = waits.lock().send(());
+        });
+        let a_fleet = handle_of(&a);
+        let closer = std::thread::spawn(move || {
+            a_fleet.inner.cancel_job(&a_job).unwrap();
+        });
+        // Either B's close waits for its helper, or it went on to `on_close`.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while waiting.try_recv().is_err() && b.closed.load(Ordering::SeqCst) == 0 {
+            assert!(Instant::now() < deadline, "B was never closed");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(
+            b.closed.load(Ordering::SeqCst),
+            0,
+            "on_close ran while a cancel helper was still in the host"
+        );
+        release.send(()).unwrap();
+        canceller.join().unwrap();
+        closer.join().unwrap();
+        super::super::test_pause::clear(&store);
+        assert_eq!(b.closed.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_cancel_handler_closing_the_fleet_whose_cancel_handler_started_it_does_not_deadlock() {
+        // A's cancel handler closes B, and B's cancel handler closes A.
+        let slot: Arc<Mutex<Option<Arc<AsyncFleet>>>> = Arc::default();
+        let other = |slot: Arc<Mutex<Option<Arc<AsyncFleet>>>>| {
+            let cancelled = Arc::new(AtomicBool::new(false));
+            let seen = cancelled.clone();
+            open(json!({"subagents": ["slow"]}), move |name, _| {
+                if name == CANCEL_HANDLER {
+                    seen.store(true, Ordering::SeqCst);
+                    let fleet = slot.lock().take();
+                    if let Some(fleet) = fleet {
+                        fleet.shutdown();
+                    }
+                    return Ok(json!(null));
+                }
+                while !seen.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Err("context canceled".into())
+            })
+            .unwrap()
+        };
+        let back: Arc<Mutex<Option<Arc<AsyncFleet>>>> = Arc::default();
+        let a = other(slot.clone());
+        let b = other(back.clone());
+        *slot.lock() = Some(handle_of(&b));
+        *back.lock() = Some(handle_of(&a));
+        let b_job = b.launch("slow", "x");
+        b.wait_started(&b_job);
+        let a_job = a.launch("slow", "x");
+        a.wait_started(&a_job);
+        let a_fleet = handle_of(&a);
+        let (done, finished) = mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            a_fleet.inner.cancel_job(&a_job).unwrap();
+            let _ = done.send(());
+        });
+        finished
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the two closes waited for each other");
+        wait_closed(&a.closed);
+        wait_closed(&b.closed);
     }
 
     #[test]
@@ -1488,7 +2266,7 @@ mod tests {
                     json!({"subagent_name": "slow", "prompt": "x"})
                 )
                 .unwrap_err(),
-            INVALID_HANDLE
+            crate::ffi::invalid_argument(INVALID_HANDLE)
         );
     }
 
@@ -1514,6 +2292,17 @@ mod tests {
         assert!(fixture.calls().is_empty());
     }
 
+    /// Waits (bounded) until `on_close` ran once.
+    fn wait_closed(closed: &AtomicUsize) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while closed.load(Ordering::SeqCst) == 0 {
+            assert!(Instant::now() < deadline, "on_close never ran");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+        assert_eq!(closed.load(Ordering::SeqCst), 1);
+    }
+
     #[test]
     fn handle_close_closes_the_fleet_and_drop_is_the_fallback() {
         let fixture = blocking_fleet();
@@ -1531,7 +2320,44 @@ mod tests {
         dropped.launch("slow", "a");
         let closed = dropped.closed.clone();
         drop(dropped);
-        assert_eq!(closed.load(Ordering::SeqCst), 1);
+        wait_closed(&closed);
+    }
+
+    #[test]
+    fn releasing_a_fleet_never_waits_for_its_handlers() {
+        // A handler that ignores its cancel and returns only when the test lets it.
+        let (go_tx, go_rx) = mpsc::channel::<()>();
+        let go_rx = Mutex::new(go_rx);
+        let fixture = open(json!({"subagents": ["stuck"]}), move |name, _| {
+            if name == CANCEL_HANDLER {
+                return Ok(json!(null));
+            }
+            let _ = go_rx.lock().recv_timeout(Duration::from_secs(20));
+            Ok(json!("done"))
+        })
+        .unwrap();
+        let id = fixture.launch("stuck", "x");
+        fixture.wait_started(&id);
+        // `handle.release` from a finalizer thread: it returns while the handler still runs.
+        let (done_tx, done_rx) = mpsc::channel();
+        let reg_handle = fixture.handle.clone();
+        let fixture = Arc::new(fixture);
+        let closer = {
+            let fixture = fixture.clone();
+            std::thread::spawn(move || {
+                let closed = super::super::handles::release_handle(&fixture.reg, &reg_handle);
+                let _ = done_tx.send(closed);
+            })
+        };
+        let closed = done_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("closing a fleet waited for a running handler");
+        assert!(closed.unwrap());
+        closer.join().unwrap();
+        assert_eq!(fixture.closed.load(Ordering::SeqCst), 0);
+        // New work is refused at once; the host keeps its callback until `on_close`.
+        go_tx.send(()).unwrap();
+        wait_closed(&fixture.closed);
     }
 
     #[test]
@@ -1564,6 +2390,34 @@ mod tests {
         assert_eq!(fixture.closed.load(Ordering::SeqCst), 1);
         let store = slot.lock().take().unwrap().inner.store.clone();
         assert_eq!(store.get(&id).unwrap().unwrap()["status"], "cancelled");
+    }
+
+    /// `on_close` lets the host free its callback, so it waits for the handler that closed the fleet.
+    #[test]
+    fn a_handler_that_closes_its_own_fleet_returns_before_on_close() {
+        // The fleet and its count of `on_close` calls.
+        type Opened = (Arc<AsyncFleet>, Arc<AtomicUsize>);
+        let slot: Arc<Mutex<Option<Opened>>> = Arc::default();
+        let inner_slot = slot.clone();
+        let (seen_tx, seen_rx) = mpsc::channel();
+        let fixture = open(json!({"subagents": ["closer"]}), move |name, _| {
+            if name == CANCEL_HANDLER {
+                return Ok(json!(null));
+            }
+            let (fleet, closed) = inner_slot.lock().clone().unwrap();
+            fleet.shutdown();
+            let _ = seen_tx.send(closed.load(Ordering::SeqCst));
+            Ok(json!("closed from inside"))
+        })
+        .unwrap();
+        let fleet = fixture.reg.async_fleets.get(&fixture.handle).unwrap();
+        *slot.lock() = Some((fleet.clone(), fixture.closed.clone()));
+        drop(fleet);
+        fixture.launch("closer", "x");
+        let inside = seen_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(inside, 0, "on_close ran while the handler was running");
+        wait_closed(&fixture.closed);
+        slot.lock().take();
     }
 
     #[test]
@@ -1649,7 +2503,7 @@ mod tests {
             let error = dispatch(op, &json!({"handle": "async_fleet_x"}), &reg)
                 .unwrap()
                 .unwrap_err();
-            assert_eq!(error, INVALID_HANDLE, "{op}");
+            assert_eq!(error, crate::ffi::invalid_argument(INVALID_HANDLE), "{op}");
         }
         // Closing is idempotent: an unknown fleet is `closed: false`, never an error.
         assert_eq!(
@@ -1662,5 +2516,107 @@ mod tests {
             .unwrap(),
             json!({"closed": false, "cancelled": 0})
         );
+    }
+
+    #[test]
+    fn a_cancelled_call_ends_a_drain_while_its_job_still_runs() {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        let fixture = open(json!({"subagents": ["worker"]}), move |_, _| {
+            held.lock().recv().map_err(|error| error.to_string())?;
+            Ok(json!({"content": "done"}))
+        })
+        .unwrap();
+        fixture.launch("worker", "x");
+        let token = CancellationToken::new();
+        token.cancel();
+        let started = Instant::now();
+        let error = super::super::with_call_cancellation(Some(token), || {
+            fixture.op("async_fleet.drain", json!({"timeout_seconds": 30}))
+        })
+        .unwrap_err();
+        assert_eq!(
+            super::super::stable_error_code(&error),
+            Some("stream_cancelled"),
+            "{error}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(20), "{error}");
+        release.send(()).unwrap();
+        fixture.drain();
+    }
+
+    /// A fleet with one job that runs until the sender is told, and the handle its drain's pause point goes by.
+    fn held_fleet() -> (Arc<Fixture>, String, std::sync::mpsc::Sender<()>) {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        let fixture = open(json!({"subagents": ["worker"]}), move |_, _| {
+            held.lock().recv().map_err(|error| error.to_string())?;
+            Ok(json!({"content": "done"}))
+        })
+        .unwrap();
+        fixture.launch("worker", "x");
+        let store = fleet(&fixture.reg, &json!({"handle": fixture.handle}))
+            .unwrap()
+            .store_handle()
+            .to_owned();
+        (Arc::new(fixture), store, release)
+    }
+
+    #[test]
+    fn a_token_cancelled_by_another_thread_ends_a_waiting_drain_and_the_jobs_go_on() {
+        let (fixture, store, release) = held_fleet();
+        let (waits, waiting) = std::sync::mpsc::channel::<()>();
+        super::super::test_pause::set("async_fleet.drain.wait", &store, move || {
+            let _ = waits.send(());
+        });
+        let token = CancellationToken::new();
+        let (own, drained) = (token.clone(), fixture.clone());
+        let drain = std::thread::spawn(move || {
+            super::super::with_call_cancellation(Some(own), || {
+                drained.op("async_fleet.drain", json!({"timeout_seconds": 60}))
+            })
+        });
+        // The second look at the token says that the drain has waited once with it unset.
+        for _ in 0..2 {
+            waiting.recv_timeout(Duration::from_secs(20)).unwrap();
+        }
+        token.cancel();
+        let error = drain.join().unwrap().unwrap_err();
+        assert_eq!(
+            super::super::stable_error_code(&error),
+            Some("stream_cancelled"),
+            "{error}"
+        );
+        let jobs = fixture.op("async_fleet.list", json!({})).unwrap();
+        assert_eq!(jobs["jobs"][0]["status"], "running", "{jobs}");
+        release.send(()).unwrap();
+        super::super::test_pause::clear(&store);
+        fixture.drain();
+    }
+
+    #[test]
+    fn a_drain_without_a_token_sleeps_until_its_job_ends() {
+        let (fixture, store, release) = held_fleet();
+        let looks = Arc::new(AtomicUsize::new(0));
+        let (counted, seen) = (looks.clone(), std::sync::mpsc::channel::<()>());
+        let first = seen.0;
+        super::super::test_pause::set("async_fleet.drain.wait", &store, move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+            let _ = first.send(());
+        });
+        let drained = fixture.clone();
+        let drain = std::thread::spawn(move || {
+            drained.op("async_fleet.drain", json!({"timeout_seconds": 60}))
+        });
+        seen.1.recv_timeout(Duration::from_secs(20)).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(
+            looks.load(Ordering::SeqCst),
+            1,
+            "the drain woke for nothing"
+        );
+        release.send(()).unwrap();
+        assert_eq!(drain.join().unwrap().unwrap()["idle"], true);
+        super::super::test_pause::clear(&store);
     }
 }

@@ -6,6 +6,22 @@
 using System.Reflection;
 using Ish.Harness.Tests;
 
+// a child process of AgentHostCloseTests: nothing runs between the end of its part and the end of the process
+if (args is [AgentHostCloseTests.ChildArgument, var part]) return AgentHostCloseTests.Child(part);
+// and one of NativeCallTests
+if (args is [NativeCallTests.ChildArgument, var values]) return NativeCallTests.Send(int.Parse(values));
+// and one of LoopFailureTests
+if (args is [LoopFailureTests.ChildArgument, var loop]) return LoopFailureTests.Child(loop);
+// and one of CancelNoticeTests
+// and one of QuietRunTests
+if (args is [QuietRunTests.ChildArgument]) return QuietRunTests.Child();
+if (args is [StoreCloseTests.ChildArgument, var store]) return StoreCloseTests.Child(store);
+if (args is [CancelNoticeTests.ChildArgument]) return CancelNoticeTests.Child();
+if (args is [LoaderDetailsTests.ChildArgument]) return LoaderDetailsTests.Child();
+if (args is [ErrorDetailsTableTests.ChildArgument]) return ErrorDetailsTableTests.Child();
+if (args is [CancelNoticeTests.UnloadedArgument]) return CancelNoticeTests.Unloaded();
+
+using var home = new TestHome();
 var filter = args.Length > 0 ? args[0] : "";
 var tests = typeof(Check).Assembly.GetTypes()
     .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Static))

@@ -10,10 +10,5 @@ description = "Evaluation, cryptographic artifact diffing, quality gates, and me
 readme = "README.md"
 
 [dependencies]
-ish-data-plane = { version = "0.2.0", path = "../ish-data-plane" }
-serde.workspace = true
+ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
 serde_json.workspace = true
-sha2.workspace = true
-
-[dev-dependencies]
-tempfile = "3.10"

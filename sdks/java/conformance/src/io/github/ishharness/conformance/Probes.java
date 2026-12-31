@@ -16,10 +16,12 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.ishharness.conformance.Host.InvokeError;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -346,7 +348,7 @@ public final class Probes {
         invoke("persistence.snapshot.save", obj("handle", store, "snapshot_id", "snap_session", "payload", obj(
             "snapshot_id", "snap_session", "trace_id", "tr_session", "status", "pending_approval", "step_index", 0,
             "history_json", "[]", "pending_actions_json", "[{\"id\":\"call_1\",\"name\":\"write\",\"arguments\":{}}]")));
-        ObjectNode begin = obj("persistence_handle", store, "snapshot_id", "snap_session");
+        ObjectNode begin = obj("persistence_handle", store, "snapshot_id", "snap_session", "approved", true);
         String session = s(g(invoke("approval.resume.session.begin", begin.deepCopy()), "handle"));
         JsonNode first = invoke("approval.resume.session.state", obj("handle", session));
         boolean secondClaimRefused = failure(() -> invoke("approval.resume.session.begin", begin)) != null;
@@ -753,7 +755,7 @@ public final class Probes {
       case "facade_surface_prompt_context_subagent": {
         List<JsonNode> messages = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
-          messages.add(obj("role", "user", "content", "m" + i));
+          messages.add(obj("role", "user", "content", arr(obj("type", "text", "text", "m" + i))));
         }
         JsonNode compacted = invoke("context.compact_messages",
             obj("messages", messages, "max_messages", 3, "keep_first", 1, "keep_last", 2));
@@ -949,6 +951,23 @@ public final class Probes {
             "observer_kind", g(observer, "kind"), "observer_entity_types", g(observer, "entity_types"),
             "observer_handle_matches", same(g(observer, "handle"), F.textNode(exporter)),
             "preset_name", g(preset, "preset"), "preset_endpoint", g(preset, "endpoint"), "preset_headers", presetHeaders);
+      }
+      case "otel_exporter_memory_limit": {
+        // More tool spans than an exporter keeps in memory: the oldest are dropped and counted.
+        String opened = handleOf(invoke("otel.exporter.create",
+            obj("service_name", "conformance-otel-limit", "export_to_memory", true)));
+        int count = g(testCase, "span_count").asInt();
+        for (int number = 0; number < count; number++) {
+          ObjectNode context = obj("trace_id", "0123456789abcdef0123456789abcdef", "span_id", "0123456789abcdef",
+              "entity_type", "tool", "entity_name", "tool-" + number, "duration_ms", 1);
+          invoke("otel.exporter.on_lifecycle",
+              obj("handle", opened, "request", obj("event", "after_tool", "context", context)));
+        }
+        JsonNode answer = invoke("otel.exporter.spans", obj("handle", opened));
+        invoke("handle.close", obj("handle", opened));
+        JsonNode spans = g(answer, "spans");
+        return obj("kept", spans.size(), "dropped", g(answer, "dropped"),
+            "first_name", g(spans.get(0), "name"), "last_name", g(spans.get(spans.size() - 1), "name"));
       }
       case "otel_exporter_telemetry": {
         // Model and tool success/error spans, in the standard and the GenAI convention, kept in memory; and one span
@@ -1152,10 +1171,10 @@ public final class Probes {
         invoke("persistence.snapshot.save", obj("handle", store, "snapshot_id", "snap_settle", "payload", obj(
             "snapshot_id", "snap_settle", "trace_id", "tr_settle", "status", "pending_approval", "step_index", 0,
             "history_json", "[]", "pending_actions_json", "[{\"id\":\"call_1\",\"name\":\"write\",\"arguments\":{}}]")));
-        String session = handleOf(invoke("approval.resume.session.begin", obj("persistence_handle", store, "snapshot_id", "snap_settle")));
+        String session = handleOf(invoke("approval.resume.session.begin", obj("persistence_handle", store, "snapshot_id", "snap_settle", "approved", true)));
         JsonNode inspected = invoke("approval.resume.session.inspect", obj("handle", session, "verify_environment", false));
         JsonNode history = g(invoke("approval.resume.history", obj(
-            "history", arr(obj("role", "user", "content", "go")),
+            "history", arr(obj("role", "user", "content", arr(obj("type", "text", "text", "go")))),
             "actions", arr(obj("id", "call_1", "name", "write", "arguments", obj())),
             "action_results", arr(obj("id", "call_1", "content", "done")))), "history");
         JsonNode settled = invoke("approval.resume.session.settle", obj("handle", session, "outcome", "completed", "history", history));
@@ -1206,6 +1225,9 @@ public final class Probes {
         EngineProbe replace = new EngineProbe(args -> obj("allowed", true, "sanitized_payload", "[engine]"));
         JsonNode unmaskedEngine = invokeWithEngine(policyFacade, "data_policy.engine.unmask",
             obj("handle", policy, "masker_handle", masker, "value", obj("a", reference)), replace);
+        JsonNode unmaskedOpaque = invokeWithEngine(policyFacade, "data_policy.engine.unmask",
+            obj("handle", policy, "masker_handle", masker, "value", obj("token", "[SECRET:forged]"),
+                "fail_closed", true, "opaque_paths", List.of(List.of("token"))), null);
         for (String handle : List.of(masker, policy)) {
           invoke("handle.close", obj("handle", handle));
         }
@@ -1228,7 +1250,7 @@ public final class Probes {
             "engine_denial_code", denial == null ? null : denial.code,
             "engine_denial_message", denial == null ? null : denial.message,
             "unmasked_without_engine", g(unmasked, "value"), "unmasked_with_engine", g(unmaskedEngine, "value"),
-            "unmask_engine_payloads", unmaskPayloads);
+            "unmask_engine_payloads", unmaskPayloads, "unmasked_opaque", g(unmaskedOpaque, "value"));
       }
       case "policy_rule_json": {
         String permissions = handleOf(invoke("permissions.create", obj("default_mode", "deny",
@@ -1416,8 +1438,8 @@ public final class Probes {
     return out;
   }
 
-  /** The protocol probes every SDK runs through its McpServer, A2ARouter and ACPServer. The SDK has no A2A router or
-   * ACP server host method, so only the MCP probes run here (a2a_send_response and acp_turn_result are a generator gap). */
+  /** The protocol probes every SDK runs through its McpServer and A2ARouter. The SDK has no A2A router
+   * host method, so only the MCP probes run here (a2a_send_response is a generator gap). */
   public static ObjectNode protocolHostProbes() {
     return sdk(() -> {
       ObjectNode out = F.objectNode();
@@ -1525,10 +1547,10 @@ public final class Probes {
     String event = s(g(req, "event"));
     state.events.add(event);
     JsonNode ctx = g(req, "context").deepCopy();
-    if (state.kind.equals("model_lifecycle") && event.equals("before_model")) {
+    if (state.kind.equals("model_lifecycle") && event.equals("before_model") && (!req.has("chunk") || req.get("chunk").isNull())) {
       JsonNode input = ctx.isObject() ? ctx.get("input_payload") : null;
       if (input != null && input.isArray()) {
-        ((ArrayNode) input).add(obj("role", "system", "content", "conformance-before-model"));
+        ((ArrayNode) input).add(obj("role", "system", "content", arr(obj("type", "text", "text", "conformance-before-model"))));
       }
       return ctx;
     }
@@ -1678,10 +1700,6 @@ public final class Probes {
       case "flaky_query":
         state.toolArguments.add(F.textNode(arg(args, "query")));
         return "Not found";
-      case "large_output": {
-        state.toolArguments.add(F.textNode(arg(args, "value")));
-        return "large-output:" + "x".repeat(128);
-      }
       case "zip_pairs":
       case "cartesian_pairs":
       case "invalid_pairs": {
@@ -1789,16 +1807,16 @@ public final class Probes {
   public static void copyAgentFields(JsonNode testCase, ObjectNode req) {
     for (String key : new String[] {
         "max_turns", "timeout", "context_window_tokens", "max_unfolded_calls", "tool_errors", "max_depth",
-        "pass_by_reference", "auto_virtualize", "virtualize_threshold", "context_offload", "initial_source_data",
+        "pass_by_reference", "initial_source_data",
         "inherited_source_data", "max_total_tokens", "max_cost_usd", "guardrails", "on_budget_exceeded",
-        "structured_output_schema", "structured_output_retries", "max_artifact_retries", "context_compaction",
-        "compaction_turn_threshold", "tombstone_observations", "tombstone_threshold", "enable_circuit_breaker",
+        "structured_output_schema", "structured_output_retries", "max_artifact_retries",
+        "enable_circuit_breaker",
         "resolve_source_data_in_rust", "skip_rust_deref", "preset", "prompt_cost_per_million_tokens",
         "completion_cost_per_million_tokens", "cost_rate_provenance", "cached_prompt_cost_per_million_tokens",
         "cache_write_cost_per_million_tokens", "sanitize_literal_arguments", "known_secrets", "sovereign"}) {
       JsonNode value = testCase.get(key);
       // Rust's typed request omits these two members when they are false.
-      boolean falseFlag = (key.equals("context_compaction") || key.equals("skip_rust_deref")) && value != null && value.isBoolean() && !value.asBoolean();
+      boolean falseFlag = key.equals("skip_rust_deref") && value != null && value.isBoolean() && !value.asBoolean();
       if (value != null && !value.isNull() && !falseFlag) {
         req.set(key, value.deepCopy());
       }
@@ -1963,6 +1981,36 @@ public final class Probes {
     return Host.openAsyncFleet(Host.toJson(Host.typed(AsyncJobsOpenFleetRequest.class, obj())), handlers);
   }
 
+  /** A note in Rust's ABI trace around the tries of a `poll_seconds` step: how many there are depends on the machine's speed
+   * (operation_exercise.py counts them as one call). */
+  private static void markPoll(String mark, ObjectNode note) {
+    String path = System.getenv("ISH_ABI_TRACE_FILE");
+    if (path == null) {
+      return;
+    }
+    try {
+      Files.writeString(Path.of(path), mark + "\t" + note + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+    } catch (IOException error) {
+      throw new UncheckedIOException(error);
+    }
+  }
+
+  /** Sends a payload the typed request cannot hold as Python's runner sends it: a run is layered by Rust, composed with the
+   * descriptors it holds and run through the completion entry point. */
+  private static JsonNode asWritten(String operation, JsonNode payload) {
+    if (!operation.equals("agent.run")) {
+      return Host.invokeRaw(operation, payload);
+    }
+    try {
+      if (!(payload instanceof ObjectNode)) {
+        return Raw.refusedAsRequest(payload);
+      }
+      return Raw.runAgentRaw(AsRun.expressible(payload) ? AsRun.members(payload) : payload, new AgentHandlers(), null);
+    } catch (io.github.ishharness.errors.IshError error) {
+      throw Host.InvokeError.from(error);
+    }
+  }
+
   /** Calls each operation_sequence step through the ABI and records its answer. `expect_error` true records the error
    * message; a string records `error_contains` when the message contains it. `fields` records only those dotted
    * paths; `record: false` keeps a step for later `$ref`s. An `open_async_fleet` step opens a fleet over host
@@ -2012,19 +2060,110 @@ public final class Probes {
         results.set(key, custom);
         continue;
       }
+      if (step.get("mock_signal") != null) {
+        // `mock_signal`: tells the mock that this point was reached (a scripted answer with `wait_for_signal` waits for it).
+        Coverage021.signal(step.get("mock_signal").asText());
+        results.set(key, obj());
+        continue;
+      }
+      if (step.get("socket_exchange") != null) {
+        // `socket_exchange`: {port, request, held}: `held` idle connections are opened first, then the raw request is sent on a
+        // new one and the answer read until the server closes it. A `request` that is a list is its parts joined (so a part can
+        // be a `$ref`); a `body`, a list of parts too, follows it after its Content-Length and the empty line. With `contains`, the answer is which of those texts the response holds.
+        JsonNode exchange = sequenceRef(step.get("socket_exchange"), results, testCase);
+        long exchangePort = exchange.path("port").asLong(0);
+        java.util.List<java.net.Socket> held = Sockets.heldConnections(exchangePort, exchange.get("held"));
+        ObjectNode answer;
+        try {
+          StringBuilder named = new StringBuilder(exchange.path("request").asText(""));
+          if (exchange.path("request").isArray()) {
+            exchange.path("request").forEach(part -> named.append(part.asText("")));
+          }
+          // `fill`: what an earlier step answered (a session id), put where the request names it.
+          String filled = named.toString();
+          for (var fills = exchange.path("fill").fields(); fills.hasNext(); ) {
+            var fill = fills.next();
+            filled = filled.replace(fill.getKey(), fill.getValue().asText(""));
+          }
+          StringBuilder request = new StringBuilder(filled);
+          if (exchange.path("body").isArray()) {
+            StringBuilder body = new StringBuilder();
+            exchange.path("body").forEach(part -> body.append(part.asText("")));
+            request.append("Content-Length: ").append(Sockets.latin1(body.toString()).length).append("\r\n\r\n").append(body);
+          }
+          String response = Sockets.socketExchange(exchangePort, Sockets.latin1(request.toString()));
+          if (exchange.path("contains").isArray()) {
+            answer = obj();
+            var found = answer.putArray("contains");
+            for (JsonNode text : exchange.path("contains")) {
+              if (response.contains(text.asText())) {
+                found.add(text);
+              }
+            }
+          } else {
+            answer = obj("response", response);
+          }
+        } finally {
+          Sockets.closeAll(held);
+        }
+        results.set(key, answer);
+        JsonNode exchangeRecord = step.get("record");
+        if (!(exchangeRecord != null && exchangeRecord.isBoolean() && !exchangeRecord.asBoolean())) {
+          recorded.set(key, answer.deepCopy());
+        }
+        continue;
+      }
       String operation = s(g(step, "operation"));
       JsonNode payload = sequenceRef(step.has("payload") ? step.get("payload") : obj(), results, testCase);
       JsonNode expect = step.get("expect_error");
       if (expect != null && (expect.isNull() || (expect.isBoolean() && !expect.asBoolean()))) {
         expect = null;
       }
+      // A run the typed request does not surely hold goes as written, as in Python's runner.
+      boolean isRun = operation.equals("agent.run") && !step.path("raw").asBoolean(false);
+      boolean untyped = isRun && !AsRun.held(payload);
+      JsonNode typed = isRun && payload.isObject() ? AsRun.members(payload) : payload;
       JsonNode value;
       InvokeError error = null;
       JsonNode answer = null;
-      try {
-        answer = step.path("raw").asBoolean(false) ? Host.invokeRaw(operation, payload) : invoke(operation, payload);
-      } catch (InvokeError failed) {
-        error = failed;
+      // `poll_seconds`: an outcome that does not match the step's expectation yet is tried again every 20 ms until that many seconds have passed.
+      long deadline = System.nanoTime() + (long) (step.path("poll_seconds").asDouble(0) * 1e9);
+      boolean polls = step.path("poll_seconds").asDouble(0) > 0;
+      if (polls) {
+        markPoll("~poll", obj("step", key));
+      }
+      while (true) {
+        error = null;
+        answer = null;
+        try {
+          answer = untyped ? asWritten(operation, payload)
+              : step.path("raw").asBoolean(false) ? Host.invokeRaw(operation, payload) : Host.invoke(operation, typed, expect != null);
+        } catch (InvokeError failed) {
+          error = failed;
+        }
+        // The typed request cannot hold a value a case is about: Rust is asked with the payload as written.
+        if ((isRun || expect != null || step.has("as_written_if_unholdable")) && error != null && error.unholdable) {
+          try {
+            error = null;
+            answer = asWritten(operation, payload);
+          } catch (InvokeError failed) {
+            error = failed;
+          }
+        }
+        if ((error == null) == (expect == null) || System.nanoTime() >= deadline) {
+          break;
+        }
+        try {
+          Thread.sleep(20);
+        } catch (InterruptedException interrupted) {
+          Thread.currentThread().interrupt();
+          break;
+        }
+      }
+      if (polls) {
+        ObjectNode note = obj("step", key);
+        note.put("answered", (error == null) == (expect == null));
+        markPoll("~polled", note);
       }
       if (error == null) {
         if (expect != null) {
@@ -2040,6 +2179,13 @@ public final class Probes {
             : obj("error", error.message);
         shown.set("code", v(error.code));
         shown.put("error_type", UErrors.errorType(error.code));
+        // `fields` of a failed step names members of the error's details, as `details.<path>`.
+        for (JsonNode field : step.path("fields")) {
+          JsonNode found = sequenceField(obj("details", error.details), field.asText());
+          if (found != null && !found.isNull()) {
+            shown.set(field.asText(), found);
+          }
+        }
         value = shown;
       }
       JsonNode record = step.get("record");

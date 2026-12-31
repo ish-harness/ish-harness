@@ -115,6 +115,8 @@ class Api:
                 for param in method.get("params", []) + (method.get("options") or {}).get("members", []):
                     if param.get("item") == name:
                         mentioned.add(name)
+            # a constructor that takes the open object itself (Sandbox(backend=...)) names its class with the handle
+            mentioned.update(m["handle"]["class"] for m in cls.get("members", []) if m.get("handle"))
             value = cls.get("value") or {}
             if name in (value.get("variant"), value.get("descriptor")):
                 mentioned.add(name)

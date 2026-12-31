@@ -1,0 +1,715 @@
+{
+  "constants": {
+    "ENV": "ISH_NATIVE_LIBRARY",
+    "TRIM": " \t\n\u000b\f\r",
+    "UNANSWERED_CODES": [
+      "native_null",
+      "envelope_malformed"
+    ],
+    "PRELOAD_CODES": [
+      "library_not_found",
+      "library_load_failed",
+      "library_symbol_missing",
+      "nul_byte",
+      "native_null",
+      "envelope_malformed"
+    ],
+    "NOT_AN_ENVELOPE": "not an envelope",
+    "FILES": {
+      "linux": "libish_core.so",
+      "macos": "libish_core.dylib",
+      "windows": "ish_core.dll"
+    },
+    "WINDOWS_SEARCH": 4352,
+    "ARCHITECTURES": {
+      "x86_64": "x86_64",
+      "amd64": "x86_64",
+      "x64": "x86_64",
+      "aarch64": "aarch64",
+      "arm64": "aarch64"
+    },
+    "ARCHITECTURE_KEYS": [
+      "x86_64",
+      "aarch64"
+    ],
+    "BUNDLED_DIRECTORY": "native",
+    "NON_ASCII_FOLDER": "ish-José-Ünïcödé-библиотека-库",
+    "PLATFORMS": [
+      [
+        "linux",
+        "x86_64"
+      ],
+      [
+        "linux",
+        "aarch64"
+      ],
+      [
+        "macos",
+        "x86_64"
+      ],
+      [
+        "macos",
+        "aarch64"
+      ],
+      [
+        "windows",
+        "x86_64"
+      ],
+      [
+        "windows",
+        "aarch64"
+      ]
+    ],
+    "SHIPPED": [
+      [
+        "linux",
+        "x86_64"
+      ],
+      [
+        "linux",
+        "aarch64"
+      ],
+      [
+        "macos",
+        "aarch64"
+      ],
+      [
+        "windows",
+        "x86_64"
+      ]
+    ],
+    "EXTRACTION_FOLDER": "native",
+    "WINDOWS_SYSTEM_ACCOUNTS": [
+      "S-1-5-18",
+      "S-1-5-32-544"
+    ],
+    "WINDOWS_OWNER_RIGHTS": "S-1-3-4",
+    "WINDOWS_ENCLOSING_ACCOUNTS": [
+      "S-1-5-18",
+      "S-1-5-32-544",
+      "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+    ],
+    "WINDOWS_SWAP_RIGHTS": 269287488,
+    "CACHE_ROOTS": "`ISH_CACHE_DIR`, `LOCALAPPDATA` on Windows, `~/Library/Caches` on macOS, `XDG_CACHE_HOME`, `~/.cache`, `XDG_RUNTIME_DIR`",
+    "EXTRACTION": [
+      "The bundled copy is extracted to `<base>/native/<abi>-<sha256>/<file>`: the path depends only on the content, so every process gets the same file.",
+      "`<base>` is the cache base: the first of `ISH_CACHE_DIR`, `LOCALAPPDATA` on Windows, `~/Library/Caches` on macOS, `XDG_CACHE_HOME`, `~/.cache`, `XDG_RUNTIME_DIR` that is set, with `ish` added (the folder the core's job supervisor caches under). A cache base that cannot be used (a read-only home, a folder that fails the check below) is left as it is and the temporary base is used instead: `<temporary directory>/ish-<user>`, `<user>` being the user id on Unix and, on Windows, the security identifier (SID) that owns the process's new files. When that fails too, the failure is the cache base's (`library_load_failed`, details `path`).",
+      "Every folder from the base down, and the file, must be real (a symbolic link, a Windows junction or any other reparse point is refused before its owner is read) and belong to the current user, and no other user may be able to write it: on Unix no group or other write bit; on Windows no allow entry in its access list for anyone but the owner.",
+      "The folder a base is in must not let another user swap the base after it was checked. On Unix it belongs to the current user or root, and has the sticky bit (as `/tmp` has) or no group or other write bit. On Windows it belongs to the current user or the system's own accounts (SYSTEM, the Administrators group, TrustedInstaller), and no one else may delete or rename what is in it, rename it, or change its access list or owner; adding to it is allowed (as in `C:\\Windows\\Temp`, which is also accepted when its access list may not be read, as an ordinary user may not). A base in any other folder is refused, and nothing is created in it. The folders further up are not checked.",
+      "The cache base is shared with the core, so the loader checks it and never changes its mode or access list; on Windows its list may also allow SYSTEM and the Administrators group. An entry for OWNER RIGHTS counts as one for the owner.",
+      "The folders that are the loader's alone (`native`, `<abi>-<sha256>` and the temporary base) are created owner-only; on Windows one whose list allows anyone else is given a protected list with one entry, full access for the owner, which nothing inherited from its parent can widen. On Unix no mode is ever changed.",
+      "The sha256 of the bundled bytes is computed once, for the folder name; a file already there is reused when its bytes equal the bundled bytes, else the bytes are written to a temporary file of the process's own and renamed into place; on Unix the rename replaces in one step, so processes that start together never find the file missing; on Windows none replaces a file that holds the bytes. Every start reads the whole extracted file to compare it. A process stopped while it writes leaves its temporary `part-*.tmp` file there; the loaded library removes it once it was last written more than a day before the machine started."
+    ],
+    "PACKAGE_ROOT": {
+      "python": "the `ish` package directory (`ish/native/<os>-<arch>/<file>` in a platform wheel)",
+      "typescript": "the package root (`native/<os>-<arch>/<file>` beside `dist/` in the npm package)",
+      "csharp": "the application's base directory (the NuGet package copies `native/<os>-<arch>/<file>` there)",
+      "java": "the jar's resources (`/native/<os>-<arch>/<file>`, extracted before loading: see Extraction)",
+      "go": "the platform module's root (`native/<os>-<arch>/<file>` embedded with `go:embed` in the per-platform module of the build, extracted before loading: see Extraction)"
+    },
+    "GO_MODULE": "github.com/ish-harness/ish-harness/sdks/go",
+    "GO_OS": {
+      "linux": "linux",
+      "macos": "darwin",
+      "windows": "windows"
+    },
+    "GO_ARCH": {
+      "x86_64": "amd64",
+      "aarch64": "arm64"
+    },
+    "SDKS": [
+      "python",
+      "typescript",
+      "csharp",
+      "java",
+      "go"
+    ],
+    "LOADER_FILES": {
+      "python": "sdks/python/src/ish/_loader.py",
+      "typescript": "sdks/typescript/src/native.ts",
+      "go": "sdks/go/internal/native/loader.go",
+      "csharp": "sdks/csharp/native/Native.g.cs",
+      "java": "sdks/java/src/main/java/io/github/ishharness/internal/Kernel.java"
+    },
+    "WINDOWS_SHARE_STARTS": [
+      "\\\\",
+      "//",
+      "\\/",
+      "/\\"
+    ],
+    "WINDOWS_DRIVE_ROOTS": [
+      ":\\",
+      ":/"
+    ],
+    "LOADER_CAPABILITIES": {
+      "python": [
+        "lookup"
+      ],
+      "typescript": [
+        "lookup"
+      ],
+      "go": [
+        "lookup",
+        "extract"
+      ],
+      "csharp": [
+        "lookup"
+      ],
+      "java": [
+        "lookup",
+        "extract"
+      ]
+    },
+    "FAILURES": {
+      "nul_byte": "a path or string handed to the native side contains a NUL byte (the lookup refuses it before the operating system sees it)",
+      "library_not_found": "step 1 named a path that is not an existing regular file (details: path), or neither step found a file (details: the platform file name)",
+      "library_load_failed": "the system loader refused the file (details: path; the operating system's own text is the cause)",
+      "library_symbol_missing": "the library lacks an entry point (details: symbol)",
+      "library_abi_mismatch": "Rust's answer to ish_ffi_abi_check (details: found, major, minor)",
+      "native_null": "ish_ffi_abi_check answered NULL"
+    },
+    "CASES": [
+      [
+        "environment_file",
+        "{file}",
+        "path:{file}"
+      ],
+      [
+        "environment_file_is_trimmed",
+        "  {file}  ",
+        "path:{file}"
+      ],
+      [
+        "environment_file_is_trimmed_of_the_six_ascii_white_space_characters",
+        " \t\n\u000b\f\r{file} \t\n\u000b\f\r",
+        "path:{file}"
+      ],
+      [
+        "environment_no_break_space_is_not_trimmed",
+        " {file}",
+        "not_found: {file}"
+      ],
+      [
+        "environment_information_separator_is_not_trimmed",
+        "{file}\u001f",
+        "not_found:{file}\u001f"
+      ],
+      [
+        "environment_byte_order_mark_is_not_trimmed",
+        "﻿{file}",
+        "not_found:﻿{file}"
+      ],
+      [
+        "environment_next_line_is_not_blank",
+        "",
+        "not_found:"
+      ],
+      [
+        "environment_relative_file_is_refused",
+        "{relative}",
+        "not_found:{relative}"
+      ],
+      [
+        "environment_drive_relative_is_refused",
+        "{drive_relative}",
+        "not_found:{drive_relative}"
+      ],
+      [
+        "environment_rooted_without_drive_is_refused",
+        "{rooted}",
+        "not_found:{rooted}"
+      ],
+      [
+        "environment_missing",
+        "{missing}",
+        "not_found:{missing}"
+      ],
+      [
+        "environment_directory",
+        "{directory}",
+        "not_found:{directory}"
+      ],
+      [
+        "environment_nul_byte",
+        "a\u0000b",
+        "nul_byte"
+      ],
+      [
+        "environment_nul_byte_in_blank",
+        "  \u0000",
+        "nul_byte"
+      ],
+      [
+        "blank_environment_falls_through",
+        "  ",
+        "platform"
+      ],
+      [
+        "environment_of_trimmed_characters_alone_is_blank",
+        " \t\n\u000b\f\r",
+        "platform"
+      ],
+      [
+        "nothing_given_falls_through",
+        null,
+        "platform"
+      ]
+    ],
+    "BUNDLED_CASES": [
+      [
+        "linux",
+        "x86_64",
+        "native/linux-x86_64/libish_core.so"
+      ],
+      [
+        "linux",
+        "aarch64",
+        "native/linux-aarch64/libish_core.so"
+      ],
+      [
+        "macos",
+        "x86_64",
+        "native/macos-x86_64/libish_core.dylib"
+      ],
+      [
+        "macos",
+        "aarch64",
+        "native/macos-aarch64/libish_core.dylib"
+      ],
+      [
+        "windows",
+        "x86_64",
+        "native/windows-x86_64/ish_core.dll"
+      ],
+      [
+        "windows",
+        "aarch64",
+        "native/windows-aarch64/ish_core.dll"
+      ],
+      [
+        "linux",
+        "amd64",
+        "native/linux-x86_64/libish_core.so"
+      ],
+      [
+        "linux",
+        "arm64",
+        "native/linux-aarch64/libish_core.so"
+      ],
+      [
+        "macos",
+        "x64",
+        "native/macos-x86_64/libish_core.dylib"
+      ],
+      [
+        "windows",
+        "ARM64",
+        "native/windows-aarch64/ish_core.dll"
+      ],
+      [
+        "linux",
+        "riscv64",
+        null
+      ],
+      [
+        "linux",
+        "",
+        null
+      ],
+      [
+        "freebsd",
+        "x86_64",
+        null
+      ]
+    ]
+  },
+  "description": {
+    "description": "The only language-specific code: loading the native library and the raw FFI binding. Rust has none (it links the core in process). The lookup is one algorithm, identical in every SDK that loads a library.",
+    "environment": "ISH_NATIVE_LIBRARY",
+    "lookup": [
+      {
+        "step": "environment",
+        "source": "ISH_NATIVE_LIBRARY (trimmed; blank is none)",
+        "rule": "must name an existing regular file, else library_not_found {path}; named by an absolute path: a relative one is library_not_found (nothing is loaded from the current folder)"
+      },
+      {
+        "step": "bundled",
+        "source": "the copy bundled with the package at native/<os>-<arch>/<file> under the package root",
+        "rule": "used when that file exists; an unlisted operating system or processor finds nothing; where the system loader cannot open the copy (a jar entry, a Go embedded file) it is first extracted to a content-addressed file in a folder only the user can write (extraction)"
+      }
+    ],
+    "extraction": [
+      "The bundled copy is extracted to `<base>/native/<abi>-<sha256>/<file>`: the path depends only on the content, so every process gets the same file.",
+      "`<base>` is the cache base: the first of `ISH_CACHE_DIR`, `LOCALAPPDATA` on Windows, `~/Library/Caches` on macOS, `XDG_CACHE_HOME`, `~/.cache`, `XDG_RUNTIME_DIR` that is set, with `ish` added (the folder the core's job supervisor caches under). A cache base that cannot be used (a read-only home, a folder that fails the check below) is left as it is and the temporary base is used instead: `<temporary directory>/ish-<user>`, `<user>` being the user id on Unix and, on Windows, the security identifier (SID) that owns the process's new files. When that fails too, the failure is the cache base's (`library_load_failed`, details `path`).",
+      "Every folder from the base down, and the file, must be real (a symbolic link, a Windows junction or any other reparse point is refused before its owner is read) and belong to the current user, and no other user may be able to write it: on Unix no group or other write bit; on Windows no allow entry in its access list for anyone but the owner.",
+      "The folder a base is in must not let another user swap the base after it was checked. On Unix it belongs to the current user or root, and has the sticky bit (as `/tmp` has) or no group or other write bit. On Windows it belongs to the current user or the system's own accounts (SYSTEM, the Administrators group, TrustedInstaller), and no one else may delete or rename what is in it, rename it, or change its access list or owner; adding to it is allowed (as in `C:\\Windows\\Temp`, which is also accepted when its access list may not be read, as an ordinary user may not). A base in any other folder is refused, and nothing is created in it. The folders further up are not checked.",
+      "The cache base is shared with the core, so the loader checks it and never changes its mode or access list; on Windows its list may also allow SYSTEM and the Administrators group. An entry for OWNER RIGHTS counts as one for the owner.",
+      "The folders that are the loader's alone (`native`, `<abi>-<sha256>` and the temporary base) are created owner-only; on Windows one whose list allows anyone else is given a protected list with one entry, full access for the owner, which nothing inherited from its parent can widen. On Unix no mode is ever changed.",
+      "The sha256 of the bundled bytes is computed once, for the folder name; a file already there is reused when its bytes equal the bundled bytes, else the bytes are written to a temporary file of the process's own and renamed into place; on Unix the rename replaces in one step, so processes that start together never find the file missing; on Windows none replaces a file that holds the bytes. Every start reads the whole extracted file to compare it. A process stopped while it writes leaves its temporary `part-*.tmp` file there; the loaded library removes it once it was last written more than a day before the machine started."
+    ],
+    "not_found": "when neither step yields a file the lookup fails with library_not_found {path: the platform file name}; the system loader is always handed the absolute path of the file found, never a bare file name it would search for (in the current folder too, on Windows and macOS)",
+    "windows": "the loader opens the path with the wide (UTF-16) call, so any folder name loads, and with LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, so the library's dependencies are searched for in its folder, the application's folder and the system folders only, never in the current folder or on PATH",
+    "operating_systems": {
+      "windows": "the Windows family",
+      "macos": "macOS (darwin)",
+      "linux": "every other operating system"
+    },
+    "architectures": {
+      "x86_64": "x86_64",
+      "amd64": "x86_64",
+      "x64": "x86_64",
+      "aarch64": "aarch64",
+      "arm64": "aarch64"
+    },
+    "platforms": [
+      {
+        "os": "linux",
+        "arch": "x86_64",
+        "file": "libish_core.so",
+        "bundled": "native/linux-x86_64/libish_core.so"
+      },
+      {
+        "os": "linux",
+        "arch": "aarch64",
+        "file": "libish_core.so",
+        "bundled": "native/linux-aarch64/libish_core.so"
+      },
+      {
+        "os": "macos",
+        "arch": "x86_64",
+        "file": "libish_core.dylib",
+        "bundled": "native/macos-x86_64/libish_core.dylib"
+      },
+      {
+        "os": "macos",
+        "arch": "aarch64",
+        "file": "libish_core.dylib",
+        "bundled": "native/macos-aarch64/libish_core.dylib"
+      },
+      {
+        "os": "windows",
+        "arch": "x86_64",
+        "file": "ish_core.dll",
+        "bundled": "native/windows-x86_64/ish_core.dll"
+      },
+      {
+        "os": "windows",
+        "arch": "aarch64",
+        "file": "ish_core.dll",
+        "bundled": "native/windows-aarch64/ish_core.dll"
+      }
+    ],
+    "shipped": [
+      "linux-x86_64",
+      "linux-aarch64",
+      "macos-aarch64",
+      "windows-x86_64"
+    ],
+    "package_root": {
+      "python": "the `ish` package directory (`ish/native/<os>-<arch>/<file>` in a platform wheel)",
+      "typescript": "the package root (`native/<os>-<arch>/<file>` beside `dist/` in the npm package)",
+      "csharp": "the application's base directory (the NuGet package copies `native/<os>-<arch>/<file>` there)",
+      "java": "the jar's resources (`/native/<os>-<arch>/<file>`, extracted before loading: see Extraction)",
+      "go": "the platform module's root (`native/<os>-<arch>/<file>` embedded with `go:embed` in the per-platform module of the build, extracted before loading: see Extraction)"
+    },
+    "loader_file": {
+      "python": "sdks/python/src/ish/_loader.py",
+      "typescript": "sdks/typescript/src/native.ts",
+      "go": "sdks/go/internal/native/loader.go",
+      "csharp": "sdks/csharp/native/Native.g.cs",
+      "java": "sdks/java/src/main/java/io/github/ishharness/internal/Kernel.java"
+    },
+    "loader_capabilities": {
+      "python": [
+        "lookup"
+      ],
+      "typescript": [
+        "lookup"
+      ],
+      "go": [
+        "lookup",
+        "extract"
+      ],
+      "csharp": [
+        "lookup"
+      ],
+      "java": [
+        "lookup",
+        "extract"
+      ]
+    },
+    "one_library": "A process loads the library once, on first use; no public API can name another file afterwards, so there is no library_already_loaded.",
+    "failures": {
+      "nul_byte": "a path or string handed to the native side contains a NUL byte (the lookup refuses it before the operating system sees it)",
+      "library_not_found": "step 1 named a path that is not an existing regular file (details: path), or neither step found a file (details: the platform file name)",
+      "library_load_failed": "the system loader refused the file (details: path; the operating system's own text is the cause)",
+      "library_symbol_missing": "the library lacks an entry point (details: symbol)",
+      "library_abi_mismatch": "Rust's answer to ish_ffi_abi_check (details: found, major, minor)",
+      "native_null": "ish_ffi_abi_check answered NULL"
+    },
+    "abi": "After loading, the SDK calls ish_ffi_abi_check(major, minor) and opens its answer like every native answer (ish_ffi_envelope_normalize first); a NULL answer is native_null and a failure answer is Rust's library_abi_mismatch.",
+    "cases": [
+      {
+        "name": "environment_file",
+        "environment": "{file}",
+        "outcome": "path:{file}"
+      },
+      {
+        "name": "environment_file_is_trimmed",
+        "environment": "  {file}  ",
+        "outcome": "path:{file}"
+      },
+      {
+        "name": "environment_file_is_trimmed_of_the_six_ascii_white_space_characters",
+        "environment": " \t\n\u000b\f\r{file} \t\n\u000b\f\r",
+        "outcome": "path:{file}"
+      },
+      {
+        "name": "environment_no_break_space_is_not_trimmed",
+        "environment": " {file}",
+        "outcome": "not_found: {file}"
+      },
+      {
+        "name": "environment_information_separator_is_not_trimmed",
+        "environment": "{file}\u001f",
+        "outcome": "not_found:{file}\u001f"
+      },
+      {
+        "name": "environment_byte_order_mark_is_not_trimmed",
+        "environment": "﻿{file}",
+        "outcome": "not_found:﻿{file}"
+      },
+      {
+        "name": "environment_next_line_is_not_blank",
+        "environment": "",
+        "outcome": "not_found:"
+      },
+      {
+        "name": "environment_relative_file_is_refused",
+        "environment": "{relative}",
+        "outcome": "not_found:{relative}"
+      },
+      {
+        "name": "environment_drive_relative_is_refused",
+        "environment": "{drive_relative}",
+        "outcome": "not_found:{drive_relative}"
+      },
+      {
+        "name": "environment_rooted_without_drive_is_refused",
+        "environment": "{rooted}",
+        "outcome": "not_found:{rooted}"
+      },
+      {
+        "name": "environment_missing",
+        "environment": "{missing}",
+        "outcome": "not_found:{missing}"
+      },
+      {
+        "name": "environment_directory",
+        "environment": "{directory}",
+        "outcome": "not_found:{directory}"
+      },
+      {
+        "name": "environment_nul_byte",
+        "environment": "a\u0000b",
+        "outcome": "nul_byte"
+      },
+      {
+        "name": "environment_nul_byte_in_blank",
+        "environment": "  \u0000",
+        "outcome": "nul_byte"
+      },
+      {
+        "name": "blank_environment_falls_through",
+        "environment": "  ",
+        "outcome": "platform"
+      },
+      {
+        "name": "environment_of_trimmed_characters_alone_is_blank",
+        "environment": " \t\n\u000b\f\r",
+        "outcome": "platform"
+      },
+      {
+        "name": "nothing_given_falls_through",
+        "environment": null,
+        "outcome": "platform"
+      }
+    ],
+    "bundled_cases": [
+      {
+        "os": "linux",
+        "processor": "x86_64",
+        "path": "native/linux-x86_64/libish_core.so"
+      },
+      {
+        "os": "linux",
+        "processor": "aarch64",
+        "path": "native/linux-aarch64/libish_core.so"
+      },
+      {
+        "os": "macos",
+        "processor": "x86_64",
+        "path": "native/macos-x86_64/libish_core.dylib"
+      },
+      {
+        "os": "macos",
+        "processor": "aarch64",
+        "path": "native/macos-aarch64/libish_core.dylib"
+      },
+      {
+        "os": "windows",
+        "processor": "x86_64",
+        "path": "native/windows-x86_64/ish_core.dll"
+      },
+      {
+        "os": "windows",
+        "processor": "aarch64",
+        "path": "native/windows-aarch64/ish_core.dll"
+      },
+      {
+        "os": "linux",
+        "processor": "amd64",
+        "path": "native/linux-x86_64/libish_core.so"
+      },
+      {
+        "os": "linux",
+        "processor": "arm64",
+        "path": "native/linux-aarch64/libish_core.so"
+      },
+      {
+        "os": "macos",
+        "processor": "x64",
+        "path": "native/macos-x86_64/libish_core.dylib"
+      },
+      {
+        "os": "windows",
+        "processor": "ARM64",
+        "path": "native/windows-aarch64/ish_core.dll"
+      },
+      {
+        "os": "linux",
+        "processor": "riscv64",
+        "path": null
+      },
+      {
+        "os": "linux",
+        "processor": "",
+        "path": null
+      },
+      {
+        "os": "freebsd",
+        "processor": "x86_64",
+        "path": null
+      }
+    ]
+  },
+  "markdown": {
+    "python": "### Library lookup\n\nThe first step that yields a path decides, in this order, identically in every ISH SDK:\n\n1. The `ISH_NATIVE_LIBRARY` environment variable, trimmed of ASCII white space at both ends (space, tab, line feed, vertical tab, form feed, carriage return, and nothing else); blank is none. It must name an existing regular file by an absolute path; a relative one is `library_not_found`, so nothing is ever loaded from the current folder. The SDKs have no client or options object, so this is the only way to name a library.\n2. The copy bundled with the package, when it exists: `native/<os>-<arch>/<file>` under the `ish` package directory (`ish/native/<os>-<arch>/<file>` in a platform wheel).\n\nThe library is always loaded by the absolute path of the file found, never by a bare file name that the system loader would search for (on Windows and macOS that search includes the current folder, where a planted library could wait). On a platform with no bundled copy, set `ISH_NATIVE_LIBRARY`.\n\nA path in step 1 that is not an existing regular file fails with `library_not_found` (detail `path`), and so does a lookup where neither step finds a file (detail `path`: the platform file name, `libish_core.so`, `libish_core.dylib` or `ish_core.dll`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.\n\nThe library is loaded once, on first use, and stays loaded for the process. A library that passes no answer to the ABI check fails with `native_null`, and one whose answer is not an envelope with `envelope_malformed`; the SDK words both itself and does not ask that library again.\n\n| OS | Architecture | Bundled copy |\n| --- | --- | --- |\n| linux | x86_64 | `native/linux-x86_64/libish_core.so` |\n| linux | aarch64 | `native/linux-aarch64/libish_core.so` |\n| macos | x86_64 | `native/macos-x86_64/libish_core.dylib` |\n| macos | aarch64 | `native/macos-aarch64/libish_core.dylib` |\n| windows | x86_64 | `native/windows-x86_64/ish_core.dll` |\n| windows | aarch64 | `native/windows-aarch64/ish_core.dll` |\n\nThe operating system is `windows`, `macos` or else `linux`. The architecture is `x86_64` (`x86_64`, `amd64`, `x64`) or `aarch64` (`aarch64`, `arm64`); any other processor finds nothing in step 2.\n\nThe releases bundle `linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `windows-x86_64`; the other rows are recognised, but no release carries them.\n",
+    "typescript": "### Library lookup\n\nThe first step that yields a path decides, in this order, identically in every ISH SDK:\n\n1. The `ISH_NATIVE_LIBRARY` environment variable, trimmed of ASCII white space at both ends (space, tab, line feed, vertical tab, form feed, carriage return, and nothing else); blank is none. It must name an existing regular file by an absolute path; a relative one is `library_not_found`, so nothing is ever loaded from the current folder. The SDKs have no client or options object, so this is the only way to name a library.\n2. The copy bundled with the package, when it exists: `native/<os>-<arch>/<file>` under the package root (`native/<os>-<arch>/<file>` beside `dist/` in the npm package).\n\nThe library is always loaded by the absolute path of the file found, never by a bare file name that the system loader would search for (on Windows and macOS that search includes the current folder, where a planted library could wait). On a platform with no bundled copy, set `ISH_NATIVE_LIBRARY`.\n\nA path in step 1 that is not an existing regular file fails with `library_not_found` (detail `path`), and so does a lookup where neither step finds a file (detail `path`: the platform file name, `libish_core.so`, `libish_core.dylib` or `ish_core.dll`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.\n\nThe library is loaded once, on first use, and stays loaded for the process. A library that passes no answer to the ABI check fails with `native_null`, and one whose answer is not an envelope with `envelope_malformed`; the SDK words both itself and does not ask that library again.\n\n| OS | Architecture | Bundled copy |\n| --- | --- | --- |\n| linux | x86_64 | `native/linux-x86_64/libish_core.so` |\n| linux | aarch64 | `native/linux-aarch64/libish_core.so` |\n| macos | x86_64 | `native/macos-x86_64/libish_core.dylib` |\n| macos | aarch64 | `native/macos-aarch64/libish_core.dylib` |\n| windows | x86_64 | `native/windows-x86_64/ish_core.dll` |\n| windows | aarch64 | `native/windows-aarch64/ish_core.dll` |\n\nThe operating system is `windows`, `macos` or else `linux`. The architecture is `x86_64` (`x86_64`, `amd64`, `x64`) or `aarch64` (`aarch64`, `arm64`); any other processor finds nothing in step 2.\n\nThe releases bundle `linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `windows-x86_64`; the other rows are recognised, but no release carries them.\n",
+    "csharp": "### Library lookup\n\nThe first step that yields a path decides, in this order, identically in every ISH SDK:\n\n1. The `ISH_NATIVE_LIBRARY` environment variable, trimmed of ASCII white space at both ends (space, tab, line feed, vertical tab, form feed, carriage return, and nothing else); blank is none. It must name an existing regular file by an absolute path; a relative one is `library_not_found`, so nothing is ever loaded from the current folder. The SDKs have no client or options object, so this is the only way to name a library.\n2. The copy bundled with the package, when it exists: `native/<os>-<arch>/<file>` under the application's base directory (the NuGet package copies `native/<os>-<arch>/<file>` there).\n\nThe library is always loaded by the absolute path of the file found, never by a bare file name that the system loader would search for (on Windows and macOS that search includes the current folder, where a planted library could wait). On a platform with no bundled copy, set `ISH_NATIVE_LIBRARY`.\n\nA path in step 1 that is not an existing regular file fails with `library_not_found` (detail `path`), and so does a lookup where neither step finds a file (detail `path`: the platform file name, `libish_core.so`, `libish_core.dylib` or `ish_core.dll`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.\n\nThe library is loaded once, on first use, and stays loaded for the process. A library that passes no answer to the ABI check fails with `native_null`, and one whose answer is not an envelope with `envelope_malformed`; the SDK words both itself and does not ask that library again.\n\n| OS | Architecture | Bundled copy |\n| --- | --- | --- |\n| linux | x86_64 | `native/linux-x86_64/libish_core.so` |\n| linux | aarch64 | `native/linux-aarch64/libish_core.so` |\n| macos | x86_64 | `native/macos-x86_64/libish_core.dylib` |\n| macos | aarch64 | `native/macos-aarch64/libish_core.dylib` |\n| windows | x86_64 | `native/windows-x86_64/ish_core.dll` |\n| windows | aarch64 | `native/windows-aarch64/ish_core.dll` |\n\nThe operating system is `windows`, `macos` or else `linux`. The architecture is `x86_64` (`x86_64`, `amd64`, `x64`) or `aarch64` (`aarch64`, `arm64`); any other processor finds nothing in step 2.\n\nThe releases bundle `linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `windows-x86_64`; the other rows are recognised, but no release carries them.\n",
+    "java": "### Library lookup\n\nThe first step that yields a path decides, in this order, identically in every ISH SDK:\n\n1. The `ISH_NATIVE_LIBRARY` environment variable, trimmed of ASCII white space at both ends (space, tab, line feed, vertical tab, form feed, carriage return, and nothing else); blank is none. It must name an existing regular file by an absolute path; a relative one is `library_not_found`, so nothing is ever loaded from the current folder. The SDKs have no client or options object, so this is the only way to name a library.\n2. The copy bundled with the package, when it exists: `native/<os>-<arch>/<file>` under the jar's resources (`/native/<os>-<arch>/<file>`, extracted before loading: see Extraction).\n\nThe library is always loaded by the absolute path of the file found, never by a bare file name that the system loader would search for (on Windows and macOS that search includes the current folder, where a planted library could wait). On a platform with no bundled copy, set `ISH_NATIVE_LIBRARY`. A library in a folder whose name is not ASCII is found only when the JVM runs with a UTF-8 locale (for example `LC_ALL=C.UTF-8`); otherwise it fails with `library_not_found` although the file is there.\n\nA path in step 1 that is not an existing regular file fails with `library_not_found` (detail `path`), and so does a lookup where neither step finds a file (detail `path`: the platform file name, `libish_core.so`, `libish_core.dylib` or `ish_core.dll`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.\n\nThe library is loaded once, on first use, and stays loaded for the process. A library that passes no answer to the ABI check fails with `native_null`, and one whose answer is not an envelope with `envelope_malformed`; the SDK words both itself and does not ask that library again.\n\n#### Extraction\n\n- The bundled copy is extracted to `<base>/native/<abi>-<sha256>/<file>`: the path depends only on the content, so every process gets the same file.\n- `<base>` is the cache base: the first of `ISH_CACHE_DIR`, `LOCALAPPDATA` on Windows, `~/Library/Caches` on macOS, `XDG_CACHE_HOME`, `~/.cache`, `XDG_RUNTIME_DIR` that is set, with `ish` added (the folder the core's job supervisor caches under). A cache base that cannot be used (a read-only home, a folder that fails the check below) is left as it is and the temporary base is used instead: `<temporary directory>/ish-<user>`, `<user>` being the user id on Unix and, on Windows, the security identifier (SID) that owns the process's new files. When that fails too, the failure is the cache base's (`library_load_failed`, details `path`).\n- Every folder from the base down, and the file, must be real (a symbolic link, a Windows junction or any other reparse point is refused before its owner is read) and belong to the current user, and no other user may be able to write it: on Unix no group or other write bit; on Windows no allow entry in its access list for anyone but the owner.\n- The folder a base is in must not let another user swap the base after it was checked. On Unix it belongs to the current user or root, and has the sticky bit (as `/tmp` has) or no group or other write bit. On Windows it belongs to the current user or the system's own accounts (SYSTEM, the Administrators group, TrustedInstaller), and no one else may delete or rename what is in it, rename it, or change its access list or owner; adding to it is allowed (as in `C:\\Windows\\Temp`, which is also accepted when its access list may not be read, as an ordinary user may not). A base in any other folder is refused, and nothing is created in it. The folders further up are not checked.\n- The cache base is shared with the core, so the loader checks it and never changes its mode or access list; on Windows its list may also allow SYSTEM and the Administrators group. An entry for OWNER RIGHTS counts as one for the owner.\n- The folders that are the loader's alone (`native`, `<abi>-<sha256>` and the temporary base) are created owner-only; on Windows one whose list allows anyone else is given a protected list with one entry, full access for the owner, which nothing inherited from its parent can widen. On Unix no mode is ever changed.\n- The sha256 of the bundled bytes is computed once, for the folder name; a file already there is reused when its bytes equal the bundled bytes, else the bytes are written to a temporary file of the process's own and renamed into place; on Unix the rename replaces in one step, so processes that start together never find the file missing; on Windows none replaces a file that holds the bytes. Every start reads the whole extracted file to compare it. A process stopped while it writes leaves its temporary `part-*.tmp` file there; the loaded library removes it once it was last written more than a day before the machine started.\n\n| OS | Architecture | Bundled copy |\n| --- | --- | --- |\n| linux | x86_64 | `native/linux-x86_64/libish_core.so` |\n| linux | aarch64 | `native/linux-aarch64/libish_core.so` |\n| macos | x86_64 | `native/macos-x86_64/libish_core.dylib` |\n| macos | aarch64 | `native/macos-aarch64/libish_core.dylib` |\n| windows | x86_64 | `native/windows-x86_64/ish_core.dll` |\n| windows | aarch64 | `native/windows-aarch64/ish_core.dll` |\n\nThe operating system is `windows`, `macos` or else `linux`. The architecture is `x86_64` (`x86_64`, `amd64`, `x64`) or `aarch64` (`aarch64`, `arm64`); any other processor finds nothing in step 2.\n\nThe releases bundle `linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `windows-x86_64`; the other rows are recognised, but no release carries them.\n",
+    "go": "### Library lookup\n\nThe first step that yields a path decides, in this order, identically in every ISH SDK:\n\n1. The `ISH_NATIVE_LIBRARY` environment variable, trimmed of ASCII white space at both ends (space, tab, line feed, vertical tab, form feed, carriage return, and nothing else); blank is none. It must name an existing regular file by an absolute path; a relative one is `library_not_found`, so nothing is ever loaded from the current folder. The SDKs have no client or options object, so this is the only way to name a library.\n2. The copy bundled with the package, when it exists: `native/<os>-<arch>/<file>` under the platform module's root (`native/<os>-<arch>/<file>` embedded with `go:embed` in the per-platform module of the build, extracted before loading: see Extraction).\n\nThe library is always loaded by the absolute path of the file found, never by a bare file name that the system loader would search for (on Windows and macOS that search includes the current folder, where a planted library could wait). On a platform with no bundled copy, set `ISH_NATIVE_LIBRARY`.\n\nA path in step 1 that is not an existing regular file fails with `library_not_found` (detail `path`), and so does a lookup where neither step finds a file (detail `path`: the platform file name, `libish_core.so`, `libish_core.dylib` or `ish_core.dll`). The system loader refusing a file is `library_load_failed` (detail `path`) and a missing entry point is `library_symbol_missing` (detail `symbol`). Rust's own answer to `ish_ffi_abi_check` is `library_abi_mismatch`.\n\nThe library is loaded once, on first use, and stays loaded for the process. A library that passes no answer to the ABI check fails with `native_null`, and one whose answer is not an envelope with `envelope_malformed`; the SDK words both itself and does not ask that library again.\n\n#### Extraction\n\n- The bundled copy is extracted to `<base>/native/<abi>-<sha256>/<file>`: the path depends only on the content, so every process gets the same file.\n- `<base>` is the cache base: the first of `ISH_CACHE_DIR`, `LOCALAPPDATA` on Windows, `~/Library/Caches` on macOS, `XDG_CACHE_HOME`, `~/.cache`, `XDG_RUNTIME_DIR` that is set, with `ish` added (the folder the core's job supervisor caches under). A cache base that cannot be used (a read-only home, a folder that fails the check below) is left as it is and the temporary base is used instead: `<temporary directory>/ish-<user>`, `<user>` being the user id on Unix and, on Windows, the security identifier (SID) that owns the process's new files. When that fails too, the failure is the cache base's (`library_load_failed`, details `path`).\n- Every folder from the base down, and the file, must be real (a symbolic link, a Windows junction or any other reparse point is refused before its owner is read) and belong to the current user, and no other user may be able to write it: on Unix no group or other write bit; on Windows no allow entry in its access list for anyone but the owner.\n- The folder a base is in must not let another user swap the base after it was checked. On Unix it belongs to the current user or root, and has the sticky bit (as `/tmp` has) or no group or other write bit. On Windows it belongs to the current user or the system's own accounts (SYSTEM, the Administrators group, TrustedInstaller), and no one else may delete or rename what is in it, rename it, or change its access list or owner; adding to it is allowed (as in `C:\\Windows\\Temp`, which is also accepted when its access list may not be read, as an ordinary user may not). A base in any other folder is refused, and nothing is created in it. The folders further up are not checked.\n- The cache base is shared with the core, so the loader checks it and never changes its mode or access list; on Windows its list may also allow SYSTEM and the Administrators group. An entry for OWNER RIGHTS counts as one for the owner.\n- The folders that are the loader's alone (`native`, `<abi>-<sha256>` and the temporary base) are created owner-only; on Windows one whose list allows anyone else is given a protected list with one entry, full access for the owner, which nothing inherited from its parent can widen. On Unix no mode is ever changed.\n- The sha256 of the bundled bytes is computed once, for the folder name; a file already there is reused when its bytes equal the bundled bytes, else the bytes are written to a temporary file of the process's own and renamed into place; on Unix the rename replaces in one step, so processes that start together never find the file missing; on Windows none replaces a file that holds the bytes. Every start reads the whole extracted file to compare it. A process stopped while it writes leaves its temporary `part-*.tmp` file there; the loaded library removes it once it was last written more than a day before the machine started.\n\n| OS | Architecture | Bundled copy |\n| --- | --- | --- |\n| linux | x86_64 | `native/linux-x86_64/libish_core.so` |\n| linux | aarch64 | `native/linux-aarch64/libish_core.so` |\n| macos | x86_64 | `native/macos-x86_64/libish_core.dylib` |\n| macos | aarch64 | `native/macos-aarch64/libish_core.dylib` |\n| windows | x86_64 | `native/windows-x86_64/ish_core.dll` |\n| windows | aarch64 | `native/windows-aarch64/ish_core.dll` |\n\nThe operating system is `windows`, `macos` or else `linux`. The architecture is `x86_64` (`x86_64`, `amd64`, `x64`) or `aarch64` (`aarch64`, `arm64`); any other processor finds nothing in step 2.\n\nThe releases bundle `linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `windows-x86_64`; the other rows are recognised, but no release carries them.\n"
+  },
+  "comment_lines": [
+    " Library lookup, the same in every ISH SDK. The first step that yields a path decides:",
+    " 1. ISH_NATIVE_LIBRARY, trimmed (blank is none); it must name an existing regular file by an absolute path;",
+    " 2. the copy bundled with the package at native/<os>-<arch>/<file> under the package root, when that file exists.",
+    " The system loader is handed that absolute path, never a bare file name. A path that is not an existing regular file in step 1 is",
+    " library_not_found, and so is a lookup where neither step finds a file. The library is loaded once, on first use."
+  ],
+  "table": [
+    {
+      "os": "linux",
+      "arch": "x86_64",
+      "file": "libish_core.so",
+      "bundled": "native/linux-x86_64/libish_core.so"
+    },
+    {
+      "os": "linux",
+      "arch": "aarch64",
+      "file": "libish_core.so",
+      "bundled": "native/linux-aarch64/libish_core.so"
+    },
+    {
+      "os": "macos",
+      "arch": "x86_64",
+      "file": "libish_core.dylib",
+      "bundled": "native/macos-x86_64/libish_core.dylib"
+    },
+    {
+      "os": "macos",
+      "arch": "aarch64",
+      "file": "libish_core.dylib",
+      "bundled": "native/macos-aarch64/libish_core.dylib"
+    },
+    {
+      "os": "windows",
+      "arch": "x86_64",
+      "file": "ish_core.dll",
+      "bundled": "native/windows-x86_64/ish_core.dll"
+    },
+    {
+      "os": "windows",
+      "arch": "aarch64",
+      "file": "ish_core.dll",
+      "bundled": "native/windows-aarch64/ish_core.dll"
+    }
+  ],
+  "go_modules": [
+    {
+      "dir": "native/linux-amd64",
+      "module": "github.com/ish-harness/ish-harness/sdks/go/native/linux-amd64",
+      "goos": "linux",
+      "goarch": "amd64",
+      "constraint": "linux && amd64",
+      "bundled": "native/linux-x86_64/libish_core.so"
+    },
+    {
+      "dir": "native/linux-arm64",
+      "module": "github.com/ish-harness/ish-harness/sdks/go/native/linux-arm64",
+      "goos": "linux",
+      "goarch": "arm64",
+      "constraint": "linux && arm64",
+      "bundled": "native/linux-aarch64/libish_core.so"
+    },
+    {
+      "dir": "native/darwin-arm64",
+      "module": "github.com/ish-harness/ish-harness/sdks/go/native/darwin-arm64",
+      "goos": "darwin",
+      "goarch": "arm64",
+      "constraint": "darwin && arm64",
+      "bundled": "native/macos-aarch64/libish_core.dylib"
+    },
+    {
+      "dir": "native/windows-amd64",
+      "module": "github.com/ish-harness/ish-harness/sdks/go/native/windows-amd64",
+      "goos": "windows",
+      "goarch": "amd64",
+      "constraint": "windows && amd64",
+      "bundled": "native/windows-x86_64/ish_core.dll"
+    }
+  ],
+  "bundled_paths": {
+    "linux": {
+      "x86_64": "native/linux-x86_64/libish_core.so",
+      "amd64": "native/linux-x86_64/libish_core.so",
+      "x64": "native/linux-x86_64/libish_core.so",
+      "aarch64": "native/linux-aarch64/libish_core.so",
+      "arm64": "native/linux-aarch64/libish_core.so"
+    },
+    "macos": {
+      "x86_64": "native/macos-x86_64/libish_core.dylib",
+      "amd64": "native/macos-x86_64/libish_core.dylib",
+      "x64": "native/macos-x86_64/libish_core.dylib",
+      "aarch64": "native/macos-aarch64/libish_core.dylib",
+      "arm64": "native/macos-aarch64/libish_core.dylib"
+    },
+    "windows": {
+      "x86_64": "native/windows-x86_64/ish_core.dll",
+      "amd64": "native/windows-x86_64/ish_core.dll",
+      "x64": "native/windows-x86_64/ish_core.dll",
+      "aarch64": "native/windows-aarch64/ish_core.dll",
+      "arm64": "native/windows-aarch64/ish_core.dll"
+    }
+  }
+}

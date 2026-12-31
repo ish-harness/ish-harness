@@ -7,22 +7,41 @@ the same Rust core engine (`ish-core` shared library and C ABI). The runner
 captures the actual model request and checks each binding's visible result,
 lifecycle effects, and tool effects.
 
+Every case in `cases.json` declares its `level`: `sdk` (the default level of the suite: the case runs in all six SDKs
+through the shared core, and `sdks`, when written, lists all six) or `rust` (a `rust_tests` case: Rust acceptance tests of
+engine or tools semantics with no SDK-visible surface; the case lists `sdks: ["rust"]` and runs in the Rust runner alone,
+and no other kind of case may be level `rust`). A case
+may name the release items it proves in `items`; [`release-items.json`](release-items.json) lists the changes of the
+current release that are gates (the A-F items of the plan's acceptance index), and
+`check_conformance_coverage.py` fails on a case without a level, on a `rust` case that lists any other SDK or is not a
+`rust_tests` case, on an `sdk` case that skips an SDK, and on a release item that no case names.
+
 The machine-readable contract and scope classification are in
 [`capabilities.json`](capabilities.json); deterministic inputs and expected
 outputs are in [`cases.json`](cases.json). The runner fails if an SDK cannot be
 run, if an expectation fails, or if SDK observations differ. Missing runtimes
 are not treated as skips.
 
+## Parts
+
+The suite can run in parts at the same time, on separate machines, split by case: each part runs its cases in every SDK, so no SDK and case pair
+is run twice or left out. `shards.py` gives each part its cases.
+
+- `parity.yml` does it on separate runners (four parts, three on macOS): `--gates-only DIR` runs the gates, `--part I/N`
+  runs one part, and `--merge part-1.json ... --expect-parts N --gates-from DIR` judges them as one run. The merge fails on
+  a part that is missing or given twice, on a pair that did not run or ran twice, and compares the SDKs again itself.
+
 ## Native platform coverage
 
-The CI workflow is configured to run the same six-SDK tests and mock-model
-conformance suite on four native targets: Linux x86-64, Linux ARM64 (AArch64),
-macOS ARM64, and Windows x86-64.
-Each platform uploads a conformance report. A final CI job requires complete
-coverage and identical normalized observations across all four reports. This
-platform gate must pass before claiming the tested SDK behavior matches across
-these targets; the previously recorded 900-pair run (before the catalog grew to 983 pairs) by itself is not evidence
-that every platform has passed.
+The CI workflow (`ci.yml`) runs each SDK's own test suite on four native targets: Linux x86-64, Linux ARM64
+(AArch64), macOS ARM64, and Windows x86-64. Its `conformance` job also runs this suite, by calling `parity.yml`
+(`run.py --sdk all --require-surface-complete` on the same four targets), on every push to `main` and on manual runs,
+not on pull requests. `parity.yml` can also be started by hand and runs weekly. `release-all.yml` does not run the suite
+again: it publishes only from a CI run in which the four platform jobs and the comparison of their reports succeeded.
+Each platform uploads a conformance report, and the last job of `parity.yml` requires complete coverage and identical
+normalized observations across all four reports. That platform comparison must pass before claiming the tested SDK
+behavior matches across these targets; a single run on one system by itself is not evidence that every platform has
+passed.
 
 Every portable feature family must explicitly reference one or more portable
 contracts, every contract must map to a feature family, and all referenced case
@@ -52,7 +71,7 @@ The Rust workspace's exported declarations are inventoried separately from the
 five language binding surfaces. First generate rustdoc JSON, then extract its declarations:
 
 ```bash
-RUSTC_BOOTSTRAP=1 RUSTDOCFLAGS='-Z unstable-options --output-format json' cargo doc --workspace --no-deps
+CARGO_TARGET_DIR=target/rustdoc-json RUSTC_BOOTSTRAP=1 RUSTDOCFLAGS='-Z unstable-options --output-format json' cargo doc --workspace --no-deps
 python3 sdks/conformance/rust_public_api_inventory.py
 ```
 
@@ -64,15 +83,20 @@ member, error class or runtime primitive of `sdks/generator/describe/api.json`),
 which the conformance run must have reached in all six SDKs; or rust-specific,
 with an approved reason id from [`rust-public-api-rules.json`](rust-public-api-rules.json)
 that is tied to crates, item kinds and modules. `rust_public_api_inventory.py --check`
-verifies the committed files without rustdoc. The
+verifies the committed files without rustdoc: it compares them with each other, so it does not see a declaration
+added to or removed from the crates since. `parity.yml` (Linux x86-64) does: its run regenerates them, and
+`--compare-committed` fails on any declaration, trait impl of a type, count or classification that differs from the committed files (not on a moved
+line) and hands out the regenerated files as the artifact `ish-rust-public-api-inventory`. The output depends on the system (`cfg` items) and on the toolchain, so regenerate them on
+Linux x86-64 with the version of `RUST_TOOLCHAIN` in `parity.yml`. The
 conformance tests also check that every top-level `agent.run` request field in
 the Rust schema has a typed entry point in each SDK, under the same name in the
 language's spelling (`max_total_tokens`, `MaxTotalTokens`, `withMaxTotalTokens`). This is a declaration-surface check; the
 mock-model matrix provides behavioral evidence for the contracts and host-adapter
-families linked below. The regenerated SDK inventory contains 2,396 Python and TypeScript declarations,
-with zero unmapped (Go, C# and Java are generated by `sdks/generator` and covered by `generated_sdks.py` / `sdks/generator/check_generated.py` instead of a declaration inventory). The Rust inventory (`capabilities.json` `rust_public_api_inventory`) counts the declarations by crate and classification; every one is linked or carries an approved reason. The declared suite contains 172 cases and
-1019 SDK-case pairs across `rust`, `python`, `typescript`, `csharp`, `java`, and
-`go`. Six cases pin the Rust-owned error, callback, stream and cancellation contract in every SDK: a host tool
+families linked below. The SDK inventory (`public-api-surface.json`) is read from the API locks of all six
+SDKs: 72,624 declarations (python 9,551, typescript 7,881, go 10,207, csharp 9,133, java 20,096, rust 15,756). The Rust inventory (`capabilities.json` `rust_public_api_inventory`) counts the declarations by crate and classification; every one is linked or carries an approved reason. The declared suite contains 493 cases (463 at level `sdk`, 30
+`rust_tests` cases at level `rust`) and 2,808 SDK-case pairs (each `sdk` case in all six of `rust`, `python`,
+`typescript`, `csharp`, `java` and `go`, each `rust` case in Rust alone); the Rust inventory
+(`rust-public-api-surface.json`) holds 21,005 public declarations of 13 workspace crates. Six cases pin the Rust-owned error, callback, stream and cancellation contract in every SDK: a host tool
 that raises the SDK's ApprovalRequired error ends the run with `approval_required` and Rust's text; one Rust pull stream
 (lazy start, verbatim events, cancel-and-wait early stop); one cancel code (`stream_cancelled`) that also reaches the
 running host callback; Rust-raised pending workflow approvals; a cancellable event-bus wait; exact big integers and
@@ -98,19 +122,19 @@ keeps the supplied parent span ID, that a model span is recorded under that
 trace, and that malformed trace context is rejected before provider dispatch.
 `coverage.portable_contract_inventory_complete` confirms all portable contracts,
 feature families, binding API declarations, and Rust public declarations are
-mapped and verified. The suite defines 67 portable contracts. The strict
+mapped and verified. The suite defines 65 portable contracts. The strict
 `coverage.sdk_behavioral_identity_complete` gate requires the full six-SDK
 matrix, completed ABI validation sweep, `portable_contract_inventory_complete`,
 `host_adapter_contracts_complete`, zero host-specific declarations without a
 linked behavioral contract, and zero unknown host contracts. A passing full
-strict run must complete all 1019 case-and-SDK pairs with zero execution errors
+strict run must complete all 1,924 case-and-SDK pairs with zero execution errors
 and `sdk_behavioral_identity_complete: true`; both SDK and Rust declaration
 inventories must have zero unmapped items.
 
-The strict gate also runs a generated ABI validation sweep over all 484
+The strict gate also runs a generated ABI validation sweep over all 531
 operations in the C ABI manifest, covering empty, null, array, string,
 and unknown-field payloads plus wrong-type values for every typed top-level
-request property in the 484 published request schemas. The 2026-12-04 historical full report
+request property in the 531 published request schemas. The 2026-12-04 historical full report
 recorded 2,574 validation probes per SDK; the probe total depends on the ABI
 manifest and schema catalog, so use the generated report for the current total. All six SDKs must return
 the same normalized validation outcomes; missing schema entries, omitted
@@ -148,8 +172,8 @@ Rust and that the secret is masked in the tool observation before the next
 model request; generated secret token IDs are normalized for comparison.
 Separate attachment cases use each SDK's Rust-owned `SecretMasker` and
 `DataPlanePolicy` API to prove handles reach the agent run and affect tool
-dispatch consistently. Java now exposes `DataPlanePolicy.handle()` so the
-object can be passed to `AgentRequest.dataPolicyHandle(...)`.
+dispatch consistently. The agent takes the object itself, in Java with
+`Agent.withDataPlanePolicy(policy)`.
 The sovereign-mode case verifies that explicit sovereign configuration enables
 Rust secret detection and masks a credential-shaped tool observation in every
 binding. A Rust engine test separately verifies that the same mode selects the
@@ -235,6 +259,48 @@ or publishes packages. This verifies the package manifests and isolated builds
 against the current workspace source; a registry release still has to publish
 internal crates in dependency order.
 
+Then use the archives as a user of the registry would:
+
+```bash
+python3 sdks/conformance/check_crate_install.py
+```
+
+It packs every publishable crate, extracts the archives, installs `ish` from them with `cargo install`, lets that `ish`
+run a task in which a stub model on the loopback address calls `bash` once, and builds and runs a program that uses
+`ish-harness`. A file missing from an archive fails it, and so does a command that did not run or did not run under the
+job supervisor the binary carries. It needs several GB of disk; `--target-dir` says where.
+
+The install is what the documentation tells users to type, `cargo install ish-cli`, so it is not `--locked`: Cargo takes
+the newest compatible version of every dependency, and a new release of one that breaks the build fails the check. The
+`ISH_*` variables of the calling environment are removed first, because `ISH_PORTABLE_SUPERVISOR=1`, which CI sets,
+builds another job supervisor than a user gets. The program that uses `ish-harness` starts from this workspace's
+`Cargo.lock`.
+
+## Check which addresses ish contacts
+
+```bash
+cargo build -p ish-cli
+python3 sdks/conformance/check_network_isolation.py --ish target/debug/ish
+```
+
+On Linux, it runs `ish run` and `ish code run` against a stub model in a network namespace of its own and records every
+packet, over IPv4 and IPv6. Any address other than the model's fails it, a DNS lookup included, and the failure names the
+process that sent the packet when its socket is still open, else the processes that ran at that moment. Before the runs,
+the check sends one TCP and one UDP packet over each IP version and requires that they are recorded. Where no way
+to get a namespace (`unshare`, or `unshare` through `sudo`) allows all of this, it exits 3 and says `NOT CHECKED`; it never
+passes unchecked.
+
+It does not cover:
+
+- IPv6 on a system without it. Connecting over IPv6 must then fail, and the last line says `no IPv6 connection can be
+  opened here`; an attempt of `ish` fails too, but is not reported.
+- Unix sockets: they send no packets, so a connection to a local daemon is not seen.
+- `ish code serve-acp`, signing in (`ish code login`) and the terminal interface: only the two headless commands run.
+- The released binary: CI checks the debug build of the same commit, not the static archive a release publishes.
+- macOS and Windows, where the check exits 3.
+
+## Check the packed NuGet and Maven packages
+
 The release CI job packs the C# NuGet package (`Ish.Harness`) and installs it into
 a clean temporary .NET consumer. That consumer calls the shared Rust library and
 exercises the health route of `AgentHttpServer` (the Rust HTTP server). The job also runs `mvn install`, then compiles and executes a temporary
@@ -268,11 +334,113 @@ Then, with the sibling copies pointed at those packages:
   the same static checks and runs against a scripted OpenAI-compatible endpoint. A line `{/* ish:no-run: reason */}` directly
   before a fence compiles the block without running it; `{/* ish:no-check: reason */}` skips it. Then `npm ci`,
   `npm run typecheck` and `npm run build` (broken links fail the build).
-- `ish-code`: `cargo fmt --check`, build, test and clippy with the ish crates taken from this tree, and its docs snippets as above.
+- `ish-code`: the links of its Markdown files (files and headings of the checkout, of this tree and of the docs site) and its
+  install text (crates, scripts, `ISH_*` variables, release version and Rust version must be this tree's; the README must say how
+  to install `ish`). This part reads files only; with `--code` alone nothing is built, and a docs site link needs `--site`.
 
 A per-repository, per-language PASS/FAIL table is printed and the exit status is non-zero on any failure; every command's output
 is kept under `<work>/logs`. Needs `uv`, `npm`, `go`, `dotnet`, `mvn`, JDK 25 (`JAVA_HOME`) and `cargo`; pyright and tsc are
 installed (pinned) into the scratch directory.
+
+## The job supervisor of installed packages
+
+`check_packaged_supervisor.py` (Linux) builds each SDK's package, installs it into an empty consumer and has a session start a background
+job. The job must run under the supervisor the package carries, and end when the session closes.
+
+| Run | How | What must hold |
+|---|---|---|
+| A | as installed | the supervisor runs from its memory file |
+| B | a seccomp filter refuses `memfd_create` | the supervisor runs from the verified file in the cache folder |
+| `--break supervisor` | `ISH_JOB_SUPERVISOR` names a program that is none | every cell fails, exit status 1 |
+
+```bash
+python3 sdks/conformance/check_packaged_supervisor.py --library target/release/libish_core.so
+```
+
+The CI job `packaged-supervisor` runs it on x86-64 and arm64 with the library that job `native-c-abi` built, then once more with
+`--break supervisor`.
+
+## Sessions through their three entry points
+
+A case of the kind `session_entries` runs each of its `rows` in a session of its own through the SDK's session, `serve_http` and
+`serve_acp`. `session_entries.py` is the client of all three; the runners only start the entry point. The three event logs must be
+gapless and equal, and so must the number of model requests; `expected.rows` holds the one result. The module's docstring describes the
+members of a row and its steps. The ACP server of the rows with the option `settings_files` is started with it (`serve_acp`), and the other
+rows have one without. A case with `tools` gives the agent functions of its own; its rows also hold the calls that reached a
+function and the tools the model was offered. This module is the only HTTP and ACP client of session cases: the kind `session_functions` drives the
+SDK's session alone. A new event kind or control is one more row, and `tests/test_session_entries.py` fails while an event
+kind of the core has none.
+
+## Rust acceptance cases and wall-clock members
+
+A case of kind `rust_tests` (level `rust`) names Rust tests, not SDK calls: `package`, an optional `target` (a file under `tests/`; none means
+the library's own tests), optional `features`, and the exact test names. `run.py` runs `cargo test ... -- --exact` for them and requires every
+named test to pass; `check_conformance_coverage.py` requires every named test to exist as a `#[test]` or `#[tokio::test]` function in that
+package, `expected.passed` to list exactly the named tests, and each `expected.codes` literal to appear as `"code"` in the source file of a named
+test. Those `codes` do not count for the rule that every error code is asserted: only an SDK-level case shows the six SDKs decoding a code
+into their typed error. Release items whose behaviour lives inside Rust and cannot be reached by an SDK (the loop, the wire, the coding tools,
+the event log) are asserted this way; everything an SDK can reach is asserted through SDK-level cases.
+
+A suite may carry `platforms`, a list of `linux`, `macos` and `windows`, for tests the source compiles for some systems only (`#[cfg(unix)]`,
+`#[cfg(windows)]`, `#[cfg(target_os = ...)]`, on the function, an enclosing `mod` or the file): process groups, `setsid` and cgroups exist on Unix
+only, Job Objects on Windows only. It is never a way to skip a test:
+
+- `check_conformance_coverage.py` evaluates the source's `cfg` attributes for each of the three systems and requires `platforms` to be exactly the
+  systems the test is compiled for (absent: all three), so a suite cannot name fewer systems than a test runs on, or more.
+- On a listed system `run.py` runs the test and fails if it does not run or does not pass.
+- On an unlisted system `run.py` runs the suite's test binary with `--list` and fails if a named test is in it: the test must be absent, not
+  skipped. The tests that are not applicable are printed (`NOT APPLICABLE on windows: ...`). The observation compared across platforms is the
+  same on every system (each test either passed or was proved absent).
+
+A behaviour both families have is one test that runs everywhere, written portably (Git for Windows' bash on Windows); where Windows does the
+same job another way (a Job Object instead of a process group), the Windows counterpart is a test of its own in a suite for `windows`.
+
+`mock_script` entries answer a streaming request as the provider's own stream frames (chat, responses, anthropic, gemini) and a non-streaming
+one as JSON, so a case writes its reply once. An entry with `match` answers the requests that contain its text; with
+`times` it answers that many of them, and the next one goes to the entries after it. `trace_subsequence` lists operations that must appear, in that order, in the operation trace
+Rust wrote (`ISH_ABI_TRACE_FILE`): it asserts what Rust itself saw (eager construction), not what the SDK says it did. In an
+`operation_sequence` step, `payload_on.<system>` holds the payload members that differ on that system (a command for `cmd.exe`). In an
+`operation_sequence` answer, a `latency_ms` member that is a non-negative number is compared as `"<non-negative number>"`; a missing, null or
+negative one still fails. `tool_error_code` asserts the catalogue type of a tool error through its error code.
+
+### The typed send
+
+Java, Rust, Go and C# build the SDK's typed request from a step's payload, send that, and read the answer as the SDK's response
+type. Python and TypeScript hand the payload to the SDK's own method, which writes all of it.
+
+The rule of the four, one and the same in each:
+
+- A member the SDK fills itself (a handle, a registered handler's name, an object given as such) comes from the payload.
+- A member the request type declares and loses fails the run, unless it is null or a plain member at its empty value.
+- An answer the response type cannot read fails the run.
+- A request cannot hold a payload that the request type cannot read, that names a member the type does not declare, or, on a
+  step that expects an error, that leaves out what the typed request would not: a required member (the type writes a value of
+  its own), a null or an empty value. This is decided before anything is sent. A step that expects an error, or has
+  `as_written_if_unholdable` (a success the request cannot express, such as a whole number written as a float), then sends
+  the payload as written: the refusal, or the answer, is Rust's. No other failure does that.
+- An `agent.run` step (not `raw`) goes as Python's runner sends it, whether or not it expects an error. A payload that is no
+  object is refused by Rust's reading of it. The typed request carries a payload only when it surely holds it: the prompt is
+  text, every other member is a run option whose value has the member's type, and there is no tool or workflow descriptor. An
+  absent payload is `{}` and a null option is left unset. Every other payload is written as it is (no member renamed): layered
+  (`agent.request.layer`), composed with its descriptors and run through the completion entry point. TypeScript does the same.
+
+The C# and Java runners check these at their start; Go's are tests of `./cmd/conformance`, and Rust's are tests of the runner
+crate (`cargo test --manifest-path sdks/conformance/rust/Cargo.toml`), whose release build aborts on a panic. `sdks/go/cmd/conformance/request_members_test.go` and
+`sdks/csharp/tests/RequestMembersTests.cs` fill every member of every operation's request type and compare what the SDK's codec
+writes with what was set. A step with `raw: true` goes to Rust as written, below the typed request, in every runner: use it only
+where no SDK's typed call can carry what the step asks about.
+
+A `socket_exchange` step sends a raw HTTP request. `request` is a text, or a list of parts that are joined, so that a part can be a `$ref`
+or `$env`. `body` is a list of parts too: the runner adds its `Content-Length`. With `contains`, the answer holds those of the listed texts
+that are in the response, in place of the whole response.
+
+A step with `poll_seconds` is tried every 20 ms until it has the expected kind of outcome (a success or an error). The runner writes the
+rows `~poll` and `~polled` into the trace around the tries, and the request comparison counts them as one call: at least one try, all of
+them the same request, the last one answered as expected. Marks around any other step fail, and a call outside a poll keeps its exact count.
+
+`expected.minimum_seconds_between_requests` is the least time between two model requests, measured at the mock model. It is a lower bound
+only, because a retry adds jitter and a slow machine adds more. `expected_on.<system>` replaces values that differ on one system by design;
+a path names members and, in a list, the number of an item (`rows/end_job/shown/0/1/signal`).
 
 ## Comparison rule
 
@@ -364,25 +532,29 @@ Each layer closes a gap the previous one leaves open. All of them must stay gree
 | Layer | Gate | What it proves |
 | --- | --- | --- |
 | Generated SDKs | `generated_sdks.py` (called by the gates below), `sdks/generator/check_generated.py` | All six SDKs (Python, TypeScript, Go, C#, Java and the Rust crate `ish-harness`) are produced by `sdks/generator` from Rust-owned specs and the one description `describe/api.json`: generated output equals generator output (only `sdks/go/README.md` and the API locks are committed), every source file carries the generated banner, no kernel spells an operation name, and each SDK's operation table equals the Rust manifest. A banner proves nothing about what the code does: the hard cap below does. |
-| Hand-written code | `check_generated.py` (`HAND_WRITTEN_CAP`), `check_sdk_size_budget.py` | Every SDK's hand-written code, the kernels included (the loaders and bindings are generated too) and every declared glue line (counted alike by `check_glue.py`; `glue.json` is empty), is at most `HAND_WRITTEN_CAP` (0) counted lines. The cap is a constant in code, not a budget file; the budget file can only sit at or below it. |
+| Hand-written code | `check_generated.py` (`HAND_WRITTEN_CAP`), `check_sdk_size_budget.py` | Every SDK's hand-written code, the kernels included (the loaders and bindings are generated too) and every declared glue line (counted alike by `check_glue.py`; `glue.json` is empty), is at most `HAND_WRITTEN_CAP` (0) counted lines. The cap is a constant in code, not a budget file; the budget file can only sit at or below it. Because every SDK file is generated, that count is 0 by construction: the text the files are generated from (the runtime templates of `sdks/generator/emit/<sdk>/` and the emitter modules `emit/*.py`) is counted by the same rule and held to the numbers recorded under `hand_written` in `sdk_size_budget.json`, a ratchet that `--update` only lowers. |
 | Same rules, six SDKs | `check_wrapper_only.py` | One implementation (tree-sitter) over every non-test source file of Python, TypeScript, Go, C#, Java and Rust (the crate `ish-harness`): no callable (public, private, nested, anonymous; kernel and generated files included) above 3 branches (`&&`, `\|\|`, `??`, switch cases and guards all count), no SDK-worded error, no timer/regex/path-traversal/retry primitive, no written module state. `wrapper_allowlist.json` has one entry per plumbing callable of a kernel/native file, with a category from the fixed list, a reason and a pinned branch count; entries naming a missing symbol or file, a category outside the list, a non-plumbing file or a callable within budget fail. |
 | Generated names | `check_sdk_ops_generated.py`, `generated_sdks.py` | Every SDK names exactly the operations of `operations.json` (no invented name, the same unreached set everywhere) and reaches the native call; every file is generated. |
 | Same signatures | `check_sdk_signature_parity.py` (model: `sdk_signature_model.py`) | From the six API locks (Rust's from the rustdoc inventory of what `ish-harness` re-exports): every public type, member, parameter (name, type category, required/optional), result, blocking and async form, enum shape (open string value), stream API (iterate, async iterate, `result`, `close`), `Tool` and `AsyncTool` kinds and error class (one per code of `error-codes.json`, single IshError base) is identical. Only casing, the async primitive and the cancellation primitive differ (`ALLOWED` in the model). No allowlist. |
+| UI contract | `ui_contract.py --check` | `docs/ui-contract.md` has every session operation, HTTP route, ACP method, client capability, event kind and error code of the core, in all three forms. The ACP form of each event is `crates/ish-data-plane/src/acp/contract.json`, which a test of that crate compares with the mapper. |
 | One feature set | `check_sdk_feature_parity.py`, `sdks/generator/surface/surface.json` | Every public declaration maps to one feature of the canonical surface and every feature exists in all six SDKs with its call forms and option names (no option is exempt as "SDK-filled"; iteration and enum protocol are compared). Types, optionality and arity are `check_sdk_signature_parity.py`'s. |
 | Whole surface inventoried | `public_api_inventory.py`, `check_conformance_coverage.py` | `public-api-surface.json` inventories all six SDKs (Go, C#, Java and Rust from the API locks, Python and TypeScript also in detail), and the inventory must match the locks. |
 | Reachability | `check_operation_coverage.py` | Every ABI operation is named by every SDK (by a generated typed method in Go, C# and Java), or is `rust_internal` with a written reason. |
+| One name per thing | `check_no_deprecated_names.py` | No public name of the Rust crates, the C header or an SDK is marked deprecated or exported under a second name, and no source, schema or manifest under `crates/` or `sdks/`, tests included, holds a deprecation marker. It has no allowlist and leaves out no file. |
+| Operations not built yet | `check_pending_items.py` | `pending_items.json` lists the operations that answer `unavailable` with `details.reason` `not_built`. Each one must exist in `operations.json`; the list exempts nothing from any other gate. |
 | Call paths | `check_source_ownership.py` | Each public Python/TypeScript callable traces to a Rust path. |
-| Conformance suite | `check_conformance_coverage.py` | Every case runs in all six SDKs (never Rust alone), every error code of `error-codes.json` is asserted by a case, a `covered` capability family names existing cases, `operation_exposure.json` has no `untested`/exception entries, the committed matrix shows all six SDKs reaching every non-internal operation, `operation-differential.json` is empty, and `ci.yml`, `parity.yml` and `release-all.yml` run `run.py --sdk all --require-complete --require-surface-complete` (release-all before `approve`). |
+| Conformance suite | `check_conformance_coverage.py` | Every `sdk` case runs in all six SDKs and only a `rust_tests` case runs in Rust alone, every error code of `error-codes.json` is asserted by an `sdk` level case (the `codes` of a `rust_tests` case do not count), every capability family declares its `scope` and `differential_status` and a `covered` one names existing cases, `operation_exposure.json` has no `untested`/exception entries and its `rust_internal` reasons name functions, not line numbers, the committed matrix shows all six SDKs reaching every non-internal operation, and `operation-differential.json` is empty. The suite itself (`run.py --sdk all --require-surface-complete`) runs in `parity.yml` only, not in `ci.yml` or `release-all.yml`. |
 | Dynamic reach | `run.py` + `operation_exercise.py` | The Rust dispatcher's own trace (`ISH_ABI_TRACE_FILE`) shows each SDK reached each operation in a conformance case. An SDK's own unit-test traces do not count. Every SDK must send Rust the same requests for a case (same keys, same masked values, same number of calls), and the cross-SDK comparison of a case includes `error_message`. |
+| Closed responses | `check_response_schemas.py` | Every successful response Rust returned validates against its closed response schema. `ci.yml` checks the responses of the Python unit tests; `parity.yml` checks those of the full suite with `--require-all` (Linux x86-64), which also fails when an operation has no successful response. |
 | Fault injection | `check_wrapper_fault_injection.py` | With `ISH_ABI_FAULT_INJECT=<op>` Rust fails that operation; the case must then fail. A survivor means the SDK computed the result itself. `fault_injection_survivors.json` may only shrink. |
 
 `operation-differential.json` (written by `run.py`) lists operations whose requests differ between SDKs for the same case. It must be empty: `run.py` fails on any difference and `check_conformance_coverage.py` fails on a non-empty file. A difference means a runner or a wrapper adds, drops, rewrites, retries or batches input.
 
-`parity.yml` runs the whole suite weekly on linux-x86_64, linux-aarch64, macOS and Windows and compares the reports.
+`parity.yml` runs the whole suite on linux-x86_64, linux-aarch64, macOS and Windows and compares the reports: from `ci.yml` on every push to `main` and on manual runs (not on pull requests), weekly, and when started by hand. `release-all.yml` requires all five jobs to have passed in the CI run it releases from.
 
 Rust is the sixth SDK: the crate `ish-harness` is generated from the same surface as the other five, so signature parity, the generated-banner check and the feature checks cover it like the rest; its hand-written lines (any `crates/ish-harness/src` line without the generated banner) count against the same cap.
 
-The public surface itself is held by two more gates. `check_design_surface.py` requires the generated Python API lock to equal the "After" column of `docs/design/simple-api-before-after.md` (sections 5 and 6), row by row. The six tour programs in `tour/` (one runner per language) use every public symbol of `docs/design/simple-api-tour.md` against local stand-ins for everything external (a scripted chat-completions model, a stdio MCP fixture, local URLs, a temporary directory for every path), so the tour document stays as written and no SDK carries a test hook.
+The public surface itself is held by two more gates. `check_design_surface.py` requires the generated Python API lock (`sdks/generator/api/python.txt`) to equal the "After" column of the current release's design document, `docs/design/0.2.1-before-after.md` (sections 5 and 6), row by row (`docs/design/simple-api-before-after.md`, the 0.2.0 document, is parsed by the same rules with `--doc`); `tests/test_check_design_surface.py` runs it on the committed lock. The six tour programs in `tour/` (one runner per language) use every public symbol of `docs/design/simple-api-tour.md` against local stand-ins for everything external (a scripted chat-completions model, a stdio MCP fixture, local URLs, a temporary directory for every path), so the tour document stays as written and no SDK carries a test hook.
 
 Adding a Rust operation: update Rust, say in the description (`sdks/c/abi/facades.json`, `sdks/generator/describe/*`) which class exposes it or that it is internal, run `sdks/generator/generate.py` (every SDK gains it; nothing is written by hand), add a conformance case, and delete any `untested` entry it resolves.
 
@@ -398,9 +570,14 @@ by the dispatcher into `ISH_ABI_TRACE_FILE` like any other SDK's.
 
 ## Result-mutation check
 
+The hooks of this check and of the fault injection are compiled in only with ish-core's cargo feature `abi-mutation-hook`, never in a
+released library: the scripts build that library themselves, into `target/abi-hooks` (`hooked_library.py`), and
+`scripts/build_native_library.py check` refuses a library that holds a hook.
+
 `check_wrapper_fault_injection.py TRACE.json --mutate` sets `ISH_ABI_MUTATE=<op>`, which makes the Rust
 dispatcher return a poisoned success (strings replaced, numbers shifted, booleans flipped). A conformance
 case that still passes means the SDK did not use Rust's data for that operation. Responses with nothing to
-poison (acknowledgements) are reported as vacuous. `mutation_survivors.json` is a ratchet: new survivors
+poison, and acknowledgements (booleans only) that no case observes, are reported as vacuous; `parity.yml` keeps the pairs no case or unit test poisons as the artifact
+`ish-mutation-vacuous-<platform>`, on every platform. `mutation_survivors.json` is a ratchet: new survivors
 fail, fixed ones must be removed, and each carries a reviewed reason.
 Closing the list means tightening the cases that do not observe a response.

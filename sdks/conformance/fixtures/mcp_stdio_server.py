@@ -5,12 +5,38 @@ import os
 import sys
 
 
+# `--read-only-hints`: the listing is these two tools, one annotated read-only and one not, in place of `echo`.
+FLAGS = [argument for argument in sys.argv[1:] if argument.startswith("--")]
+PATHS = [argument for argument in sys.argv[1:] if not argument.startswith("--")]
+HINTED_TOOLS = [
+    {"name": "remote_look", "description": "Look at the remote side", "inputSchema": {"type": "object"},
+     "annotations": {"readOnlyHint": True}},
+    {"name": "remote_save", "description": "Save on the remote side", "inputSchema": {"type": "object"}},
+]
+
+
+def call_tool(params):
+    """`echo` is the listed tool; the other names, which no listing offers, are results a client has to bound or rewrite."""
+    name = params.get("name")
+    if name == "structured":
+        return {"result": {"content": [{"type": "text", "text": "3 rows"}], "structuredContent": {"rows": [1, 2, 3]}}}
+    if name == "fail_long":
+        return {"error": {"code": -32000, "message": "h" * 25000 + "t" * 25000}}
+    if name == "fail_env":
+        return {"error": {"code": -32000, "message": f"cannot sign in with {os.environ.get('ISH_CONFORMANCE_STUB_TOKEN')}"}}
+    if name == "long":
+        text = "h" * 5000 + "m" * 1000 + "t" * 7000
+    else:
+        text = f"transport:{params.get('arguments', {}).get('value')}"
+    return {"result": {"content": [{"type": "text", "text": text}], "isError": False}}
+
+
 def respond(message):
     method = message.get("method")
     request_id = message.get("id")
     if request_id is None:
-        if method == "notifications/progress" and len(sys.argv) > 1:
-            marker_path = sys.argv[1]
+        if method == "notifications/progress" and PATHS:
+            marker_path = PATHS[0]
             temporary_path = marker_path + ".tmp"
             try:
                 with open(temporary_path, "w", encoding="utf-8") as marker:
@@ -39,7 +65,7 @@ def respond(message):
     elif method == "tools/list":
         response = {
             "result": {
-                "tools": [
+                "tools": HINTED_TOOLS if "--read-only-hints" in FLAGS else [
                     {
                         "name": "echo",
                         "description": "Echo a value over the MCP transport",
@@ -53,13 +79,7 @@ def respond(message):
             }
         }
     elif method == "tools/call":
-        value = message.get("params", {}).get("arguments", {}).get("value")
-        response = {
-            "result": {
-                "content": [{"type": "text", "text": f"transport:{value}"}],
-                "isError": False,
-            }
-        }
+        response = call_tool(message.get("params", {}))
     elif method == "resources/list":
         response = {"result": {"resources": [{"uri": "memo://greeting", "name": "greeting", "mimeType": "text/plain"}]}}
     elif method == "resources/read":

@@ -15,6 +15,8 @@ import subprocess
 import sys
 import tarfile
 
+from publish_crates import published_dependencies
+
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
@@ -42,11 +44,7 @@ def main() -> int:
 
     internal_dependencies: dict[str, set[str]] = {}
     for name, package in candidates.items():
-        dependencies = {
-            dependency["name"]
-            for dependency in package["dependencies"]
-            if dependency.get("path") and dependency["name"] in all_packages
-        }
+        dependencies = published_dependencies(package, set(all_packages))
         unpublishable = dependencies - candidates.keys()
         if unpublishable:
             raise SystemExit(

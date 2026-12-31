@@ -1,15 +1,14 @@
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use serde_json::json;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ish_core::{
-    barrier::ArtifactBarrierConfig,
-    memory::MemoryStore,
-    models::MockModel,
-    persistence::SqliteWalLogger,
-    runner::{CoreRunner, RunnerConfig},
-    types::ModelResponse,
-};
+use ish_core::{barrier::ArtifactBarrierConfig, memory::MemoryStore, types::ModelResponse};
+use ish_engine::{CoreRunner, RunnerConfig};
+use ish_models::MockModel;
+use ish_storage::wal::SqliteWalLogger;
 
 #[tokio::test]
 async fn core_runner_persists_trace_and_model_spans_to_rust_logger() {
@@ -59,7 +58,7 @@ async fn core_runner_persists_trace_and_model_spans_to_rust_logger() {
 
 #[test]
 fn memory_logger_does_not_reject_durable_writes_at_ring_capacity() {
-    use ish_core::persistence::{OverflowPolicy, SqliteWalLogger};
+    use ish_storage::wal::{OverflowPolicy, SqliteWalLogger};
 
     let logger = SqliteWalLogger::in_memory_with_capacity(2, OverflowPolicy::Reject).unwrap();
     for index in 0..5 {
@@ -67,7 +66,9 @@ fn memory_logger_does_not_reject_durable_writes_at_ring_capacity() {
             .save_session_message(
                 "memory-capacity",
                 "user",
-                Some(&format!("message-{index}")),
+                &[ish_core::types::MessagePart::text(format!(
+                    "message-{index}"
+                ))],
                 None,
                 None,
                 None,
@@ -78,8 +79,14 @@ fn memory_logger_does_not_reject_durable_writes_at_ring_capacity() {
 
     let messages = logger.get_session_messages("memory-capacity").unwrap();
     assert_eq!(messages.len(), 5);
-    assert_eq!(messages[0].1.as_deref(), Some("message-0"));
-    assert_eq!(messages[4].1.as_deref(), Some("message-4"));
+    assert_eq!(
+        messages[0].1,
+        [ish_core::types::MessagePart::text("message-0")]
+    );
+    assert_eq!(
+        messages[4].1,
+        [ish_core::types::MessagePart::text("message-4")]
+    );
 
     let (head, durable_seq, buffered, capacity) = logger.ring_buffer_stats();
     assert_eq!(head, 6);
@@ -90,7 +97,7 @@ fn memory_logger_does_not_reject_durable_writes_at_ring_capacity() {
 
 #[test]
 fn tiered_session_read_propagates_flush_failures() {
-    use ish_core::persistence::{OverflowPolicy, SqliteWalLogger, WalMode};
+    use ish_storage::wal::{OverflowPolicy, SqliteWalLogger, WalMode};
 
     let path = std::env::temp_dir().join(format!(
         "ish-session-flush-error-{}.db",
@@ -105,7 +112,7 @@ fn tiered_session_read_propagates_flush_failures() {
         .save_session_message(
             "flush-error",
             "user",
-            Some("pending"),
+            &[ish_core::types::MessagePart::text("pending")],
             None,
             None,
             None,
@@ -129,7 +136,7 @@ fn tiered_session_read_propagates_flush_failures() {
 
 #[test]
 fn tiered_workflow_read_propagates_snapshot_flush_failures() {
-    use ish_core::persistence::{OverflowPolicy, SqliteWalLogger, WalMode};
+    use ish_storage::wal::{OverflowPolicy, SqliteWalLogger, WalMode};
 
     let path = std::env::temp_dir().join(format!(
         "ish-workflow-flush-error-{}.db",
@@ -442,8 +449,10 @@ async fn test_sqlite_wal_logger_concurrent_writes() {
         let l = Arc::clone(&logger);
         handles.push(tokio::spawn(async move {
             let trace_id = format!("trace_{i}");
-            let _ = l.start_trace(&trace_id, "test_agent", "sample input", 100.0);
-            let _ = l.finish_trace(&trace_id, 105.0, "completed");
+            l.start_trace(&trace_id, "test_agent", "sample input", 100.0)
+                .expect("the trace starts");
+            l.finish_trace(&trace_id, 105.0, "completed")
+                .expect("the trace ends");
         }));
     }
 
@@ -454,7 +463,7 @@ async fn test_sqlite_wal_logger_concurrent_writes() {
 
 #[test]
 fn test_irreversible_side_effect_claim_is_atomic_across_connections() {
-    use ish_core::persistence::{
+    use ish_storage::wal::{
         CapabilityTier, DurabilityError, OverflowPolicy, SideEffectIntent, SideEffectStatus,
         WalMode,
     };
@@ -583,7 +592,7 @@ fn test_lww_scratchpad_crdt_merge() {
 #[test]
 fn test_eval_run_persistence_round_trips_and_lists_through_generic_abi() {
     use ish_core::ffi::{global_registry, ish_invoke_json};
-    use ish_core::persistence::SqliteWalLogger;
+    use ish_storage::wal::SqliteWalLogger;
     use serde_json::{json, Value};
 
     let handle = format!("eval_run_test_{}", uuid::Uuid::new_v4());
@@ -668,7 +677,7 @@ fn test_eval_run_persistence_round_trips_and_lists_through_generic_abi() {
 
 #[tokio::test]
 async fn test_phase3_bounded_durability_and_side_effects() {
-    use ish_core::persistence::{
+    use ish_storage::wal::{
         CapabilityTier, DurabilityError, OverflowPolicy, SideEffectIntent, SideEffectStatus,
         WalMode,
     };
@@ -1010,45 +1019,38 @@ fn ffi_call(op: &str, payload: serde_json::Value) -> serde_json::Value {
 #[test]
 fn handle_close_closes_a_durable_mailbox() {
     let dir = tempfile::tempdir().unwrap();
-    for (index, close_op) in ["handle.close"].into_iter().enumerate() {
-        let path = dir.path().join(format!("close-{index}.sqlite"));
-        let opened = ffi_call("events.mailbox.create", serde_json::json!({"path": path}));
-        assert_eq!(opened["ok"], true, "{opened}");
-        let handle = opened["data"]["handle"].as_str().unwrap().to_owned();
-        assert!(handle.starts_with("mailbox_"), "{handle}");
-        let sent = ffi_call(
-            "events.mailbox.send",
-            serde_json::json!({"handle": handle, "topic": "t", "payload": "x"}),
-        );
-        assert_eq!(sent["ok"], true, "{sent}");
+    let path = dir.path().join("close.sqlite");
+    let opened = ffi_call("events.mailbox.create", serde_json::json!({"path": path}));
+    assert_eq!(opened["ok"], true, "{opened}");
+    let handle = opened["data"]["handle"].as_str().unwrap().to_owned();
+    assert!(handle.starts_with("mailbox_"), "{handle}");
+    let sent = ffi_call(
+        "events.mailbox.send",
+        serde_json::json!({"handle": handle, "topic": "t", "payload": "x"}),
+    );
+    assert_eq!(sent["ok"], true, "{sent}");
 
-        let closed = ffi_call(close_op, serde_json::json!({"handle": handle}));
-        assert_eq!(closed["ok"], true, "{close_op}: {closed}");
-        assert_eq!(
-            closed["data"],
-            serde_json::json!({"closed": true}),
-            "{close_op}"
-        );
-        // The mailbox is gone for every operation, through either close path.
-        let stats = ffi_call(
-            "events.mailbox.stats",
-            serde_json::json!({"handle": handle}),
-        );
-        assert_eq!(stats["ok"], false, "{close_op}: {stats}");
-        // Closing again is a plain `false`.
-        let again = "handle.close";
-        let twice = ffi_call(again, serde_json::json!({"handle": handle}));
-        assert_eq!(
-            twice["data"],
-            serde_json::json!({"closed": false}),
-            "{again}: {twice}"
-        );
-        // Durable state survives either close.
-        let reopened = ffi_call("events.mailbox.create", serde_json::json!({"path": path}));
-        let again = reopened["data"]["handle"].as_str().unwrap().to_owned();
-        let stats = ffi_call("events.mailbox.stats", serde_json::json!({"handle": again}));
-        assert_eq!(stats["data"]["len"], 1, "{close_op}: {stats}");
-    }
+    let closed = ffi_call("handle.close", serde_json::json!({"handle": handle}));
+    assert_eq!(closed["ok"], true, "{closed}");
+    assert_eq!(closed["data"], serde_json::json!({"closed": true}));
+    // The mailbox is gone for every operation.
+    let stats = ffi_call(
+        "events.mailbox.stats",
+        serde_json::json!({"handle": handle}),
+    );
+    assert_eq!(stats["ok"], false, "{stats}");
+    // Closing again is a plain `false`.
+    let twice = ffi_call("handle.close", serde_json::json!({"handle": handle}));
+    assert_eq!(
+        twice["data"],
+        serde_json::json!({"closed": false}),
+        "{twice}"
+    );
+    // Durable state survives the close.
+    let reopened = ffi_call("events.mailbox.create", serde_json::json!({"path": path}));
+    let again = reopened["data"]["handle"].as_str().unwrap().to_owned();
+    let stats = ffi_call("events.mailbox.stats", serde_json::json!({"handle": again}));
+    assert_eq!(stats["data"]["len"], 1, "{stats}");
 }
 
 /// The event bus and mailbox operations never accepted a null `handle`: Rust reads it as a string and

@@ -7,21 +7,25 @@ operation-agnostic: the operation names it needs are spelled in `_ops.py`.
 from __future__ import annotations
 
 import asyncio
+import atexit
 import base64
+import concurrent.futures
+import contextlib
 import ctypes
 import dataclasses
 import functools
 import inspect
 import json
-import queue
 import threading
 import types
 import typing
-from typing import Any, Callable, cast
+from itertools import filterfalse
+from typing import Any, Callable, Iterator, cast
 
-from . import _native, _ops
+from . import _ops
 from .cancellation import Cancellation
 from .errors import IshError
+from .objects import Object
 
 Route = Callable[[str, Any, Cancellation, int], Any]
 
@@ -30,11 +34,22 @@ Route = Callable[[str, Any, Cancellation, int], Any]
 
 
 def _default(value: Any) -> Any:
+    if isinstance(value, Object):
+        return value._handle()
     if dataclasses.is_dataclass(value):
-        return _struct_wire(value)
+        return _dataclass_wire(value)
     if isinstance(value, (bytes, bytearray, memoryview)):
-        return base64.b64encode(bytes(value)).decode("ascii")
+        return base64.b64encode(value).decode("ascii")
     return json.JSONEncoder().default(value)
+
+
+def _dataclass_wire(value: Any) -> dict[str, Any]:
+    return _struct_wire(value) if _is_own(type(value)) else {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
+
+
+def _is_own(cls: type) -> bool:
+    """Whether a dataclass is one of this SDK's data types (or derives from one): a caller's own is sent field by field as given."""
+    return any(base.__module__.split(".")[0] == __name__.split(".")[0] for base in cls.__mro__)
 
 
 def _extra_members(obj: Any, plan: _Plan) -> dict[str, Any]:
@@ -42,32 +57,40 @@ def _extra_members(obj: Any, plan: _Plan) -> dict[str, Any]:
     return getattr(obj, plan.store, {}) if plan.store else {}
 
 
+def _field_facts(fields: list[tuple[str, Any, bool]]) -> list[dict[str, Any]]:
+    return [{"key": key, "set": value is not None, "null": null} for key, value, null in fields]
+
+
+def _field_values(fields: list[tuple[str, Any, bool]]) -> dict[str, Any]:
+    return {key: value for key, value, _null in fields}
+
+
 def _struct_wire(obj: Any) -> dict[str, Any]:
     plan = _plan(cast(Any, type(obj)))
-    wire: dict[str, Any] = {}
-    wire.update(_extra_members(obj, plan))  # disjoint: struct-keys
-    wire.update(getattr(obj, "_kept", {}))  # disjoint: struct-keys
-    nulls = getattr(obj, "_nulls", ())
-    wire.update({key: getattr(obj, attr) for attr, key, _hint in plan.fields if getattr(obj, attr) is not None or attr in nulls})  # disjoint: struct-keys
-    return wire
+    nulls = (*getattr(obj, "_nulls", ()), *getattr(obj, "_null_sent", ()))
+    fields = [(key, getattr(obj, attr), attr in nulls) for attr, key, _hint in plan.fields]
+    base = [_extra_members(obj, plan), getattr(obj, "_kept", {})]
+    sources = [*base, _field_values(fields)]
+    owners = native_union_answer("WireSources", {"sources": [list(source) for source in base], "fields": _field_facts(fields)})
+    return marked({key: sources[index][key] for key, index in owners.items()}, obj)
 
 
 def encode(value: Any) -> str:
-    """Compact JSON text of a request, response or handler result; NaN and the infinities are written as bare tokens so Rust refuses them."""
+    """Compact JSON text of a request, response or handler result; NaN and the infinities are written as bare tokens so Rust refuses them. A
+    value nested deeper than `_ops.MAX_DEPTH` containers is encode_failed, whether the encoder wrote it or ended in its RecursionError."""
     try:
-        return json.dumps(value, separators=(",", ":"), default=_default)
-    except (TypeError, ValueError) as error:
+        text = json.dumps(value, separators=(",", ":"), default=_default)
+        library = native_library() or load_native()
+        open_envelope(_take(library, library.ish_ffi_wire_depth(_c_text(text))))
+    except (TypeError, ValueError, RecursionError) as error:
         raise _host_error("encode_failed", cause=error) from error
-
-
-def _reject_non_finite(_token: str) -> Any:
-    raise _host_error("decode_failed")
+    return text
 
 
 def parse(text: str) -> Any:
     """Strict JSON syntax."""
     try:
-        return json.loads(text, parse_constant=_reject_non_finite)
+        return json.loads(text)
     except ValueError as error:
         raise _host_error("decode_failed", cause=error) from error
 
@@ -76,8 +99,21 @@ def _host_error(code: str, details: dict[str, Any] | None = None, cause: BaseExc
     """The error of a failure the SDK raises itself: Rust renders the catalogue's failure envelope (`ish_ffi_host_error`) and the SDK
     opens it like every failure answer."""
     library = native_library()
-    answer = _take(library, library.ish_ffi_host_error(code.encode(), None if details is None else _c_text(encode(details))))
-    return IshError._from_envelope(parse(str(answer)), cause)
+    return _rust_error(library, code, None if details is None else _c_text(encode(details)), cause)
+
+
+def _rust_error(library: Any, code: str, details: bytes | None, cause: BaseException | None) -> IshError:
+    """Rust's failure of a host-side code; Rust normalised the answer, which is read as it is."""
+    answer = _take(library, library.ish_ffi_host_error(code.encode(), details))
+    return IshError._from_envelope(json.loads(answer), cause)
+
+
+def _answer_host_error(code: str, cause: BaseException | None = None) -> IshError:
+    """The failure of an answer itself: the loader words it only while no library is loaded, Rust from then on."""
+    library = loaded()
+    if library is None:
+        return _loader_host_error(code, {}, cause)
+    return _rust_error(library, code, None, cause)
 
 
 def _c_text(text: str) -> bytes:
@@ -91,127 +127,40 @@ def _c_text(text: str) -> bytes:
 class _Plan:
     fields: tuple
     store: str | None
-    keys: frozenset
-
-
-def _field_plan(f: dataclasses.Field, hint: Any) -> tuple:
-    return (f.name, f.metadata.get("key", f.name), hint)
-
-
-def _store(cls: Any, hints: dict[str, Any]) -> str | None:
-    """Where an answer keeps the members this SDK version does not know: a hidden attribute (written back as Rust sent them). A type the
-    caller sends has `extra` as a member like any other; Rust writes it beside the known ones."""
-    return "_extra" if issubclass(cls, wire_types._Open) else None
 
 
 @functools.cache
 def _plan(cls: Any) -> _Plan:
     hints = _hints(cls)
-    fields = tuple(_field_plan(f, hints[f.name]) for f in dataclasses.fields(cls))
-    return _Plan(fields, _store(cls, hints), frozenset(key for _, key, _ in fields) | frozenset(getattr(cls, "_filled", ())))
+    fields = tuple((f.name, f.metadata.get("key", f.name), hints[f.name]) for f in dataclasses.fields(cls))
+    return _Plan(fields, "_extra" if issubclass(cls, wire_types._Open) else None)
 
 
-def _relay(hint: Any, data: Any) -> Any:
-    """An untyped value: Rust's answer, verbatim."""
-    return data
+# ---- reading an answer: Rust checks the whole value once and plans what to build (`WireDecode`) ---------------------
+
+@functools.cache
+def _union_names() -> dict[Any, str]:
+    """The names of the unions of wire types, which carry none themselves."""
+    return {hint: name for name, hint in vars(wire_types).items() if isinstance(hint, types.UnionType)}
 
 
-def _decode_str(_hint: Any, data: Any) -> str:
-    if not isinstance(data, str):
-        raise _host_error("decode_failed")
-    return data
+def _type_name(hint: Any) -> str:
+    return _union_names().get(hint) or hint.__name__  # since 3.14 a union has a __name__ of its own, "Union"
 
 
-def _decode_bool(_hint: Any, data: Any) -> bool:
-    if not isinstance(data, bool):
-        raise _host_error("decode_failed")
-    return data
-
-
-def _decode_int(_hint: Any, data: Any) -> int:
-    if not isinstance(data, int) or isinstance(data, bool):
-        raise _host_error("decode_failed")
-    return data
-
-
-def _decode_float(_hint: Any, data: Any) -> float:
-    if not isinstance(data, (int, float)) or isinstance(data, bool):
-        raise _host_error("decode_failed")
-    return float(data)
-
-
-def _decode_list(hint: Any, data: Any) -> Any:
-    if not isinstance(data, list):
-        raise _host_error("decode_failed")
-    (item,) = typing.get_args(hint)
-    return [decode(item, element) for element in data]
-
-
-def _decode_dict(hint: Any, data: Any) -> Any:
-    if not isinstance(data, dict):
-        raise _host_error("decode_failed")
-    _key, item = typing.get_args(hint)
-    return {key: decode(item, element) for key, element in data.items()}
-
-
-def _decode_bytes(_hint: Any, data: Any) -> bytes:
-    if not isinstance(data, str):
-        raise _host_error("decode_failed")
-    try:
-        return base64.b64decode(data, validate=True)
-    except ValueError as error:
-        raise _host_error("decode_failed", cause=error) from error
-
-
-def _non_none(hint: Any) -> list[Any]:
-    return [arg for arg in typing.get_args(hint) if arg is not type(None)]
-
-
-def _fits_object(arg: Any) -> bool:
-    return arg is dict or typing.get_origin(arg) is dict or typing.is_typeddict(arg) or dataclasses.is_dataclass(arg)
-
-
-def _fits_text(arg: Any) -> bool:
-    return typing.get_origin(arg) is typing.Literal or str in getattr(arg, "__mro__", ())
-
-
-_FITS: dict[type, Callable[[Any], bool]] = {dict: _fits_object, str: _fits_text}
-
-
-def _fitting(options: list[Any], data: Any) -> list[Any]:
-    fits = _FITS.get(type(data))
-    return options if fits is None else [arg for arg in options if fits(arg)]
-
-
-def _decode_alternatives(hint: Any, data: Any) -> Any:
-    """A union of alternatives (`X | None`, an enum's `Literal | Enum`, a string shorthand `Config | str`): the one that fits the JSON value."""
-    if data is None:
-        return None
-    options = _fitting(_non_none(hint), data)
-    return decode(options[0], data) if options else data
-
-
-def _decode_literal(_hint: Any, data: Any) -> str:
-    return _decode_str(_hint, data)
-
-
-def _decode_typeddict(cls: type, data: Any) -> Any:
-    """A literal type: the members as Rust sent them, the nested values decoded as their types say (unknown members stay)."""
-    if not isinstance(data, dict):
-        raise _host_error("decode_failed")
-    hints = _hints(cls)
-    return {key: decode(hints[key], value) if key in hints else value for key, value in data.items()}
+def _concrete(hint: Any) -> Any:
+    """The type of a value that is there: an optional type without its None."""
+    if typing.get_origin(hint) in (typing.Union, types.UnionType):
+        return next(arg for arg in typing.get_args(hint) if arg is not type(None))
+    return hint
 
 
 @functools.cache
-def _hints(cls: type) -> dict[str, Any]:
+def _hints(cls: type, extras: bool = False) -> dict[str, Any]:
     from . import facades, values  # the classes a request type names (a Tool, a Context) are imported for type checking only
 
-    return typing.get_type_hints(cls, localns={"Cancellation": Cancellation, **vars(facades), **vars(values), **vars(wire_types), **vars(wire_internal)})
-
-
-def _decoded_members(plan: _Plan, data: dict[str, Any]) -> dict[str, Any]:
-    return {attr: decode(hint, data[key]) for attr, key, hint in plan.fields if key in data}
+    namespace = {"Cancellation": Cancellation, **vars(facades), **vars(values), **vars(wire_types), **vars(wire_internal)}
+    return typing.get_type_hints(cls, localns=namespace, include_extras=extras)
 
 
 def _remember(decoded: Any, name: str, value: Any) -> None:
@@ -219,69 +168,113 @@ def _remember(decoded: Any, name: str, value: Any) -> None:
         object.__setattr__(decoded, name, value)
 
 
-def _keep_unknown(decoded: Any, plan: _Plan, data: dict[str, Any]) -> None:
-    if plan.store:
-        object.__setattr__(decoded, plan.store, {key: value for key, value in data.items() if key not in plan.keys})  # disjoint: struct-keys
+def _members_of(self: Any, first: Any, named: dict[str, Any]) -> dict[str, Any]:
+    """The members of the one object given (null gives none: Rust refuses members given both ways, so these are all of them). A value of
+    the SDK gives its declared members; its private notes (its explicit nulls among them) go to the copy `self`, and Rust is never told."""
+    if dataclasses.is_dataclass(first):
+        _remember(self, "__dict__", dict(vars(first)))  # the constructor then sets the members over these
+        return {member.name: getattr(first, member.name) for member in dataclasses.fields(first)}
+    return dict(getattr(first, "__dict__", first) or named)
 
 
-def _keep_filled(decoded: Any, cls: type, data: dict[str, Any]) -> None:
-    # the members the SDK fills (handles) are not shown, and are written back as Rust sent them
-    _remember(decoded, "_kept", {key: data[key] for key in getattr(cls, "_filled", ()) if key in data})
+def _keeping_undeclared(cls: Any) -> None:
+    """A data type keeps what its constructor was given beyond its members, for Rust to refuse when the value is sent. A type with
+    options of its own asks Rust at construction about what it was given, a positional argument included."""
+    made = cls.__init__
+    known = frozenset(member.name for member in dataclasses.fields(cls) if member.init)
+    kind = vars(cls).get("_options_kind")
+
+    @functools.wraps(made)
+    def init(self: Any, /, *given: Any, **members: Any) -> None:
+        if kind and (*given, *filterfalse(known.__contains__, members)):  # something was given: Rust says what it may be
+            first = next(iter(given), members)
+            said = native_union_answer("HostKind", {"type": type(first).__name__, "class": cls.__name__, "positional": len(given), "named": len(members)})["kind"]
+            native_call(_ops.HOST_VALUE_REQUIRE, encode({"rule": "object", "kind": said, "name": cls.__name__}))
+            given, members = (), _members_of(self, first, members)
+            native_call(_ops.HOST_OPTIONS_VALIDATE, encode({"kind": kind, "options": list(members)}))
+        _remember(self, "_undeclared", unknown := tuple(filterfalse(known.__contains__, members)))
+        for name in unknown:
+            del members[name]
+        made(self, *given, **members)
+
+    cls.__init__ = init
 
 
-def _keep_nulls(decoded: Any, plan: _Plan, data: dict[str, Any]) -> None:
+for _module in (wire_types, wire_internal):
+    for _data_type in vars(_module).values():
+        if dataclasses.is_dataclass(_data_type) and _data_type.__module__ == _module.__name__:
+            _keeping_undeclared(_data_type)
+
+
+def _picked(data: dict[str, Any], keys: list) -> dict[str, Any]:
+    return {key: data[key] for key in keys}
+
+
+def _built(fields: dict[str, tuple], data: Any, plans: dict) -> dict[str, Any]:
+    return {attr: _materialize(hint, data[key], plans.get(key)) for key, (attr, hint) in fields.items()}
+
+
+def _literal(cls: Any, data: Any, plan: Any) -> Any:
+    """A literal type stays a dict, with its members built."""
+    hints = _hints(cls)
+    return {key: _materialize(hints.get(key), value, plan["f"].get(key)) for key, value in data.items()}
+
+
+def _data_class(cls: Any, data: Any, plan: Any) -> Any:
+    """A data class made from the members Rust names."""
+    spec = _plan(cls)
+    fields = {key: (attr, hint) for attr, key, hint in spec.fields}
+    decoded = cls(**_built(_picked(fields, plan["k"]), data, plan["f"]))
+    _remember(decoded, "_kept", _picked(data, plan["h"]))
+    if spec.store:
+        object.__setattr__(decoded, spec.store, _picked(data, plan["x"]))
     # Rust sent these members as an explicit null: they are written back as one
-    _remember(decoded, "_nulls", frozenset(attr for attr, key, _hint in plan.fields if key in data and data[key] is None))
-
-
-def _decode_struct(cls: type, data: Any) -> Any:
-    if not isinstance(data, dict):
-        raise _host_error("decode_failed")
-    plan = _plan(cls)
-    decoded = cls(**_decoded_members(plan, data))
-    _keep_unknown(decoded, plan, data)
-    _keep_filled(decoded, cls, data)
-    _keep_nulls(decoded, plan, data)
+    _remember(decoded, "_nulls", frozenset(_built_names(fields, plan["n"])))
     return decoded
 
 
-def _decode_union(cls: type, data: Any) -> Any:
-    """The variant is Rust's answer (`ish_ffi_union_variant`); data that matches none is Rust's own error."""
-    answer = native_union_answer(cls.__name__, data)
-    variants: dict[str, type] = {}
-    for known in cast(Any, cls).__subclasses__():
-        variants[known.__name__] = known
-    sub = variants.get(answer["variant"]) if isinstance(answer, dict) else None
-    if sub is None:
-        raise _host_error("decode_failed")
-    return _decode_struct(sub, data)
+def _built_names(fields: dict[str, tuple], keys: list) -> list[str]:
+    return [fields[key][0] for key in keys]
 
 
-def _decode_named(cls: type, data: Any) -> Any:
-    if typing.is_typeddict(cls):
-        return _decode_typeddict(cls, data)
-    return _decode_struct(cls, data) if dataclasses.is_dataclass(cls) else _decode_union(cls, data)
+def _record(hint: Any, data: Any, plan: Any) -> Any:
+    cls = getattr(wire_types, plan["v"]) if "v" in plan else hint
+    return (_literal if typing.is_typeddict(cls) else _data_class)(cls, data, plan)
 
 
-_DECODERS = {
-    str: _decode_str,
-    int: _decode_int,
-    float: _decode_float,
-    bool: _decode_bool,
-    list: _decode_list,
-    dict: _decode_dict,
-    bytes: _decode_bytes,
-    typing.Union: _decode_alternatives,
-    types.UnionType: _decode_alternatives,
-    typing.Literal: _decode_literal,
-    typing.Any: _relay,
-}
+def _listed(hint: Any, data: Any, plan: Any) -> list:
+    (item,) = typing.get_args(hint)
+    return [_materialize(item, element, plan["i"][index]) for index, element in enumerate(data)]
 
 
-def decode(hint: Any, data: Any) -> Any:
-    """The typed value of Rust's JSON answer: scalars verbatim, unknown members kept in `extra` of an open struct."""
-    origin = typing.get_origin(hint) or hint
-    return _DECODERS.get(origin, _decode_named)(hint, data)
+def _mapped(hint: Any, data: Any, plan: Any) -> dict:
+    item = typing.get_args(hint)[1]
+    return {key: _materialize(item, value, plan["m"].get(key)) for key, value in data.items()}
+
+
+_BUILD = {"bytes": lambda _hint, data, _plan: base64.b64decode(data), "list": _listed, "map": _mapped, "record": _record}
+
+
+def _materialize(hint: Any, data: Any, plan: Any) -> Any:
+    """What `hint` makes of a value Rust checked, following Rust's plan of it."""
+    return data if plan is None else _BUILD[plan["t"]](_concrete(hint), data, plan)
+
+
+_UNTYPED = {typing.Any: {"k": "json"}}
+# the reference of a list or map alias, by its items
+_SHAPES = {list: lambda args: {"k": "list", "of": _reference(args[0])}, dict: lambda args: {"k": "map", "of": _reference(args[1])}}
+
+
+def _reference(hint: Any) -> dict:
+    """How Rust names the type of an answer."""
+    shape = _SHAPES.get(typing.get_origin(hint))
+    return shape(typing.get_args(hint)) if shape else _UNTYPED.get(hint) or {"k": "type", "name": _type_name(hint)}
+
+
+def decode(hint: Any, data: Any, **asked: bool) -> Any:
+    """Materialize a response Rust checked, in one native call whatever the number of its values."""
+    answer = native_union_answer("WireDecode", {"type": _reference(hint), "value": data, **asked})
+    return _materialize(hint, answer["value"], answer["plan"])
 
 
 # ---- the native call ---------------------------------------------------------------------------------------------
@@ -304,32 +297,29 @@ def native_union_answer(union_name: str, value: Any) -> Any:
 
 def open_envelope(text: str | None, session: Session | None = None) -> Any:
     """The data of a success envelope, or the typed error of its code (its cause: the host error of the request that failed the call)."""
-    return _open_envelope(text, native_library(), (lambda details: session.failures.pop(details.get("callback_id"), None)) if session is not None else None)
+    return _open_envelope(text, native_library(), getattr(session, "cause", lambda _details: None))
 
 
-def error_details(code: str | None, details: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Rust's typed reading of an error's details (`ish_ffi_error_details`): the members of its class, or None."""
-    library = native_library() or load_native()
+def error_details(code: str | None, details: dict[str, Any] | None) -> dict[str, Any]:
+    """Rust's typed reading of an error's details (`ish_ffi_error_details`): the members of its class that are there."""
+    library = loaded()
     raw_code = None if code is None else _c_text(code)
     raw_details = None if details is None else _c_text(encode(details))
-    answer = open_envelope(_take(library, library.ish_ffi_error_details(raw_code, raw_details)))
-    return answer["details"]
+    return open_envelope(_take(library, library.ish_ffi_error_details(raw_code, raw_details)))
+
+
+def blocking_library() -> Any:
+    """The library for a blocking operation: Rust is told the event loop this thread runs, if any, which is held until the operation ends.
+    Rust refuses an async function that needs that loop when the operation cannot end without it."""
+    library = native_library()
+    library.ish_ffi_thread_loop(id(loop) if (loop := asyncio._get_running_loop()) else 0)
+    return library
 
 
 def native_call(operation: str, payload: str, session: Session | None = None) -> Any:
     """One operation: the data of its answer or its typed error."""
-    library = native_library()
+    library = blocking_library()
     return open_envelope(_take(library, library.ish_ffi_call(_c_text(operation), _c_text(payload))), session)
-
-
-def require(subject: str, state: str, name: str | None = None) -> IshError:
-    """Rust's own error for a state the host found (handle closed, handler not registered, ...)."""
-    given = {"subject": subject, "state": state, "name": name}
-    try:
-        native_call(_ops.HOST_STATE_REQUIRE, encode({key: value for key, value in given.items() if value is not None}))
-    except IshError as error:
-        return error
-    return _host_error("state_unexpected", {"subject": subject, "state": state})
 
 
 # ---- the completion session --------------------------------------------------------------------------------------
@@ -337,7 +327,8 @@ def require(subject: str, state: str, name: str | None = None) -> IshError:
 
 def refuse_async(registered: bool, rid: int, cancel: Cancellation) -> None:
     """A handler registered as asynchronous is refused before it is invoked when its call is blocking (Rust words the error)."""
-    if registered and cancel._blocking:
+    mode = native_union_answer("HostAwait", ["preinvoke", registered, *cancel._schedule])["mode"]
+    if mode == "reject":
         native_library().ish_ffi_callback_reject_async(rid)
         raise _Settled
 
@@ -346,24 +337,139 @@ class _Settled(BaseException):
     """A request already answered through the C ABI (rejected as asynchronous): it ends its handler without a failure report."""
 
 
-def _noop() -> None:
-    return None
-
-
 def _close_awaitable(awaitable: Any) -> None:
-    getattr(awaitable, "close", _noop)()
+    getattr(awaitable, "close", lambda: None)()
 
 
 async def _await(awaitable: Any) -> Any:
     return await awaitable
 
 
+def _carry_out(awaitable: Any, loop: asyncio.AbstractEventLoop | None) -> None:
+    """What an async cancel callback returned, to its end. A loop that is closed, or stops before the end, is the failure (Rust words it)."""
+    if loop is None: return asyncio.run(_await(awaitable))
+    future = asyncio.run_coroutine_threadsafe(_await(awaitable), loop)
+    if not _ends_on_loop(future, loop): raise IshError._from_envelope(native_union_answer("HostAwait", ["loop_end", False, False])["failure"])
+    future.result()
+
+
+def _heard(callback: Callable[[], Any], loop: asyncio.AbstractEventLoop | None, allow_async: bool) -> Callable[[], None]:
+    """A cancel callback. What an asynchronous one returns runs as an async handler does: on the loop it was registered for, else on a thread of
+    its own, and its failure is a warning. Rust refuses an async function that no loop could run."""
+    failure = native_union_answer("HostAwait", ["listen", inspect.iscoroutinefunction(callback), loop is not None, allow_async]).get("failure")
+    if failure is not None: raise IshError._from_envelope(failure)
+
+    def run() -> None:
+        result = callback()
+        if inspect.isawaitable(result): off_notify(functools.partial(_carry_out, result, loop))
+
+    return run
+
+
 def failure_report(error: BaseException) -> str:
-    """The failure report Rust parses: {"type": "HostError", "message"} plus "code" and "details" for a typed ISH error; Rust derives everything else."""
-    body: dict[str, Any] = {"type": "HostError", "message": str(error)}
-    if isinstance(error, IshError):
-        body.update(code=error.code, details=error._raw_details)
-    return json.dumps(body, separators=(",", ":"), default=str)
+    """The failure report Rust parses, of what this SDK holds: the error's text (`message`, left out when its `__str__` raises), its class name
+    (`fallback`), and for a typed ISH error its `code` and `details`. Details that cannot be written are left out, which Rust is told: the
+    request is always answered. Rust names an error without a message and reads the details."""
+    typed = error if isinstance(error, IshError) else None
+    held = {"fallback": type(error).__name__, "code": getattr(typed, "code", None), **_message_of(error)}
+    try:
+        held["details"] = getattr(typed, "raw_details", None)
+        return _report(held)
+    except BaseException:
+        held["details"], held["details_unwritable"] = None, True
+        return _report(held)
+
+
+@contextlib.contextmanager
+def unheard() -> Iterator[None]:
+    """What the block raises has no caller (a release, a notice, debug text): Rust reports it."""
+    try:
+        yield
+    except Exception as error:  # an interrupt or an exit is the program's
+        _tell_unheard(error)
+
+
+def _tell_unheard(error: BaseException) -> None:
+    try:
+        library = native_library() or load_native()
+    except Exception:  # not loaded: every call that needs the library raises the load failure
+        return
+    _take(library, library.ish_ffi_union_variant(_c_text("HostUnheard"), _c_text(failure_report(error))))
+
+
+def close_scope(raised: BaseException | None, close: Callable[[], Any]) -> None:
+    """The close of a `with` block. What the block raised reaches the caller: a failure to close is then its cause."""
+    if raised is None:
+        close()
+        return
+    try:
+        close()
+    except Exception as failed:
+        _behind(raised, failed)
+
+
+def close_left(close: Callable[[], Any]) -> None:
+    """The close of a stream a loop left before its end. A failure has no caller: Rust reports it."""
+    with unheard():
+        close()
+
+
+async def close_scope_async(raised: BaseException | None, close: Callable[[], Any]) -> None:
+    """The async version of `close_scope`."""
+    if raised is None:
+        await close()
+        return
+    try:
+        await close()
+    except Exception as failed:
+        _behind(raised, failed)
+
+
+def _behind(raised: BaseException, failed: Exception) -> None:
+    raised.__cause__ = raised.__cause__ or failed
+    if raised.__cause__ is not failed:  # the block's error has a cause of its own: Rust reports this one
+        _tell_unheard(failed)
+
+
+def _report(body: dict[str, Any]) -> str:
+    return json.dumps(native_union_answer("HostFailureReport", body)["report"], separators=(",", ":"))
+
+
+def _message_of(error: BaseException) -> dict[str, str]:
+    with contextlib.suppress(BaseException):
+        return {"message": str(error)}
+    return {}
+
+
+def interrupt_check() -> float:
+    """How often a wait wakes to look again, in seconds."""
+    return float(native_union_answer("InterruptCheck", None)["milliseconds"]) / 1000
+
+
+def until(arrived: threading.Event) -> None:
+    """Waits for the event in short timed waits, so the main thread raises an interrupt (Ctrl-C) while it waits: CPython raises KeyboardInterrupt
+    only between waits, and on Windows a lock wait does not end for it. Rust says how often the wait wakes
+    (`ish_ffi_union_variant("InterruptCheck", ..)`); it is not a timeout, the wait goes on until the event."""
+    check = interrupt_check()
+    while not arrived.wait(check):
+        continue
+
+
+class Envelope:
+    """The response envelope of a session's spawned call (a session spawns one), kept once it arrives, as a completed future keeps its value."""
+
+    def __init__(self) -> None:
+        self._arrived = threading.Event()
+        self._text = ""
+
+    def put(self, text: str) -> None:
+        self._text = text
+        self._arrived.set()
+
+    def wait(self) -> str:
+        """Waits for the envelope (`until`). An interrupt that ends the wait loses nothing: the envelope stays here for the next wait."""
+        until(self._arrived)
+        return self._text
 
 
 class Session:
@@ -373,75 +479,74 @@ class Session:
         self.routes, self.fallback, self.loop, self.closed, self.allow_async = routes, fallback, loop, closed, allow_async
         self.parent = 0
         self.pending: dict[int, Cancellation] = {}
-        self.cancelled_ids: set[int] = set()
         self.lock = threading.Lock()
-        self.failures: dict[int, BaseException] = {}
-        self.done: queue.SimpleQueue[str] = queue.SimpleQueue()
-        self.on_closed: Callable[[], None] | None = None
+        self.failures: dict[str, BaseException] = {}
+        self._cause_id = native_union_answer("HostCauses", {"action": "new"})["session"]
+        self.done = Envelope()
+
+    def __del__(self) -> None:
+        with unheard():  # a finalizer never raises
+            if getattr(self, "_cause_id", None) is not None:
+                native_union_answer("HostCauses", {"action": "forget", "session": self._cause_id})
 
     def pointer(self) -> ctypes.c_void_p:
         return ctypes.c_void_p(id(self))
 
     def retain(self) -> None:
         """The strong count Rust keeps (as `user_data`) until the terminal notice."""
+        self.held = True
         ctypes.pythonapi.Py_IncRef(ctypes.py_object(self))
 
     def release(self) -> None:
-        ctypes.pythonapi.Py_DecRef(ctypes.py_object(self))
+        if self.__dict__.pop("held", False): ctypes.pythonapi.Py_DecRef(ctypes.py_object(self))  # once, whoever asks first
 
     def receive(self, rid: int, name: str, args: str) -> None:
-        if rid != 0:
-            return self.start_worker(rid, name, args)
-        return _NOTICES.get(name, Session.other_notice)(self, name, args)
+        kind = native_union_answer("HostNotify", {"id": rid, "name": name, "closed": self.closed})["kind"]
+        if kind == "request": return self.start_worker(rid, name, args)
+        if kind == "closed": return self.closed_notice()
+        notice = _NOTICES.get(kind)
+        if notice is not None: notice(self, name, args)
 
     def start_worker(self, rid: int, name: str, args: str) -> None:
+        """Starts the request's handler on a thread of its own. Its Cancellation is registered here, on the notifying thread, before the
+        thread starts: a cancel notice for the request finds it however soon it follows, and a notice for an id that is not registered
+        belongs to a request that already ended and is dropped."""
+        cancel = self.handler_cancellation()
+        with self.lock:
+            self.pending[rid] = cancel
         try:
-            threading.Thread(target=self.serve, args=(rid, name, args), daemon=True).start()
+            threading.Thread(target=self.serve, args=(rid, name, args, cancel), daemon=True).start()
         except RuntimeError as error:
+            with self.lock:
+                self.pending.pop(rid, None)
+            cancel._release()
             self.fail(rid, error)
 
     def abandon(self, _name: str, args: str) -> None:
-        rid = parse(args).get("id")
-        if rid is None:
-            return
+        rid = native_union_answer("WireSelectedId:id", parse(args))["key"]
         with self.lock:
             pending = self.pending.get(rid)
-            if pending is None:
-                self.cancelled_ids.add(rid)
         if pending is not None:
-            pending.cancel()
+            off_notify(functools.partial(pending._fire, unheard))  # each callback's failure is a warning
 
     def finish(self, _name: str, args: str) -> None:
         self.done.put(args)
         self.release()
 
-    def other_notice(self, name: str, _args: str) -> None:
-        if name in self.closed:
-            self.closed_notice()
-
     def closed_notice(self) -> None:
-        action, self.on_closed = self.on_closed, None
         self.release()
-        if action is not None:
-            action()
 
     def handler_cancellation(self) -> Cancellation:
         """The Cancellation of one request: its own Rust token, the call's token as its parent, and whether the call is blocking."""
         cancel = Cancellation()
-        cancel._parents = (self.parent,)
-        cancel._blocking = self.loop is None and not self.allow_async
+        cancel._bind_parent(self.parent)
+        cancel._schedule, cancel._loop = (self.loop is not None, self.allow_async), self.loop
         return cancel
 
-    def serve(self, rid: int, name: str, args: str) -> None:
-        cancel = self.handler_cancellation()
-        with self.lock:
-            self.pending[rid] = cancel
-            already_cancelled = rid in self.cancelled_ids
-            self.cancelled_ids.discard(rid)
-        if already_cancelled:
-            cancel.cancel()
+    def serve(self, rid: int, name: str, args: str, cancel: Cancellation) -> None:
         try:
-            self.complete(rid, self.outcome(rid, name, args, cancel))
+            if _host_accepted("on_loop", native_library().ish_ffi_callback_on_loop(rid, 0)):
+                self.complete(rid, self.outcome(rid, name, args, cancel))
         except _Settled:
             pass
         except BaseException as error:
@@ -449,67 +554,165 @@ class Session:
         finally:
             with self.lock:
                 self.pending.pop(rid, None)
-                self.cancelled_ids.discard(rid)
             cancel._release()
 
     def outcome(self, rid: int, name: str, args: str, cancel: Cancellation) -> Any:
-        route = self.routes.get(name) or self.fallback
-        if route is None:
-            error = require("handler", "not_registered", name)
-            raise error
+        choice = native_union_answer("HostDispatch", {"name": name, "names": list(self.routes), "fallback": self.fallback is not None})
+        if "failure" in choice:
+            raise IshError._from_envelope(choice["failure"])
+        route = [*self.routes.values(), self.fallback][choice["index"]]
         return self.settle(rid, route(name, parse(args), cancel, rid), cancel)
 
     def settle(self, rid: int, result: Any, cancel: Cancellation) -> Any:
-        if not inspect.isawaitable(result):
-            return result
-        if self.loop is not None:
-            return self.in_loop(result, cancel)
-        if self.allow_async:
-            return asyncio.run(_await(result))
-        return self.reject(rid, result)
+        loop = _running(self.loop)
+        mode = native_union_answer("HostAwait", ["settle", inspect.isawaitable(result), loop is not None, self.allow_async, self.loop is not None])["mode"]
+        if mode == "direct": return result
+        if mode == "loop": return self.in_loop(rid, result, loop, cancel)
+        if mode == "worker": return asyncio.run(_await(result))
+        return self.reject(rid, result, cancel)
 
-    def in_loop(self, awaitable: Any, cancel: Cancellation) -> Any:
-        future = asyncio.run_coroutine_threadsafe(_await(awaitable), cast(asyncio.AbstractEventLoop, self.loop))
+    def in_loop(self, rid: int, awaitable: Any, loop: asyncio.AbstractEventLoop, cancel: Cancellation) -> Any:
+        """Runs an async handler on the loop to its own end: a cancel notice fires its Cancellation, it never stops the handler. A loop that
+        stops would never end it: the handler then runs here when the loop has not started it, and fails otherwise."""
+        claim = threading.Lock()  # taken once: by the loop when it starts the handler, or here when the loop will not
+        placed = _placed(rid, awaitable, loop, cancel)
+        future = asyncio.run_coroutine_threadsafe(_claimed(rid, placed, claim, loop, cancel), loop)
+        ended = _ends_on_loop(future, loop)
+        unstarted = claim.acquire(blocking=False)
+        choice = native_union_answer("HostAwait", ["loop_end", ended, unstarted])
+        mode = choice["mode"]
+        if mode == "finish_unstarted": _close_awaitable(awaitable)
+        if mode in ("finish", "finish_unstarted"): return future.result()
+        future.cancel()
+        if mode == "worker": return asyncio.run(_await(_placed(rid, awaitable, None, cancel)))
+        raise IshError._from_envelope(choice["failure"])
 
-        def stop() -> None:
-            future.cancel()
-
-        cancel.on_cancel(stop)
-        return future.result()
-
-    def reject(self, rid: int, awaitable: Any) -> Any:
-        _close_awaitable(awaitable)
+    def reject(self, rid: int, awaitable: Any, cancel: Cancellation) -> Any:
+        """Rust refuses the request and sends its `__ish_cancel` notice. A future runs already: its Cancellation is kept until it ends. Any other
+        awaitable is not started, and what its function registered is told now."""
         native_library().ish_ffi_callback_reject_async(rid)
+        if _dropped(False, awaitable):
+            _close_awaitable(awaitable)
+            off_notify(functools.partial(cancel._fire, unheard))
+        else:
+            _wait_until_done(awaitable)
         raise _Settled
 
     def complete(self, rid: int, value: Any) -> None:
         native_library().ish_ffi_callback_complete(rid, _c_text(encode(value)))
 
     def fail(self, rid: int, error: BaseException) -> None:
-        self.failures[rid] = error
-        native_library().ish_ffi_callback_fail(rid, _c_text(failure_report(error)))
+        """Fails the request with the error's report. The error object is kept (the cause of the call's error that names the request) only
+        while Rust may name it: Rust's answer says so (0), and any other answer (a failure its requester answers itself, a request that
+        already ended) drops it."""
+        key = str(rid)
+        self.failures[key] = error
+        self.cause_command("keep", key)
+        if not _host_accepted("failure", native_library().ish_ffi_callback_fail(rid, _c_text(failure_report(error)))):
+            self.cause_command("drop", key)
+            self.failures.pop(key, None)
+
+    def cause_command(self, action: str, key: str) -> Any:
+        return native_union_answer("HostCauses", {"action": action, "session": self._cause_id, "id": key})
+
+    def follow(self, outcome: str) -> None:
+        """Does what Rust says follows an outcome of this session's stream."""
+        if native_union_answer("StreamDisposition", outcome)["drop_causes"]:
+            native_union_answer("HostCauses", {"action": "forget", "session": self._cause_id})
+            self.failures.clear()
+
+    def cause(self, details: Any) -> BaseException | None:
+        key = str(native_union_answer("WireSelectedId:callback_id", details)["key"])
+        answer = self.cause_command("take_local", key)
+        return (self.failures.pop(key, None) if answer["remove"] else self.failures.get(key)) if answer["found"] else None
 
     def spawn(self, entry: str, payload: str, cancel: Cancellation | None, timeout_ms: int, mask: int) -> None:
         """Starts a completion entry point under the Cancellation's Rust token (none: no token); its answer arrives with the `__ish_done` notice.
         A blocking call (no event loop) tells Rust so, and Rust serves its handlers one at a time."""
         self.retain()
         self.parent = 0 if cancel is None else cancel._token
-        blocking = _ops.BLOCKING_CALL_MASK if self.loop is None else 0
-        status = native_library().ish_ffi_spawn_completion(_c_text(entry), _c_text(payload), EVENT(), _NOTIFY, self.pointer(), self.parent, timeout_ms, mask | blocking)
-        if status != 0:
+        mask = native_union_answer("CallMask", [mask, self.loop is not None])["mask"]
+        status = blocking_library().ish_ffi_spawn_completion(_c_text(entry), _c_text(payload), EVENT(), _NOTIFY, self.pointer(), self.parent, timeout_ms, mask)
+        try:
+            _check_status("spawn", status)
+        except BaseException:
             self.release()
-            raise _host_error("spawn_failed", {"status": status})
+            raise
 
 
-_NOTICES = {"__ish_cancel": Session.abandon, "__ish_done": Session.finish}
+def _running(loop: asyncio.AbstractEventLoop | None) -> asyncio.AbstractEventLoop | None:
+    return loop if loop is not None and loop.is_running() else None
+
+
+def _host_accepted(kind: str, status: int) -> bool:
+    return native_union_answer("HostStatus:" + kind, status)["accepted"]
+
+
+def _check_status(kind: str, status: int) -> None:
+    """Raises Rust's error for a completion status that refuses the chunk or the start of a call."""
+    failure = native_union_answer("HostStatus:" + kind, status).get("failure")
+    if failure is not None:
+        raise IshError._from_envelope(failure)
+
+
+def _placed(rid: int, awaitable: Any, loop: asyncio.AbstractEventLoop | None, cancel: Cancellation) -> Any:
+    """The awaitable, about to be served on the loop (None: on this worker). Rust is told, and answers whether the request still waits for it: one that
+    is over, or that Rust refuses because a blocking operation holds the loop, is not started. A future runs already: it is served to its end, so
+    that the request's `__ish_cancel` notice, still to come, finds its Cancellation, and Rust ignores the late answer. For one that is not started the request ends here,
+    before that notice: what its function registered is told now."""
+    accepted = _accepts(rid, 0 if loop is None else id(loop), asyncio.isfuture(awaitable))
+    if not _dropped(accepted, awaitable):
+        return awaitable
+    _close_awaitable(awaitable)
+    off_notify(functools.partial(cancel._fire, unheard))
+    raise _Settled
+
+
+def _accepts(rid: int, served_on: int, started: bool) -> bool:
+    """Tells Rust where the request is served (one not started yet: no loop first) and is whether it still waits for it."""
+    on_loop = native_library().ish_ffi_callback_on_loop
+    return _host_accepted("placed", on_loop(rid, served_on if started else 0)) and (started or _host_accepted("placed", on_loop(rid, served_on)))
+
+
+def _dropped(accepted: bool, awaitable: Any) -> bool:
+    """Rust's answer whether nothing of the function runs: its request accepts it no more and it has not started (a future has)."""
+    return native_union_answer("HostAwait", ["placed", accepted, asyncio.isfuture(awaitable)])["mode"] == "drop"
+
+
+async def _claimed(rid: int, awaitable: Any, claim: threading.Lock, loop: asyncio.AbstractEventLoop, cancel: Cancellation) -> Any:
+    """The awaitable, run by the loop unless the worker that waits for it gave the loop up first or its request was refused meanwhile."""
+    return await _placed(rid, awaitable, loop, cancel) if claim.acquire(blocking=False) else None
+
+
+def _ends_on_loop(future: concurrent.futures.Future[Any], loop: asyncio.AbstractEventLoop) -> bool:
+    """Waits for the handler the loop runs, in short timed waits: False when the loop stopped before it ended."""
+    while not concurrent.futures.wait((future,), interrupt_check()).done:
+        if not loop.is_running():
+            return False
+    return True
+
+
+def _wait_until_done(future: asyncio.Future[Any]) -> None:
+    """Waits on another thread for a future to end, in short timed waits: its loop can close without ending it."""
+    ended = threading.Event()
+    if not future.get_loop().is_closed():
+        future.get_loop().call_soon_threadsafe(future.add_done_callback, lambda _: ended.set())
+    while not future.get_loop().is_closed() and not ended.wait(interrupt_check()):
+        continue
+
+
+_NOTICES = {"cancel": Session.abandon, "done": Session.finish}
+
+
+def off_notify(action: Callable[[], None]) -> None:
+    """Runs user code a notice triggers (on-cancel callbacks, a closed hook) on a thread of its own: Rust's notify returns at once."""
+    threading.Thread(target=unheard()(action), daemon=True).start()
 
 
 def _on_notify(rid: int, name: bytes | None, args: bytes | None, user_data: int) -> None:
-    try:
+    with unheard():
         session = ctypes.cast(user_data, ctypes.py_object).value
         session.receive(rid, (name or b"").decode(), (args or b"").decode())
-    except BaseException:
-        return None
 
 
 _NOTIFY = NOTIFY(_on_notify)
@@ -517,10 +720,56 @@ ctypes.pythonapi.Py_IncRef.argtypes = [ctypes.py_object]
 ctypes.pythonapi.Py_DecRef.argtypes = [ctypes.py_object]
 
 
+def _quiesce() -> None:
+    """At interpreter exit Rust stops calling into Python (`ish_ffi_host_quiesce`); a run that is still alive ends with an
+    error first, for whoever waits for it. A Rust thread that asked for the interpreter while it finalizes would be killed inside Rust, which
+    aborts the process."""
+    library = loaded()
+    if library is not None:
+        library.ish_ffi_host_quiesce()
+
+
+atexit.register(_quiesce)
+
+
+def linked(cancellation: Cancellation | None) -> Cancellation:
+    """The Cancellation of one call: its own token, cancelled with the caller's (when given)."""
+    stop = Cancellation()
+    if cancellation is not None:
+        stop._bind_parent(cancellation._token)
+    return stop
+
+
 def run_entry(entry: str, payload: str, session: Session, cancel: Cancellation | None, timeout_ms: int = 0, mask: int = 0) -> Any:
-    """Runs a completion entry point to its end; its data or its typed error."""
-    session.spawn(entry, payload, cancel, timeout_ms, mask)
-    return open_envelope(session.done.get(), session)
+    """Runs a completion entry point to its end under a token of its own; its data or its typed error. An interrupt of the wait (Ctrl-C)
+    cancels the call, waits for its end (a further interrupt does not stop that wait, so the call is never left running) and is raised
+    again. An interrupt that lands outside the wait (as the call starts, between two waits) cancels the call and is raised at once."""
+    stop = linked(cancel)
+    envelope = None
+    try:
+        session.spawn(entry, payload, stop, timeout_ms, mask)
+        try:
+            envelope = session.done.wait()
+        except BaseException:
+            end_interrupted(session, stop)
+            raise
+    finally:
+        if envelope is None:
+            stop.cancel()  # a call that ended already ignores it
+    return open_envelope(envelope, session)
+
+
+def end_interrupted(session: Session, stop: Cancellation) -> None:
+    """Cancels an interrupted call and waits for its end."""
+    while True:
+        try:
+            stop.cancel()  # in the loop: a further interrupt can arrive while this one cancels
+            session.done.wait()
+            break
+        except BaseException as error:
+            if native_union_answer("HostAwait", ["interrupted_wait", isinstance(error, KeyboardInterrupt)])["mode"] == "retry":
+                continue
+            raise
 
 
 def open_retained(entry: str, payload: str, session: Session, timeout_ms: int = 0) -> Any:
@@ -528,18 +777,10 @@ def open_retained(entry: str, payload: str, session: Session, timeout_ms: int = 
     library = native_library()
     session.retain()
     try:
-        return open_envelope(_take(library, getattr(library, entry)(_c_text(payload), _NOTIFY, session.pointer(), timeout_ms)), session)
+        data = open_envelope(_take(library, getattr(library, entry)(_c_text(payload), _NOTIFY, session.pointer(), timeout_ms)), session)
+        native_union_answer("OpenedHandle", data)  # an answer without a handle retains nothing
+        return data
     except BaseException:
-        session.release()
-        raise
-
-
-def adopt(hint: Any, data: Any, session: Session) -> Any:
-    """The typed answer of an open call; one that cannot be decoded closes the handle it carries and releases the session."""
-    try:
-        return decode(hint, data)
-    except BaseException:
-        close_handle(data.get("handle"))
         session.release()
         raise
 
@@ -549,9 +790,9 @@ def run_call(entry: str, request: Any, fallback: Route | None, routes: dict[str,
     return run_entry(entry, encode(request), Session(routes, fallback, loop), cancel, 0, mask)
 
 
-def open_call(entry: str, request: Any, fallback: Route | None, routes: dict[str, Route], closed: tuple[str, ...]) -> tuple[Any, Session]:
-    """Opens a retained session (async handlers of a retained session run to completion on their worker)."""
-    session = Session(routes, fallback, None, closed, True)
+def open_call(entry: str, request: Any, fallback: Route | None, routes: dict[str, Route], closed: tuple[str, ...], loop: asyncio.AbstractEventLoop | None = None) -> tuple[Any, Session]:
+    """Opens a retained session: its async handlers run on `loop` when one is given, or else to completion on their worker."""
+    session = Session(routes, fallback, loop, closed, True)
     return open_retained(entry, encode(request), session), session
 
 
@@ -560,21 +801,95 @@ async def in_thread(function: Callable[..., Any], *args: Any) -> Any:
     return await asyncio.to_thread(function, *args)
 
 
+def _in_thread(loop: asyncio.AbstractEventLoop, work: Callable[[], Any]) -> tuple[asyncio.Future[Any], asyncio.Task[None]]:
+    """Runs `work` through `asyncio.to_thread` (in the caller's context); the future of its outcome and the task, which the caller holds.
+    The end of `asyncio.run` cancels every task, never this future: work that started always gives its outcome, and work the cancel
+    kept from starting (`claim` says which of the two came first) ends the future at once."""
+    ended, claim = loop.create_future(), threading.Lock()
+
+    def run() -> None:
+        if claim.acquire(blocking=False):
+            try:
+                loop.call_soon_threadsafe(ended.set_result, work())
+            except BaseException as error:
+                loop.call_soon_threadsafe(ended.set_exception, error)
+
+    def never_ran(task: asyncio.Task[None]) -> None:
+        if claim.acquire(blocking=False):
+            ended.cancel() if task.cancelled() else ended.set_exception(cast(BaseException, task.exception()))
+
+    task = asyncio.ensure_future(asyncio.to_thread(run))
+    task.add_done_callback(never_ran)
+    return ended, task
+
+
 async def offload(cancellation: Cancellation | None, function: Callable[..., Any], *args: Any) -> Any:
-    """Runs a blocking call (its last arguments: the cancellation token and the running loop) in a worker thread; cancelling the task cancels Rust."""
-    stop = cancellation if cancellation is not None else Cancellation()
-    task = asyncio.ensure_future(asyncio.to_thread(function, *args, stop, asyncio.get_running_loop()))
+    """Runs a blocking call (its last arguments: the cancellation token and the running loop) in a worker thread; cancelling the task cancels
+    Rust's call through a token of the call's own, never the caller's Cancellation, and waits for its end (a further cancel does not stop
+    that wait, as in `run_entry`)."""
+    stop = linked(cancellation)
+    loop = asyncio.get_running_loop()
+    ended, _task = _in_thread(loop, functools.partial(function, *args, stop, loop))
     try:
-        return await asyncio.shield(task)
+        return await asyncio.shield(ended)
     except asyncio.CancelledError:
         stop.cancel()
-        await asyncio.gather(task, return_exceptions=True)
+        while not ended.done():  # a further cancel does not stop the wait
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.wait([ended])
+        ended.cancelled() or ended.exception()  # read: the outcome of a call nobody waits for is no unhandled error
         raise
 
 
-def settle_sync(result: Any) -> Any:
-    """Runs an awaitable to completion on a fresh event loop when called outside an async session worker."""
-    return asyncio.run(_await(result)) if inspect.isawaitable(result) else result
+class Pulls:
+    """The pulls of one stream: one at a time, in the order they were made, each naming in `after` the last event handed out, which is what Rust
+    needs to answer the event behind it (and the same event again after a pull whose answer reached nobody)."""
+
+    def __init__(self, operation: str, stream: HandleCell) -> None:
+        self._operation, self._stream = operation, stream
+    def _turn(self, action: str, stream: str, ticket: int = 0) -> Any:
+        return native_union_answer("HostStream", {"action": action, "stream": stream, "ticket": ticket})
+
+    def _ask(self, stream: str, ticket: int, iterating: bool, cancel: Cancellation | None, loop: Any) -> Any:
+        """One call: Rust waits for its turn and asks for the event behind the last one. An answer that reaches nobody (an interrupt, a
+        cancelled task) is not received, and the next pull takes its event. A pull of a loop (`iterating`) names the handle: its failure closes it."""
+        request = {"stream": stream, "ticket": ticket, "operation": self._operation, "receipt": "host"} | ({"cell": self._stream.key} if iterating else {})
+        return run_entry("ish_ffi_host_stream_wait", encode(request), Session({}, None, loop), cancel)
+
+    def _event(self, hint: Any, asked: Any, iterating: bool) -> Any:
+        """The event of an answer. A loop whose event cannot be decoded raises that error; Rust closes its stream."""
+        delivered = native_union_answer("HostStream", asked["receive"])
+        try:
+            event = decode(hint, delivered["answer"]).event
+        except BaseException:
+            if iterating:
+                native_union_answer("HostStream", {"action": "undecoded", "cell": self._stream.key})
+            raise
+        if event is None:
+            self._stream.settle("end")
+        return event
+
+    @contextlib.contextmanager
+    def _turn_of(self, iterating: bool) -> Iterator[tuple[str, int]]:
+        """A pull's turn, left at its end. What follows a loop's failed pull is done, its failure a warning beside the pull's."""
+        stream = self._stream.id()
+        ticket = self._turn("enter", stream)["ticket"]
+        try:
+            yield stream, ticket
+        except Exception:
+            if iterating:
+                with unheard(): self._stream.settle("iteration_error")
+            raise
+        finally:
+            self._turn("leave", stream, ticket)
+
+    def next(self, hint: Any, cancellation: Cancellation | None, iterating: bool = False) -> Any:
+        with self._turn_of(iterating) as (stream, ticket):
+            return self._event(hint, self._ask(stream, ticket, iterating, cancellation, None), iterating)
+
+    async def next_async(self, hint: Any, cancellation: Cancellation | None, iterating: bool = False) -> Any:
+        with self._turn_of(iterating) as (stream, ticket):
+            return self._event(hint, await offload(cancellation, self._ask, stream, ticket, iterating), iterating)
 
 
 def wire(value: Any) -> Any:
@@ -582,27 +897,14 @@ def wire(value: Any) -> Any:
     return parse(encode(value))
 
 
-def route_or_none(handler: Any) -> Route | None:
-    return None if handler is None else handler._route()
-
-
 def run_operation(operation: str, request: Any, cancel: Cancellation | None, loop: Any) -> Any:
     """Runs an operation that names no host handler through the plain call entry point, under the cancellation token."""
     return run_call(_ops.CALL, {"operation": operation, "payload": request}, None, {}, cancel, loop)
 
 
-def run_handlers(operation: str, request: Any, reserved: dict[str, Any], cancel: Cancellation | None, loop: Any) -> Any:
-    """Runs an operation through the handler-taking entry point: Rust plans it and calls the named host handlers."""
-    payload = with_member(request, "registered_handlers", registered(None, reserved))
-    return run_call(_ops.CALL_WITH_HANDLERS, {"operation": operation, "payload": payload}, None, routes_of(reserved), cancel, loop)
-
-
 def created_handle(data: Any) -> str:
     """The handle a creator or open call answered (a member the SDK fills and reads; the typed answer does not show it)."""
-    handle = data.get("handle") if isinstance(data, dict) else None
-    if handle is None:
-        raise _host_error("no_handle")
-    return handle
+    return native_union_answer("OpenedHandle", data)["handle"]
 
 
 def filled_member(response: Any, key: str) -> str:
@@ -610,91 +912,83 @@ def filled_member(response: Any, key: str) -> str:
     return created_handle({"handle": getattr(response, "_kept", {}).get(key)})
 
 
-def registered(primary: str | None, reserved: dict[str, Any]) -> list[str]:
-    """The callback names a call serves: the one the request names and the reserved names whose handler was given ."""
-    names = [] if primary is None else [primary]
-    names.extend(name for name, handler in reserved.items() if handler is not None)
-    return names
+def registered_request(request: Any, registration: dict[str, Any]) -> Any:
+    """The request with the handler names Rust registers."""
+    answer = native_union_answer("HostRegisteredBody", [encode(request), registration])
+    return parse(answer["text"])
 
 
-def routes_of(reserved: dict[str, Any]) -> dict[str, Route]:
-    """The routes of the reserved callback names whose handler was given."""
-    return {name: handler._route() for name, handler in reserved.items() if handler is not None}
-
-
-def table_route(table: dict[str, Any]) -> Route:
-    """A route serving every callback name from a table of handlers (a name not in the table is not registered)."""
-
-    def serve(name: str, args: Any, cancel: Cancellation, rid: int) -> Any:
-        return _lookup(table, "handler", name)._route()(name, args, cancel, rid)
-
-    return serve
-
-
-def selected_route(table: dict[str, Any], field: str, subject: str) -> Route:
-    """A route for one reserved callback name whose requests pick the handler by the member `field` of their arguments."""
-
-    def serve(_name: str, args: Any, cancel: Cancellation, rid: int) -> Any:
-        key = args.get(field)
-        return _lookup(table, subject, key)._route()(key, args, cancel, rid)
-
-    return serve
-
-
-def _lookup(table: dict[str, Any], subject: str, key: str) -> Any:
-    handler = table.get(key)
-    if handler is None:
-        error = require(subject, "not_registered", key)
-        raise error
-    return handler
+def picked(table: dict[str, Any], field: str, subject: str, args: Any) -> str:
+    """The name Rust picks from a table by the member `field` of the arguments, or its not-registered error."""
+    return native_union_answer("HostSelected", {"field": field, "subject": subject, "names": list(table), "arguments": args})["name"]
 
 
 # ---- handles -----------------------------------------------------------------------------------------------------
 
 
-def close_handle(handle: str | None) -> None:
+def close_handle(handle: str | None) -> Any:
     if handle:
-        native_call(_ops.HANDLE_CLOSE, encode({"handle": handle}))
+        return native_call(_ops.HANDLE_CLOSE, encode({"handle": handle}))
+
+
+def host_handle(action: str, **members: Any) -> Any:
+    return native_union_answer("HostHandle", {"action": action, **members})
 
 
 class HandleCell:
-    """The handle of a class: released by `close` (when owned) or, as the finalizer, when the class is collected."""
+    """The core's ownership state for a host handle."""
 
-    def __init__(self, handle: str, owned: bool, label: str, subject: str = "handle") -> None:
-        self.handle, self.owned, self.label, self.subject, self.closed = handle, owned, label, subject, False
+    #: Does what Rust says follows an outcome of the handle's stream (a Session's `follow`).
+    settle: Any = staticmethod(lambda _outcome: None)
+
+    def __init__(self, handle: str, owned: bool, label: str, subject: str, response: Any = None) -> None:
+        self.key = host_handle("new", handle=handle, owned=owned, response=response)["id"]
+        self.label, self.subject = label, subject
 
     def id(self) -> str:
-        if self.closed:
-            error = require(self.subject, "closed", self.label or None)
-            raise error
-        return self.handle
+        return host_handle("read", id=self.key, subject=self.subject, name=self.label)["handle"]
+
+    def member(self, action: str, field: str, hint: Any) -> Any:
+        """A member of an answer Rust keeps in the cell: `member` of the creator's, `close_member` of the close's; read as `hint` when one is named."""
+        value = host_handle(action, id=self.key, field=field)
+        return value if hint is None or value is None else decode(hint, value)
+
+    @property
+    def closed(self) -> bool: return host_handle("closed", id=self.key)
 
     def close(self) -> None:
-        released, self.closed = self.closed, True
-        if not released and self.owned:
-            close_handle(self.handle)
+        try:
+            open_envelope(self._native("close_native"))
+        except BaseException:
+            with unheard(): self.settle("close")  # a warning: the close's failure is the caller's
+            raise
+        self.settle("close")
+
+    def leave(self) -> None:
+        """A loop over this stream was left: Rust closes one that has not stopped (and reports a close that failed)."""
+        with unheard():
+            if open_envelope(self._native("leave"))["closed"]:
+                self.settle("close")
 
     def __del__(self) -> None:
-        try:
-            self.close()
-        except Exception:
-            return None
+        with unheard():
+            self._native("dispose_native")
+
+    def _native(self, action: str) -> Any:
+        """A command in which Rust itself calls an operation: made as one, telling Rust the event loop this thread runs."""
+        library = blocking_library()
+        command = encode({"action": action, "id": self.key})
+        return open_envelope(_take(library, library.ish_ffi_union_variant(_c_text("HostHandle"), _c_text(command))))
 
 
-def layered(request: Any, fixed: dict[str, Any] | None) -> dict[str, Any]:
+
+def layered(base: Any, request: Any, fixed: dict[str, Any] | None) -> dict[str, Any]:
     """Layers a request over its base and constants via Rust's `agent.request.layer` (one call; a layer nobody fills is null)."""
-    return native_call(_ops.AGENT_REQUEST_LAYER, encode({"layers": [None, request, fixed]}))["request"]
-
-
-def with_member(request: Any, key: str, value: Any) -> dict[str, Any]:
-    """The request with the one member the call names itself (the registered handler names, the stream handle)."""
-    copy = dict(wire(request))
-    copy[key] = value
-    return copy
+    return native_call(_ops.AGENT_REQUEST_LAYER, encode({"layers": [base, request, fixed]}))["request"]
 
 
 def typed_details(error: IshError) -> Any:
-    """The typed record of an error's details: Rust decides the members (ish_ffi_error_details); an empty record when it answers none."""
-    given = error_details(error.code, error._raw_details)
+    """The typed record of an error's details, or None when Rust answers none."""
     details_type: Any = error._details_type
-    return details_type() if given is None else decode(details_type, given)
+    # before a library is loaded (a loader failure) there is nothing to read them with: the class's own members, each of its type
+    return details_type(**{name: value for name, value in error.raw_details.items() if type(value) in typing.get_args(_hints(details_type).get(name))}) if loaded() is None else decode(details_type, error_details(error.code, error.raw_details)["details"], optional=True)

@@ -43,13 +43,51 @@ final class HandlerSteps {
     if (step.get("token_release") != null) {
       return tokenRelease(step.get("token_release").path("scenario").asText());
     }
+    if (step.get("after_the_end") != null) {
+      return afterTheEnd();
+    }
     if (step.get("lazy_close") != null) {
       return lazyClose();
+    }
+    if (step.get("typed_history") != null) {
+      return typedHistory();
+    }
+    if (step.get("failing_model_stream") != null) {
+      return failingModelStream();
+    }
+    if (step.get("close_warnings") != null) {
+      return closeWarnings();
+    }
+    if (step.get("storage_directory") != null) {
+      return storageDirectory();
     }
     return null;
   }
 
-  /** `lazy_close`: a class closed before its first use is closed (its handle is never made), whatever calls it next. */
+  /** `after_the_end`: what an object kept past its call, or past its close, answers. */
+  private static JsonNode afterTheEnd() {
+    var kept = new java.util.concurrent.atomic.AtomicReference<Cancellation>();
+    Cancellation outer = new Cancellation();
+    try (var persistence = new io.github.ishharness.Persistence(new io.github.ishharness.PersistenceOptions().withMode(io.github.ishharness.types.WalMode.MEMORY))) {
+      new io.github.ishharness.SideEffect(persistence).execute("intent", "step", "keep", io.github.ishharness.types.SideEffectCapabilityTier.STABLE_IDEMPOTENCY, (arguments, cancellation) -> {
+        kept.set(cancellation);
+        return true;
+      }, new io.github.ishharness.types.TransactionalSideEffectRunRequest().withCancellation(outer));
+    }
+    boolean before = kept.get().isCancelled();
+    outer.cancel();
+    var sandbox = new io.github.ishharness.Sandbox(new io.github.ishharness.SandboxOptions().withRootDir(System.getenv("ISH_CONFORMANCE_STORAGE_DIR")));
+    sandbox.close();
+    String code = null;
+    try {
+      sandbox.getRootDir();
+    } catch (io.github.ishharness.errors.IshError error) {
+      code = error.getCode();
+    }
+    return obj().put("cancelled_before", before).put("cancelled_after", kept.get().isCancelled()).put("accessor_code", code);
+  }
+
+  /** `lazy_close`: a class closed right after construction is closed, a later use fails with handle_closed, and a second close succeeds. */
   private static JsonNode lazyClose() {
     Metrics metrics = new Metrics();
     boolean first = true;
@@ -71,6 +109,73 @@ final class HandlerSteps {
       second = false;
     }
     return obj().put("first_close_ok", first).put("use_code", code).put("second_close_ok", second);
+  }
+
+  /** `typed_history`: a run whose history, built from the SDK's own message type, holds a user message with its content never set. */
+  private static JsonNode typedHistory() {
+    AtomicBoolean asked = new AtomicBoolean();
+    Agent agent = new Agent().withModelHandler((request, chunks) -> {
+      asked.set(true);
+      return new ModelResponse().withContent("answered");
+    });
+    String code = "none";
+    try {
+      agent.run("next", new AgentRunRequest().withHistory(List.of(new ChatMessage().withRole("user"))));
+    } catch (IshError error) {
+      code = error.getCode();
+    }
+    return obj().put("code", code).put("model_asked", asked.get());
+  }
+
+  /** `failing_model_stream`: a streamed run whose model handler fails ends the event loop normally, and result() reports the failure. */
+  private static JsonNode failingModelStream() {
+    ObjectNode out = obj();
+    out.put("loop_ended", true).put("loop_code", "none");
+    out.putNull("result_code");
+    Agent agent = new Agent().withModelHandler((request, chunks) -> {
+      throw new IllegalStateException("the model is down");
+    });
+    try (AgentStream stream = agent.stream("go")) {
+      try {
+        for (StreamEvent event : stream) {
+          event.getEventType();
+        }
+      } catch (IshError error) {
+        out.put("loop_ended", false).put("loop_code", error.getCode());
+      }
+      try {
+        stream.result();
+      } catch (IshError error) {
+        out.put("result_code", error.getCode());
+      }
+    }
+    return out;
+  }
+
+  /** `close_warnings`: a sandbox that left nothing running holds no close warnings, before it is closed, after it, and after a second close. */
+  private static JsonNode closeWarnings() {
+    Sandbox sandbox = new Sandbox(new SandboxOptions().withRootDir(System.getenv("ISH_CONFORMANCE_STORAGE_DIR")));
+    boolean before = sandbox.closeWarnings() == null;
+    sandbox.close();
+    boolean after = sandbox.closeWarnings() == null;
+    sandbox.close();
+    return obj().put("before", before).put("after", after).put("closed_twice", sandbox.closeWarnings() == null);
+  }
+
+  /** `storage_directory`: a Context built over a storage directory answers it from storageDirectory() right after construction, and one built without answers none. */
+  private static JsonNode storageDirectory() {
+    String directory = System.getenv("ISH_CONFORMANCE_STORAGE_DIR");
+    Context withStorage = new Context(new ContextOptions().withStorageDir(directory));
+    Context withoutStorage = new Context(new ContextOptions());
+    try {
+      String found = withStorage.storageDirectory(); // Rust answers the canonical path: absolute, and the directory it made carries the name asked for
+      boolean named = found != null && java.nio.file.Paths.get(found).isAbsolute()
+          && java.nio.file.Paths.get(found).getFileName().equals(java.nio.file.Paths.get(directory).getFileName());
+      return obj().put("directory", named).put("no_directory", withoutStorage.storageDirectory() == null);
+    } finally {
+      withStorage.close();
+      withoutStorage.close();
+    }
   }
 
   // ---- a workflow graph run over one handler --------------------------------------------------------------------------
@@ -189,13 +294,17 @@ final class HandlerSteps {
   private static JsonNode handlerCancelPoll(String call) {
     Cancellation outer = new Cancellation();
     AtomicBoolean observed = new AtomicBoolean();
+    CountDownLatch finished = new CountDownLatch(1);
     ToolHandler poll = ToolHandler.blocking((name, arguments, cancel) -> {
       outer.cancel();
+      // The call ends at Rust's cancel, which may be before this function returns: poll late, so the read below has to wait for it.
+      sleep(200);
       long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
       while (!cancel.isCancelled() && System.nanoTime() < deadline) {
         sleep(5);
       }
       observed.set(cancel.isCancelled());
+      finished.countDown();
       return arguments;
     });
     Graph graph = new Graph("cancel_poll", "poll", "after", true);
@@ -211,6 +320,11 @@ final class HandlerSteps {
     } finally {
       graph.close();
     }
+    try {
+      finished.await(10, TimeUnit.SECONDS);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+    }
     ObjectNode out = obj();
     out.put("code", code);
     out.put("observed", observed.get());
@@ -222,7 +336,7 @@ final class HandlerSteps {
   private static JsonNode asyncHandlerRefusal() {
     AtomicBoolean invoked = new AtomicBoolean();
     // Java has no blocking handler that returns an awaitable (the type of ToolHandler.blocking is a plain JSON value), so both steps register the
-    // handler as asynchronous; Rust refuses it through ish_ffi_callback_reject_async.
+    // handler as asynchronous; Rust refuses it when it is told (ish_ffi_callback_answers_later).
     ToolHandler handler = ToolHandler.asynchronous((name, arguments, cancel) -> {
       invoked.set(true);
       return CompletableFuture.completedFuture(arguments);

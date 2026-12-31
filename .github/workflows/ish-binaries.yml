@@ -1,0 +1,184 @@
+name: ish binaries
+
+# Builds the macOS and Windows `ish` archives of a release and starts each on a runner of its own system. ci.yml calls it, so the
+# archives are artifacts of the CI run release-all.yml releases; the Linux archives come from ci.yml's ish-release-tarball job.
+# No push starts it by itself; it can also be started by hand. It has no secrets and signs nothing with a certificate: that is
+# release-all.yml's sign-binaries job.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The same value as in ci.yml, parity.yml and release-all.yml (scripts/test_ish_release_workflows.py).
+  RUST_TOOLCHAIN: "1.100.1"
+
+jobs:
+  build:
+    name: Build and start ish (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: macos-arm64, os: macos-15, target: aarch64-apple-darwin }
+          - { platform: macos-x86_64, os: macos-15-intel, target: x86_64-apple-darwin }
+          - { platform: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { platform: windows-arm64, os: windows-11-arm, target: aarch64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_INCREMENTAL: '0'
+      PYTHONUTF8: '1'
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: '1.26'
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Generate the SDK sources (not committed)
+        run: python sdks/generator/generate.py
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build, package and check the archive
+        run: |
+          set -euo pipefail
+          version="$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml', 'rb'))['workspace']['package']['version'])")"
+          suffix=tar.gz; program=ish
+          if [[ "$TARGET" == *windows* ]]; then suffix=zip; program=ish.exe; fi
+          top="ish-${version}-${TARGET}"
+          {
+            echo "ISH_VERSION=$version"
+            echo "ARCHIVE=${top}.${suffix}"
+            echo "BINARY=dist/unpacked/${top}/${program}"
+          } >> "$GITHUB_ENV"
+          binary="$(python3 scripts/package_ish_release.py build --target "$TARGET")"
+          rm -rf dist/release dist/unpacked
+          python3 scripts/package_ish_release.py package --binary "$binary" --target "$TARGET" --version "$version" --out dist/release
+          python3 scripts/package_ish_release.py check "dist/release/${top}.${suffix}"
+          ls -l "$binary" dist/release
+      - name: The archive holds no library built for tests
+        run: python3 scripts/check_no_test_hooks.py dist/release
+      - name: Unpack the archive and start its binary (version, help, ACP initialize over stdio, one tool call)
+        run: |
+          set -euo pipefail
+          python3 scripts/package_ish_release.py unpack "dist/release/$ARCHIVE" dist/unpacked
+          python3 scripts/smoke_ish_binary.py "$BINARY" --version "$ISH_VERSION"
+      - name: The macOS binary has a valid ad-hoc signature
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          codesign --verify --strict --verbose=2 "$BINARY"
+          codesign -dv "$BINARY" 2>&1 | tee "$RUNNER_TEMP/signature.txt"
+          grep -q '^Signature=adhoc$' "$RUNNER_TEMP/signature.txt"
+      - name: Test the packager, the signing script, the install script and the release workflows on macOS
+        if: runner.os == 'macOS'
+        run: python3 -m unittest -v scripts/test_package_ish_release.py scripts/test_sign_ish_release.py scripts/test_ish_release_workflows.py
+      - name: The install script installs this archive (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/download/v$ISH_VERSION"
+          cp dist/release/* "$RUNNER_TEMP/download/v$ISH_VERSION/"
+          ISH_RELEASE_BASE="file://$RUNNER_TEMP/download" ISH_INSTALL_DIR="$RUNNER_TEMP/bin" sh scripts/install_ish.sh
+          cmp "$RUNNER_TEMP/bin/ish" "$BINARY"
+      - name: The install script says what to do on Windows
+        if: runner.os == 'Windows'
+        run: |
+          set -euo pipefail
+          if sh scripts/install_ish.sh 2> "$RUNNER_TEMP/refusal.txt"; then echo "the script installed on Windows" >&2; exit 1; fi
+          cat "$RUNNER_TEMP/refusal.txt"
+          grep -q "ish-${ISH_VERSION}-x86_64-pc-windows-msvc.zip" "$RUNNER_TEMP/refusal.txt"
+      # The release signs with the owner's certificates (release-all.yml). The same code runs here on a copy of the binary, with a
+      # certificate made for this run and thrown away with the runner; the archive uploaded below stays unsigned.
+      - name: Signing works with a throw-away certificate, on a copy (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$RUNNER_TEMP/key.pem" "$RUNNER_TEMP/certificate.pem" "$RUNNER_TEMP/certificate.p12"' EXIT
+          mkdir -p dist/selftest
+          copy="dist/selftest/$(basename "$BINARY")"
+          cp "$BINARY" "$copy"
+          cat > "$RUNNER_TEMP/certificate.cnf" <<'CNF'
+          [req]
+          distinguished_name = dn
+          x509_extensions = ext
+          prompt = no
+          [dn]
+          CN = ish signing self-test
+          [ext]
+          basicConstraints = critical,CA:false
+          keyUsage = critical,digitalSignature
+          extendedKeyUsage = critical,codeSigning
+          CNF
+          /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 2 -config "$RUNNER_TEMP/certificate.cnf" \
+            -keyout "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/certificate.pem"
+          /usr/bin/openssl pkcs12 -export -inkey "$RUNNER_TEMP/key.pem" -in "$RUNNER_TEMP/certificate.pem" \
+            -out "$RUNNER_TEMP/certificate.p12" -passout pass:throw-away
+          MACOS_CERTIFICATE_P12_BASE64="$(base64 -i "$RUNNER_TEMP/certificate.p12")"
+          export MACOS_CERTIFICATE_P12_BASE64
+          sign() { python3 scripts/sign_ish_release.py sign --binary "$copy" --target "$TARGET" "$@"; }
+          refused() {
+            local words="$1"; shift
+            if "$@" > "$RUNNER_TEMP/refusal.txt" 2>&1; then echo "signing was not refused: expected '$words'" >&2; exit 1; fi
+            cat "$RUNNER_TEMP/refusal.txt"
+            grep -q "$words" "$RUNNER_TEMP/refusal.txt"
+          }
+          export MACOS_CERTIFICATE_PASSWORD=wrong
+          refused "import the certificate" sign --self-test
+          export MACOS_CERTIFICATE_PASSWORD=throw-away
+          refused "half configured" sign
+          # As in a release, with notary values that are never used: the certificate is refused before anything is sent.
+          MACOS_NOTARY_KEY_P8_BASE64=bm9uZQ== MACOS_NOTARY_KEY_ID=none MACOS_NOTARY_ISSUER_ID=none \
+            refused "is not a Developer ID Application certificate" sign
+          sign --self-test
+          codesign -dvv "$copy" 2> "$RUNNER_TEMP/signed.txt"
+          cat "$RUNNER_TEMP/signed.txt"
+          grep -q '^Authority=ish signing self-test$' "$RUNNER_TEMP/signed.txt"
+          grep -q 'flags=.*runtime' "$RUNNER_TEMP/signed.txt"
+          python3 scripts/smoke_ish_binary.py "$copy" --version "$ISH_VERSION"
+      - name: Signing works with a throw-away certificate, on a copy (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force dist/selftest | Out-Null
+          $copy = 'dist/selftest/ish.exe'
+          Copy-Item $env:BINARY $copy
+          $certificate = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=ish signing self-test' -CertStoreLocation Cert:\CurrentUser\My
+          $pfx = Join-Path $env:RUNNER_TEMP 'certificate.pfx'
+          $password = ConvertTo-SecureString 'throw-away' -AsPlainText -Force
+          Export-PfxCertificate -Cert $certificate -FilePath $pfx -Password $password | Out-Null
+          $env:WINDOWS_CERTIFICATE_PFX_BASE64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($pfx))
+          $env:WINDOWS_CERTIFICATE_PASSWORD = 'wrong'
+          $refusal = (python scripts/sign_ish_release.py sign --binary $copy --target $env:TARGET --self-test 2>&1 | Out-String)
+          $refused = $LASTEXITCODE
+          $refusal
+          if ($refused -eq 0) { throw 'a wrong password was accepted' }
+          if ($refusal -notmatch 'signing failed: signtool sign') { throw 'the refusal is not one of signtool sign' }
+          $env:WINDOWS_CERTIFICATE_PASSWORD = 'throw-away'
+          python scripts/sign_ish_release.py sign --binary $copy --target $env:TARGET --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'signing failed' }
+          python scripts/smoke_ish_binary.py $copy --version $env:ISH_VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'the signed binary does not start' }
+          Remove-Item $pfx
+          Remove-Item $certificate.PSPath
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ish-tarball-${{ matrix.platform }}
+          path: dist/release/*
+          if-no-files-found: error
+          retention-days: 7

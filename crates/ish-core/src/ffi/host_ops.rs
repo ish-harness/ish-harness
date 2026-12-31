@@ -1,6 +1,6 @@
 //! Operations that plan in Rust, call named host handlers, and complete in Rust.
 //!
-//! `mcp.server.handle`, `a2a.message.send` and `acp.serve_rpc` each used to be a loop that every
+//! `mcp.server.handle` and `a2a.message.send` each used to be a loop that every
 //! SDK wrote by hand (dispatch, look up a handler, call it, complete the result). They now live
 //! here once. The host supplies only handlers, through the [`HostCall`] trait: the C ABI entry
 //! point `ish_ffi_call_with_handlers` implements it over a tool-shaped callback
@@ -19,6 +19,7 @@ use super::handles::UniversalHandleRegistry;
 use base64::Engine as _;
 use serde_json::{json, Value};
 use std::collections::HashSet;
+use std::sync::Arc;
 
 /// A host that can run a named handler with JSON arguments and return a JSON result.
 /// An `Err` is the handler's own failure text.
@@ -99,7 +100,6 @@ pub(crate) const HOST_OPERATIONS: &[&str] = &[
     "mcp.server.handle",
     "mcp.server.serve_stdio",
     "a2a.message.send",
-    "acp.serve_rpc",
     "data_policy.engine.check",
     "data_policy.engine.sanitize",
     "data_policy.engine.unmask",
@@ -111,17 +111,19 @@ pub(super) fn dispatch(
     reg: &UniversalHandleRegistry,
     host: &dyn HostCall,
 ) -> Option<Result<Value, String>> {
+    if let Some(refusal) = super::envelope::cancelled_before_start(op) {
+        return Some(Err(refusal));
+    }
     match op {
         "mcp.server.handle" => Some(
             super::mcp::server_call_request(op, args, reg)
-                .and_then(|request| mcp_server_handle(&request, host)),
+                .and_then(|request| mcp_server_handle(request, host)),
         ),
         "mcp.server.serve_stdio" => Some(
             super::mcp::server_call_request(op, args, reg)
-                .and_then(|request| mcp_server_serve_stdio(&request, host)),
+                .and_then(|request| mcp_server_serve_stdio(request, host, SharedInput::process())),
         ),
         "a2a.message.send" => Some(a2a_message_send(args, reg, host)),
-        "acp.serve_rpc" => Some(acp_serve_rpc(args, reg, host)),
         "data_policy.engine.check" => Some(data_policy_engine_check(args, reg, host)),
         "data_policy.engine.sanitize" => Some(data_policy_engine_sanitize(args, reg, host)),
         "data_policy.engine.unmask" => Some(data_policy_engine_unmask(args, reg, host)),
@@ -216,6 +218,22 @@ pub(crate) fn host_callback_owner(
     )))
 }
 
+/// Keep `kept` as `owner`'s `handler`. An owner closed meanwhile keeps nothing: its close removes
+/// the owner before the callbacks it keeps, so either that close finds this callback or the second
+/// owner check here fails and the callback is dropped (which closes it).
+pub(crate) fn keep_host_callback(
+    reg: &UniversalHandleRegistry,
+    owner: &str,
+    handler: &str,
+    kept: std::sync::Arc<RegisteredHostCallback>,
+) {
+    let key = (owner.to_owned(), handler.to_owned());
+    reg.host_callbacks.insert(key.clone(), kept);
+    if host_callback_owner(reg, owner, handler).is_err() {
+        drop(reg.host_callbacks.remove(&key));
+    }
+}
+
 /// The policy engine of one `data_policy.engine.*` call: the call's own host handler, or the one
 /// the data policy keeps.
 enum Engine<'a> {
@@ -274,7 +292,7 @@ fn data_policy(
     reg.data_plane_policies
         .get(handle)
         .map(|policy| policy.clone())
-        .ok_or_else(|| "Invalid data policy handle".to_string())
+        .ok_or_else(|| crate::ffi::invalid_argument("Invalid data policy handle"))
 }
 
 fn policy_party<'a>(args: &'a Value, field: &str, default: &'a str) -> Result<&'a str, String> {
@@ -448,6 +466,7 @@ fn data_policy_engine_unmask(
         super::permissions::host_sanitize_paths(
             args.get("value").unwrap_or(&Value::Null),
             &value,
+            &super::permissions::parse_opaque_paths(args)?,
             false,
             &mut Vec::new(),
             &mut paths,
@@ -475,13 +494,15 @@ fn registered_handlers(args: &Value) -> Result<Option<HashSet<String>>, String> 
         Some(Value::Array(names)) => names
             .iter()
             .map(|name| {
-                name.as_str()
-                    .map(str::to_owned)
-                    .ok_or_else(|| "registered_handlers must be an array of strings".to_string())
+                name.as_str().map(str::to_owned).ok_or_else(|| {
+                    crate::ffi::invalid_type("registered_handlers must be an array of strings")
+                })
             })
             .collect::<Result<_, _>>()
             .map(Some),
-        Some(_) => Err("registered_handlers must be an array of strings".into()),
+        Some(_) => Err(crate::ffi::invalid_type(
+            "registered_handlers must be an array of strings",
+        )),
     }
 }
 
@@ -498,9 +519,9 @@ const MCP_DESCRIPTOR_LISTS: [(&str, &str); 4] = [
 ];
 
 /// Descriptor lists: the first registration of a key wins, so the listing and the handler table
-/// the host builds from the same lists agree.
-fn first_registration(args: &Value, field: &str, key: &str) -> Result<Vec<Value>, String> {
-    let items = match args.get(field) {
+/// the host builds from the same lists agree. The list is moved out of `args`.
+fn first_registration(args: &mut Value, field: &str, key: &str) -> Result<Vec<Value>, String> {
+    let items = match args.get_mut(field).map(Value::take) {
         None | Some(Value::Null) => return Ok(Vec::new()),
         Some(Value::Array(items)) => items,
         Some(_) => {
@@ -519,7 +540,7 @@ fn first_registration(args: &Value, field: &str, key: &str) -> Result<Vec<Value>
             super::invalid_argument(format!("every {field} entry requires a string {key}"))
         })?;
         if seen.insert(identity.to_owned()) {
-            kept.push(item.clone());
+            kept.push(item);
         }
     }
     Ok(kept)
@@ -529,7 +550,9 @@ fn optional_str<'a>(args: &'a Value, field: &str) -> Result<Option<&'a str>, Str
     match args.get(field) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) => Ok(Some(text)),
-        Some(_) => Err(format!("{field} must be a string")),
+        Some(_) => Err(crate::ffi::invalid_type(format!(
+            "{field} must be a string"
+        ))),
     }
 }
 
@@ -539,7 +562,9 @@ fn base64_resource(action: &Value, result: &Value) -> Option<Result<Value, Strin
     let encoded = result.get("base64")?.as_str()?;
     let decoded = base64::engine::general_purpose::STANDARD.decode(encoded);
     if decoded.is_err() {
-        return Some(Err("resource base64 is invalid".into()));
+        return Some(Err(crate::ffi::invalid_argument(
+            "resource base64 is invalid",
+        )));
     }
     let uri = action.get("uri").and_then(Value::as_str).unwrap_or("");
     let mime = result
@@ -579,52 +604,115 @@ fn mcp_handler_input(action: &Value) -> Value {
     }
 }
 
-fn mcp_server_handle(args: &Value, host: &dyn HostCall) -> Result<Value, String> {
+/// The registered handler names and descriptor lists of an MCP server request, parsed once per call.
+struct McpCatalog {
+    registered: Option<HashSet<String>>,
+    tools: Vec<Value>,
+    resources: Vec<Value>,
+    templates: Vec<Value>,
+    prompts: Vec<Value>,
+}
+
+impl McpCatalog {
+    /// Takes the descriptor lists out of `args`.
+    fn take(args: &mut Value) -> Result<Self, String> {
+        let registered = registered_handlers(args)?;
+        let [tools, resources, templates, prompts] =
+            MCP_DESCRIPTOR_LISTS.map(|(field, key)| first_registration(args, field, key));
+        Ok(Self {
+            registered,
+            tools: tools?,
+            resources: resources?,
+            templates: templates?,
+            prompts: prompts?,
+        })
+    }
+}
+
+/// The other members of an MCP server request that shape its answers.
+struct McpOptions<'a> {
+    instructions: Option<&'a str>,
+    server_name: Option<&'a str>,
+    server_version: Option<&'a str>,
+    page_size: usize,
+}
+
+impl<'a> McpOptions<'a> {
+    fn parse(args: &'a Value) -> Result<Self, String> {
+        Ok(Self {
+            instructions: optional_str(args, "instructions")?,
+            server_name: optional_str(args, "server_name")?,
+            server_version: optional_str(args, "server_version")?,
+            // Unset keeps Rust's default catalog page size (100 items).
+            page_size: super::overrides::positive_usize(args, "catalog_page_size")?
+                .unwrap_or(crate::mcp::MCP_CATALOG_PAGE_SIZE),
+        })
+    }
+
+    fn name(&self) -> &'a str {
+        self.server_name.unwrap_or("ish-mcp-server")
+    }
+
+    fn version(&self) -> &'a str {
+        self.server_version.unwrap_or(env!("CARGO_PKG_VERSION"))
+    }
+}
+
+/// Rust's dispatch of one request given as text (a stdio line, or a string `request`).
+fn mcp_dispatch_text(raw: &str, catalog: &McpCatalog, options: &McpOptions) -> Value {
+    crate::mcp::server_dispatch_json_paged(
+        raw,
+        options.name(),
+        options.version(),
+        &catalog.tools,
+        &catalog.resources,
+        &catalog.templates,
+        &catalog.prompts,
+        options.instructions,
+        options.page_size,
+    )
+}
+
+fn mcp_server_handle(mut args: Value, host: &dyn HostCall) -> Result<Value, String> {
     let request = args
-        .get("request")
+        .get_mut("request")
+        .map(Value::take)
         .ok_or("mcp.server.handle requires request")?;
-    let registered = registered_handlers(args)?;
-    let tools = first_registration(args, "tools", "name")?;
-    let resources = first_registration(args, "resources", "uri")?;
-    let templates = first_registration(args, "resource_templates", "uriTemplate")?;
-    let prompts = first_registration(args, "prompts", "name")?;
-    let instructions = optional_str(args, "instructions")?;
-    let server_name = optional_str(args, "server_name")?;
-    let server_version = optional_str(args, "server_version")?;
-    let name = server_name.unwrap_or("ish-mcp-server");
-    let version = server_version.unwrap_or(env!("CARGO_PKG_VERSION"));
-    // Unset keeps Rust's default catalog page size (100 items).
-    let page_size = super::overrides::positive_usize(args, "catalog_page_size")?
-        .unwrap_or(crate::mcp::MCP_CATALOG_PAGE_SIZE);
-    let action = if let Some(raw) = request.as_str() {
-        crate::mcp::server_dispatch_json_paged(
-            raw,
-            name,
-            version,
-            &tools,
-            &resources,
-            &templates,
-            &prompts,
-            instructions,
-            page_size,
-        )
-    } else {
-        crate::mcp::server_dispatch_paged(
-            request,
-            name,
-            version,
-            &tools,
-            &resources,
-            &templates,
-            &prompts,
-            instructions,
-            page_size,
-        )
+    let catalog = McpCatalog::take(&mut args)?;
+    let options = McpOptions::parse(&args)?;
+    let action = match request.as_str() {
+        Some(raw) => mcp_dispatch_text(raw, &catalog, &options),
+        None => crate::mcp::server_dispatch_paged(
+            &request,
+            options.name(),
+            options.version(),
+            &catalog.tools,
+            &catalog.resources,
+            &catalog.templates,
+            &catalog.prompts,
+            options.instructions,
+            options.page_size,
+        ),
     };
+    let response = mcp_server_answer(action, &catalog, &options, host)?;
+    Ok(json!({"response": response}))
+}
+
+/// The response to a dispatched request, calling the host handler when the action needs one; null
+/// when there is nothing to answer.
+fn mcp_server_answer(
+    mut action: Value,
+    catalog: &McpCatalog,
+    options: &McpOptions,
+    host: &dyn HostCall,
+) -> Result<Value, String> {
     match action.get("action").and_then(Value::as_str) {
-        Some("ignore") => return Ok(json!({"response": null})),
+        Some("ignore") => return Ok(Value::Null),
         Some("respond") => {
-            return Ok(json!({"response": action.get("response").cloned().unwrap_or(Value::Null)}))
+            return Ok(action
+                .get_mut("response")
+                .map(Value::take)
+                .unwrap_or(Value::Null))
         }
         _ => {}
     }
@@ -638,7 +726,7 @@ fn mcp_server_handle(args: &Value, host: &dyn HostCall) -> Result<Value, String>
             "mcp.server.handle needs host handler '{callback_id}'; call it through ish_ffi_call_with_handlers"
         ));
     }
-    let outcome = if is_registered(&registered, &callback_id) {
+    let outcome = if is_registered(&catalog.registered, &callback_id) {
         host.call(&callback_id, &mcp_handler_input(&action))
     } else {
         Err("host callback is not registered".to_string())
@@ -656,15 +744,14 @@ fn mcp_server_handle(args: &Value, host: &dyn HostCall) -> Result<Value, String>
             ish_data_plane::callback_failure::strip_owned(message),
         ),
     };
-    let response = crate::mcp::complete_server_callback(
+    crate::mcp::complete_server_callback(
         &action,
         result,
         callback_error,
         &message,
-        server_name.unwrap_or(""),
-        server_version.unwrap_or(""),
-    )?;
-    Ok(json!({"response": response}))
+        options.server_name.unwrap_or(""),
+        options.server_version.unwrap_or(""),
+    )
 }
 
 /// Reserved handler that reads the next chunk of the stdio input: it receives `{"max_bytes"}` and
@@ -678,40 +765,13 @@ pub(crate) const STDIO_WRITE: &str = "__ish_stdio_write";
 pub(crate) const MCP_STDIO_MAX_LINE_BYTES: u64 = 16 * 1024 * 1024;
 const STDIO_CHUNK_BYTES: u64 = 64 * 1024;
 
-/// The input of the stdio loop: the host's read handler, or the process's standard input read by
-/// a helper thread (so a cancelled call stops waiting at once; the thread ends at end of input).
+/// The input of the stdio loop: the host's read handler, or the process's standard input.
 enum StdioInput {
     Host,
-    Process(std::sync::mpsc::Receiver<Vec<u8>>),
+    Process(Arc<SharedInput>),
 }
 
 impl StdioInput {
-    fn open(host_reads: bool) -> Self {
-        if host_reads {
-            return Self::Host;
-        }
-        let (sender, receiver) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            use std::io::Read as _;
-            let mut stdin = std::io::stdin();
-            let mut buffer = vec![0u8; STDIO_CHUNK_BYTES as usize];
-            loop {
-                match stdin.read(&mut buffer) {
-                    Ok(0) | Err(_) => {
-                        let _ = sender.send(Vec::new());
-                        return;
-                    }
-                    Ok(n) => {
-                        if sender.send(buffer[..n].to_vec()).is_err() {
-                            return;
-                        }
-                    }
-                }
-            }
-        });
-        Self::Process(receiver)
-    }
-
     /// The next chunk; empty at end of input.
     fn next(&self, host: &dyn HostCall) -> Result<Vec<u8>, String> {
         match self {
@@ -727,17 +787,82 @@ impl StdioInput {
                     _ => Err(format!("{STDIO_READ} must return base64 text")),
                 }
             }
-            Self::Process(receiver) => loop {
-                if host.cancelled() {
-                    return Err(CANCELLED.into());
-                }
-                match receiver.recv_timeout(std::time::Duration::from_millis(50)) {
-                    Ok(chunk) => return Ok(chunk),
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(Vec::new()),
-                }
-            },
+            Self::Process(input) => input.next(host),
         }
+    }
+}
+
+/// An input that successive stdio serve calls share. A thread reads one chunk only while a call waits
+/// for one, so a cancelled call stops waiting at once, and what that thread then reads goes to the next
+/// call.
+struct SharedInput {
+    source: parking_lot::Mutex<Box<dyn std::io::Read + Send>>,
+    read: parking_lot::Mutex<PendingRead>,
+    arrived: parking_lot::Condvar,
+}
+
+enum PendingRead {
+    Idle,
+    Reading,
+    /// A chunk (empty at end of input) or a read error that no call has taken yet.
+    Done(Result<Vec<u8>, String>),
+}
+
+impl SharedInput {
+    fn new(source: impl std::io::Read + Send + 'static) -> Arc<Self> {
+        Arc::new(Self {
+            source: parking_lot::Mutex::new(Box::new(source)),
+            read: parking_lot::Mutex::new(PendingRead::Idle),
+            arrived: parking_lot::Condvar::new(),
+        })
+    }
+
+    /// The process's standard input.
+    fn process() -> Arc<Self> {
+        static INPUT: std::sync::OnceLock<Arc<SharedInput>> = std::sync::OnceLock::new();
+        Arc::clone(INPUT.get_or_init(|| Self::new(std::io::stdin())))
+    }
+
+    fn next(self: &Arc<Self>, host: &dyn HostCall) -> Result<Vec<u8>, String> {
+        let mut read = self.read.lock();
+        loop {
+            if host.cancelled() {
+                return Err(CANCELLED.into());
+            }
+            match std::mem::replace(&mut *read, PendingRead::Reading) {
+                PendingRead::Done(chunk) => {
+                    *read = PendingRead::Idle;
+                    return chunk;
+                }
+                PendingRead::Idle => {
+                    let input = Arc::clone(self);
+                    if let Err(error) =
+                        super::spawn_thread("ish-stdio-input", move || input.read_chunk())
+                    {
+                        *read = PendingRead::Idle;
+                        return Err(error);
+                    }
+                }
+                PendingRead::Reading => {}
+            }
+            self.arrived
+                .wait_for(&mut read, std::time::Duration::from_millis(50));
+        }
+    }
+
+    fn read_chunk(&self) {
+        let mut buffer = vec![0u8; STDIO_CHUNK_BYTES as usize];
+        let mut source = self.source.lock();
+        let chunk = loop {
+            match source.read(&mut buffer) {
+                Ok(n) => break Ok(buffer[..n].to_vec()),
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(error) => break Err(format!("reading standard input failed: {error}")),
+            }
+        };
+        drop(source);
+        *self.read.lock() = PendingRead::Done(chunk);
+        self.arrived.notify_all();
     }
 }
 
@@ -778,17 +903,20 @@ fn stdio_parse_error(message: &str) -> Value {
 }
 
 fn stdio_line_response(
-    args: &Value,
+    catalog: &McpCatalog,
+    options: &Result<McpOptions, String>,
     line: &[u8],
     host: &dyn HostCall,
 ) -> Result<Option<Value>, String> {
     let Ok(text) = std::str::from_utf8(line) else {
         return Ok(Some(stdio_parse_error("Parse error")));
     };
-    let mut request = args.clone();
-    request["request"] = Value::String(text.to_owned());
-    match mcp_server_handle(&request, host) {
-        Ok(out) => Ok(out.get("response").cloned().filter(|r| !r.is_null())),
+    let answer = options.as_ref().map_err(String::clone).and_then(|options| {
+        let action = mcp_dispatch_text(text, catalog, options);
+        mcp_server_answer(action, catalog, options, host)
+    });
+    match answer {
+        Ok(response) => Ok(Some(response).filter(|r| !r.is_null())),
         Err(_) if host.cancelled() => Err(CANCELLED.into()),
         Err(error) => {
             let id = serde_json::from_str::<Value>(text)
@@ -802,37 +930,40 @@ fn stdio_line_response(
 
 /// The MCP stdio server loop: one JSON-RPC message per line (`\n`, a trailing `\r` removed), blank
 /// lines skipped, a line longer than `max_line_bytes` answered with a parse error and skipped, each
-/// response written as one line. Ends at end of input with the number of messages handled.
-fn mcp_server_serve_stdio(args: &Value, host: &dyn HostCall) -> Result<Value, String> {
+/// response written as one line. Ends at end of input with the number of messages handled; a failed
+/// read fails the call.
+fn mcp_server_serve_stdio(
+    mut args: Value,
+    host: &dyn HostCall,
+    stdin: Arc<SharedInput>,
+) -> Result<Value, String> {
     if !host.attached() {
-        return Err(
-            "mcp.server.serve_stdio needs a host; call it through ish_ffi_call_with_handlers"
-                .into(),
-        );
+        return Err(crate::ffi::invalid_argument(
+            "mcp.server.serve_stdio needs a host; call it through ish_ffi_call_with_handlers",
+        ));
     }
-    let registered = registered_handlers(args)?;
     // A malformed descriptor list fails the serve call itself, not every message.
-    for (field, key) in MCP_DESCRIPTOR_LISTS {
-        first_registration(args, field, key)?;
-    }
+    let catalog = McpCatalog::take(&mut args)?;
     let max_line = match args.get("max_line_bytes") {
         None | Some(Value::Null) => MCP_STDIO_MAX_LINE_BYTES,
-        Some(value) => value
-            .as_u64()
-            .filter(|n| *n > 0)
-            .ok_or("max_line_bytes must be a positive integer")?,
+        Some(value) => value.as_u64().filter(|n| *n > 0).ok_or_else(|| {
+            crate::ffi::invalid_argument("max_line_bytes must be a positive integer")
+        })?,
     } as usize;
-    let mut handle_args = args.clone();
-    if let Some(object) = handle_args.as_object_mut() {
-        object.remove("max_line_bytes");
-    }
+    // A malformed option is each message's error.
+    let options = McpOptions::parse(&args);
     let lists = |name: &str| {
-        registered
+        catalog
+            .registered
             .as_ref()
             .is_some_and(|names| names.contains(name))
     };
     let (host_reads, host_writes) = (lists(STDIO_READ), lists(STDIO_WRITE));
-    let input = StdioInput::open(host_reads);
+    let input = if host_reads {
+        StdioInput::Host
+    } else {
+        StdioInput::Process(stdin)
+    };
     let mut pending: Vec<u8> = Vec::new();
     let mut overlong = false;
     let mut handled: u64 = 0;
@@ -846,7 +977,7 @@ fn mcp_server_serve_stdio(args: &Value, host: &dyn HostCall) -> Result<Value, St
             return Ok(());
         } else {
             *handled += 1;
-            stdio_line_response(&handle_args, line, host)?
+            stdio_line_response(&catalog, &options, line, host)?
         };
         match response {
             Some(response) => stdio_write(host, host_writes, &response),
@@ -890,13 +1021,30 @@ fn a2a_message_send(
     let message = ish_data_plane::protocols::build_a2a_message(
         args.get("message")
             .filter(|message| message.is_object())
-            .ok_or("a2a.message.send requires a message object")?,
+            .ok_or_else(|| {
+                crate::ffi::invalid_argument("a2a.message.send requires a message object")
+            })?,
     )
     .map_err(super::invalid_argument)?;
     let registered = registered_handlers(args)?;
+    // One function serves one name: a second one under it is refused, as by a fleet or an HTTP server, before the
+    // message is recorded.
+    let mut listed = HashSet::new();
+    if let Some(name) = args["registered_handlers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .find(|name| !listed.insert(*name))
+    {
+        return Err(super::host_dispatch::duplicate_name(name));
+    }
     // Do not hold the registry entry while the host handler runs: it may use the same router.
     let route = {
-        let log = reg.a2a_logs.get(handle).ok_or("Invalid A2A log handle")?;
+        let log = reg
+            .a2a_logs
+            .get(handle)
+            .ok_or_else(|| crate::ffi::invalid_argument("Invalid A2A log handle"))?;
         log.prepare_route(message.clone())
     };
     if route.get("status").and_then(Value::as_str) != Some("dispatched") {
@@ -907,9 +1055,9 @@ fn a2a_message_send(
         .and_then(Value::as_str)
         .unwrap_or("");
     if !host.attached() {
-        return Err(format!(
+        return Err(crate::ffi::invalid_argument(format!(
             "a2a.message.send needs the host handler for '{recipient}'; call it through ish_ffi_call_with_handlers"
-        ));
+        )));
     }
     if !is_registered(&registered, recipient) {
         return Err(format!(
@@ -918,66 +1066,6 @@ fn a2a_message_send(
     }
     let result = host.call(recipient, &message)?;
     Ok(json!({"status": "dispatched", "result": result}))
-}
-
-fn acp_serve_rpc(
-    args: &Value,
-    reg: &UniversalHandleRegistry,
-    host: &dyn HostCall,
-) -> Result<Value, String> {
-    let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-    let request = args.get("request").and_then(Value::as_str).unwrap_or("");
-    let registered = registered_handlers(args)?;
-    let (needs_agent_prompt, response, session_id, prompt) = {
-        let manager = reg.acp_managers.get(handle).ok_or("Invalid ACP handle")?;
-        manager.handle_rpc(request)
-    };
-    if !needs_agent_prompt {
-        let response = serde_json::from_str::<Value>(&response).unwrap_or(Value::String(response));
-        return Ok(json!({"response": response}));
-    }
-    if !host.attached() {
-        return Err(
-            "acp.serve_rpc needs the host handler 'agent_prompt'; call it through ish_ffi_call_with_handlers"
-                .into(),
-        );
-    }
-    if !is_registered(&registered, "agent_prompt") {
-        return Err("no callback registered for ACP handler 'agent_prompt'".into());
-    }
-    let id = serde_json::from_str::<Value>(request)
-        .map_err(|error| format!("Invalid ACP request: {error}"))?
-        .get("id")
-        .cloned()
-        .unwrap_or(Value::Null);
-    // A failed agent turn is answered as a JSON-RPC error, so one bad prompt does
-    // not end the host's serve loop.
-    let answer = match host.call(
-        "agent_prompt",
-        &json!({"prompt": prompt, "session_id": session_id}),
-    ) {
-        Ok(answer) if answer.is_string() => answer,
-        Ok(_) => {
-            return Ok(json!({"response": crate::ffi::acp_turn_failed(
-                id,
-                json!(session_id),
-                "the agent_prompt handler must return a string",
-            )}))
-        }
-        Err(error) => {
-            // The failed turn is answered to the ACP client with the host's report (type, message,
-            // code); it names no callback.
-            let error = super::host_failure::report_of(&error);
-            return Ok(
-                json!({"response": crate::ffi::acp_turn_failed(id, json!(session_id), &error)}),
-            );
-        }
-    };
-    Ok(json!({"response": {
-        "jsonrpc": "2.0",
-        "id": id,
-        "result": {"response": answer, "sessionId": session_id},
-    }}))
 }
 
 #[cfg(test)]
@@ -1163,6 +1251,82 @@ mod tests {
         assert!(!reg
             .host_callbacks
             .contains_key(&(policy.clone(), POLICY_ENGINE.to_owned())));
+    }
+
+    fn kept_engine(
+        closed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> std::sync::Arc<RegisteredHostCallback> {
+        let engine: std::sync::Arc<dyn HostCall + Send> =
+            std::sync::Arc::new(Mock::new(|_, _| Ok(json!({"allowed": true}))));
+        std::sync::Arc::new(RegisteredHostCallback::new(
+            engine,
+            Box::new(move || closed.store(true, std::sync::atomic::Ordering::SeqCst)),
+        ))
+    }
+
+    /// A host callback registered while its policy is closing (between the close's two steps) is
+    /// not left behind for the closed policy: it is closed.
+    #[test]
+    fn a_host_callback_registered_while_its_policy_closes_is_closed() {
+        let reg = global_registry();
+        let policy = create("data_policy.create");
+        let closed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let registered = closed.clone();
+        let owner = policy.clone();
+        crate::ffi::test_pause::set("data_policy.close.policy_removed", &policy, move || {
+            // What `ish_ffi_host_callback_open` does after its first owner check passed.
+            keep_host_callback(
+                global_registry(),
+                &owner,
+                POLICY_ENGINE,
+                kept_engine(registered.clone()),
+            );
+        });
+        let out = ish_invoke_json("handle.close", &json!({"handle": policy}).to_string());
+        crate::ffi::test_pause::clear(&policy);
+        assert!(out.contains("\"ok\":true"), "{out}");
+        assert!(!reg
+            .host_callbacks
+            .contains_key(&(policy.clone(), POLICY_ENGINE.to_owned())));
+        assert!(closed.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    /// Closing a policy closes its kept callbacks outside the callback map's lock: a close notice
+    /// that reads the map returns.
+    #[test]
+    fn a_kept_callback_closes_outside_the_callback_map_lock() {
+        let policy = create("data_policy.create");
+        let key = (policy.clone(), POLICY_ENGINE.to_owned());
+        let (seen_tx, seen_rx) = std::sync::mpsc::channel();
+        let looked_up = key.clone();
+        let engine: std::sync::Arc<dyn HostCall + Send> =
+            std::sync::Arc::new(Mock::new(|_, _| Ok(json!({"allowed": true}))));
+        keep_host_callback(
+            global_registry(),
+            &policy,
+            POLICY_ENGINE,
+            std::sync::Arc::new(RegisteredHostCallback::new(
+                engine,
+                Box::new(move || {
+                    let present = global_registry().host_callbacks.contains_key(&looked_up);
+                    let _ = seen_tx.send(present);
+                }),
+            )),
+        );
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let closer = std::thread::spawn(move || {
+            let out = ish_invoke_json("handle.close", &json!({"handle": policy}).to_string());
+            let _ = done_tx.send(out);
+        });
+        let present = seen_rx
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("the kept callback was never closed");
+        let out = done_rx
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("closing the policy did not return");
+        closer.join().unwrap();
+        assert!(out.contains("\"ok\":true"), "{out}");
+        assert!(!present, "the callback is out of the map when it closes");
     }
 
     #[test]
@@ -1503,6 +1667,87 @@ mod tests {
     }
 
     #[test]
+    fn a_host_function_of_mcp_or_a2a_is_handed_an_object_or_not_called() {
+        let host = Mock::new(|_, _| Ok(json!("ok")));
+        let server = mcp_server();
+        for method in ["tools/call", "prompts/get"] {
+            let name = if method == "tools/call" {
+                "echo"
+            } else {
+                "greet"
+            };
+            let before = host.names().len();
+            for arguments in [json!([1]), json!("text"), json!(1), Value::Null] {
+                let request = rpc(1, method, json!({"name": name, "arguments": arguments}));
+                run(
+                    "mcp.server.handle",
+                    json!({"request": request, "handle": server}),
+                    &host,
+                )
+                .unwrap();
+                assert_eq!(host.names().len(), before, "{method} {arguments}");
+            }
+            let request = rpc(1, method, json!({"name": name}));
+            run(
+                "mcp.server.handle",
+                json!({"request": request, "handle": server}),
+                &host,
+            )
+            .unwrap();
+        }
+        let log = create("a2a.create");
+        ish_invoke_json(
+            "a2a.endpoint.register",
+            &json!({"handle": log, "name": "bob"}).to_string(),
+        );
+        for message in [json!([1]), json!("text"), Value::Null] {
+            run(
+                "a2a.message.send",
+                json!({"handle": log, "message": message}),
+                &host,
+            )
+            .unwrap_err();
+        }
+        run(
+            "a2a.message.send",
+            json!({"handle": log, "message": {"sender": "ann", "recipient": "bob", "payload": [1]}}),
+            &host,
+        )
+        .unwrap();
+        let calls = host.calls.lock();
+        assert_eq!(calls.len(), 3);
+        for (name, args) in calls.iter() {
+            assert!(args.is_object(), "{name}: {args}");
+        }
+    }
+
+    #[test]
+    fn a2a_send_refuses_two_functions_of_one_name() {
+        let response: Value = serde_json::from_str(&ish_invoke_json("a2a.create", "{}")).unwrap();
+        let log = response["data"]["handle"].as_str().unwrap().to_owned();
+        ish_invoke_json(
+            "a2a.endpoint.register",
+            &json!({"handle": log, "name": "bob"}).to_string(),
+        );
+        let host = Mock::new(|_, _| Ok(json!("ok")));
+        let message = json!({"sender": "ann", "recipient": "bob", "payload": null});
+        let refused = run(
+            "a2a.message.send",
+            json!({"handle": log, "message": message, "registered_handlers": ["carol", "bob", "carol"]}),
+            &host,
+        )
+        .unwrap_err();
+        assert_eq!(refused, "Duplicate tool name: carol");
+        assert!(host.names().is_empty());
+        let history: Value = serde_json::from_str(&ish_invoke_json(
+            "a2a.history",
+            &json!({"handle": log}).to_string(),
+        ))
+        .unwrap();
+        assert_eq!(history["data"]["messages"], json!([]));
+    }
+
+    #[test]
     fn a2a_send_stops_when_history_is_full() {
         let response: Value = serde_json::from_str(&ish_invoke_json(
             "a2a.create",
@@ -1527,164 +1772,36 @@ mod tests {
         assert!(host.names().is_empty());
     }
 
-    fn acp_request(id: i64, method: &str, params: Value) -> String {
-        rpc(id, method, params).to_string()
-    }
-
-    #[test]
-    fn acp_serve_rpc_runs_the_host_turn_and_completes_it() {
-        let handle = create("acp.create");
-        let host = Mock::new(|name, args| {
-            assert_eq!(name, "agent_prompt");
-            Ok(json!(format!("echo:{}", args["prompt"].as_str().unwrap())))
-        });
-        let new_session = run(
-            "acp.serve_rpc",
-            json!({"handle": handle, "request": acp_request(1, "session/create", json!({}))}),
-            &host,
-        )
-        .unwrap();
-        let session_id = new_session["response"]["result"]["sessionId"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        assert!(host.names().is_empty(), "session/new needs no agent turn");
-
-        let turn = run(
-            "acp.serve_rpc",
-            json!({"handle": handle, "request": acp_request(2, "session/prompt", json!({"sessionId": session_id, "prompt": "hi"}))}),
-            &host,
-        );
-        let turn = turn.unwrap();
-        assert_eq!(host.names(), ["agent_prompt"]);
-        assert_eq!(turn["response"]["jsonrpc"], "2.0");
-        assert_eq!(turn["response"]["id"], 2);
-        assert_eq!(turn["response"]["result"]["sessionId"], session_id);
-        assert!(turn["response"]["result"]["response"]
-            .as_str()
-            .unwrap()
-            .starts_with("echo:"));
-    }
-
-    #[test]
-    fn acp_complete_turn_answers_a_failed_turn_with_a_jsonrpc_error() {
-        let ok: Value = serde_json::from_str(&ish_invoke_json(
-            "acp.complete_turn",
-            &json!({"id": 7, "response": "done", "session_id": "sess_1"}).to_string(),
-        ))
-        .unwrap();
-        assert_eq!(ok["data"]["result"]["response"], "done");
-        let failed: Value = serde_json::from_str(&ish_invoke_json(
-            "acp.complete_turn",
-            &json!({"id": 7, "response": null, "session_id": "sess_1",
-                   "error": r#"{"type":"ValueError","message":"boom","code":"invalid_argument"}"#})
-            .to_string(),
-        ))
-        .unwrap();
-        assert_eq!(failed["ok"], true, "{failed}");
-        assert_eq!(
-            failed["data"],
-            json!({"jsonrpc": "2.0", "id": 7, "error": {
-                "code": -32603,
-                "message": "Agent turn failed: boom",
-                "data": {"sessionId": "sess_1", "code": "invalid_argument"},
-            }})
-        );
-    }
-
-    #[test]
-    fn acp_serve_rpc_reports_protocol_and_handler_errors() {
-        let handle = create("acp.create");
-        let host = Mock::new(|_, _| Ok(json!("answer")));
-        let parse = run(
-            "acp.serve_rpc",
-            json!({"handle": handle, "request": "{not json"}),
-            &host,
-        )
-        .unwrap();
-        assert_eq!(parse["response"]["error"]["code"], -32700);
-
-        let new_session = run(
-            "acp.serve_rpc",
-            json!({"handle": handle, "request": acp_request(1, "session/create", json!({}))}),
-            &host,
-        )
-        .unwrap();
-        let session_id = new_session["response"]["result"]["sessionId"].clone();
-        let prompt = acp_request(
-            2,
-            "session/prompt",
-            json!({"sessionId": session_id, "prompt": "x"}),
-        );
-
-        let unregistered = run(
-            "acp.serve_rpc",
-            json!({"handle": handle, "request": prompt, "registered_handlers": []}),
-            &host,
-        )
-        .unwrap_err();
-        assert!(unregistered.contains("no callback registered for ACP handler 'agent_prompt'"));
-        assert!(host.names().is_empty());
-
-        // A failed turn is a JSON-RPC error response, not an operation failure,
-        // so the host keeps serving.
-        let failing = Mock::new(|_, _| Err("agent crashed".into()));
-        let failed = run(
-            "acp.serve_rpc",
-            json!({"handle": handle, "request": prompt}),
-            &failing,
-        )
-        .unwrap();
-        assert_eq!(failed["response"]["id"], 2);
-        assert_eq!(failed["response"]["error"]["code"], -32603);
-        assert_eq!(
-            failed["response"]["error"]["message"],
-            "Agent turn failed: agent crashed"
-        );
-        assert_eq!(failed["response"]["error"]["data"]["sessionId"], session_id);
-        assert!(failed["response"].get("result").is_none());
-        let wrong_type = Mock::new(|_, _| Ok(json!({"not": "a string"})));
-        assert!(run(
-            "acp.serve_rpc",
-            json!({"handle": handle, "request": prompt}),
-            &wrong_type
-        )
-        .unwrap()["response"]["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("must return a string"));
-        // The same manager still serves the next prompt.
-        let next = run(
-            "acp.serve_rpc",
-            json!({"handle": handle, "request": prompt}),
-            &host,
-        )
-        .unwrap();
-        assert_eq!(next["response"]["result"]["response"], "answer");
-        assert!(run(
-            "acp.serve_rpc",
-            json!({"handle": "nope", "request": prompt}),
-            &host
-        )
-        .unwrap_err()
-        .contains("Invalid ACP handle"));
-        let plain: Value = serde_json::from_str(&ish_invoke_json(
-            "acp.serve_rpc",
-            &json!({"handle": handle, "request": prompt}).to_string(),
-        ))
-        .unwrap();
-        assert_eq!(plain["ok"], false);
-    }
-
     #[test]
     fn unknown_operations_are_not_host_operations() {
         let host = Mock::new(|_, _| Ok(Value::Null));
-        assert!(dispatch("mcp.server.dispatch", &json!({}), global_registry(), &host).is_none());
-        // An empty read is the end of input, so the stdio loop returns at once.
-        let payload = json!({"registered_handlers": [STDIO_READ]});
+        let catalog: Value =
+            serde_json::from_str(include_str!("../../schemas/operation-schemas.json")).unwrap();
+        // Every catalog operation, and names that are close to a host operation's.
+        let mut names: Vec<String> = catalog["operations"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
         for op in HOST_OPERATIONS {
-            assert!(dispatch(op, &payload, global_registry(), &host).is_some());
+            let family = op.rsplit_once('.').unwrap().0;
+            names.extend([
+                format!("{op}.unknown"),
+                format!("{op}_unknown"),
+                format!("{family}.unknown"),
+                op[..op.len() - 1].to_owned(),
+            ]);
         }
+        names.extend([String::new(), "unknown.operation".to_owned()]);
+        for name in names {
+            let taken = dispatch(&name, &json!({}), global_registry(), &host).is_some();
+            assert_eq!(taken, HOST_OPERATIONS.contains(&name.as_str()), "{name}");
+        }
+        for op in HOST_OPERATIONS {
+            assert!(dispatch(op, &json!({}), global_registry(), &host).is_some());
+        }
+        assert!(host.names().is_empty());
     }
 
     /// A stdio host: the read handler hands out `chunks` in order (then end of input) and every
@@ -1806,5 +1923,105 @@ mod tests {
         });
         let error = run("mcp.server.serve_stdio", stdio_payload(json!({})), &host).unwrap_err();
         assert!(error.contains("disk gone"));
+    }
+
+    /// Without a host read handler the process's standard input is read on a thread: when that
+    /// thread cannot start, the serve call fails with the error instead of panicking.
+    #[test]
+    fn stdio_fails_when_the_input_thread_cannot_start() {
+        let host = stdio_host(Vec::new(), |_, _| Ok(Value::Null));
+        let _refused = crate::ffi::test_pause::refuse_threads("ish-stdio-input");
+        let payload = stdio_payload(json!({"registered_handlers": [STDIO_WRITE, "tool:echo"]}));
+        let error = run("mcp.server.serve_stdio", payload, &host).unwrap_err();
+        assert_eq!(error, "failed to start ish-stdio-input thread: refused");
+    }
+
+    /// Standard input fed by a test: each read takes the next item (a dropped sender is end of input)
+    /// and announces itself first.
+    struct FedInput {
+        reading: std::sync::mpsc::Sender<()>,
+        items: std::sync::mpsc::Receiver<std::io::Result<&'static [u8]>>,
+    }
+
+    impl std::io::Read for FedInput {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            let _ = self.reading.send(());
+            let Ok(item) = self.items.recv() else {
+                return Ok(0);
+            };
+            let bytes = item?;
+            buffer[..bytes.len()].copy_from_slice(bytes);
+            Ok(bytes.len())
+        }
+    }
+
+    type Feed = std::sync::mpsc::Sender<std::io::Result<&'static [u8]>>;
+
+    fn fed_input() -> (Feed, std::sync::mpsc::Receiver<()>, Arc<SharedInput>) {
+        let (feed, items) = std::sync::mpsc::channel();
+        let (reading, started) = std::sync::mpsc::channel();
+        let input = SharedInput::new(FedInput { reading, items });
+        (feed, started, input)
+    }
+
+    struct Cancellable {
+        host: Mock,
+        cancelled: std::sync::atomic::AtomicBool,
+    }
+
+    impl HostCall for Cancellable {
+        fn call(&self, name: &str, args: &Value) -> Result<Value, String> {
+            self.host.call(name, args)
+        }
+
+        fn cancelled(&self) -> bool {
+            self.cancelled.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    const PING: &[u8] = b"{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}\n";
+
+    fn process_input_payload() -> Value {
+        stdio_payload(json!({"registered_handlers": [STDIO_WRITE]}))
+    }
+
+    #[test]
+    fn stdio_input_a_cancelled_call_was_waiting_for_goes_to_the_next_call() {
+        let (feed, started, input) = fed_input();
+        let waiting = Cancellable {
+            host: stdio_host(Vec::new(), |_, _| Ok(Value::Null)),
+            cancelled: false.into(),
+        };
+        std::thread::scope(|scope| {
+            let call = scope.spawn(|| {
+                mcp_server_serve_stdio(process_input_payload(), &waiting, Arc::clone(&input))
+            });
+            started.recv().unwrap();
+            waiting
+                .cancelled
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            assert_eq!(call.join().unwrap().unwrap_err(), CANCELLED);
+        });
+        // The read the cancelled call started is still blocked; the client's next message ends it.
+        feed.send(Ok(PING)).unwrap();
+        drop(feed);
+        let next = stdio_host(Vec::new(), |_, _| Ok(Value::Null));
+        let out = mcp_server_serve_stdio(process_input_payload(), &next, input).unwrap();
+        assert_eq!(out, json!({"messages": 1}));
+        assert_eq!(written(&next)[0]["id"], 7);
+    }
+
+    #[test]
+    fn stdio_read_errors_fail_the_call_and_interrupted_reads_are_retried() {
+        let (feed, _started, input) = fed_input();
+        feed.send(Err(std::io::ErrorKind::Interrupted.into()))
+            .unwrap();
+        feed.send(Ok(PING)).unwrap();
+        feed.send(Err(std::io::Error::other("disk gone"))).unwrap();
+        drop(feed);
+        let host = stdio_host(Vec::new(), |_, _| Ok(Value::Null));
+        let error = mcp_server_serve_stdio(process_input_payload(), &host, input).unwrap_err();
+        assert_eq!(error, "reading standard input failed: disk gone");
+        assert_eq!(written(&host)[0]["id"], 7);
     }
 }

@@ -139,11 +139,21 @@ internal sealed class InvokeError : Exception
 
     public string? CauseMessage { get; }
 
+    /// <summary>The typed request could not hold the payload, so nothing was sent.</summary>
+    public bool Unholdable { get; init; }
+
+    /// <summary>The raw details of an error; a reading Rust refuses shows as `{"refused": code}`, never as no details.</summary>
+    public static JsonNode? RawMembers(IshException error)
+    {
+        try { return Js.FromEl(Codec.ToElement(error.RawDetails)); }
+        catch (IshException refused) { return Js.Obj(("refused", refused.Code)); }
+    }
+
     public static InvokeError From(IshException error)
     {
-        var details = Js.FromEl(Codec.ToElement(error.Details));
+        var details = RawMembers(error);
         if (details is null || (details is JsonObject o && o.Count == 0)) details = null;
-        return new InvokeError(error.Message, error.Code, details, error.InnerException?.Message);
+        return new InvokeError(error.Message, error.Code, details, error.InnerException?.Message) { Unholdable = error is Unholdable };
     }
 }
 
@@ -165,22 +175,29 @@ internal static class Host
 
     /// <summary>The typed call of one operation: the payload becomes the SDK's request type, the typed response comes back as JSON. An
     /// entry-only operation goes through the typed facade method that wraps it. Throws IshException.</summary>
-    public static JsonNode? Call(string operation, JsonNode? payload, Cancellation? cancel = null)
+    public static JsonNode? Call(string operation, JsonNode? payload, Cancellation? cancel = null, bool refused = false)
     {
         if (operation is "mcp.transport.close" or "events.durable_mailbox.close") operation = "handle.close";
-        // The operations only a host-handler call can serve (the SDK's classes pass their handlers; with none, Rust answers its own error).
-        if (operation is "a2a.message.send" or "mcp.server.handle" or "mcp.server.serve_stdio" or "acp.serve_rpc" or "data_policy.engine.check" or "data_policy.engine.sanitize" or "data_policy.engine.unmask")
+        // An entry-only operation with no host handler given: the payload goes to Rust as written; its typed response is checked.
+        if (operation is "a2a.message.send" or "mcp.server.handle" or "mcp.server.serve_stdio")
         {
-            // The case names the handlers the host serves (`registered_handlers`); the request to Rust lists them as the Rust runner's does.
-            var served = Js.At(payload, "registered_handlers") as JsonArray;
-            var table = operation == "acp.serve_rpc" && served is not null
-                ? served.ToDictionary(name => name!.GetValue<string>(), _ => ToolHandlerOf((_name, _args) => null))
-                : null;
-            return Bridge.Handlers(operation, Js.Clone(payload), table, null, cancel);
+            var answer = Bridge.Handlers(operation, Js.Clone(payload), null, null, cancel);
+            _ = operation switch
+            {
+                "a2a.message.send" => Send.Answered<Ish.Harness.Types.A2aMessageSendResponse>(operation, Js.El(answer)) as object,
+                "mcp.server.handle" => Send.Answered<Ish.Harness.Types.McpServerHandleResponse>(operation, Js.El(answer)),
+                _ => Send.Answered<Ish.Harness.Types.McpServerServeStdioResponse>(operation, Js.El(answer)),
+            };
+            return answer;
         }
-        if (operation == "agent.run") return RunAgent(payload, new AgentHandlers(), cancel);
-        // Below the public surface the cases speak the wire: the request goes to Rust as written, and Rust's answer or refusal comes back.
-        return Bridge.Call(operation, Js.Clone(payload), cancel);
+        if (operation == "agent.run")
+        {
+            var run = RunAgent(payload, new AgentHandlers(), cancel);
+            _ = Send.Answered<Ish.Harness.AgentRunResponse>(operation, Js.El(run));
+            return run;
+        }
+        return Dispatch.Call(operation, Js.El(payload ?? new JsonObject()), cancel, refused) is { } data ? Js.FromEl(data)
+            : throw new InvalidOperationException($"the typed SDK has no method for the operation {operation}; change the case to use the public SDK path");
     }
 
     /// <summary>One operation as the wire has it: the payload goes to Rust as written, below the typed request (a step with `raw: true`).</summary>
@@ -188,7 +205,7 @@ internal static class Host
     {
         try
         {
-            return Bridge.Call(operation, Js.Clone(payload), null);
+            return Js.FromEl(Runtime.NativeCall(operation, payload is null ? "null" : Codec.Encode(payload), null));
         }
         catch (IshException error)
         {
@@ -197,11 +214,11 @@ internal static class Host
     }
 
     /// <summary>`call`, with the error as the probes read it (throws InvokeError).</summary>
-    public static JsonNode? Invoke(string operation, JsonNode? payload)
+    public static JsonNode? Invoke(string operation, JsonNode? payload, bool refused = false)
     {
         try
         {
-            return Call(operation, payload);
+            return Call(operation, payload, null, refused);
         }
         catch (IshException error)
         {
@@ -219,7 +236,7 @@ internal static class Host
         catch (IshException error)
         {
             var o = Js.Obj(("ok", false), ("error", error.Message), ("code", error.Code));
-            if (error.Details.Count > 0) o["details"] = Js.FromEl(Codec.ToElement(error.Details));
+            if (InvokeError.RawMembers(error) is JsonObject { Count: > 0 } details) o["details"] = details;
             return o;
         }
     }

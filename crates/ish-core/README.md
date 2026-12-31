@@ -2,7 +2,7 @@
 
 Rust agent execution runtime and shared ISH harness core.
 
-`ish-core` is the Rust entry point for the ISH runtime and the native library every language SDK loads over the C ABI. Most Rust applications depend on the [`ish-harness`](https://crates.io/crates/ish-harness) facade, which re-exports this crate.
+`ish-core` is the Rust entry point for the ISH runtime and the native library every language SDK loads over the C ABI. Most Rust applications use the [`ish-harness`](https://crates.io/crates/ish-harness) SDK, which is built on this crate.
 
 It exposes:
 
@@ -17,7 +17,7 @@ Rust applications can use the high-level builder, or compose the core directly a
 
 ```toml
 [dependencies]
-ish-core = "0.1"
+ish-core = "0.2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -68,17 +68,17 @@ For advanced run controls:
 
 ## Architecture
 
-`ish-core` provides the foundational execution primitives, sandbox isolation, content-addressed data plane, model wire protocols, and durable persistence for autonomous AI agents. It is built from these modules:
+`ish-core` provides the foundational execution primitives, sandbox isolation, content-addressed data plane, model wire protocols, and durable persistence for autonomous AI agents. It is built from these crates; name the crate for anything `ish_core` does not re-export at its root:
 
-- **`engine`**: Core turn execution loop, prompt assembly, trajectory recording, read-only batching, budget limits, context compaction, and typed error handling.
-- **`caps`**: Capabilities and external isolation boundaries (Seatbelt, Bubblewrap, Wasmtime WASM engine, and native async MCP stdio/HTTP transports).
-- **`data_plane`**: Content-addressed virtual memory (`$BLOB:`, `$DATA:`), 64 MiB FIFO blob storage, bounded capacity ObjectTable, secret unmasking (`SecretMasker`), and input/output guardrails.
-- **`models`**: LLM provider protocol adapters (OpenAI Chat/Responses, Anthropic Messages with ephemeral prompt caching, Google Gemini, Ollama), SSE streaming, gateway header/cost extraction, and failover cascade.
-- **`storage`**: Durable SQLite WAL persistence, transactional checkpoints with CAS revision concurrency, bounded event mailbox, and background job state machines.
-- **`workflows`**: One durable workflow primitive for sequential execution, declarative routing, parallel branches, bounded maps and loops, replay, and Saga compensation.
-- **`context`**: Inverted-postings BM25 search, Markdown/YAML skill catalog discovery, and scoped SQLite memory store.
-- **`eval`**: Deterministic cryptographic artifact diffing, quality gate evaluations, and benchmark aggregation.
-- **`testkit`**: Shared deterministic mock LLM and test harness tools.
+- **`ish-engine`**: Core turn execution loop, prompt assembly, trajectory recording, read-only batching, budget limits, context compaction, and typed error handling.
+- **`ish-caps`**: Capabilities and external isolation boundaries (Seatbelt, Bubblewrap, Wasmtime WASM engine, and native async MCP stdio/HTTP transports).
+- **`ish-data-plane`**: Content-addressed virtual memory (`$BLOB:`, `$DATA:`), 64 MiB FIFO blob storage, bounded capacity ObjectTable, secret unmasking (`SecretMasker`), and input/output guardrails.
+- **`ish-models`**: LLM provider protocol adapters (OpenAI Chat/Responses, Anthropic Messages with ephemeral prompt caching, Google Gemini, Ollama), SSE streaming, gateway header/cost extraction, and failover cascade.
+- **`ish-storage`**: Durable SQLite WAL persistence, transactional checkpoints with CAS revision concurrency, bounded event mailbox, and background job state machines.
+- **`ish-workflows`**: One durable workflow primitive for sequential execution, declarative routing, parallel branches, bounded maps and loops, replay, and Saga compensation.
+- **`ish-context`**: Inverted-postings BM25 search, Markdown/YAML skill catalog discovery, and scoped SQLite memory store.
+- **`ish-eval`**: Deterministic cryptographic artifact diffing, quality gate evaluations, and benchmark aggregation.
+- **`ish-testkit`**: Shared deterministic mock LLM and test harness tools, used by the tests only.
 
 ## Shared persistence with durable workflows
 
@@ -95,7 +95,9 @@ The Rust engine owns routing, reducers and replay.
 
 ## Control plane
 
-With the default-on `server` feature, `ish-core` depends on [`ish-server`](https://crates.io/crates/ish-server) and exposes the `control_plane.start`, `control_plane.status` and `control_plane.stop` operations (the `ControlPlaneServer` facade in every SDK). Built with `--no-default-features`, those operations fail with code `feature_disabled`. The control plane serves plain HTTP, so neither build adds a TLS stack.
+With the default-on `server` feature, `ish-core` depends on [`ish-server`](https://crates.io/crates/ish-server) and exposes the `control_plane.start`, `control_plane.status` and `control_plane.stop` operations (the `ControlPlaneServer` facade in every SDK). Built with `--no-default-features --features native-tls` (no control plane, the TLS stack of a default build), those operations fail with code `feature_disabled`.
+
+The control plane serves plain HTTP and adds no TLS stack of its own: HTTPS calls (model providers, web tools) use the stack chosen by the `native-tls` feature, which is on by default, and `--no-default-features` alone builds `ish-core` with neither the control plane nor any TLS stack, for tests that make no HTTPS calls (an HTTPS call then fails with a TLS error).
 
 ## Build and test
 

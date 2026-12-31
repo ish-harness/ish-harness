@@ -1,17 +1,20 @@
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use std::sync::Arc;
 
 use ish_core::{
-    data_plane::{BlobTable, ObjectTable},
     permissions::{NativeDataPlanePolicy, RegisterAccessRule, SecretMasker},
-    runner::dereference_json_value_with_policy,
     types::ChatMessage,
 };
+use ish_data_plane::{BlobTable, ObjectTable};
+use ish_engine::dereference_json_value_with_policy;
 
 #[test]
 fn test_object_table_zero_copy_storage() {
     let table = ObjectTable::new();
     let payload = b"LARGE_BINARY_DATAFRAME_PAYLOAD";
-    let handle = table.store(payload);
+    let handle = table.store(payload).unwrap();
 
     assert!(handle.starts_with("$DATA:"));
     assert!(table.contains(&handle));
@@ -117,7 +120,7 @@ fn test_secret_masker_and_data_plane_sanitization() {
 
 #[test]
 fn test_hardening_no_blobtable_configured() {
-    use ish_core::runner::virtualize_tool_output;
+    use ish_engine::virtualize_tool_output;
     let res = virtualize_tool_output("This is a long tool output", true, 5, None);
     assert!(res.is_err());
     assert!(res.unwrap_err().contains("No BlobTable configured"));
@@ -207,7 +210,7 @@ fn test_hardening_cache_clearing_vs_persistent_deletion() {
 
 #[test]
 fn test_hardening_ambiguous_bare_source_data() {
-    use ish_core::runner::dereference_json_value;
+    use ish_engine::dereference_json_value;
 
     let mut source_data = std::collections::HashMap::new();
     let inherited_data = std::collections::HashMap::new();
@@ -249,7 +252,7 @@ fn test_hardening_ambiguous_bare_source_data() {
 
 #[test]
 fn test_hardening_missing_or_expired_references() {
-    use ish_core::runner::dereference_json_value;
+    use ish_engine::dereference_json_value;
     let source_data = std::collections::HashMap::new();
     let inherited_data = std::collections::HashMap::new();
 
@@ -282,7 +285,7 @@ fn test_hardening_missing_or_expired_references() {
 
 #[test]
 fn test_hardening_nested_json_and_array_dereferencing() {
-    use ish_core::runner::dereference_json_value;
+    use ish_engine::dereference_json_value;
     let mut source_data = std::collections::HashMap::new();
     source_data.insert("tool_a".into(), "resolved_a".into());
     source_data.insert("tool_b".into(), "resolved_b".into());
@@ -326,7 +329,7 @@ async fn test_hardening_concurrent_writes_multi_agent() {
             let b_ref = bt.store(blob_data.as_bytes()).unwrap();
 
             let obj_data = format!("agent_{i}_obj_payload");
-            let o_ref = ot.store(obj_data.as_bytes());
+            let o_ref = ot.store(obj_data.as_bytes()).unwrap();
 
             (b_ref, o_ref, i)
         }));
@@ -343,7 +346,7 @@ async fn test_hardening_concurrent_writes_multi_agent() {
 
 #[test]
 fn test_hardening_virtualization_followed_by_tombstoning() {
-    use ish_core::runner::compact_and_tombstone_messages;
+    use ish_engine::compact_and_tombstone_messages;
 
     let tmp = tempfile::tempdir().unwrap();
     let table = BlobTable::new(Some(tmp.path()));
@@ -371,7 +374,7 @@ fn test_hardening_virtualization_followed_by_tombstoning() {
     // The virtualized observation MUST NOT be wiped out or destroyed by tombstoning
     let tool_msg = &processed[2];
     assert_eq!(
-        tool_msg.content.as_deref().unwrap(),
+        tool_msg.text().as_str(),
         virt_msg_content.as_str(),
         "Already-virtualized handles must NOT be destroyed by tombstoning"
     );
@@ -379,7 +382,7 @@ fn test_hardening_virtualization_followed_by_tombstoning() {
 
 #[test]
 fn test_hardening_unicode_payloads_boundary() {
-    use ish_core::runner::virtualize_tool_output;
+    use ish_engine::virtualize_tool_output;
     let tmp = tempfile::tempdir().unwrap();
     let table = BlobTable::new(Some(tmp.path()));
 
@@ -427,52 +430,66 @@ fn test_hardening_restart_recovery_and_retrieval() {
 }
 
 #[test]
-fn test_hardening_prefix_collision_both_insertion_orders_and_deterministic_resolution() {
-    // 1. Insertion order: Object A then Object B (colliding on prefix)
-    let tmp1 = tempfile::tempdir().unwrap();
-
+fn test_hardening_ambiguous_prefix_is_refused_and_a_stored_payload_keeps_its_handle() {
+    use sha2::{Digest, Sha256};
     let prefix_16 = "1234567890abcdef";
-    let hash_a = format!(
-        "{}111111111111111111111111111111111111111111111111",
-        prefix_16
+    let hash_a = format!("{prefix_16}{}", "1".repeat(48));
+    let hash_b = format!("{prefix_16}{}", "2".repeat(48));
+
+    // 1. Two objects on disk whose names share the prefix, written in either order
+    for order in [[&hash_a, &hash_b], [&hash_b, &hash_a]] {
+        let tmp = tempfile::tempdir().unwrap();
+        for hash in order {
+            std::fs::write(tmp.path().join(format!("{hash}.bin")), hash).unwrap();
+        }
+        // Re-index disk files on process restart
+        let reindexed = BlobTable::new(Some(tmp.path()));
+        // Ambiguous prefix cannot be resolved via short handle (safe rejection of ambiguity)
+        assert!(!reindexed.contains(&format!("$BLOB:{prefix_16}")));
+        // Both full handles resolve deterministically
+        assert!(reindexed.contains(&format!("$BLOB:{hash_a}")));
+        assert!(reindexed.contains(&format!("$BLOB:{hash_b}")));
+    }
+
+    // 2. A stored payload and another object whose digest begins with the same 16 characters
+    let payload = "FIRST_PAYLOAD_CONTENT";
+    let digest: String = Sha256::digest(payload.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let (short, full) = (
+        format!("$BLOB:{}", &digest[..16]),
+        format!("$BLOB:{digest}"),
     );
-    let hash_b = format!(
-        "{}222222222222222222222222222222222222222222222222",
-        prefix_16
-    );
+    let last = if digest.ends_with('0') { "1" } else { "0" };
+    let other = format!("{}{last}", &digest[..63]);
 
-    let path_a = tmp1.path().join(format!("{}.bin", hash_a));
-    let path_b = tmp1.path().join(format!("{}.bin", hash_b));
-    std::fs::write(&path_a, b"MOCK_A").unwrap();
-    std::fs::write(&path_b, b"MOCK_B").unwrap();
+    // The other object is there first: the payload gets its full handle, and the short one names neither
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join(format!("{other}.bin")), b"OTHER").unwrap();
+    let table = BlobTable::new(Some(tmp.path()));
+    assert_eq!(table.store(payload.as_bytes()).unwrap(), full);
+    assert_eq!(table.get_str(&full).unwrap(), payload);
+    assert!(!table.contains(&short));
+    assert!(table.path_for(&short).is_err());
 
-    // Re-index disk files on process restart
-    let reindexed = BlobTable::new(Some(tmp1.path()));
-    // Ambiguous prefix cannot be resolved via short handle (safe rejection of ambiguity)
-    assert!(!reindexed.contains(&format!("$BLOB:{}", prefix_16)));
-    // Both full handles resolve deterministically
-    assert!(reindexed.contains(&format!("$BLOB:{}", hash_a)));
-    assert!(reindexed.contains(&format!("$BLOB:{}", hash_b)));
-
-    // 2. In-memory collision: ensure first issued handle is never overwritten
-    let tmp2 = tempfile::tempdir().unwrap();
-    let table2 = BlobTable::new(Some(tmp2.path()));
-
-    // Store a payload that gets a short handle
-    let handle_1 = table2.store(b"FIRST_PAYLOAD_CONTENT").unwrap();
-    assert!(handle_1.len() < 30); // 16-hex short handle
-    assert_eq!(table2.get_str(&handle_1).unwrap(), "FIRST_PAYLOAD_CONTENT");
-
-    // Re-storing the same payload returns the same handle
-    let handle_1_again = table2.store(b"FIRST_PAYLOAD_CONTENT").unwrap();
-    assert_eq!(handle_1_again, handle_1);
-    assert_eq!(table2.get_str(&handle_1).unwrap(), "FIRST_PAYLOAD_CONTENT");
+    // The payload is there first: its short handle keeps naming it for as long as the table that gave it
+    let tmp = tempfile::tempdir().unwrap();
+    let table = BlobTable::new(Some(tmp.path()));
+    assert_eq!(table.store(payload.as_bytes()).unwrap(), short);
+    assert_eq!(table.store(payload.as_bytes()).unwrap(), short);
+    std::fs::write(tmp.path().join(format!("{other}.bin")), b"OTHER").unwrap();
+    assert_eq!(table.get_str(&short).unwrap(), payload);
+    // and a table that finds both refuses it, rather than choose
+    let reindexed = BlobTable::new(Some(tmp.path()));
+    assert!(!reindexed.contains(&short));
+    assert_eq!(reindexed.get_str(&full).unwrap(), payload);
 }
 
 #[test]
 fn test_hardening_native_policy_enforcement_source_data_and_blob() {
     use ish_core::permissions::{NativeDataPlanePolicy, RegisterAccessRule};
-    use ish_core::runner::dereference_json_value_with_policy;
+    use ish_engine::dereference_json_value_with_policy;
 
     let policy = NativeDataPlanePolicy::new(
         vec![

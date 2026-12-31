@@ -102,10 +102,11 @@ def _call(lib, op, payload):
 def test_real_responses_for_previously_drifting_operations_validate():
     lib = _library()
     store = _call(lib, "persistence.create", {"mode": "memory"})["data"]["handle"]
-    cases = [{"id": "a", "input": "i", "expected_output_contains": "x"}]
-    from_cases = _call(lib, "eval.suite", {"cases": [{"id": "a", "observed": {"output": "x"}, "expected": {"output_contains": "x"}}]})
-    _call(lib, "eval.run.prepare", {"handle": store, "run_id": "r1", "cases": cases})
-    captured = _call(lib, "eval.suite", {"cases": cases, "captures": [{"id": "a", "observed": {"output": "x"}}], "capture_artifact": True})
+    cases = [{"id": "a", "input": "i"}]
+    scored = [{**case, "expected": {"expected_output_contains": "x"}} for case in cases]
+    from_cases = _call(lib, "eval.suite", {"cases": [{"id": "a", "observed": {"output": "x"}, "expected": {"expected_output_contains": "x"}}]})
+    assert _call(lib, "eval.run.prepare", {"handle": store, "run_id": "r1", "cases": cases})["ok"]
+    captured = _call(lib, "eval.suite", {"cases": scored, "captures": [{"id": "a", "observed": {"output": "x"}}], "capture_artifact": True})
     saved = _call(lib, "eval.run.save_claimed", {"handle": store, "run_id": "r1", "artifact": captured["data"]["artifact"]})
     # a graph is built on a handle (create, add_node, add_edge) and validated by that handle
     graph = _call(lib, "workflow.graph.create", {"entry": "a"})["data"]["handle"]
@@ -148,3 +149,94 @@ def test_stream_plan_otel_describe_and_execution_metadata_responses_validate():
     schema = CATALOG["mcp.transport.start"]["response_schema"]
     assert audit.validate(schema, {"handle": "mcp_client_1", "max_catalog_pages": 64, "transport": "stdio"}) == []
     assert audit.validate(schema, {"handle": "mcp_client_1", "transport": "stdio"})
+
+
+def test_a_line_that_is_not_a_row_fails_the_check(tmp_path, monkeypatch):
+    malformed = []
+    rows = audit.parse_rows('abi.version\t{"ok": true, "data": {}}\n\nabi.version\t{"ok": tr\nno tab here\n~nochange:x\t{}\n', malformed)
+    assert rows == [("abi.version", {"ok": True, "data": {}})]
+    assert [line.split(":")[0] for line in malformed] == ["line 3", "line 4"]
+    op = next(iter(CATALOG))
+    trace = tmp_path / "trace"
+    trace.write_text(f'{op}\t{{"ok": false, "error": {{}}}}\n{op}\t{{"ok": tru\n')
+    monkeypatch.setattr(sys, "argv", ["check_response_schemas", str(trace)])
+    assert audit.main() == 1
+    trace.write_text(f'{op}\t{{"ok": false, "error": {{}}}}\n')
+    assert audit.main() == 0
+
+
+CODES = ["runner_closed", "stream_closed"]
+
+
+def always_failing(tmp_path, monkeypatch, capsys, rows, marker=CODES, schema=None, require_all=True):
+    """(exit code, what was said) of the check on a catalog of one operation that always fails."""
+    catalog = {"x.fail": {"request_schema": {}, "response_schema": {"not": {}} if schema is None else schema}}
+    if marker is not None:
+        catalog["x.fail"]["always_fails"] = marker
+    trace = tmp_path / "trace"
+    trace.write_text("".join(f"x.fail\t{json.dumps(row)}\n" for row in rows))
+    monkeypatch.setattr(audit, "load_catalog", lambda: catalog)
+    monkeypatch.setattr(sys, "argv", ["check_response_schemas", str(trace), *(["--require-all"] if require_all else [])])
+    return audit.main(), capsys.readouterr().err
+
+
+def failed(*codes):
+    return [{"ok": False, "error": "e", "code": code, "details": {}} for code in codes]
+
+
+def test_an_operation_that_always_fails_passes_on_exactly_its_declared_codes(tmp_path, monkeypatch, capsys):
+    run = lambda *args, **options: always_failing(tmp_path, monkeypatch, capsys, *args, **options)  # noqa: E731
+    assert run(failed(*CODES)) == (0, "")
+    for require_all in (True, False):
+        code, said = run(failed(*CODES) + [{"ok": True, "data": {}}], require_all=require_all)
+        assert code == 1 and "DRIFT x.fail" in said
+    code, said = run(failed("runner_closed"))
+    assert code == 1 and "never failed with its declared code 'stream_closed'" in said
+    assert run(failed("runner_closed"), require_all=False) == (0, "")
+    code, said = run(failed(*CODES, "handle_closed"))
+    assert code == 1 and "failed with 'handle_closed', which always_fails does not declare" in said
+
+
+def test_a_marker_names_known_codes_and_goes_with_the_unsatisfiable_schema(tmp_path, monkeypatch, capsys):
+    run = lambda *args, **options: always_failing(tmp_path, monkeypatch, capsys, *args, **options)  # noqa: E731
+    code, said = run(failed(*CODES, "no_such_code"), marker=[*CODES, "no_such_code"])
+    assert code == 1 and "'no_such_code', which is not in error-codes.json" in said
+    code, said = run(failed(*CODES), schema={"type": "object"})
+    assert code == 1 and "belong together" in said
+    code, said = run(failed(*CODES), marker=None)
+    assert code == 1 and "belong together" in said
+    code, said = run(failed(*CODES), marker=[])
+    assert code == 1 and "must list its codes" in said
+
+
+def test_only_the_state_report_always_fails():
+    assert [op for op, entry in CATALOG.items() if "always_fails" in entry] == ["host.state.require"]
+
+
+def test_a_name_the_response_type_does_not_declare_is_listed():
+    types = {"R": {"fields": [{"key": "a", "type": {"k": "list", "of": {"k": "type", "name": "I"}}}, {"key": "open", "type": {"k": "json"}}]},
+             "I": {"fields": [{"key": "b", "type": {"k": "string"}}]}}
+    data = {"a": [{"b": "x", "c": 1}], "open": {"anything": 1}, "d": 2}
+    assert sorted(audit.undeclared(types, {"k": "type", "name": "R"}, data, "op.x")) == ["op.x.a[].c", "op.x.d"]
+
+
+def test_the_check_fails_on_an_undeclared_name(tmp_path, monkeypatch, capsys):
+    op = "mcp.client.catalog"
+    trace = tmp_path / "trace"
+    trace.write_text(f'{op}\t{json.dumps({"ok": True, "data": {"items": []}})}\n')
+    monkeypatch.setattr(sys, "argv", ["check_response_schemas", str(trace)])
+    assert audit.main() == 0
+    trace.write_text(f'{op}\t{json.dumps({"ok": True, "data": {"items": [], "surplus": 1}})}\n')
+    monkeypatch.setattr(audit, "load_catalog", lambda: {op: {"request_schema": {}, "response_schema": {"type": "object"}}})
+    assert audit.main() == 1
+    assert f"UNDECLARED {op}.surplus" in capsys.readouterr().out
+
+
+def test_names_the_schema_says_are_not_fixed_are_not_undeclared():
+    types = {"R": {"fields": [{"key": "tool", "type": {"k": "type", "name": "T"}}]}, "T": {"fields": [{"key": "a", "type": {"k": "string"}}]}, "E": {"fields": []}}
+    of = lambda name, data, schema: sorted(audit.undeclared(types, {"k": "type", "name": name}, data, "op.x", schema))  # noqa: E731
+    data = {"tool": {"a": "x", "own": 1}}
+    assert of("R", data, {"properties": {"tool": {"type": "object"}}}) == ["op.x.tool.own"]
+    assert of("R", data, {"properties": {"tool": {"x-ish-free-form": "the caller's tool"}}}) == []
+    assert of("E", {"caller_key": {}}, {"type": "object", "additionalProperties": {"type": "object"}}) == []
+    assert of("E", {"caller_key": {}}, {"type": "object", "additionalProperties": True}) == ["op.x.caller_key"]

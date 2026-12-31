@@ -13,9 +13,9 @@ SOURCES = {
     "go": sorted((ROOT / "sdks/go/ish").glob("*.go")),
 }
 HANDLER_CALL = {"python": re.compile(r"\b(?:run_handlers|call_host|call_host_async)\("), "go": re.compile(r"\bcore\.CallHandlers\[")}
-PLAIN_CALL = {"python": re.compile(r"\brun_operation\("), "go": re.compile(r"\bcore\.CallCancellable\[")}
+PLAIN_CALL = {"python": re.compile(r"\brun_operation\("), "go": re.compile(r"\bcore\.(?:CallCancellable\[|NewPulls\()")}  # Go makes a stream's pulls in its runtime (`Turn.send`, checked below)
 # 0.2.0: an operation runs with host handlers exactly when the description marks it `entry_only` (its C entry takes the handlers:
-# agent.run, data_policy.engine.*, mcp.server.*, a2a.message.send, acp.serve_rpc); every other cancellable operation is plain.
+# agent.run, data_policy.engine.*, mcp.server.*, a2a.message.send); every other cancellable operation is plain.
 
 
 def handler_free_cancellable() -> list[str]:
@@ -46,3 +46,23 @@ def test_an_operation_that_names_handlers_still_takes_the_handler_path():
         lines = lines_of(sdk, "data_policy.engine.check")
         assert any(HANDLER_CALL[sdk].search(line) for line in lines), sdk
         assert not any(PLAIN_CALL[sdk].search(line) for line in lines), sdk
+
+
+def test_pythons_plain_calls_take_the_plain_path():
+    kernel = (ROOT / "sdks/python/src/ish/_kernel.py").read_text(encoding="utf-8")
+    body = re.search(r"^def run_operation\(.*?(?=^\S)", kernel, re.M | re.S).group(0)
+    assert "return run_call(_ops.CALL, " in body and not HANDLER_CALL["python"].search(body)
+    # one plain path: nothing else in the SDK makes that call, and Rust shapes every request at the entry it is sent to
+    sources = "".join(path.read_text(encoding="utf-8") for path in SOURCES["python"])
+    assert len(re.findall(r"\brun_call\(_ops\.CALL\b", sources)) == 1
+
+
+def test_gos_pulls_take_the_plain_path():
+    runtime = (ROOT / "sdks/go/internal/core/core.go").read_text(encoding="utf-8")
+    bodies = {name: re.search(rf"^func {receiver}{name}\b.*?^}}", runtime, re.M | re.S).group(0)
+              for receiver, name in (("", "NextEvent"), (r"\(t Turn\) ", "take"), (r"\(t Turn\) ", "send"))}
+    assert "turn.take(p.operation, " in bodies["NextEvent"] and "t.send(" in bodies["take"]
+    # the stream's own wait entry with no handler and no fallback, or the same call made on this goroutine
+    assert 'return RunEntry(cancellation, "ish_ffi_host_stream_wait", request, NewSession(cancellation, nil, nil, allowAsync, nil), 0)' in bodies["send"]
+    assert "library.HostStreamWait(request)" in bodies["send"]
+    assert not any("CallHandlers" in body for body in bodies.values())

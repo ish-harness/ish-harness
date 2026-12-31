@@ -1,6 +1,18 @@
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use serde_json::json;
 
-use ish_core::{events::EventBus, models::ModelBackend, skills::SkillCatalog};
+use ish_core::skills::SkillCatalog;
+use ish_models::ModelBackend;
+use ish_storage::mailbox::EventBus;
+
+/// The message, waited for no longer than a minute: one that is not delivered fails the test.
+async fn soon<T>(message: impl std::future::Future<Output = T>) -> T {
+    tokio::time::timeout(std::time::Duration::from_secs(60), message)
+        .await
+        .expect("no message was delivered")
+}
 
 #[tokio::test]
 async fn test_event_bus_wildcards_and_dispatch() {
@@ -8,13 +20,14 @@ async fn test_event_bus_wildcards_and_dispatch() {
     let mut rx_wildcard = bus.subscribe("agent.*.event");
     let mut rx_multi = bus.subscribe("system.**");
 
-    bus.publish("agent.coder.event", "payload_coder");
-    bus.publish("system.deep.nested.alert", "payload_system");
+    bus.publish("agent.coder.event", "payload_coder").unwrap();
+    bus.publish("system.deep.nested.alert", "payload_system")
+        .unwrap();
 
-    let ev1 = rx_wildcard.recv().await.unwrap();
+    let ev1 = soon(rx_wildcard.recv()).await.unwrap();
     assert_eq!(ev1, "payload_coder");
 
-    let ev2 = rx_multi.recv().await.unwrap();
+    let ev2 = soon(rx_multi.recv()).await.unwrap();
     assert_eq!(ev2, "payload_system");
 }
 
@@ -38,7 +51,7 @@ fn test_skill_catalog_registration_and_listing() {
 
 #[tokio::test]
 async fn test_native_provider_rejects_invalid_cost_rates_before_request() {
-    let provider = ish_core::models::ProviderModel::new(
+    let provider = ish_models::ProviderModel::new(
         "openai_chat".into(),
         "fixture".into(),
         "http://127.0.0.1:1/v1".into(),
@@ -429,7 +442,7 @@ fn test_w3c_traceparent_parse_and_format() {
 #[test]
 fn test_trace_context_json_abi_operations() {
     use ish_core::ffi::{global_registry, ish_invoke_json};
-    use ish_core::persistence::SqliteWalLogger;
+    use ish_storage::wal::SqliteWalLogger;
     use serde_json::{json, Value};
 
     let traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
@@ -582,7 +595,7 @@ fn test_crypto_hardware_and_scalar_backend_dispatch() {
 
 #[tokio::test]
 async fn test_topictrie_grammar_dedup_and_batch_ffi() {
-    use ish_core::events::{EventBus, TopicGrammar};
+    use ish_storage::mailbox::{EventBus, TopicGrammar};
 
     // 1. Fnmatch default bus with exact, single-level, multi-level wildcards
     let bus_fnmatch = EventBus::with_grammar(TopicGrammar::Fnmatch);
@@ -590,11 +603,13 @@ async fn test_topictrie_grammar_dedup_and_batch_ffi() {
     let mut rx_wildcard = bus_fnmatch.subscribe("order.*.success");
     let mut rx_global = bus_fnmatch.subscribe("*");
 
-    let delivered = bus_fnmatch.publish("order.checkout.success", "order_123");
+    let delivered = bus_fnmatch
+        .publish("order.checkout.success", "order_123")
+        .unwrap();
     assert_eq!(delivered, 3);
-    assert_eq!(rx_exact.recv().await.unwrap(), "order_123");
-    assert_eq!(rx_wildcard.recv().await.unwrap(), "order_123");
-    assert_eq!(rx_global.recv().await.unwrap(), "order_123");
+    assert_eq!(soon(rx_exact.recv()).await.unwrap(), "order_123");
+    assert_eq!(soon(rx_wildcard.recv()).await.unwrap(), "order_123");
+    assert_eq!(soon(rx_global.recv()).await.unwrap(), "order_123");
 
     // 2. Batched FFI dispatch
     let batch = [
@@ -602,7 +617,7 @@ async fn test_topictrie_grammar_dedup_and_batch_ffi() {
         ("order.item2.success", "payload_2"),
         ("billing.charge", "payload_3"),
     ];
-    let batch_delivered = bus_fnmatch.publish_batch(&batch);
+    let batch_delivered = bus_fnmatch.publish_batch(&batch).unwrap();
     // batch[0]: matches wildcard and global (2)
     // batch[1]: matches wildcard and global (2)
     // batch[2]: matches global (1)
@@ -614,12 +629,14 @@ async fn test_topictrie_grammar_dedup_and_batch_ffi() {
     let mut rx_mqtt_single = bus_mqtt.subscribe("telemetry.+");
     let mut rx_mqtt_multi = bus_mqtt.subscribe("telemetry.#");
 
-    bus_mqtt.publish("telemetry.temp", "24C");
-    assert_eq!(rx_mqtt_single.recv().await.unwrap(), "24C");
-    assert_eq!(rx_mqtt_multi.recv().await.unwrap(), "24C");
+    bus_mqtt.publish("telemetry.temp", "24C").unwrap();
+    assert_eq!(soon(rx_mqtt_single.recv()).await.unwrap(), "24C");
+    assert_eq!(soon(rx_mqtt_multi.recv()).await.unwrap(), "24C");
 
-    bus_mqtt.publish("telemetry.pressure.sensor1", "1013hPa");
+    bus_mqtt
+        .publish("telemetry.pressure.sensor1", "1013hPa")
+        .unwrap();
     // Single level (+) doesn't match multi-level; (#) matches multi-level!
     assert!(rx_mqtt_single.try_recv().is_err());
-    assert_eq!(rx_mqtt_multi.recv().await.unwrap(), "1013hPa");
+    assert_eq!(soon(rx_mqtt_multi.recv()).await.unwrap(), "1013hPa");
 }

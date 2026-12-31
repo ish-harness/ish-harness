@@ -21,25 +21,36 @@ fn normalize_scratchpad_entries(
             let timestamp = entry
                 .get("timestamp")
                 .and_then(Value::as_f64)
-                .ok_or("LWW entries require a timestamp")?;
-            let source_node = entry
-                .get("node_id")
-                .and_then(Value::as_str)
-                .unwrap_or(default_node_id);
+                .ok_or_else(|| crate::ffi::invalid_argument("LWW entries require a timestamp"))?;
+            let source_node = match entry.get("node_id") {
+                None | Some(Value::Null) => default_node_id,
+                Some(Value::String(node_id)) => node_id.as_str(),
+                Some(_) => return Err(crate::ffi::invalid_type("node_id must be a string")),
+            };
             if source_node.is_empty() {
-                return Err("LWW entries require a non-empty node_id".into());
+                return Err(crate::ffi::invalid_argument(
+                    "LWW entries require a non-empty node_id",
+                ));
             }
             (entry["value"].clone(), timestamp, source_node)
         } else {
             let pair = entry
                 .as_array()
                 .filter(|pair| pair.len() == 2)
-                .ok_or("LWW entries must be {value, timestamp, node_id} objects or legacy pairs")?;
-            let timestamp = pair[1].as_f64().ok_or("LWW entries require a timestamp")?;
+                .ok_or_else(|| {
+                    crate::ffi::invalid_argument(
+                        "LWW entries must be {value, timestamp, node_id} objects or legacy pairs",
+                    )
+                })?;
+            let timestamp = pair[1]
+                .as_f64()
+                .ok_or_else(|| crate::ffi::invalid_argument("LWW entries require a timestamp"))?;
             (pair[0].clone(), timestamp, default_node_id)
         };
         if !timestamp.is_finite() {
-            return Err("LWW entries require a finite timestamp".into());
+            return Err(crate::ffi::invalid_argument(
+                "LWW entries require a finite timestamp",
+            ));
         }
         normalized.push((key.clone(), value, timestamp, source_node.to_string()));
     }
@@ -62,15 +73,21 @@ fn durable_binding(
     args: &Value,
     reg: &UniversalHandleRegistry,
 ) -> Result<Option<DurableStateBinding>, String> {
-    let persistence_handle = args.get("persistence_handle").and_then(Value::as_str);
-    let namespace = args.get("namespace").and_then(Value::as_str);
+    // A value of another type is refused: read as absent, it would make a store that is not kept.
+    let text = |key: &str| match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.as_str())),
+        Some(_) => Err(crate::ffi::invalid_type(format!("{key} must be a string"))),
+    };
+    let persistence_handle = text("persistence_handle")?;
+    let namespace = text("namespace")?;
     match (persistence_handle, namespace) {
         (None, None) => Ok(None),
         (Some(handle), Some(namespace)) if !handle.is_empty() && !namespace.trim().is_empty() => {
             let persistence = reg
                 .persistence
                 .get(handle)
-                .ok_or("Invalid persistence handle")?
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid persistence handle"))?
                 .clone();
             let lock_key = format!("{handle}\0{namespace}");
             let lock = reg
@@ -113,95 +130,208 @@ fn records_in_namespace(
         .map_err(|error| error.to_string())
 }
 
-fn load_context(binding: &DurableStateBinding) -> Result<ContextStore, String> {
+/// The entries of a namespace as an operation found them: by record key, the store's revision of
+/// the record and the entry.
+type Stored = BTreeMap<String, (u64, Value)>;
+
+fn record_revision(record: &Value) -> u64 {
+    record.get("revision").and_then(Value::as_u64).unwrap_or(1)
+}
+
+fn load_context(binding: &DurableStateBinding) -> Result<(ContextStore, Stored), String> {
     let store = ContextStore::new();
-    let entries = records_in_namespace(binding, "context_entries")?
-        .into_iter()
-        .filter_map(|record| record.get("entry").cloned())
-        .map(serde_json::from_value::<ContextEntry>)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("Invalid persisted context entry: {error}"))?;
-    store.import_entries(entries);
-    Ok(store)
-}
-
-fn persist_context(context: &ContextStore, binding: &DurableStateBinding) -> Result<(), String> {
-    let entries = context.export_entries();
-    let mut desired = std::collections::HashSet::new();
-    for entry in entries {
-        let record_key = durable_record_key(&binding.namespace, &entry.key);
-        desired.insert(record_key.clone());
-        let record = json!({"namespace":binding.namespace,"revision":entry.revision,"key":entry.key,"entry":entry});
-        binding
-            .persistence
-            .put_app_record("context_entries", &record_key, &record)
-            .map_err(|error| error.to_string())?;
-    }
+    let mut entries = Vec::new();
+    let mut stored = Stored::new();
     for record in records_in_namespace(binding, "context_entries")? {
-        let Some(key) = record.get("key").and_then(Value::as_str) else {
+        let Some(value) = record.get("entry").cloned() else {
             continue;
         };
-        let record_key = durable_record_key(&binding.namespace, key);
-        if !desired.contains(&record_key) {
-            binding
+        let entry: ContextEntry = serde_json::from_value(value)
+            .map_err(|error| format!("Invalid persisted context entry: {error}"))?;
+        stored.insert(
+            durable_record_key(&binding.namespace, &entry.key),
+            (record_revision(&record), json!(entry)),
+        );
+        entries.push(entry);
+    }
+    store.import_entries(entries);
+    Ok((store, stored))
+}
+
+/// Stores what an operation changed since `before`, and nothing else: records it did not touch are
+/// left as other writers of the namespace have them. A record another writer changed meanwhile is
+/// not overwritten or deleted; the call fails with `revision_conflict`. What it stored before that
+/// record stays stored.
+fn persist_changes(
+    binding: &DurableStateBinding,
+    collection: &str,
+    before: &Stored,
+    after: Vec<(String, String, Value)>,
+) -> Result<(), String> {
+    let conflict = |key: &str| {
+        crate::ffi::coded_error(
+            "revision_conflict",
+            format!("Conflict on key '{key}': another writer changed it, so it was left as it is"),
+        )
+    };
+    let mut kept = std::collections::HashSet::new();
+    for (record_key, key, mut record) in after {
+        let found = before.get(&record_key);
+        kept.insert(record_key.clone());
+        if found.is_some_and(|(_, entry)| *entry == record["entry"]) {
+            continue;
+        }
+        if let Some((revision, _)) = found {
+            record["revision"] = json!(revision.saturating_add(1));
+        }
+        let written = binding
+            .persistence
+            .put_app_record_if(
+                collection,
+                &record_key,
+                &record,
+                found.map(|(revision, _)| *revision),
+            )
+            .map_err(|error| error.to_string())?;
+        if !written {
+            return Err(conflict(&key));
+        }
+    }
+    for (record_key, (revision, entry)) in before {
+        if kept.contains(record_key) {
+            continue;
+        }
+        let deleted = binding
+            .persistence
+            .delete_app_record_if(collection, record_key, *revision)
+            .map_err(|error| error.to_string())?;
+        // Deleted by another writer too is what this one wanted.
+        if !deleted
+            && binding
                 .persistence
-                .delete_app_record("context_entries", &record_key)
-                .map_err(|error| error.to_string())?;
+                .get_app_record(collection, record_key)
+                .map_err(|error| error.to_string())?
+                .is_some()
+        {
+            return Err(conflict(entry["key"].as_str().unwrap_or_default()));
         }
     }
     Ok(())
 }
 
-fn load_memory(binding: &DurableStateBinding, default_scope: &str) -> Result<MemoryStore, String> {
-    let store = MemoryStore::with_default_scope(default_scope);
-    let entries = records_in_namespace(binding, "memory_entries")?
-        .into_iter()
-        .filter_map(|record| record.get("entry").cloned())
-        .map(serde_json::from_value::<MemoryEntry>)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("Invalid persisted memory entry: {error}"))?;
-    store.import_entries(entries);
-    Ok(store)
-}
+/// The collection that keeps the settings a durable context was created with.
+const CONTEXT_SETTINGS: &str = "context_settings";
 
-fn persist_memory(binding: &DurableStateBinding, memory: &MemoryStore) -> Result<(), String> {
-    let entries = memory.export_entries();
-    let mut desired = std::collections::HashSet::new();
-    for entry in entries {
-        let logical_key = format!("{}\0{}", entry.scope, entry.key);
-        let record_key = durable_record_key(&binding.namespace, &logical_key);
-        desired.insert(record_key.clone());
-        let record = json!({"namespace":binding.namespace,"revision":1,"entry":entry});
+/// The document limits of a durable context: what this create gives, else what an earlier create
+/// of the namespace gave. Given values are stored, so that they also hold after a restart.
+fn durable_document_limits(
+    binding: &DurableStateBinding,
+    given: crate::context::DocumentLimits,
+) -> Result<crate::context::DocumentLimits, String> {
+    let record_key = durable_record_key(&binding.namespace, "document_limits");
+    let stored = binding
+        .persistence
+        .get_app_record(CONTEXT_SETTINGS, &record_key)
+        .map_err(|error| error.to_string())?;
+    let kept = |name: &str| {
+        stored
+            .as_ref()
+            .and_then(|record| record.get(name))
+            .and_then(Value::as_u64)
+            .map(|value| usize::try_from(value).unwrap_or(usize::MAX))
+    };
+    let limits = crate::context::DocumentLimits {
+        max_output_chars: given.max_output_chars.or_else(|| kept("max_output_chars")),
+        max_read_lines: given.max_read_lines.or_else(|| kept("max_read_lines")),
+        full_read_chars: given.full_read_chars.or_else(|| kept("full_read_chars")),
+    };
+    if given != crate::context::DocumentLimits::default() {
+        let record = json!({
+            "namespace": binding.namespace,
+            "max_output_chars": limits.max_output_chars,
+            "max_read_lines": limits.max_read_lines,
+            "full_read_chars": limits.full_read_chars,
+        });
         binding
             .persistence
-            .put_app_record("memory_entries", &record_key, &record)
+            .put_app_record(CONTEXT_SETTINGS, &record_key, &record)
             .map_err(|error| error.to_string())?;
     }
+    Ok(limits)
+}
+
+fn persist_context(
+    context: &ContextStore,
+    binding: &DurableStateBinding,
+    before: &Stored,
+) -> Result<(), String> {
+    let after = context
+        .export_entries()
+        .into_iter()
+        .map(|entry| {
+            let record_key = durable_record_key(&binding.namespace, &entry.key);
+            let key = entry.key.clone();
+            let record = json!({"namespace":binding.namespace,"revision":entry.revision,"key":entry.key,"entry":entry});
+            (record_key, key, record)
+        })
+        .collect();
+    persist_changes(binding, "context_entries", before, after)
+}
+
+fn load_memory(
+    binding: &DurableStateBinding,
+    default_scope: &str,
+) -> Result<(MemoryStore, Stored), String> {
+    let store = MemoryStore::with_default_scope(default_scope);
+    let mut entries = Vec::new();
+    let mut stored = Stored::new();
     for record in records_in_namespace(binding, "memory_entries")? {
-        let (Some(scope), Some(key)) = (
-            record.pointer("/entry/scope").and_then(Value::as_str),
-            record.pointer("/entry/key").and_then(Value::as_str),
-        ) else {
+        let Some(value) = record.get("entry").cloned() else {
             continue;
         };
-        let record_key = durable_record_key(&binding.namespace, &format!("{scope}\0{key}"));
-        if !desired.contains(&record_key) {
-            binding
-                .persistence
-                .delete_app_record("memory_entries", &record_key)
-                .map_err(|error| error.to_string())?;
-        }
+        let entry: MemoryEntry = serde_json::from_value(value)
+            .map_err(|error| format!("Invalid persisted memory entry: {error}"))?;
+        stored.insert(
+            memory_record_key(binding, &entry),
+            (record_revision(&record), json!(entry)),
+        );
+        entries.push(entry);
     }
-    Ok(())
+    store.import_entries(entries);
+    Ok((store, stored))
+}
+
+fn memory_record_key(binding: &DurableStateBinding, entry: &MemoryEntry) -> String {
+    durable_record_key(
+        &binding.namespace,
+        &format!("{}\0{}", entry.scope, entry.key),
+    )
+}
+
+fn persist_memory(
+    binding: &DurableStateBinding,
+    memory: &MemoryStore,
+    before: &Stored,
+) -> Result<(), String> {
+    let after = memory
+        .export_entries()
+        .into_iter()
+        .map(|entry| {
+            let record_key = memory_record_key(binding, &entry);
+            let key = entry.key.clone();
+            let record = json!({"namespace":binding.namespace,"revision":1,"entry":entry});
+            (record_key, key, record)
+        })
+        .collect();
+    persist_changes(binding, "memory_entries", before, after)
 }
 
 fn optional_expected_revision(args: &Value) -> Result<Option<u64>, String> {
     match args.get("expected_rev") {
         None | Some(Value::Null) => Ok(None),
-        Some(value) => value
-            .as_u64()
-            .map(Some)
-            .ok_or_else(|| "expected_rev must be a non-negative integer".to_string()),
+        Some(value) => value.as_u64().map(Some).ok_or_else(|| {
+            crate::ffi::invalid_argument("expected_rev must be a non-negative integer")
+        }),
     }
 }
 
@@ -211,7 +341,9 @@ fn optional_nonnegative_usize(args: &Value, field: &str, default: usize) -> Resu
         Some(value) => value
             .as_u64()
             .and_then(|number| usize::try_from(number).ok())
-            .ok_or_else(|| format!("{field} must be a non-negative integer")),
+            .ok_or_else(|| {
+                crate::ffi::invalid_argument(format!("{field} must be a non-negative integer"))
+            }),
     }
 }
 
@@ -238,7 +370,9 @@ fn optional_usize(args: &Value, name: &str, default: usize) -> Result<usize, Str
         Some(value) => value
             .as_u64()
             .and_then(|number| usize::try_from(number).ok())
-            .ok_or_else(|| format!("{name} must be a non-negative integer")),
+            .ok_or_else(|| {
+                crate::ffi::invalid_argument(format!("{name} must be a non-negative integer"))
+            }),
     }
 }
 
@@ -249,7 +383,11 @@ fn optional_usize_value(args: &Value, name: &str) -> Result<Option<usize>, Strin
             .as_u64()
             .and_then(|number| usize::try_from(number).ok())
             .map(Some)
-            .ok_or_else(|| format!("{name} must be a non-negative integer or null")),
+            .ok_or_else(|| {
+                crate::ffi::invalid_argument(format!(
+                    "{name} must be a non-negative integer or null"
+                ))
+            }),
     }
 }
 
@@ -290,8 +428,11 @@ fn prompt_projection_value(value: &Value, nested: bool) -> String {
         ),
         Value::Object(values) => format!(
             "{{{}}}",
+            // Keys in sorted order, whatever order the JSON map keeps.
             values
                 .iter()
+                .collect::<std::collections::BTreeMap<_, _>>()
+                .into_iter()
                 .map(|(key, item)| format!(
                     "{}: {}",
                     prompt_projection_string(key),
@@ -313,6 +454,7 @@ fn document_queries(args: &Value) -> Vec<(String, String)> {
                 query
                     .get("label")
                     .and_then(Value::as_str)
+                    .filter(|label| !label.is_empty())
                     .unwrap_or("query")
                     .to_string(),
                 query
@@ -352,7 +494,7 @@ fn dispatch_document_index(
             let source = args
                 .get("source")
                 .and_then(Value::as_str)
-                .ok_or("source must be a string")?;
+                .ok_or_else(|| crate::ffi::invalid_type("source must be a string"))?;
             let format_hint = args.get("format_hint").and_then(Value::as_str);
             let limits = document_limits(args, "")?;
             let handle = next_handle("document_index");
@@ -376,7 +518,7 @@ fn dispatch_document_index(
             let index = reg
                 .document_indexes
                 .get(handle)
-                .ok_or("Invalid document index handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid document index handle"))?;
             let output = match op {
                 "document_index.inspect" => index.inspect(),
                 "document_index.search" => {
@@ -394,7 +536,7 @@ fn dispatch_document_index(
                     let full = args.get("full").and_then(Value::as_bool).unwrap_or(false);
                     index
                         .read(start_line, end_line, path, full)
-                        .map_err(|error| error.to_string())?
+                        .map_err(context_error)?
                 }
                 "document_index.stats" => {
                     return serde_json::from_str(&index.stats_json())
@@ -410,6 +552,15 @@ fn dispatch_document_index(
 
 /// A failed formatted read of `key`: a missing key is `context_key_not_found`, with the host's
 /// `Key '<key>' not found.` as details.message; any other failure keeps its text.
+/// A file name that leaves the storage directory is `permission_denied`, as a path outside a sandbox is.
+fn storage_refusal(error: String) -> String {
+    if error == crate::protocols::OUTSIDE_STORAGE {
+        crate::ffi::coded_error("permission_denied", error)
+    } else {
+        error
+    }
+}
+
 fn context_read_error(key: &str, error: crate::context::ContextError) -> String {
     match error {
         crate::context::ContextError::NotFound(_) => crate::ffi::coded_error_with_details(
@@ -417,27 +568,39 @@ fn context_read_error(key: &str, error: crate::context::ContextError) -> String 
             &error,
             json!({"message": format!("Key '{key}' not found.")}),
         ),
-        other => other.to_string(),
+        other => context_error(other),
     }
 }
 
-/// Stable codes for the failures of the context and document-index operations, so hosts classify them
-/// by code: a write that lost an optimistic-concurrency race (`Conflict on key ...`) is
-/// `revision_conflict`; a missing key (`Key '<key>' not found in context store`) is
-/// `context_key_not_found`; a rejected integer argument (`... must be a non-negative integer ...`) is
-/// `invalid_argument`. Other failures keep their text and have no code.
-fn context_error_code(op: &str, error: String) -> String {
-    if !(op.starts_with("context.") || op.starts_with("document_index."))
-        || error.starts_with(crate::ffi::CODED_ERROR_PREFIX)
-        || error.starts_with(crate::ffi::INVALID_ARGUMENT_PREFIX)
-    {
-        return error;
+/// A failure of the context store with its code: a missing key is `context_key_not_found`, a write that lost a race
+/// `revision_conflict`, and everything else is what the caller asked for or gave (a range, a pattern, a path, a size),
+/// so `invalid_argument`. Every kind is named, so a new one cannot reach a caller without a code.
+fn context_error(error: crate::context::ContextError) -> String {
+    use crate::context::ContextError as Kind;
+    match &error {
+        Kind::NotFound(_) => crate::ffi::coded_error("context_key_not_found", &error),
+        Kind::Conflict { .. } => crate::ffi::coded_error("revision_conflict", &error),
+        Kind::PayloadTooLarge { .. }
+        | Kind::InvalidEncoding(_)
+        | Kind::OutOfBounds { .. }
+        | Kind::InvalidRange { .. }
+        | Kind::Regex(_)
+        | Kind::SectionNotFound { .. }
+        | Kind::JsonPathError { .. }
+        | Kind::InvalidJson(_)
+        | Kind::InvalidRevision
+        | Kind::StoreFull(_)
+        | Kind::GrepTooLarge { .. } => crate::ffi::invalid_argument(&error),
     }
-    if error.starts_with("Conflict on key") {
-        crate::ffi::coded_error("revision_conflict", error)
-    } else if error.starts_with("Key '") && error.ends_with("not found in context store") {
-        crate::ffi::coded_error("context_key_not_found", error)
-    } else if error.contains("must be a non-negative integer") {
+}
+
+/// The integer arguments of the context and document-index operations are refused as `invalid_argument` (the store's
+/// own failures are coded where they are raised, [`context_error`]).
+fn context_error_code(op: &str, error: String) -> String {
+    if (op.starts_with("context.") || op.starts_with("document_index."))
+        && !error.starts_with(crate::ffi::CODED_ERROR_PREFIX)
+        && error.contains("must be a non-negative integer")
+    {
         crate::ffi::invalid_argument(error)
     } else {
         error
@@ -562,18 +725,28 @@ fn dispatch_operation(
         };
         let durable_state_lock = binding.as_ref().map(|binding| binding.lock.clone());
         let _durable_state_guard = durable_state_lock.as_ref().map(|lock| lock.lock());
+        let mut loaded = Stored::new();
         if let Some(binding) = binding.as_ref() {
             if op.starts_with("context.") {
+                // The reload replaces the stored entries, not what this handle was created with.
+                let limits = reg
+                    .contexts
+                    .get(handle)
+                    .map(|context| context.document_limits())
+                    .unwrap_or_default();
+                let (context, stored) = load_context(binding)?;
+                loaded = stored;
                 reg.contexts
-                    .insert(handle.to_string(), load_context(binding)?);
+                    .insert(handle.to_string(), context.with_document_limits(limits));
             } else {
                 let default_scope = reg
                     .memories
                     .get(handle)
                     .map(|memory| memory.default_scope().to_string())
                     .unwrap_or_else(|| "agent".to_string());
-                reg.memories
-                    .insert(handle.to_string(), load_memory(binding, &default_scope)?);
+                let (memory, stored) = load_memory(binding, &default_scope)?;
+                loaded = stored;
+                reg.memories.insert(handle.to_string(), memory);
             }
         }
         let result = (|| match op {
@@ -583,16 +756,22 @@ fn dispatch_operation(
                     None | Some(Value::Null) => None,
                     // Created and canonicalised up front, so file operations work on a new directory.
                     Some(Value::String(directory)) => Some(
-                        crate::protocols::context_create_storage_dir(directory)?
+                        crate::protocols::context_create_storage_dir(directory)
+                            .map_err(storage_refusal)?
                             .to_string_lossy()
                             .into_owned(),
                     ),
-                    Some(_) => return Err("storage_dir must be a string".into()),
+                    Some(_) => {
+                        return Err(crate::ffi::invalid_type("storage_dir must be a string"))
+                    }
                 };
-                let limits = document_limits(args, "document_")?;
+                let mut limits = document_limits(args, "document_")?;
                 let binding = durable_binding(args, reg)?;
+                if let Some(binding) = &binding {
+                    limits = durable_document_limits(binding, limits)?;
+                }
                 let context = match &binding {
-                    Some(binding) => load_context(binding)?,
+                    Some(binding) => load_context(binding)?.0,
                     None => ContextStore::new(),
                 }
                 .with_document_limits(limits);
@@ -615,7 +794,10 @@ fn dispatch_operation(
             }
             "context.set" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 let value = args.get("value").cloned().unwrap_or(Value::Null);
                 let author = args
@@ -630,24 +812,33 @@ fn dispatch_operation(
                 let expected_rev = optional_expected_revision(args)?;
                 let revision = context
                     .set_with_occ(key, value, author, description, timestamp, expected_rev)
-                    .map_err(|error| error.to_string())?;
+                    .map_err(context_error)?;
                 Ok(json!({"stored": true, "revision": revision}))
             }
             "context.get" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 Ok(json!({"entry": context.get(key)}))
             }
             "context.has" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 Ok(json!({"exists": context.has(key)}))
             }
             "context.delete" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 // The deleted entry's revision is returned; a missing key is `deleted: false`
                 // unless `expected_rev` or `require_existing` is given, which make it an error.
@@ -663,23 +854,32 @@ fn dispatch_operation(
                     {
                         Ok(json!({"deleted": false, "revision": null}))
                     }
-                    Err(error) => Err(error.to_string()),
+                    Err(error) => Err(context_error(error)),
                 }
             }
             "context.list" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 Ok(json!({"entries": context.list()}))
             }
             "context.clear" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 context.clear();
                 Ok(json!({"cleared": true}))
             }
             "context.prompt" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let include_context = args
                     .get("include_context")
                     .and_then(Value::as_bool)
@@ -707,52 +907,70 @@ fn dispatch_operation(
             }
             "context.document.inspect" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
-                Ok(json!({"output": context.document_inspect(key).map_err(|e| e.to_string())?}))
+                Ok(json!({"output": context.document_inspect(key).map_err(context_error)?}))
             }
             "context.document.search" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 let query = args.get("query").and_then(Value::as_str).unwrap_or("");
                 let limit = optional_usize(args, "limit", 6)?;
                 Ok(
-                    json!({"output": context.document_search(key, query, limit).map_err(|e| e.to_string())?}),
+                    json!({"output": context.document_search(key, query, limit).map_err(context_error)?}),
                 )
             }
             "context.document.compare" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 let queries = document_queries(args);
                 let limit = optional_usize(args, "limit_each", 1)?;
                 Ok(
-                    json!({"output": context.document_compare(key, &queries, limit).map_err(|e| e.to_string())?}),
+                    json!({"output": context.document_compare(key, &queries, limit).map_err(context_error)?}),
                 )
             }
             "context.document.read" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 let start_line = optional_usize(args, "start_line", 1)?;
                 let end_line = optional_usize_value(args, "end_line")?;
                 let path = args.get("path").and_then(Value::as_str);
                 let full = args.get("full").and_then(Value::as_bool).unwrap_or(false);
                 Ok(
-                    json!({"output": context.document_read(key, start_line, end_line, path, full).map_err(|e| e.to_string())?}),
+                    json!({"output": context.document_read(key, start_line, end_line, path, full).map_err(context_error)?}),
                 )
             }
             "context.document.stats" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
-                serde_json::from_str(&context.document_stats(key).map_err(|e| e.to_string())?)
+                serde_json::from_str(&context.document_stats(key).map_err(context_error)?)
                     .map_err(|e| e.to_string())
             }
             "context.append" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 let content = args.get("content").and_then(Value::as_str).unwrap_or("");
                 let author = args
@@ -761,12 +979,15 @@ fn dispatch_operation(
                     .unwrap_or("system");
                 let expected_rev = optional_expected_revision(args)?;
                 Ok(
-                    json!({"revision": context.append(key, content, author, expected_rev).map_err(|e| e.to_string())?}),
+                    json!({"revision": context.append(key, content, author, expected_rev).map_err(context_error)?}),
                 )
             }
             "context.replace_lines" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 let start = optional_usize(args, "start_line", 1)?;
                 let end = optional_usize(args, "end_line", start)?;
@@ -780,12 +1001,15 @@ fn dispatch_operation(
                     .unwrap_or("system");
                 let expected_rev = optional_expected_revision(args)?;
                 Ok(
-                    json!({"revision": context.replace_lines(key, start, end, content, author, expected_rev).map_err(|e| e.to_string())?}),
+                    json!({"revision": context.replace_lines(key, start, end, content, author, expected_rev).map_err(context_error)?}),
                 )
             }
             "context.read_lines" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 let start = optional_usize(args, "start_line", 1)?;
                 let end = optional_usize(args, "end_line", start)?;
@@ -793,7 +1017,10 @@ fn dispatch_operation(
             }
             "context.read_bytes" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 let offset = optional_usize(args, "offset", 0)?;
                 let limit = optional_usize(args, "limit", 4096)?;
@@ -801,7 +1028,10 @@ fn dispatch_operation(
             }
             "context.read_formatted" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 let start = optional_usize(args, "start_line", 1)?;
                 let end = optional_usize_value(args, "end_line")?;
@@ -811,7 +1041,10 @@ fn dispatch_operation(
             }
             "context.search_formatted" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 let query = args.get("query").and_then(Value::as_str).unwrap_or("");
                 let use_regex = args
@@ -825,12 +1058,18 @@ fn dispatch_operation(
             }
             "context.list_formatted" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 Ok(json!({"output": context.list_formatted()}))
             }
             "context.blackboard.action" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let agent = args
                     .get("agent_name")
                     .and_then(Value::as_str)
@@ -839,7 +1078,10 @@ fn dispatch_operation(
             }
             "context.tool_action" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let tool = args.get("tool").and_then(Value::as_str).unwrap_or("");
                 let agent = args
                     .get("agent_name")
@@ -850,7 +1092,7 @@ fn dispatch_operation(
             "context.agent_tools" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
                 if !reg.contexts.contains_key(handle) {
-                    return Err("Invalid context handle".to_string());
+                    return Err(crate::ffi::invalid_argument("Invalid context handle"));
                 }
                 // The context tools' own specs, without the operation bindings below.
                 if let Some(include_artifact_tools) = args
@@ -868,7 +1110,7 @@ fn dispatch_operation(
                 let default_key = args
                     .get("default_key")
                     .and_then(Value::as_str)
-                    .or(Some("longbench_document"));
+                    .or(Some("document"));
                 let storage_dir = effective_storage_dir(args, reg);
                 let storage_dir = storage_dir.as_deref();
                 let mut tools = ContextStore::agent_tool_specs(storage_dir.is_some());
@@ -938,24 +1180,37 @@ fn dispatch_operation(
             }
             "context.grep" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 let pattern = args.get("pattern").and_then(Value::as_str).unwrap_or("");
                 let context_lines = optional_usize(args, "context_lines", 2)?;
                 let max_matches = optional_usize(args, "max_matches", 20)?;
                 Ok(
-                    json!({"matches": context.grep(key, pattern, context_lines, max_matches).map_err(|e| e.to_string())?}),
+                    json!({"matches": context.grep(key, pattern, context_lines, max_matches).map_err(|error| match error {
+                        // the pattern's own error, as `regex` words it
+                        crate::context::ContextError::Regex(message) => crate::ffi::invalid_argument(message),
+                        other => context_read_error(key, other),
+                    })?}),
                 )
             }
             "context.sections" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
-                Ok(json!({"output": context.list_sections(key).map_err(|e| e.to_string())?}))
+                Ok(json!({"output": context.list_sections(key).map_err(context_error)?}))
             }
             "context.section" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 let heading = args.get("heading").and_then(Value::as_str).unwrap_or("");
                 let max_depth = optional_usize_value(args, "max_depth")?;
@@ -965,18 +1220,24 @@ fn dispatch_operation(
                 } else {
                     context.read_section(key, heading, max_depth, index)
                 };
-                Ok(json!({"output": output.map_err(|e| e.to_string())?}))
+                Ok(json!({"output": output.map_err(context_error)?}))
             }
             "context.project" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 let path = args.get("path").and_then(Value::as_str).unwrap_or("");
-                Ok(json!({"output": context.project_json(key, path).map_err(|e| e.to_string())?}))
+                Ok(json!({"output": context.project_json(key, path).map_err(context_error)?}))
             }
             "context.patch" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let context = reg.contexts.get(handle).ok_or("Invalid context handle")?;
+                let context = reg
+                    .contexts
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid context handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 let path = args.get("path").and_then(Value::as_str).unwrap_or("");
                 let content = args.get("content").cloned().unwrap_or(Value::Null);
@@ -987,7 +1248,7 @@ fn dispatch_operation(
                     .unwrap_or("system");
                 let expected_rev = optional_expected_revision(args)?;
                 Ok(
-                    json!({"revision": context.patch_json(key, path, &content_json, author, expected_rev).map_err(|e| e.to_string())?}),
+                    json!({"revision": context.patch_json(key, path, &content_json, author, expected_rev).map_err(context_error)?}),
                 )
             }
             "context.compact_messages" => {
@@ -996,16 +1257,16 @@ fn dispatch_operation(
                     .cloned()
                     .map(serde_json::from_value)
                     .transpose()
-                    .map_err(|error| format!("Invalid messages: {error}"))?
+                    .map_err(|error| {
+                        crate::ffi::invalid_argument(format!("Invalid messages: {error}"))
+                    })?
                     .unwrap_or_default();
-                let max_messages = args
-                    .get("max_messages")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(40) as usize;
+                let max_messages =
+                    super::overrides::nonnegative_u64(args, "max_messages")?.unwrap_or(40) as usize;
                 let keep_first =
-                    args.get("keep_first").and_then(Value::as_u64).unwrap_or(2) as usize;
+                    super::overrides::nonnegative_u64(args, "keep_first")?.unwrap_or(2) as usize;
                 let keep_last =
-                    args.get("keep_last").and_then(Value::as_u64).unwrap_or(20) as usize;
+                    super::overrides::nonnegative_u64(args, "keep_last")?.unwrap_or(20) as usize;
                 serde_json::to_value(crate::context::compact_messages(
                     messages,
                     max_messages,
@@ -1022,7 +1283,7 @@ fn dispatch_operation(
                     .and_then(Value::as_str)
                     .unwrap_or("agent");
                 let memory = match &binding {
-                    Some(binding) => load_memory(binding, default_scope)?,
+                    Some(binding) => load_memory(binding, default_scope)?.0,
                     None => MemoryStore::with_default_scope(default_scope),
                 };
                 reg.memories.insert(id.clone(), memory);
@@ -1033,7 +1294,10 @@ fn dispatch_operation(
             }
             "memory.store" => {
                 let h = args.get("handle").and_then(|v| v.as_str()).unwrap_or("");
-                let mem = reg.memories.get(h).ok_or("Invalid memory handle")?;
+                let mem = reg
+                    .memories
+                    .get(h)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid memory handle"))?;
                 let scope = args
                     .get("scope")
                     .and_then(|v| v.as_str())
@@ -1045,20 +1309,29 @@ fn dispatch_operation(
             }
             "memory.get" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let memory = reg.memories.get(handle).ok_or("Invalid memory handle")?;
+                let memory = reg
+                    .memories
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid memory handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 let scope = args.get("scope").and_then(Value::as_str);
                 Ok(json!({"value": memory.get(key, scope)}))
             }
             "memory.clear" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let memory = reg.memories.get(handle).ok_or("Invalid memory handle")?;
+                let memory = reg
+                    .memories
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid memory handle"))?;
                 memory.clear();
                 Ok(json!({"cleared": true}))
             }
             "memory.search" => {
                 let h = args.get("handle").and_then(|v| v.as_str()).unwrap_or("");
-                let mem = reg.memories.get(h).ok_or("Invalid memory handle")?;
+                let mem = reg
+                    .memories
+                    .get(h)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid memory handle"))?;
                 let q = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
                 let scope = args.get("scope").and_then(|v| v.as_str());
                 let hits: Vec<Value> = mem
@@ -1070,20 +1343,26 @@ fn dispatch_operation(
             }
             "memory.recall" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let memory = reg.memories.get(handle).ok_or("Invalid memory handle")?;
+                let memory = reg
+                    .memories
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid memory handle"))?;
                 let query = args.get("query").and_then(Value::as_str).unwrap_or("");
                 let scope = args.get("scope").and_then(Value::as_str);
                 Ok(json!({"text": memory.recall_formatted(query, scope)}))
             }
             "memory.prompt" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-                let memory = reg.memories.get(handle).ok_or("Invalid memory handle")?;
+                let memory = reg
+                    .memories
+                    .get(handle)
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid memory handle"))?;
                 Ok(json!({"prompt_block": memory.get_system_prompt_block()}))
             }
             "memory.agent_tools" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
                 if !reg.memories.contains_key(handle) {
-                    return Err("Invalid memory handle".to_string());
+                    return Err(crate::ffi::invalid_argument("Invalid memory handle"));
                 }
                 Ok(json!({"tools": [
                     {
@@ -1117,7 +1396,7 @@ fn dispatch_operation(
                 let scratch = reg
                     .scratchpads
                     .get(handle)
-                    .ok_or("Invalid scratchpad handle")?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid scratchpad handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 let value = args
                     .get("value")
@@ -1136,7 +1415,7 @@ fn dispatch_operation(
                 let scratch = reg
                     .scratchpads
                     .get(handle)
-                    .ok_or("Invalid scratchpad handle")?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid scratchpad handle"))?;
                 let key = args.get("key").and_then(Value::as_str).unwrap_or("");
                 let raw = scratch.get(key);
                 let value = raw
@@ -1149,7 +1428,7 @@ fn dispatch_operation(
                 let scratch = reg
                     .scratchpads
                     .get(handle)
-                    .ok_or("Invalid scratchpad handle")?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid scratchpad handle"))?;
                 let values = scratch.export_entries().into_iter().map(|(key, (value, timestamp, node_id))| (key, json!({"value": serde_json::from_str::<Value>(&value).unwrap_or(Value::Null), "timestamp": timestamp, "node_id": node_id}))).collect::<serde_json::Map<_, _>>();
                 Ok(Value::Object(values))
             }
@@ -1158,7 +1437,7 @@ fn dispatch_operation(
                 let scratch = reg
                     .scratchpads
                     .get(handle)
-                    .ok_or("Invalid scratchpad handle")?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid scratchpad handle"))?;
                 // Entries without their own node id belong to the given node, else to this scratchpad's node.
                 let node_id = args
                     .get("node_id")
@@ -1168,7 +1447,7 @@ fn dispatch_operation(
                 let entries = normalize_scratchpad_entries(
                     args.get("entries")
                         .and_then(Value::as_object)
-                        .ok_or("entries must be an object")?,
+                        .ok_or_else(|| crate::ffi::invalid_type("entries must be an object"))?,
                     &node_id,
                 )?;
                 let mut merged = 0;
@@ -1193,7 +1472,7 @@ fn dispatch_operation(
                 let entries = args
                     .get("entries")
                     .and_then(Value::as_object)
-                    .ok_or("entries must be an object")?;
+                    .ok_or_else(|| crate::ffi::invalid_type("entries must be an object"))?;
                 let normalized = normalize_scratchpad_entries(entries, node_id)?
                     .into_iter()
                     .map(|(key, value, timestamp, source_node)| {
@@ -1212,7 +1491,7 @@ fn dispatch_operation(
                 let catalog = reg
                     .skills
                     .get(handle)
-                    .ok_or("Invalid skill catalog handle")?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid skill catalog handle"))?;
                 catalog.register(
                     args.get("name").and_then(Value::as_str).unwrap_or(""),
                     args.get("description")
@@ -1227,7 +1506,7 @@ fn dispatch_operation(
                 let catalog = reg
                     .skills
                     .get(handle)
-                    .ok_or("Invalid skill catalog handle")?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid skill catalog handle"))?;
                 let name = args.get("name").and_then(Value::as_str).unwrap_or("");
                 Ok(json!({"removed": catalog.remove(name)}))
             }
@@ -1236,7 +1515,7 @@ fn dispatch_operation(
                 let catalog = reg
                     .skills
                     .get(handle)
-                    .ok_or("Invalid skill catalog handle")?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid skill catalog handle"))?;
                 let path = args.get("path").and_then(Value::as_str).unwrap_or("");
                 let (loaded, diagnostics) = catalog.add_search_path(path);
                 Ok(json!({"loaded": loaded, "diagnostics": diagnostics}))
@@ -1246,7 +1525,7 @@ fn dispatch_operation(
                 let catalog = reg
                     .skills
                     .get(handle)
-                    .ok_or("Invalid skill catalog handle")?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid skill catalog handle"))?;
                 let name = args.get("name").and_then(Value::as_str).unwrap_or("");
                 let skill_directory = args.get("skill_dir").and_then(Value::as_str);
                 let content = match args.get("file_path").and_then(Value::as_str) {
@@ -1281,7 +1560,7 @@ fn dispatch_operation(
                 let catalog = reg
                     .skills
                     .get(handle)
-                    .ok_or("Invalid skill catalog handle")?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid skill catalog handle"))?;
                 let mut result = json!({"skills": catalog.list()});
                 if args.get("records").and_then(Value::as_bool) == Some(true) {
                     let names = catalog.list().into_iter().map(|(name, _)| name);
@@ -1294,7 +1573,7 @@ fn dispatch_operation(
                 let catalog = reg
                     .skills
                     .get(handle)
-                    .ok_or("Invalid skill catalog handle")?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid skill catalog handle"))?;
                 let query = args.get("query").and_then(Value::as_str).unwrap_or("");
                 let limit = optional_usize(args, "limit", 10)?;
                 let names = catalog.search(query, limit);
@@ -1309,7 +1588,7 @@ fn dispatch_operation(
                 let catalog = reg
                     .skills
                     .get(handle)
-                    .ok_or("Invalid skill catalog handle")?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid skill catalog handle"))?;
                 let max_items = optional_usize(args, "max_items", 40)?;
                 let catalog_format = args
                     .get("catalog_format")
@@ -1321,23 +1600,26 @@ fn dispatch_operation(
             "context.prompt_projection" => {
                 let value = args
                     .get("value")
-                    .ok_or_else(|| "value is required".to_string())?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("value is required"))?;
                 Ok(json!({"value": prompt_projection_value(value, false)}))
             }
             "skills.agent_tools" => {
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
                 if !reg.skills.contains_key(handle) {
-                    return Err("Invalid skill catalog handle".to_string());
+                    return Err(crate::ffi::invalid_argument("Invalid skill catalog handle"));
                 }
                 let max_active = match args.get("max_active") {
                     None | Some(Value::Null) => None,
-                    Some(Value::Number(value)) => Some(
-                        value
-                            .as_u64()
-                            .ok_or("max_active must be a non-negative integer or null")?
-                            as usize,
-                    ),
-                    _ => return Err("max_active must be a non-negative integer or null".into()),
+                    Some(Value::Number(value)) => Some(value.as_u64().ok_or_else(|| {
+                        crate::ffi::invalid_argument(
+                            "max_active must be a non-negative integer or null",
+                        )
+                    })? as usize),
+                    _ => {
+                        return Err(crate::ffi::invalid_argument(
+                            "max_active must be a non-negative integer or null",
+                        ))
+                    }
                 };
                 Ok(json!({"tools": [
                     {
@@ -1366,21 +1648,24 @@ fn dispatch_operation(
                 let catalog = reg
                     .skills
                     .get(handle)
-                    .ok_or("Invalid skill catalog handle")?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid skill catalog handle"))?;
                 let name = args.get("name").and_then(Value::as_str).unwrap_or("");
                 let max_active = match args.get("max_active") {
                     None | Some(Value::Null) => None,
-                    Some(Value::Number(value)) => Some(
-                        value
-                            .as_u64()
-                            .ok_or("max_active must be a non-negative integer or null")?
-                            as usize,
-                    ),
-                    _ => return Err("max_active must be a non-negative integer or null".into()),
+                    Some(Value::Number(value)) => Some(value.as_u64().ok_or_else(|| {
+                        crate::ffi::invalid_argument(
+                            "max_active must be a non-negative integer or null",
+                        )
+                    })? as usize),
+                    _ => {
+                        return Err(crate::ffi::invalid_argument(
+                            "max_active must be a non-negative integer or null",
+                        ))
+                    }
                 };
-                let activation = catalog
-                    .activate(name, max_active)
-                    .ok_or_else(|| format!("Skill '{name}' not found"))?;
+                let activation = catalog.activate(name, max_active).ok_or_else(|| {
+                    crate::ffi::invalid_argument(format!("Skill '{name}' not found"))
+                })?;
                 Ok(json!({
                     "name": activation.name,
                     "description": activation.description,
@@ -1394,38 +1679,43 @@ fn dispatch_operation(
                 let catalog = reg
                     .skills
                     .get(handle)
-                    .ok_or("Invalid skill catalog handle")?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid skill catalog handle"))?;
                 let name = args.get("name").and_then(Value::as_str).unwrap_or("");
                 let description = catalog
                     .list()
                     .into_iter()
                     .find(|item| item.0 == name)
                     .map(|item| item.1)
-                    .ok_or_else(|| format!("Skill '{name}' not found"))?;
-                let content = catalog
-                    .get(name)
-                    .ok_or_else(|| format!("Skill '{name}' not found"))?;
+                    .ok_or_else(|| {
+                        crate::ffi::invalid_argument(format!("Skill '{name}' not found"))
+                    })?;
+                let content = catalog.get(name).ok_or_else(|| {
+                    crate::ffi::invalid_argument(format!("Skill '{name}' not found"))
+                })?;
                 let active = args
                     .get("active_skills")
                     .and_then(Value::as_array)
-                    .ok_or("active_skills must be an array")?;
+                    .ok_or_else(|| crate::ffi::invalid_type("active_skills must be an array"))?;
                 let active = active
                     .iter()
                     .map(|item| {
-                        item.as_str()
-                            .map(str::to_owned)
-                            .ok_or("active_skills must contain only strings")
+                        item.as_str().map(str::to_owned).ok_or_else(|| {
+                            crate::ffi::invalid_argument("active_skills must contain only strings")
+                        })
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 let max_active = match args.get("max_active") {
                     None | Some(Value::Null) => None,
-                    Some(Value::Number(number)) => Some(
-                        number
-                            .as_u64()
-                            .ok_or("max_active must be a non-negative integer or null")?
-                            as usize,
-                    ),
-                    _ => return Err("max_active must be a non-negative integer or null".into()),
+                    Some(Value::Number(number)) => Some(number.as_u64().ok_or_else(|| {
+                        crate::ffi::invalid_argument(
+                            "max_active must be a non-negative integer or null",
+                        )
+                    })? as usize),
+                    _ => {
+                        return Err(crate::ffi::invalid_argument(
+                            "max_active must be a non-negative integer or null",
+                        ))
+                    }
                 };
                 let (active_skills, evicted) =
                     crate::skills::skill_activation_transition(&active, name, max_active, true);
@@ -1478,7 +1768,7 @@ fn dispatch_operation(
                 let catalog = reg
                     .skills
                     .get(handle)
-                    .ok_or("Invalid skill catalog handle")?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid skill catalog handle"))?;
                 let name = args.get("name").and_then(Value::as_str).unwrap_or("");
                 Ok(json!({"active_skills": catalog.deactivate(name)}))
             }
@@ -1487,7 +1777,7 @@ fn dispatch_operation(
                 let catalog = reg
                     .skills
                     .get(handle)
-                    .ok_or("Invalid skill catalog handle")?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid skill catalog handle"))?;
                 Ok(json!({"active_skills": catalog.active_skills()}))
             }
             "skills.bind_tool" => {
@@ -1495,7 +1785,7 @@ fn dispatch_operation(
                 // active in that catalog (requires_skill + skill_catalog_handle).
                 let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
                 if !reg.skills.contains_key(handle) {
-                    return Err("Invalid skill catalog handle".into());
+                    return Err(crate::ffi::invalid_argument("Invalid skill catalog handle"));
                 }
                 let mut tool = match args.get("tool") {
                     Some(Value::Object(tool)) => tool.clone(),
@@ -1526,33 +1816,52 @@ fn dispatch_operation(
                 let activate = match action {
                     "activate" => true,
                     "deactivate" => false,
-                    _ => return Err("action must be 'activate' or 'deactivate'".into()),
+                    _ => {
+                        return Err(crate::ffi::invalid_argument(
+                            "action must be 'activate' or 'deactivate'",
+                        ))
+                    }
                 };
-                let skill_name = args
-                    .get("skill_name")
-                    .and_then(Value::as_str)
-                    .ok_or("skills.activation.transition requires skill_name")?;
+                let skill_name =
+                    args.get("skill_name")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| {
+                            crate::ffi::invalid_argument(
+                                "skills.activation.transition requires skill_name",
+                            )
+                        })?;
                 let active_values = args
                     .get("active_skills")
                     .and_then(Value::as_array)
-                    .ok_or("skills.activation.transition requires active_skills array")?;
+                    .ok_or_else(|| {
+                        crate::ffi::invalid_argument(
+                            "skills.activation.transition requires active_skills array",
+                        )
+                    })?;
                 let mut active_skills = Vec::with_capacity(active_values.len());
                 for item in active_values {
                     active_skills.push(
                         item.as_str()
-                            .ok_or("active_skills must contain only strings")?
+                            .ok_or_else(|| {
+                                crate::ffi::invalid_argument(
+                                    "active_skills must contain only strings",
+                                )
+                            })?
                             .to_string(),
                     );
                 }
                 let max_active = match args.get("max_active") {
                     None | Some(Value::Null) => None,
-                    Some(Value::Number(value)) => Some(
-                        value
-                            .as_u64()
-                            .ok_or("max_active must be a non-negative integer or null")?
-                            as usize,
-                    ),
-                    _ => return Err("max_active must be a non-negative integer or null".into()),
+                    Some(Value::Number(value)) => Some(value.as_u64().ok_or_else(|| {
+                        crate::ffi::invalid_argument(
+                            "max_active must be a non-negative integer or null",
+                        )
+                    })? as usize),
+                    _ => {
+                        return Err(crate::ffi::invalid_argument(
+                            "max_active must be a non-negative integer or null",
+                        ))
+                    }
                 };
                 let (active_skills, evicted) = crate::skills::skill_activation_transition(
                     &active_skills,
@@ -1576,7 +1885,7 @@ fn dispatch_operation(
                 let memory = reg
                     .agents_md
                     .get(handle)
-                    .ok_or("Invalid AGENTS.md handle")?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid AGENTS.md handle"))?;
                 Ok(json!({"content": memory.load()}))
             }
             "agents_md.append" => {
@@ -1584,7 +1893,7 @@ fn dispatch_operation(
                 let memory = reg
                     .agents_md
                     .get(handle)
-                    .ok_or("Invalid AGENTS.md handle")?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid AGENTS.md handle"))?;
                 let content = args.get("content").and_then(Value::as_str).unwrap_or("");
                 memory.append(content);
                 Ok(json!({"appended": true}))
@@ -1594,10 +1903,12 @@ fn dispatch_operation(
                 let memory = reg
                     .agents_md
                     .get(handle)
-                    .ok_or("Invalid AGENTS.md handle")?;
+                    .ok_or_else(|| crate::ffi::invalid_argument("Invalid AGENTS.md handle"))?;
                 let pitfall = args.get("pitfall").and_then(Value::as_str).unwrap_or("");
                 let context = args.get("context").and_then(Value::as_str).unwrap_or("");
-                memory.append_pitfall(pitfall, context);
+                memory
+                    .append_pitfall(pitfall, context)
+                    .map_err(|error| error.to_string())?;
                 Ok(json!({"appended": true}))
             }
 
@@ -1605,7 +1916,7 @@ fn dispatch_operation(
                 let root = effective_storage_dir(args, reg);
                 let filename = args.get("filename").and_then(Value::as_str).unwrap_or("");
                 Ok(
-                    json!({"path": crate::context_check_storage_path_optional(root.as_deref(), filename)?.to_string_lossy()}),
+                    json!({"path": crate::context_check_storage_path_optional(root.as_deref(), filename).map_err(storage_refusal)?.to_string_lossy()}),
                 )
             }
             "context.storage.create" => {
@@ -1614,7 +1925,7 @@ fn dispatch_operation(
                     .and_then(Value::as_str)
                     .unwrap_or("");
                 Ok(
-                    json!({"path": crate::protocols::context_create_storage_dir(root)?.to_string_lossy()}),
+                    json!({"path": crate::protocols::context_create_storage_dir(root).map_err(storage_refusal)?.to_string_lossy()}),
                 )
             }
             "context.file.write" => {
@@ -1622,7 +1933,8 @@ fn dispatch_operation(
                 let directory = directory.as_str();
                 let filename = args.get("filename").and_then(Value::as_str).unwrap_or("");
                 let content = args.get("content").and_then(Value::as_str).unwrap_or("");
-                let path = context_write_file(directory, filename, content)?;
+                let path =
+                    context_write_file(directory, filename, content).map_err(storage_refusal)?;
                 Ok(
                     json!({"path": path,"output":format!("Written {}", Path::new(filename).file_name().and_then(|name| name.to_str()).unwrap_or(filename))}),
                 )
@@ -1631,13 +1943,15 @@ fn dispatch_operation(
                 let directory = effective_storage_dir(args, reg).unwrap_or_default();
                 let directory = directory.as_str();
                 let filename = args.get("filename").and_then(Value::as_str).unwrap_or("");
-                // A missing artifact is `file_not_found`; any other failure keeps its text and has no code.
+                // A missing artifact is `file_not_found`.
                 let content = context_read_file(directory, filename).map_err(|error| {
-                    if error.contains("not found") {
+                    if crate::context_check_storage_path(directory, filename)
+                        .is_ok_and(|path| !path.exists())
+                    {
                         let details = json!({"message": error});
                         crate::ffi::coded_error_with_details("file_not_found", error, details)
                     } else {
-                        error
+                        storage_refusal(error)
                     }
                 })?;
                 Ok(json!({"content": content,"output":content}))
@@ -1646,7 +1960,7 @@ fn dispatch_operation(
                 let output = args
                     .get("output")
                     .and_then(Value::as_str)
-                    .ok_or_else(|| "output must be a string".to_string())?;
+                    .ok_or_else(|| crate::ffi::invalid_type("output must be a string"))?;
                 let max_bytes = optional_nonnegative_usize(args, "max_bytes", 10_240)?;
                 let directory = args
                     .get("directory")
@@ -1714,18 +2028,25 @@ fn dispatch_operation(
                     | "context.tool_action"
                     | "context.patch"
             ) {
-                if let (Some(context), Some(binding)) = (
-                    reg.contexts.get(handle),
-                    reg.context_persistence.get(handle),
-                ) {
-                    persist_context(&context, &binding)?;
+                // Taken out of their maps first: the store may call the host, and no guard of a
+                // map is held across that.
+                let context = reg.contexts.get(handle).map(|context| context.clone());
+                let binding = reg
+                    .context_persistence
+                    .get(handle)
+                    .map(|binding| binding.clone());
+                if let (Some(context), Some(binding)) = (context, binding) {
+                    persist_context(&context, &binding, &loaded)?;
                 }
             }
             if matches!(op, "memory.store" | "memory.clear") {
-                if let (Some(memory), Some(binding)) =
-                    (reg.memories.get(handle), reg.memory_persistence.get(handle))
-                {
-                    persist_memory(&binding, &memory)?;
+                let memory = reg.memories.get(handle).map(|memory| memory.clone());
+                let binding = reg
+                    .memory_persistence
+                    .get(handle)
+                    .map(|binding| binding.clone());
+                if let (Some(memory), Some(binding)) = (memory, binding) {
+                    persist_memory(&binding, &memory, &loaded)?;
                 }
             }
         }
@@ -2029,6 +2350,33 @@ mod tests {
     }
 
     #[test]
+    fn a_persistence_member_of_the_wrong_type_is_refused_not_read_as_no_store() {
+        let registry = UniversalHandleRegistry::default();
+        for op in ["context.create", "memory.create"] {
+            for args in [
+                json!({"persistence_handle": 7}),
+                json!({"persistence_handle": ["wal"]}),
+                json!({"persistence_handle": 7, "namespace": false}),
+                json!({"namespace": {}}),
+            ] {
+                let refused = dispatch(op, &args, &registry)
+                    .expect("context/memory operation")
+                    .expect_err(&format!("{op} accepted {args}"));
+                assert!(
+                    refused.starts_with(&crate::ffi::coded_error("invalid_type", "")),
+                    "{op} {args}: {refused}"
+                );
+            }
+            // Null is the same as omitted: a store that is not kept.
+            dispatch_ok(
+                op,
+                json!({"persistence_handle": null, "namespace": null}),
+                &registry,
+            );
+        }
+    }
+
+    #[test]
     fn context_and_memory_persist_in_namespaced_storage_and_reopen() {
         let registry = UniversalHandleRegistry::default();
         registry.persistence.insert(
@@ -2127,6 +2475,117 @@ mod tests {
             )["value"],
             Value::Null
         );
+    }
+
+    #[test]
+    fn a_durable_write_leaves_what_other_writers_of_the_namespace_did() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("state.db");
+        let binding = || super::DurableStateBinding {
+            persistence: SqliteWalLogger::new(&database).expect("SQLite logger"),
+            namespace: "shared".into(),
+            lock: Default::default(),
+        };
+        let (one, other) = (binding(), binding());
+        let set = |context: &crate::context::ContextStore, key: &str, value: i64| {
+            context
+                .set_with_occ(key, json!(value), "a", "", None, None)
+                .unwrap();
+        };
+        let (context, before) = super::load_context(&one).unwrap();
+        set(&context, "kept", 1);
+        set(&context, "removed", 1);
+        super::persist_context(&context, &one, &before).unwrap();
+
+        // Both read the namespace; the other writes first.
+        let (mine, seen) = super::load_context(&one).unwrap();
+        let (theirs, theirs_seen) = super::load_context(&other).unwrap();
+        set(&theirs, "new", 2);
+        set(&theirs, "kept", 2);
+        super::persist_context(&theirs, &other, &theirs_seen).unwrap();
+        set(&mine, "added", 3);
+        mine.delete_with_occ("removed", "a", None).unwrap();
+        super::persist_context(&mine, &one, &seen).unwrap();
+
+        let (now, _) = super::load_context(&one).unwrap();
+        let value = |key: &str| now.get(key).map(|entry| entry.value);
+        assert_eq!(value("new"), Some(json!(2)));
+        assert_eq!(value("kept"), Some(json!(2)));
+        assert_eq!(value("added"), Some(json!(3)));
+        assert_eq!(value("removed"), None);
+
+        // The same record changed by both: the later write is refused.
+        set(&mine, "kept", 4);
+        let refused = super::persist_context(&mine, &one, &seen).unwrap_err();
+        assert!(refused.contains("revision_conflict"), "{refused}");
+        let (now, _) = super::load_context(&one).unwrap();
+        assert_eq!(now.get("kept").map(|entry| entry.value), Some(json!(2)));
+    }
+
+    #[test]
+    fn a_blackboard_action_without_a_key_is_on_the_entry_named_document() {
+        let registry = UniversalHandleRegistry::default();
+        let handle = dispatch_ok("context.create", json!({}), &registry)["handle"].clone();
+        dispatch_ok(
+            "context.blackboard.action",
+            json!({"handle":handle,"action":"write","content":"text"}),
+            &registry,
+        );
+        let entry = dispatch_ok(
+            "context.get",
+            json!({"handle":handle,"key":"document"}),
+            &registry,
+        );
+        assert_eq!(entry["entry"]["value"], "text");
+    }
+
+    #[test]
+    fn a_durable_context_keeps_its_document_limits() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("state.db");
+        let open = || {
+            let registry = UniversalHandleRegistry::default();
+            registry.persistence.insert(
+                "wal".into(),
+                SqliteWalLogger::new(&database).expect("SQLite logger"),
+            );
+            registry
+        };
+        let document = (0..40)
+            .map(|line| format!("line {line}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let read = |registry: &UniversalHandleRegistry, handle: &Value| {
+            dispatch_ok(
+                "context.document.read",
+                json!({"handle":handle,"key":"doc","start_line":1,"end_line":40}),
+                registry,
+            )["output"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let durable = json!({"persistence_handle":"wal","namespace":"limited"});
+
+        let registry = open();
+        let mut limited = durable.clone();
+        limited["document_max_read_lines"] = json!(3);
+        let handle = dispatch_ok("context.create", limited, &registry)["handle"].clone();
+        dispatch_ok(
+            "context.set",
+            json!({"handle":handle,"key":"doc","value":document}),
+            &registry,
+        );
+        let first = read(&registry, &handle);
+        assert!(first.contains("line 2"), "{first}");
+        assert!(!first.contains("line 3"), "{first}");
+        drop(registry);
+
+        // A new process that gives no limit gets the stored one.
+        let registry = open();
+        let created = dispatch_ok("context.create", durable, &registry);
+        assert_eq!(created["document_max_read_lines"], 3);
+        assert_eq!(read(&registry, &created["handle"]), first);
     }
 
     #[test]
@@ -2325,7 +2784,9 @@ mod tests {
             .context_store
             .as_ref()
             .expect("engine config should receive the cloned context store");
-        configured_context.set("shared", json!("value"), "agent", "", None);
+        configured_context
+            .set("shared", json!("value"), "agent", "", None)
+            .unwrap();
 
         assert_eq!(context.get("shared").unwrap().value, json!("value"));
         assert_eq!(config.context_publish_excluded_tools, vec!["researcher"]);
@@ -2373,7 +2834,10 @@ mod tests {
         )
         .unwrap()
         .unwrap_err();
-        assert_eq!(search_error, "limit must be a non-negative integer");
+        assert_eq!(
+            search_error,
+            crate::ffi::invalid_argument("limit must be a non-negative integer")
+        );
 
         assert!(
             dispatch_ok("skills.prompt", json!({"handle": catalog}), &registry,)["prompt"]
@@ -2396,7 +2860,10 @@ mod tests {
         )
         .unwrap()
         .unwrap_err();
-        assert_eq!(prompt_error, "max_items must be a non-negative integer");
+        assert_eq!(
+            prompt_error,
+            crate::ffi::invalid_argument("max_items must be a non-negative integer")
+        );
     }
 
     #[test]
@@ -2718,6 +3185,19 @@ mod tests {
         assert_eq!(stats["data"]["search_calls"], 2);
         assert_eq!(stats["data"]["read_calls"], 2);
         assert_eq!(stats["data"]["full_read_calls"], 1);
+
+        // A query without a label, or with an empty one, is named `query`.
+        for unnamed in [
+            json!({"query": "ledger"}),
+            json!({"label": "", "query": "ledger"}),
+        ] {
+            let compared = invoke(
+                "document_index.compare",
+                json!({"handle": handle, "queries": [unnamed]}),
+            );
+            let output = compared["data"]["output"].as_str().unwrap();
+            assert!(output.contains("query:"), "{output}");
+        }
 
         assert_eq!(
             invoke("handle.close", index.clone())["data"]["closed"],
@@ -3054,7 +3534,7 @@ mod tests {
             dispatch("context.create", &json!({"storage_dir": 7}), &registry)
                 .unwrap()
                 .unwrap_err(),
-            "storage_dir must be a string"
+            crate::ffi::invalid_type("storage_dir must be a string")
         );
         assert!(registry.context_storage_dirs.contains_key(&handle));
         crate::ffi::handles::close_registered_handle(&registry, &handle).unwrap();
@@ -3099,7 +3579,7 @@ mod tests {
         assert_eq!(progressive_catalog["tools"].as_array().unwrap().len(), 1);
         assert_eq!(
             progressive_catalog["tools"][0]["base_payload"]["default_key"],
-            "longbench_document"
+            "document"
         );
         assert_eq!(catalog["tools"][1]["operation"], "context.tool_action");
         assert_eq!(
@@ -3200,7 +3680,9 @@ mod tests {
             )
             .expect("context offloader operation should be handled")
             .expect_err("invalid numeric limits must be rejected");
-            assert!(error.contains(&format!("{field} must be a non-negative integer")));
+            assert!(error.contains(&crate::ffi::invalid_argument(format!(
+                "{field} must be a non-negative integer"
+            ))));
         }
         for invalid_output in [Value::Null, json!(3)] {
             let error = dispatch(
@@ -3210,7 +3692,109 @@ mod tests {
             )
             .expect("context offloader operation should be handled")
             .expect_err("non-string output must be rejected");
-            assert_eq!(error, "output must be a string");
+            assert_eq!(error, crate::ffi::invalid_type("output must be a string"));
+        }
+    }
+
+    #[test]
+    fn every_kind_of_context_failure_has_a_code() {
+        use super::context_error;
+        use crate::context::ContextError as Kind;
+        let key = || "k".to_string();
+        let kinds = [
+            Kind::NotFound(key()),
+            Kind::Conflict {
+                key: key(),
+                expected: 1,
+                actual: 2,
+                author: "a".into(),
+                timestamp: 0.0,
+                tail_preview: String::new(),
+            },
+            Kind::PayloadTooLarge {
+                key: key(),
+                size: 2,
+                limit: 1,
+            },
+            Kind::InvalidEncoding("e".into()),
+            Kind::OutOfBounds {
+                key: key(),
+                start: 2,
+                end: 3,
+                total: 1,
+            },
+            Kind::InvalidRange { start: 2, end: 1 },
+            Kind::Regex("r".into()),
+            Kind::SectionNotFound {
+                key: key(),
+                heading: "h".into(),
+            },
+            Kind::JsonPathError {
+                path: "p".into(),
+                message: "m".into(),
+            },
+            Kind::InvalidJson("j".into()),
+            Kind::InvalidRevision,
+            Kind::StoreFull("s".into()),
+            Kind::GrepTooLarge {
+                key: key(),
+                limit: 1,
+            },
+        ];
+        for kind in kinds {
+            // exhaustive on purpose: a new kind has to be listed above and given its code here
+            let code = match &kind {
+                Kind::NotFound(_) => Some("context_key_not_found"),
+                Kind::Conflict { .. } => Some("revision_conflict"),
+                Kind::PayloadTooLarge { .. }
+                | Kind::InvalidEncoding(_)
+                | Kind::OutOfBounds { .. }
+                | Kind::InvalidRange { .. }
+                | Kind::Regex(_)
+                | Kind::SectionNotFound { .. }
+                | Kind::JsonPathError { .. }
+                | Kind::InvalidJson(_)
+                | Kind::InvalidRevision
+                | Kind::StoreFull(_)
+                | Kind::GrepTooLarge { .. } => None,
+            };
+            let text = kind.to_string();
+            let expected = match code {
+                Some(code) => crate::ffi::coded_error(code, &text),
+                None => crate::ffi::invalid_argument(&text),
+            };
+            assert_eq!(context_error(kind), expected);
+        }
+    }
+
+    #[test]
+    fn a_read_outside_the_bounds_of_a_key_is_refused_with_a_code() {
+        let store: Value =
+            serde_json::from_str(&crate::ffi::ish_invoke_json("context.create", "{}")).unwrap();
+        let handle = &store["data"]["handle"];
+        let call = |op: &str, payload: Value| -> Value {
+            serde_json::from_str(&crate::ffi::ish_invoke_json(op, &payload.to_string())).unwrap()
+        };
+        call(
+            "context.set",
+            json!({"handle": handle, "key": "k", "value": "one line"}),
+        );
+        for (op, payload) in [
+            (
+                "context.read_formatted",
+                json!({"handle": handle, "key": "k", "start_line": 2, "end_line": 1}),
+            ),
+            (
+                "context.grep",
+                json!({"handle": handle, "key": "k", "pattern": "("}),
+            ),
+            (
+                "context.section",
+                json!({"handle": handle, "key": "k", "heading": "none"}),
+            ),
+        ] {
+            let refused = call(op, payload);
+            assert_eq!(refused["code"], "invalid_argument", "{op}: {refused}");
         }
     }
 }

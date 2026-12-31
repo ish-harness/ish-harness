@@ -310,7 +310,7 @@ internal static partial class Runner
         if (!(Js.Bool(Js.At(c.TestCase, "sandbox_web")) ?? false)) return;
 
         var sbH = P3Handle("sandbox.create", Js.Obj(("root_dir", ".")));
-        var fsTools = P3List("sandbox.tools", Js.Obj(), "tools");
+        var fsTools = P3List("sandbox.tools", Js.Obj(("tool_toggles", Js.Obj(("ls", true), ("delete", true), ("grep", true), ("glob", true)))), "tools");
         var webTools = P3List("web.tools", Js.Obj(), "tools");
         var fileUrlErr = P3Field("web.fetch_page", Js.Obj(("url", "file:///tmp/blocked"), ("max_chars", 64)), "output");
         var wasi = Host.Invoke("sandbox.wasm.execute", Js.Obj(
@@ -355,7 +355,7 @@ internal static partial class Runner
         var editedContent = P3Text("sandbox.read_file", Js.Obj(("handle", bH), ("path", "operations/docs/readme.txt"), ("offset", 1), ("limit", 200)), "output");
         var listing = P3Text("sandbox.ls", Js.Obj(("handle", bH), ("path", "operations/docs")), "output");
         var globRes = P3Text("sandbox.glob", Js.Obj(("handle", bH), ("pattern", "*.txt"), ("path", "operations/docs")), "output");
-        var grepRes = P3Text("sandbox.grep", Js.Obj(("handle", bH), ("query", "gamma"), ("path", "operations/docs"), ("case_sensitive", true)), "output");
+        var grepRes = P3Text("sandbox.grep", Js.Obj(("handle", bH), ("pattern", "gamma"), ("path", "operations/docs"), ("case_sensitive", true)), "output");
         var procRes = Host.Invoke("sandbox.process.execute", Js.Obj(("handle", bH), ("command", "printf sandbox-process-ok"), ("timeout_ms", 5000)));
         var procSbRes = Host.Invoke("sandbox.process.execute", Js.Obj(("handle", bH), ("command", "printf sandbox-mode-parity-ok"), ("timeout_ms", 5000), ("process_sandbox", true)));
         Host.Invoke("handle.close", Js.Obj(("handle", bH)));
@@ -512,27 +512,6 @@ internal static partial class Runner
         var a2aSingleCap = limHist.Count == 1 && Js.Str(Js.Get(limHist[0], "payload", "task")) == "second";
         limited.Close();
 
-        using var acp = new AcpServer();
-        JsonNode? Serve(JsonNode? line)
-        {
-            IReadOnlyList<Tool> turn =
-            [
-                new Tool("agent_prompt", "", "", (args, _cancel) => $"handled: {Js.Str(Js.At(args, "prompt")) ?? ""}"),
-            ];
-            return Js.FromEl(Codec.ToElement(acp.ServeRpc(Js.Dump(line), turn)));
-        }
-        Serve(Js.Obj(("jsonrpc", "2.0"), ("id", 3), ("method", "initialize")));
-        var acpCreated = Serve(Js.Obj(("jsonrpc", "2.0"), ("id", 4), ("method", "session/create")));
-        var sid = Js.Str(Js.Get(acpCreated, "result", "sessionId")) ?? "";
-        var acpPrompted = Serve(Js.Obj(("jsonrpc", "2.0"), ("id", 5), ("method", "session/prompt"), ("params", Js.Obj(("sessionId", sid), ("prompt", "check build")))));
-        var acpAnswer = Js.Clone(Js.Get(acpPrompted, "result", "response"));
-        var acpKeys = (Js.At(acpPrompted, "result") as JsonObject)?.Select(p => p.Key).OrderBy(k => k, StringComparer.Ordinal).ToList() ?? new List<string>();
-        var acpTurnResult = Js.Obj(
-            ("keys", Js.ArrOf(acpKeys)),
-            ("session_id_echoed", Js.Str(Js.Get(acpPrompted, "result", "sessionId")) == sid));
-        var acpStatus = JsonValue.Create(acp.SessionStatus(sid));
-        acp.Close();
-
         foreach (var (et, d) in new[] { ("thought", "Analyzing"), ("token", "ok") })
         {
             Host.Invoke("agui.event.validate", Js.Obj(("event_type", et), ("data", d), ("timestamp", NowSecs())));
@@ -592,9 +571,6 @@ internal static partial class Runner
             ("a2a_history_count", a2aHistLen),
             ("a2a_unknown_recipient_rejected", a2aUnknownRecipientRejected),
             ("a2a_single_capacity_override_enforced", a2aSingleCap),
-            ("acp_answer", acpAnswer),
-            ("acp_turn_result", acpTurnResult),
-            ("acp_status", acpStatus),
             ("agui_events", Js.Arr(Js.Arr("thought", "Analyzing"), Js.Arr("token", "ok"))),
             ("mcp_transport", Js.Obj(
                 ("generic_request_pong", Js.Bool(Js.At(stPong, "pong")) == true),
@@ -653,17 +629,6 @@ internal static partial class Runner
         var gaps = P3List("events.mailbox.delivery_gaps", Js.Obj(("handle", mbH)), "delivery_gaps");
         var mcpDef = Host.Invoke("mcp.client.request", Js.Obj(("id", 1), ("method", "tools/list"), ("params", Js.Obj())));
         var mcpOvr = Host.Invoke("mcp.client.request", Js.Obj(("id", "x"), ("method", "tools/list"), ("params", Js.Obj()), ("protocol_version", "2026-07-28"), ("client_name", "case-client"), ("client_version", "2")));
-        var acpH = P3Handle("acp.create", Js.Obj());
-        var acpC = Host.Invoke("acp.handle_rpc", Js.Obj(("handle", acpH), ("request", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/create\"}")));
-        var sid = Js.Str(Js.At(acpC, "session_id")) ?? "";
-        var ready = P3Field("acp.session_status", Js.Obj(("handle", acpH), ("session_id", sid)), "status");
-        // json!(..).to_string() of serde_json (no preserve_order): keys sorted.
-        Host.Invoke("acp.handle_rpc", Js.Obj(
-            ("handle", acpH),
-            ("request", Js.Dump(Js.Obj(("id", 2), ("jsonrpc", "2.0"), ("method", "session/cancel"), ("params", Js.Obj(("sessionId", sid))))))));
-        var cancelled = P3Field("acp.session_status", Js.Obj(("handle", acpH), ("session_id", sid)), "status");
-        var invalidAcp = P3Field("acp.handle_rpc", Js.Obj(("handle", acpH), ("request", "{}")), "response");
-
         var a2aH = P3Handle("a2a.create", Js.Obj(("max_messages", 2)));
         foreach (var v in new[] { "first", "second", "third" })
         {
@@ -693,8 +658,6 @@ internal static partial class Runner
             ("mcp_default_version", Js.Get(mcpDef, "params", "_meta", "io.modelcontextprotocol/protocolVersion")),
             ("mcp_override_client", Js.Get(mcpOvr, "params", "_meta", "io.modelcontextprotocol/clientInfo", "name")),
             ("mcp_id_mismatch_rejected", P3IsErr("mcp.client.result", Js.Obj(("response", Js.Obj(("jsonrpc", "2.0"), ("id", 2), ("result", Js.Obj()))), ("expected_id", 1)))),
-            ("acp_statuses", Js.Arr(ready, cancelled)),
-            ("acp_invalid_request_code", Js.Get(invalidAcp, "error", "code")),
             ("a2a_retained_payload_order", retainedVals),
             ("a2a_correlation_count", a2aHist.Count),
             ("agui_sse", aguiSse),
@@ -703,7 +666,6 @@ internal static partial class Runner
             ("json_roundtrip_unicode", Js.Get(unicodeReq, "params", "value")),
             ("json_roundtrip_nested", Js.Bool(Js.Get(unicodeReq, "params", "nested", "ok")) == true));
         Host.Invoke("handle.close", Js.Obj(("handle", a2aH)));
-        Host.Invoke("handle.close", Js.Obj(("handle", acpH)));
         Host.Invoke("handle.close", Js.Obj(("handle", mbH)));
         Host.Invoke("handle.close", Js.Obj(("handle", evH)));
     }

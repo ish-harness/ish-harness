@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import keyword
 
-from python_util import comment, constant_name, docstring, ident
+from python_util import comment, constant_name, docstring, ident, snake_words
 
 FUNCTIONS = {
     "tool": "Callable[[dict[str, Any], Cancellation], Any]",
@@ -22,6 +22,10 @@ FUNCTIONS = {
     "policy": "Callable[[Any], Any]",
     "tool_stage": "Callable[[dict[str, Any], Cancellation], Any]",
     "storage": "Callable[[StorageRequest], Any]",
+    "sandbox_execute": "Callable[[SandboxCommand], SandboxCommandResult | Awaitable[SandboxCommandResult]]",
+    "sandbox_upload": "Callable[[SandboxUpload], list[SandboxFile] | None | Awaitable[list[SandboxFile] | None]]",
+    "sandbox_download": "Callable[[SandboxDownload], list[SandboxFile] | Awaitable[list[SandboxFile]]]",
+    "sandbox_close": "Callable[[SandboxSession], None | Awaitable[None]]",
     "storage_close": "Callable[[], None]",
 }
 ENUM_DOC = "The values of the string members of this name; Rust refuses any other string."
@@ -33,9 +37,31 @@ def plain_key(key: str) -> bool:
     return key.isidentifier() and not keyword.iskeyword(key)
 
 
+# The debug text of a value with secret members (runtime.json debug_text): names, never values.
+REDACTED = '''import dataclasses as _dataclasses
+
+
+def _redacted_repr(value: object, secret: tuple[str, ...], pairs: tuple[str, ...] = ()) -> str:
+    from . import _kernel, _ops
+
+    def fact(field: Any) -> dict[str, Any]:
+        if field.name not in secret: return {"key": field.name, "repr": repr(getattr(value, field.name))}
+        try: return {"key": field.name, "value": _kernel.wire(getattr(value, field.name))}
+        except Exception: return {"key": field.name, "unavailable": True}
+
+    with _kernel.unheard():
+        plan = _kernel.native_union_answer("DebugObject", {"class": type(value).__qualname__,
+            "members": [fact(field) for field in _dataclasses.fields(value)],
+            "secret": secret, "pairs": pairs, "dropped": [], "nested": []})
+        return plan["text"]
+    return _ops.DEBUG_PLACEHOLDER
+
+
+'''
+
 OPEN = '''
 class _Open:
-    """The answers that keep the members this SDK version does not know (hidden: they are written back as Rust sent them)."""'''
+    """The types that keep the names they lack (hidden: they are written back beside the members)."""'''
 
 
 class TypesMixin:
@@ -60,7 +86,8 @@ class TypesMixin:
                 t = self.T[name]
                 if t["kind"] == "struct":
                     for f in t["fields"]:
-                        todo.extend(refs(f["type"]))
+                        if not f.get("answer"):
+                            todo.extend(refs(f["type"]))
                 elif t["kind"] == "union":
                     todo.extend(t["variants"])
             self._reach = seen
@@ -107,8 +134,8 @@ class TypesMixin:
         out = ["# ruff: noqa\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass, field\nfrom enum import Enum\n"
                "from typing import TYPE_CHECKING, Any, Callable, ClassVar, Literal, Required, TypedDict\n\n"
                f"if TYPE_CHECKING:\n    from ._kernel import Cancellation\n    from .facades import {self.facade_names()}\n    from .values import {self.value_names()}\n\n"
-               + ("" if internal else OPEN + "\n\n\n")
-               + ("from .types import *  # noqa: F403\nfrom .types import _Open  # noqa: F401\n\n\n" if internal else "\n")]
+               + ("" if internal else REDACTED + OPEN + "\n\n\n")
+               + ("from .types import *  # noqa: F403\nfrom .types import _Open, _redacted_repr  # noqa: F401\n\n\n" if internal else "\n")]
         kinds = {"enum": [], "union": [], "struct": []}
         for name in sorted(self.T):
             if (self.T[name].get("public", True) is False) == internal:
@@ -252,12 +279,12 @@ class TypesMixin:
         render = f.get("render") or next((x["render"] for x in t["fields"] if x["key"] == f["key"]), "optional")
         if t.get("root") != "request" and (f.get("nullable") or render == "optional") and not ty.endswith("| None"):
             ty = f"{ty} | None"
-        return f"Required[{ty}]" if render == "required" and not f.get("host") else ty
+        return f"Required[{ty}]" if render == "required" and (not f.get("host") or f.get("positional") is False) else ty
 
     # ---- dataclasses (answers) ----
     def record_py(self, t: dict, base: str | None, guard: dict | None = None) -> str:
         n = t["name"]
-        opens = t.get("extra") == "keep"
+        opens = t.get("extra") in ("keep", "send")
         bases = ", ".join((["_Open"] if opens else []) + ([base] if base else []))
         lines = [f"\n\n@dataclass(kw_only=True)\nclass {n}{f'({bases})' if bases else ''}:\n", docstring(t["doc"] or f"The {n} value.", "    "), "\n"]
         ordered = sorted((f for f in t["fields"] if not f.get("filled")), key=lambda f: not f["required"])
@@ -271,13 +298,20 @@ class TypesMixin:
                 default = f' = field(default=None, metadata={{"key": {json.dumps(key)}}})' if name != key else " = None"
                 lines.append(comment(f["doc"], "    ", "#: ") + f"    {name}: {ty} | None{default}\n")
         filled = [f["key"] for f in t["fields"] if f.get("filled")]
+        secret = tuple(ident(f["name"]) for f in ordered if f.get("secret")) + (("extra",) if t.get("secret_extra") else ())
+        if secret:
+            pairs = tuple(ident(f["name"]) for f in ordered if f.get("pairs"))
+            lines.append(f"\n    def __repr__(self) -> str:\n        return _redacted_repr(self, {secret!r}{f', {pairs!r}' if pairs else ''})\n")
         if filled:
             lines.append(f"    #: Members the SDK reads and fills itself (handles): never shown, never kept in `extra`.\n    _filled: ClassVar[tuple[str, ...]] = {tuple(filled)!r}\n")
+        sent = tuple(ident(f["name"]) for f in ordered if f.get("null_sent"))
+        if sent:
+            lines.append(f"    #: Required members of any JSON type: None is sent as null.\n    _null_sent: ClassVar[tuple[str, ...]] = {sent!r}\n")
         if t.get("extra") == "send":
             lines.append("    #: Members this SDK version does not know: Rust writes them into the request beside the known ones.\n    extra: dict[str, Any] | None = None\n")
         elif not t["fields"]:
             lines.append("    pass\n")
         if t.get("string_shorthand"):
             member = t["string_shorthand"]
-            lines.append(f"\n    @classmethod\n    def from_{member}(cls, value: str) -> {n}:\n        \"\"\"The {n} that the string {member} stands for.\"\"\"\n        return cls({member}=value)\n")
+            lines.append(f"    #: The options the constructor takes, asked of Rust when it is given another.\n    _options_kind: ClassVar[str] = {json.dumps(snake_words(n))}\n\n    @classmethod\n    def from_{member}(cls, value: str) -> {n}:\n        \"\"\"The {n} that the string {member} stands for.\"\"\"\n        return cls({member}=value)\n")
         return "".join(lines)

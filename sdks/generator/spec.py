@@ -42,11 +42,6 @@ RUST_INTERNAL = frozenset(json.loads((ROOT / "sdks/conformance/operation_exposur
 # carries one Go block per kind (status mapping and payload decoding); a kind with no block fails generation.
 CALLBACK_SEMANTICS = set(json.loads(HOST_CALLBACKS_JSON.read_text())["callback_kinds"])
 
-# The envelope returned by ish_ffi_call. Only documented in prose (ish.h, error_envelope in ffi.rs).
-ENVELOPE_ERROR_FIELDS = [("error", "Message", "string"), ("code", "Code", "string"), ("details", "Details", "json.RawMessage")]
-# `handle.close` has no schema; its payload is {"handle": id} (ffi.rs tests).
-HANDLE_CLOSE_OP = "handle.close"
-
 
 def pascal(name: str) -> str:
     out = "".join(p[:1].upper() + p[1:] for p in re.split(r"[._\-\s]+", name) if p)
@@ -84,53 +79,9 @@ def split_param(text: str, index: int) -> Param:
 # C# and Java kernels, which run agent runs and the workflow entry points through it so Rust's cancel notice reaches a
 # running host callback). These ish.h names are not emitted as raw generated bindings; each target binds the entry
 # points it uses itself.
-COMPLETION_MODE_TYPEDEFS = {"ish_completion_callback"}
-COMPLETION_MODE_ENTRY_POINTS = {
-    # The loader's ABI check (it takes two integers, which no raw binding classifies): Rust decides, every SDK's loader calls it.
-    "ish_ffi_abi_check",
-    "ish_ffi_callback_complete",
-    "ish_ffi_callback_fail",
-    "ish_ffi_callback_cancel",
-    "ish_ffi_callback_chunk",
-    "ish_ffi_callback_reject_async",
-    "ish_ffi_call_with_completion_handlers",
-    "ish_ffi_agent_run_completion",
-    "ish_ffi_agent_stream_completion",
-    "ish_ffi_agent_run_completion_v2",
-    "ish_ffi_agent_stream_completion_v2",
-    "ish_ffi_cancellation_token_is_cancelled",
-    "ish_ffi_workflow_graph_run_completion",
-    "ish_ffi_workflow_sequence_run_completion",
-    "ish_ffi_workflow_callback_step_run_completion",
-    "ish_ffi_transactional_side_effect_run_completion",
-    "ish_ffi_persistence_open_connector_completion",
-    "ish_ffi_async_jobs_open_fleet_completion",
-    "ish_ffi_http_server_open_completion",
-    "ish_ffi_host_callback_open_completion",
-    "ish_ffi_spawn_completion",
-    "ish_ffi_cancellation_token_create",
-    "ish_ffi_cancellation_token_cancel_id",
-    "ish_ffi_cancellation_token_is_cancelled_id",
-    "ish_ffi_cancellation_token_live_count",
-    "ish_ffi_cancellation_token_fail_id",
-    "ish_ffi_cancellation_token_release",
-    # Host pumps (a JavaScript thread blocked in a native call serves its callbacks): bound by the koffi kernel only.
-    "ish_ffi_pump_create",
-    "ish_ffi_pump_spawn",
-    "ish_ffi_pump_route",
-    "ish_ffi_pump_next",
-    "ish_ffi_pump_release",
-    # Rust-decided ABI check, union variant selection, and client liveness: bound by the kernel only.
-    "ish_ffi_abi_check",
-    "ish_ffi_union_variant",
-    "ish_ffi_client_open",
-    "ish_ffi_client_close",
-    "ish_ffi_client_is_closed",
-    "ish_ffi_client_require_open",
-    "ish_ffi_envelope_normalize",
-    "ish_ffi_error_details",
-    "ish_ffi_host_error",
-}
+_COMPLETION_BINDINGS = json.loads((ROOT / "crates/ish-core/schemas/sdk-surface.json").read_text())["completion_bindings"]
+COMPLETION_MODE_TYPEDEFS = set(_COMPLETION_BINDINGS["typedefs"])
+COMPLETION_MODE_ENTRY_POINTS = set(_COMPLETION_BINDINGS["entry_points"])
 
 
 def parse_header(raw: str | None = None):
@@ -148,7 +99,9 @@ def parse_header(raw: str | None = None):
     for m in re.finditer(r"^\s*([A-Za-z_][\w\s\*]*?)\b(ish_ffi_\w+)\s*\((.*?)\)\s*;", text2, flags=re.S | re.M):
         ret, name, params = " ".join(m.group(1).split()), m.group(2), m.group(3).strip()
         plist = [] if params in ("", "void") else [split_param(p, i) for i, p in enumerate(params.split(","))]
-        if name not in COMPLETION_MODE_ENTRY_POINTS:
+        # An export that takes a completion callback is bound by the targets themselves, like the listed ones.
+        takes_completion = any(p.ctype.split()[-1] in COMPLETION_MODE_TYPEDEFS for p in plist)
+        if name not in COMPLETION_MODE_ENTRY_POINTS and not takes_completion:
             protos.append((ret, name, plist))
     return typedefs, protos
 
@@ -250,7 +203,6 @@ class Spec:
         self.host = json.loads(HOST_CALLBACKS_JSON.read_text())
         self.error_codes = json.loads(ERROR_CODES_JSON.read_text())
         self.surface = SurfaceSpec.load(operations_doc=self.ops_doc, error_codes_doc=self.error_codes)
-        self.error_types = self.surface.error_types_dict()
         self.host_ops = self._host_ops()
         self.fleet = self._fleet()
         self.server = self._server()
@@ -293,14 +245,14 @@ class Spec:
         entry = self.host["entry_points"]["ish_ffi_http_server_open"]
         d = entry["dispatch"]
         fixed = list(d["fixed_names"])
-        roles = {"run": "run", "stream": "stream", "events": "events", "next": "stream_next", "close": "stream_close",
-                 "lookup": "approval_lookup", "resume": "approval_resume", "notify": "on_approval_required"}
+        policy = json.loads((ROOT / "crates/ish-core/schemas/sdk-surface.json").read_text())["server"]
+        roles = policy["roles"]
         assert sorted(roles.values()) == sorted(fixed), fixed
         (cancel,) = d["reserved_names"]
         # The approval result key is only described in prose (dispatch.description).
         return {"entry_point": "ish_ffi_http_server_open", "completion_entry_point": entry["completion_form"]["entry_point"],
                 "roles": roles, "cancel_name": cancel, "closed_notice": entry["completion_form"]["closed_notice"],
-                "approval_key": "approval_required"}
+                "approval_key": policy["approval_key"]}
 
 def facade_field_note(response_schema, field):
     """' Returns the response's <field> field: <description>' for a facade method that returns one response field."""
@@ -308,22 +260,3 @@ def facade_field_note(response_schema, field):
         return ""
     desc = response_schema.get("properties", {}).get(field, {}).get("description", "").strip().rstrip(".")
     return f" Returns the response's '{field}' field" + (f": {desc[0].lower() + desc[1:]}." if desc else ".")
-
-
-def surface_functions() -> list[dict]:
-    """The stateless module functions of every SDK (sdks/generator/surface/functions.json): {name, op, result}."""
-    import json
-    return json.loads((ROOT / "sdks/generator/surface/functions.json").read_text(encoding="utf-8"))["functions"]
-
-
-def surface_constants() -> list[dict]:
-    """The module constants of every SDK (sdks/generator/surface/functions.json `constants`): {name, type, value}, with the
-    version resolved from the workspace Cargo.toml."""
-    import json
-    import re
-    out = []
-    for c in json.loads((ROOT / "sdks/generator/surface/functions.json").read_text(encoding="utf-8"))["constants"]:
-        if c["value"] == "workspace":
-            c = {**c, "value": re.search(r'(?m)^version\s*=\s*"([^"]+)"', (ROOT / "Cargo.toml").read_text(encoding="utf-8")).group(1)}
-        out.append(c)
-    return out

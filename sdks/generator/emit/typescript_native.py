@@ -53,23 +53,29 @@ def prototypes(header_text: str) -> tuple[list[str], dict[str, str]]:
 def native_ts(d: dict, header_text: str) -> str:
     abi = d["abi"]
     callbacks, protos = prototypes(header_text)
+    # Node gives Rust no callback (ffi/node_api.rs), so nothing needs a quiesce, and one from a worker that ends would silence every thread.
+    del protos["ish_ffi_host_quiesce"]
     host = d["errors"]["host"]
     loader = "".join("  %s: %s,\n" % (json.dumps(code), json.dumps(host[code]["message"]))
-                     for code in ("nul_byte", "library_not_found", "library_load_failed", "library_symbol_missing"))
+                     for code in lib.PRELOAD_CODES)
+    trim = "".join("\\x%02x" % ord(c) for c in lib.TRIM)
     cb = ",\n".join(f'  "{c}"' for c in callbacks)
     pr = ",\n".join(f'  {name}: "{sig}"' for name, sig in sorted(protos.items()))
     return BANNER + f'''// The library lookup, the ABI check and the koffi binding of libish_core.
 {lib.comment("//")}
 import koffi from "koffi";
 import {{ statSync }} from "node:fs";
+import {{ isAbsolute }} from "node:path";
 import {{ fileURLToPath }} from "node:url";
-import * as core from "./error-core.js";
-import {{ fromEnvelope, openText }} from "./error-core.js";
+import * as errors from "./error-core.js";
 
 /** The ABI major of libish_core, and the minimum minor. */
 export const ABI_MAJOR = {abi["major"]};
 export const ABI_MINOR = {abi["minor"]};
 const LIBRARY_ENV = "{lib.ENV}";
+/** The characters trimmed from both ends of ISH_NATIVE_LIBRARY, and the only ones: the six ASCII white-space characters (String.trim()
+ * would also remove a no-break space, a byte order mark and others, which the other SDKs keep). */
+const TRIMMED = /^[{trim}]+|[{trim}]+$/g;
 const FILES: {{ [system: string]: string }} = {json.dumps(lib.FILES)};
 const ARCHITECTURES: {{ [machine: string]: string }} = {json.dumps(lib.ARCHITECTURES)};
 const BUNDLED: {{ [platform: string]: string }} = {{
@@ -81,19 +87,29 @@ const PROTOS: {{ [name: string]: string }} = {{
 {pr}
 }};
 
-/** The failure of the loader, which runs before there is a library to ask (every other host error is Rust's, `core.hostError`): the catalogue's error of one of the loader's codes (the three of the library, and a NUL byte in the path, as in the Go and Python loaders)
- * (error-codes.json host_codes), its message the catalogue's template with the details filled in. */
+/** The failures the SDK words itself from the catalogue's message (error-codes.json host_codes), never by asking the library (every other
+ * host error is Rust's, `hostError` of error-core): the lookup's, raised before a library is open, and the two a library cannot be trusted to word
+ * about itself (native_null, envelope_malformed). The message is the catalogue's template with the details filled in. */
 const LOADER_MESSAGES: {{ [code: string]: string }} = {{
 {loader}}};
 
-function hostError(code: string, details: {{ [name: string]: string }}, cause?: unknown) {{
+export function hostError(code: string, details: {{ [name: string]: string }}, cause?: unknown) {{
   const error = (LOADER_MESSAGES[code] as string).replace(/\\{{(\\w+)\\}}/g, (_, name: string) => details[name] as string);
-  return fromEnvelope({{ error, code, details }}, cause);
+  return errors.fromEnvelope({{ error, code, details }}, cause);
 }}
+
+/** The failure of an answer itself: the loader words it only while no library is loaded, Rust from then on (its answer is read as
+ * Rust normalised it). */
+export const ofAnswer = {{
+  hostError(code: string, cause?: unknown) {{
+    if (loaded === undefined) return hostError(code, {{}}, cause);
+    return errors.fromEnvelope(JSON.parse((loaded.native.ish_ffi_host_error as NativeFn)(code, null) as string), cause);
+  }},
+}};
 
 /** A bound entry point of ish.h; an owned `char *` result is returned as a string (null for NULL) and released. */
 export type NativeFn = (...args: any[]) => any;
-/** Every entry point of ish.h by name, bound at load time. */
+/** The entry points of ish.h the SDK calls, by name, bound at load time. */
 export type Native = {{ [name: string]: NativeFn }};
 interface Loaded {{ lib: ReturnType<typeof koffi.load>; native: Native; path: string }}
 let loaded: Loaded | undefined;
@@ -108,9 +124,16 @@ function isFile(path: string): boolean {{
   }}
 }}
 
+/** A fully qualified path (on Windows a drive or a share and a root): any other is completed from the current folder or drive. */
+function isQualified(path: string): boolean {{
+  const share = {json.dumps(list(lib.WINDOWS_SHARE_STARTS))}.includes(path.slice(0, 2));
+  const drive = {json.dumps(list(lib.WINDOWS_DRIVE_ROOTS))}.includes(path.slice(1, 3));
+  return process.platform === "win32" ? share || drive : isAbsolute(path);
+}}
+
 function mustBeFile(path: string): string {{
   if (path.includes("\\0")) throw hostError("nul_byte", {{}});
-  if (!isFile(path)) throw hostError("library_not_found", {{ path }});
+  if (!isQualified(path) || !isFile(path)) throw hostError("library_not_found", {{ path }});
   return path;
 }}
 
@@ -129,19 +152,55 @@ function bundledLibrary(): string | undefined {{
   return path && isFile(path) ? path : undefined;
 }}
 
-/** The library to load: `configured` (the value of ISH_NATIVE_LIBRARY; blank is none), an existing file; else the bundled copy;
- * else the platform file name for the system loader. */
+/** The library to load, always by its absolute path (never a bare name the system loader would search for): `configured` (the value of
+ * ISH_NATIVE_LIBRARY; blank is none), an existing file; else the bundled copy; else library_not_found. */
 export function locateLibrary(configured?: string): string {{
-  const given = configured?.trim();
-  return given ? mustBeFile(given) : (bundledLibrary() ?? (FILES[systemKey()] as string));
+  const given = configured?.replace(TRIMMED, "");
+  if (given) return mustBeFile(given);
+  const bundled = bundledLibrary();
+  if (bundled === undefined) throw hostError("library_not_found", {{ path: FILES[systemKey()] as string }});
+  return bundled;
+}}
+
+/** On Windows: the system's own text of the call that failed last (FormatMessageW: from the system, its inserts left as they are). koffi keeps
+ * the value of GetLastError from one call to the next. */
+function lastError(kernel32: ReturnType<typeof koffi.load>): Error {{
+  const code: unknown = kernel32.func("uint32_t __stdcall GetLastError()")();
+  const text = Buffer.alloc(4096);
+  const format = kernel32.func("uint32_t __stdcall FormatMessageW(uint32_t flags, void *source, uint32_t code, uint32_t language, void *text, uint32_t size, void *inserts)");
+  const length = format({0x1000 | 0x0200:#x}, null, code, 0, text, text.length / 2, null) as number;
+  return new Error(text.toString("utf16le", 0, length * 2).trimEnd());
+}}
+
+/** On Windows: opens the library with LoadLibraryExW and the safe search flags (its dependencies are searched for in its folder, the
+ * application's folder and the system folders only, never in the current folder or on PATH) and answers what releases that reference.
+ * koffi's own load cannot say the flags; once the library is in the process, that load finds it there and searches for nothing.
+ * kernel32 is in every process: for its name the system answers the loaded module. A refusal is library_load_failed with the system's
+ * own text as its cause; nothing else is tried. */
+function searchedSafely(path: string): () => void {{
+  const kernel32 = koffi.load("kernel32.dll");
+  const module: unknown = kernel32.func("void * __stdcall LoadLibraryExW(str16 path, void *file, uint32_t flags)")(path, null, {lib.WINDOWS_SEARCH:#x});
+  if (module === null) throw hostError("library_load_failed", {{ path }}, lastError(kernel32));
+  return () => {{
+    kernel32.func("int __stdcall FreeLibrary(void *module)")(module);
+  }};
 }}
 
 function open(path: string): ReturnType<typeof koffi.load> {{
+  const release = systemKey() === "windows" ? searchedSafely(path) : undefined;
   try {{
     return koffi.load(path);
   }} catch (error) {{
     throw hostError("library_load_failed", {{ path }}, error);
+  }} finally {{
+    release?.();
   }}
+}}
+
+/** Opens the library at `path` and unloads it again: the system loader's part of loading, without binding or the ABI check (the lookup
+ * tests load a copy from a folder whose name is not ASCII). */
+export function openAndRelease(path: string): void {{
+  open(path).unload();
 }}
 
 /** A bound entry point; a string given to it must not hold a NUL, which the C string ABI cannot carry. */
@@ -153,14 +212,29 @@ function bind(lib: ReturnType<typeof koffi.load>, name: string): NativeFn {{
     throw hostError("library_symbol_missing", {{ symbol: name }});
   }}
   return (...args) => {{
-    if (args.some((arg) => String(arg).includes("\\0"))) throw core.hostError("nul_byte");
+    if (args.some((arg) => typeof arg === "string" && arg.includes("\\0"))) {{
+      throw errors.fromEnvelope(JSON.parse((lib.func(PROTOS.ish_ffi_host_error as string) as NativeFn)("nul_byte", null) as string));
+    }}
     return native(...args);
   }};
 }}
 
-/** Rust decides whether the library can serve this SDK's ABI (library_abi_mismatch is its answer). */
-export function checkAbi(native: Native, major: number = ABI_MAJOR, minor: number = ABI_MINOR): void {{
-  openText(native.ish_ffi_abi_check(major, minor) as string | null, (raw) => native.ish_ffi_envelope_normalize(raw) as string | null, JSON.parse);
+/** Rust decides whether the library can serve this SDK's ABI (library_abi_mismatch is its answer, normalised by ish_ffi_envelope_normalize
+ * like every answer). The library under check is not yet the process's library: when its normalize answers no text (native_null) or text
+ * that is not JSON (envelope_malformed), the loader words the failure itself; it never asks that library and never starts the lookup again. */
+export function checkAbi(native: Native, major: number, minor: number): void {{
+  const answer = native.ish_ffi_envelope_normalize(native.ish_ffi_abi_check(major, minor) as string | null) as string | null;
+  if (answer === null) throw ofAnswer.hostError("native_null");
+  const envelope = parsed(answer);
+  if (!envelope.ok) throw errors.fromEnvelope(envelope);
+}}
+
+function parsed(text: string): Parameters<typeof errors.fromEnvelope>[0] & {{ ok: boolean }} {{
+  try {{
+    return JSON.parse(text);
+  }} catch (error) {{
+    throw ofAnswer.hostError("envelope_malformed", error);
+  }}
 }}
 
 function registerTypes(): void {{
@@ -185,7 +259,7 @@ export function loadNative(): Native {{
     registerTypes();
     freePtr = bind(lib, "ish_ffi_free");
     const native = Object.fromEntries(Object.keys(PROTOS).map((name) => [name, name === "ish_ffi_free" ? freePtr! : bind(lib, name)])) as Native;
-    checkAbi(native);
+    checkAbi(native, ABI_MAJOR, ABI_MINOR);
     loaded = {{ lib, native, path }};
     return native;
   }} catch (error) {{
@@ -195,8 +269,20 @@ export function loadNative(): Native {{
   }}
 }}
 
-/** A host function of the callback type `type` (a name of CALLBACKS) that Rust may call from any of its threads. */
-export function registerCallback(type: string, fn: (...args: any[]) => unknown): unknown {{
-  return koffi.register(fn, koffi.pointer(type));
+/** What the loaded library offers Node itself, as a Node-API module: the address of the callback the sessions name, and the wake-up of this
+ * environment's event loop, which ends with the environment. */
+export interface NodeSide {{ notify: bigint; watch(pump: number, wake: () => void): bigint }}
+
+export function nodeSide(): NodeSide {{
+  const {{ path }} = loaded as Loaded;
+  const module = {{ exports: {{}} as Partial<NodeSide> }};
+  try {{
+    process.dlopen(module, path);
+  }} catch (error) {{
+    throw errors.hostError("library_load_failed", {{ path }}, error);
+  }}
+  // The library's module is empty when Node does not offer what it needs.
+  if (module.exports.watch === undefined) throw errors.hostError("library_load_failed", {{ path }});
+  return module.exports as NodeSide;
 }}
 '''

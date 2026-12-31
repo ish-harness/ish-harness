@@ -1,5 +1,5 @@
 use super::{handles::UniversalHandleRegistry, next_handle};
-use crate::protocols::AsyncJobStore;
+use crate::protocols::{AsyncJobStore, AsyncJobStoreError};
 use serde_json::{json, Value};
 
 fn unix_time_seconds() -> f64 {
@@ -14,7 +14,31 @@ fn optional_lease_seconds(args: &Value) -> Result<f64, String> {
         None => Ok(ish_data_plane::DEFAULT_LEASE_SECONDS),
         Some(value) => value
             .as_f64()
-            .ok_or_else(|| "lease_seconds must be a JSON number".to_string()),
+            .ok_or_else(|| crate::ffi::invalid_type("lease_seconds must be a JSON number")),
+    }
+}
+
+/// The text member `name` a caller wrote; `None` when it is absent or null. Anything else is refused.
+pub(super) fn member_text<'a>(args: &'a Value, name: &str) -> Result<Option<&'a str>, String> {
+    match args.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text)),
+        Some(_) => Err(crate::ffi::refused_member(format!(
+            "{name} must be a string"
+        ))),
+    }
+}
+
+/// The refusal of a job store operation: what the caller gave wrongly is `invalid_argument`; the state of a job or of
+/// its lease, and the database, keep their text.
+fn job_refusal(error: AsyncJobStoreError) -> String {
+    match error {
+        AsyncJobStoreError::InvalidName(_)
+        | AsyncJobStoreError::InvalidPath(_)
+        | AsyncJobStoreError::UnknownJob(_)
+        | AsyncJobStoreError::InvalidOutcome(_)
+        | AsyncJobStoreError::InvalidLease(_) => crate::ffi::invalid_argument(error),
+        _ => error.to_string(),
     }
 }
 
@@ -82,7 +106,7 @@ pub(super) fn dispatch(
                         .and_then(Value::as_str)
                         .unwrap_or("");
                     AsyncJobStore::validate_subagent_name(name)
-                        .map_err(|error| error.to_string())?;
+                        .map_err(crate::ffi::invalid_argument)?;
                     return Ok(json!({"valid": true}));
                 }
                 "describe" => {
@@ -174,7 +198,11 @@ pub(super) fn dispatch(
                         names.join(", ")
                     )
                 }
-                _ => return Err("Unknown async_job.format action".into()),
+                _ => {
+                    return Err(crate::ffi::invalid_argument(
+                        "Unknown async_job.format action",
+                    ))
+                }
             };
             Ok(json!({"text":text}))
         }
@@ -182,39 +210,47 @@ pub(super) fn dispatch(
             // Unset keeps Rust's default SQLite synchronous setting (FULL) for a durable store.
             let synchronous = super::overrides::sqlite_synchronous(args, "sqlite_synchronous")?;
             let id = next_handle("async_jobs");
-            let store = match args.get("db_path").and_then(Value::as_str) {
-                Some(path) => AsyncJobStore::open_sqlite_with_synchronous(path, synchronous)?,
+            let store = match member_text(args, "db_path")? {
+                Some(path) => AsyncJobStore::try_open_sqlite_with_synchronous(path, synchronous)
+                    .map_err(job_refusal)?,
                 None => AsyncJobStore::new(),
             };
             let sqlite_synchronous = store.sqlite_synchronous();
-            reg.async_jobs.insert(id.clone(), store);
-            Ok(json!({"handle": id, "sqlite_synchronous": sqlite_synchronous}))
+            let created = json!({
+                "handle": id,
+                "sqlite_synchronous": sqlite_synchronous,
+                "warnings": store.warnings(),
+            });
+            reg.async_jobs.insert(id, store);
+            Ok(created)
         }
         "async_jobs.launch" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
             let jobs = reg
                 .async_jobs
                 .get(handle)
-                .ok_or("Invalid async job store handle")?;
-            Ok(json!({"job": jobs.create(
-                args.get("subagent_name").and_then(Value::as_str).unwrap_or(""),
-                args.get("prompt").and_then(Value::as_str).unwrap_or(""),
-            )?}))
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid async job store handle"))?;
+            Ok(json!({"job": jobs.try_create(
+                member_text(args, "subagent_name")?.unwrap_or(""),
+                member_text(args, "prompt")?.unwrap_or(""),
+            ).map_err(job_refusal)?}))
         }
         "async_jobs.get" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
             let jobs = reg
                 .async_jobs
                 .get(handle)
-                .ok_or("Invalid async job store handle")?;
-            Ok(json!({"job": jobs.get(args.get("job_id").and_then(Value::as_str).unwrap_or(""))?}))
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid async job store handle"))?;
+            Ok(
+                json!({"job": jobs.try_get(args.get("job_id").and_then(Value::as_str).unwrap_or("")).map_err(job_refusal)?}),
+            )
         }
         "async_jobs.list" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
             let jobs = reg
                 .async_jobs
                 .get(handle)
-                .ok_or("Invalid async job store handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid async job store handle"))?;
             Ok(json!({"jobs": jobs.list()?}))
         }
         "async_jobs.update" => {
@@ -222,36 +258,40 @@ pub(super) fn dispatch(
             let jobs = reg
                 .async_jobs
                 .get(handle)
-                .ok_or("Invalid async job store handle")?;
-            Ok(json!({"job": jobs.update_prompt(
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid async job store handle"))?;
+            Ok(json!({"job": jobs.try_update_prompt(
                 args.get("job_id").and_then(Value::as_str).unwrap_or(""),
                 args.get("message").and_then(Value::as_str).unwrap_or(""),
-            )?}))
+            ).map_err(job_refusal)?}))
         }
         "async_jobs.complete" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
             let jobs = reg
                 .async_jobs
                 .get(handle)
-                .ok_or("Invalid async job store handle")?;
-            Ok(json!({"job": jobs.complete(
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid async job store handle"))?;
+            Ok(json!({"job": jobs.try_complete(
                 args.get("job_id").and_then(Value::as_str).unwrap_or(""),
                 args.get("result").and_then(Value::as_str).unwrap_or(""),
-            )?}))
+            ).map_err(job_refusal)?}))
         }
         "async_jobs.callback_result" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
             let jobs = reg
                 .async_jobs
                 .get(handle)
-                .ok_or("Invalid async job store handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid async job store handle"))?;
             let job_id = args.get("job_id").and_then(Value::as_str).unwrap_or("");
-            let cancelled = args
-                .get("cancelled")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let error = args.get("error").and_then(Value::as_str);
-            let result = args.get("result").and_then(Value::as_str).unwrap_or("");
+            let cancelled = match args.get("cancelled") {
+                None | Some(Value::Null) => false,
+                Some(Value::Bool(cancelled)) => *cancelled,
+                Some(_) => {
+                    let why = "cancelled must be a boolean".to_string();
+                    return Err(crate::ffi::refused_member(why));
+                }
+            };
+            let error = member_text(args, "error")?;
+            let result = member_text(args, "result")?.unwrap_or("");
             let (updated, job) = jobs.record_callback_result(job_id, result, error, cancelled)?;
             let status = job
                 .as_ref()
@@ -265,20 +305,20 @@ pub(super) fn dispatch(
             let jobs = reg
                 .async_jobs
                 .get(handle)
-                .ok_or("Invalid async job store handle")?;
-            Ok(json!({"job": jobs.fail(
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid async job store handle"))?;
+            Ok(json!({"job": jobs.try_fail(
                 args.get("job_id").and_then(Value::as_str).unwrap_or(""),
                 args.get("error").and_then(Value::as_str).unwrap_or(""),
-            )?}))
+            ).map_err(job_refusal)?}))
         }
         "async_jobs.cancel" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
             let jobs = reg
                 .async_jobs
                 .get(handle)
-                .ok_or("Invalid async job store handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid async job store handle"))?;
             Ok(
-                json!({"job": jobs.cancel(args.get("job_id").and_then(Value::as_str).unwrap_or(""))?}),
+                json!({"job": jobs.try_cancel(args.get("job_id").and_then(Value::as_str).unwrap_or("")).map_err(job_refusal)?}),
             )
         }
         "async_jobs.reconcile" => {
@@ -286,50 +326,51 @@ pub(super) fn dispatch(
             let jobs = reg
                 .async_jobs
                 .get(handle)
-                .ok_or("Invalid async job store handle")?;
-            Ok(json!({"job": jobs.reconcile(
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid async job store handle"))?;
+            Ok(json!({"job": jobs.try_reconcile(
                 args.get("job_id").and_then(Value::as_str).unwrap_or(""),
                 args.get("outcome").and_then(Value::as_str).unwrap_or(""),
                 args.get("detail").and_then(Value::as_str).unwrap_or(""),
-            )?}))
+            ).map_err(job_refusal)?}))
         }
         "async_jobs.claim" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
             let jobs = reg
                 .async_jobs
                 .get(handle)
-                .ok_or("Invalid async job store handle")?;
-            Ok(json!({"job": jobs.claim_next(
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid async job store handle"))?;
+            Ok(json!({"job": jobs.try_claim_next(
                 args.get("worker_id").and_then(Value::as_str).unwrap_or(""),
                 optional_lease_seconds(args)?,
-            )?}))
+            ).map_err(job_refusal)?}))
         }
         "async_jobs.renew" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
             let jobs = reg
                 .async_jobs
                 .get(handle)
-                .ok_or("Invalid async job store handle")?;
-            Ok(json!({"job": jobs.renew_claim(
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid async job store handle"))?;
+            Ok(json!({"job": jobs.try_renew_claim(
                 args.get("job_id").and_then(Value::as_str).unwrap_or(""),
                 args.get("worker_id").and_then(Value::as_str).unwrap_or(""),
                 args.get("claim_token").and_then(Value::as_str).unwrap_or(""),
                 optional_lease_seconds(args)?,
-            )?}))
+            ).map_err(job_refusal)?}))
         }
         "async_jobs.release" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
             let jobs = reg
                 .async_jobs
                 .get(handle)
-                .ok_or("Invalid async job store handle")?;
-            jobs.release_claim(
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid async job store handle"))?;
+            jobs.try_release_claim(
                 args.get("job_id").and_then(Value::as_str).unwrap_or(""),
                 args.get("worker_id").and_then(Value::as_str).unwrap_or(""),
                 args.get("claim_token")
                     .and_then(Value::as_str)
                     .unwrap_or(""),
-            )?;
+            )
+            .map_err(job_refusal)?;
             Ok(json!({"released": true}))
         }
         "async_jobs.complete_claimed" => {
@@ -337,64 +378,79 @@ pub(super) fn dispatch(
             let jobs = reg
                 .async_jobs
                 .get(handle)
-                .ok_or("Invalid async job store handle")?;
-            Ok(json!({"job": jobs.complete_claimed(
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid async job store handle"))?;
+            Ok(json!({"job": jobs.try_complete_claimed(
                 args.get("job_id").and_then(Value::as_str).unwrap_or(""),
                 args.get("worker_id").and_then(Value::as_str).unwrap_or(""),
                 args.get("claim_token").and_then(Value::as_str).unwrap_or(""),
                 args.get("result").and_then(Value::as_str).unwrap_or(""),
-            )?}))
+            ).map_err(job_refusal)?}))
         }
         "async_jobs.fail_claimed" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
             let jobs = reg
                 .async_jobs
                 .get(handle)
-                .ok_or("Invalid async job store handle")?;
-            Ok(json!({"job": jobs.fail_claimed(
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid async job store handle"))?;
+            Ok(json!({"job": jobs.try_fail_claimed(
                 args.get("job_id").and_then(Value::as_str).unwrap_or(""),
                 args.get("worker_id").and_then(Value::as_str).unwrap_or(""),
                 args.get("claim_token").and_then(Value::as_str).unwrap_or(""),
                 args.get("error").and_then(Value::as_str).unwrap_or(""),
-            )?}))
+            ).map_err(job_refusal)?}))
         }
         "async_jobs.cancel_claimed" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
             let jobs = reg
                 .async_jobs
                 .get(handle)
-                .ok_or("Invalid async job store handle")?;
-            Ok(json!({"job": jobs.cancel_claimed(
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid async job store handle"))?;
+            Ok(json!({"job": jobs.try_cancel_claimed(
                 args.get("job_id").and_then(Value::as_str).unwrap_or(""),
                 args.get("worker_id").and_then(Value::as_str).unwrap_or(""),
                 args.get("claim_token").and_then(Value::as_str).unwrap_or(""),
-            )?}))
+            ).map_err(job_refusal)?}))
         }
         "async_jobs.update_claimed" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
             let jobs = reg
                 .async_jobs
                 .get(handle)
-                .ok_or("Invalid async job store handle")?;
-            Ok(json!({"job": jobs.update_prompt_claimed(
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid async job store handle"))?;
+            Ok(json!({"job": jobs.try_update_prompt_claimed(
                 args.get("job_id").and_then(Value::as_str).unwrap_or(""),
                 args.get("worker_id").and_then(Value::as_str).unwrap_or(""),
                 args.get("claim_token").and_then(Value::as_str).unwrap_or(""),
                 args.get("message").and_then(Value::as_str).unwrap_or(""),
-            )?}))
+            ).map_err(job_refusal)?}))
         }
         "async_jobs.tool_action" => {
             let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
             let jobs = reg
                 .async_jobs
                 .get(handle)
-                .ok_or("Invalid async job store handle")?;
+                .ok_or_else(|| crate::ffi::invalid_argument("Invalid async job store handle"))?;
             let tool_name = args.get("tool_name").and_then(Value::as_str).unwrap_or("");
             let arguments = args
                 .get("arguments")
-                .filter(|value| value.is_object())
+                .filter(|value| !value.is_null())
                 .cloned()
                 .unwrap_or_else(|| json!({}));
+            {
+                use super::request_walk::{readable, Kind};
+                readable(
+                    &arguments,
+                    "arguments",
+                    &[
+                        ("job_id", Kind::Text),
+                        ("subagent_name", Kind::Text),
+                        ("prompt", Kind::Text),
+                        ("message", Kind::Text),
+                        ("outcome", Kind::Text),
+                        ("detail", Kind::Text),
+                    ],
+                )?;
+            }
             let format_text = |action: &str, mut payload: Value| -> Result<String, String> {
                 payload["action"] = json!(action);
                 let result = dispatch("async_job.format", &payload, reg)
@@ -500,7 +556,9 @@ pub(super) fn dispatch(
                         format_text("reconciled", json!({"job_id":job_id,"outcome":outcome}))?;
                     Ok(json!({"action":"respond","text":text}))
                 }
-                _ => Err(format!("Unknown async delegation tool '{tool_name}'")),
+                _ => Err(crate::ffi::invalid_argument(format!(
+                    "Unknown async delegation tool '{tool_name}'"
+                ))),
             }
         }
         _ => unreachable!("operation name was checked above"),
@@ -555,7 +613,10 @@ mod tests {
         )
         .unwrap()
         .unwrap_err();
-        assert_eq!(error, "subagent name must not be blank");
+        assert_eq!(
+            error,
+            crate::ffi::invalid_argument("subagent name must not be blank")
+        );
     }
 
     #[test]

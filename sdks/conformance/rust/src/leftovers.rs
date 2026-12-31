@@ -6,6 +6,8 @@
 
 use crate::host::{self, tool_handler, AgentHandlers, HostTool, ToolHandler};
 use ish_harness::errors::Error;
+use ish_harness::types::ModelResponse;
+use ish_harness::{Agent, AsyncSubagent, AsyncTool, Subagent, Tool};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, VecDeque};
@@ -174,7 +176,7 @@ pub fn agent_resume_claim() -> Value {
     let before = claim("snap_claim");
     let session = call(
         "approval.resume.session.begin",
-        json!({"persistence_handle": store, "snapshot_id": "snap_claim"}),
+        json!({"persistence_handle": store, "snapshot_id": "snap_claim", "approved": true}),
     )["data"]["handle"]
         .clone();
     let session_state_ok =
@@ -343,8 +345,8 @@ pub fn agent_history() -> Value {
     let envelope = run(
         &script,
         &json!({"user_prompt": "and now?", "history": [
-            {"role": "user", "content": "earlier question"},
-            {"role": "assistant", "content": "earlier answer"}]}),
+            {"role": "user", "content": [{"type": "text", "text": "earlier question"}]},
+            {"role": "assistant", "content": [{"type": "text", "text": "earlier answer"}]}]}),
     );
     let first_request = script
         .model_requests
@@ -568,10 +570,9 @@ pub fn agent_policy_forms() -> Value {
     })
 }
 
-/// `host_handler_forms`: every host handler kind answered synchronously or asynchronously, in a
-/// blocking and in an asynchronous call. One completion protocol in Rust for every kind: a pending
-/// answer in a blocking call is rejected and ends the call with
-/// async_handler_in_sync_call; otherwise the run completes.
+/// `host_handler_forms`: every kind of host function, plain and asynchronous, in `run` and in
+/// `run_async`: one run of an agent that calls it per cell. "done" only when the run answered and
+/// that function ran. `on_lifecycle` and `policy_handler` take a plain function only.
 pub fn host_handler_forms() -> Value {
     let kinds = [
         "tool",
@@ -582,18 +583,238 @@ pub fn host_handler_forms() -> Value {
         "policy",
         "persistence",
     ];
-    let completed = async_tool_run(false)["data"]["content"].clone();
-    let rejected = async_tool_run(true)["code"].clone();
     let mut out = json!({"kinds": kinds});
     for kind in kinds {
-        out[kind] = json!({
-            "sync_in_blocking": completed,
-            "sync_in_async": completed,
-            "async_in_async": completed,
-            "async_in_blocking": rejected,
-        });
+        for (asynchronous, blocking) in [(false, true), (false, false), (true, false), (true, true)]
+        {
+            let cell = format!(
+                "{}_in_{}",
+                if asynchronous { "async" } else { "sync" },
+                if blocking { "blocking" } else { "async" },
+            );
+            out[kind][cell] = json!(handler_form(kind, asynchronous, blocking));
+        }
     }
     out
+}
+
+/// The host function of one cell: counts its run and answers `answer`.
+fn form_tool(
+    ran: &Arc<std::sync::atomic::AtomicUsize>,
+    name: &str,
+    asynchronous: bool,
+    answer: Value,
+) -> Tool {
+    let ran = ran.clone();
+    let run = move || {
+        ran.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok::<_, Error>(answer.clone())
+    };
+    if asynchronous {
+        AsyncTool::new(name, "Echo", "value: string", move |_args, _cancel| {
+            let run = run.clone();
+            async move {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                run()
+            }
+        })
+    } else {
+        Tool::new(name, "Echo", "value: string", move |_args, _cancel| run())
+    }
+}
+
+fn handler_form(kind: &str, asynchronous: bool, blocking: bool) -> String {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let ran = Arc::new(AtomicUsize::new(0));
+    let name = match kind {
+        "tool" | "policy" => Some("echo"),
+        "workflow" => Some("flow"),
+        "subagent" => Some("task"),
+        _ => None,
+    };
+    let arguments = if kind == "subagent" {
+        json!({"subagent_name": "helper", "prompt": "x"})
+    } else {
+        json!({"value": "x"})
+    };
+    let calls = Arc::new(AtomicUsize::new(0));
+    let model = move || -> Result<ModelResponse, Error> {
+        let first = calls.fetch_add(1, Ordering::SeqCst) == 0;
+        let answer = match name {
+            Some(name) if first => tool_call(name, arguments.clone()),
+            _ => json!({"content": "ok"}),
+        };
+        Ok(serde_json::from_value(answer).expect("a model response"))
+    };
+    let mut agent = Agent::new().model("openai:x");
+    let counted = ran.clone();
+    agent = match (kind, asynchronous) {
+        ("model", true) => agent.async_model_handler(move |_request, _chunks| {
+            let (model, counted) = (model.clone(), counted.clone());
+            async move {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                counted.fetch_add(1, Ordering::SeqCst);
+                model()
+            }
+        }),
+        ("model", false) => agent.model_handler(move |_request, _chunks| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            model()
+        }),
+        _ => agent.model_handler(move |_request, _chunks| model()),
+    };
+    agent = match kind {
+        "tool" => agent.tools([form_tool(&ran, "echo", asynchronous, json!("v"))]),
+        "workflow" => agent.workflows([form_tool(&ran, "flow", asynchronous, json!("v"))]),
+        "subagent" => {
+            let ran = ran.clone();
+            let run = move || {
+                ran.fetch_add(1, Ordering::SeqCst);
+                Ok::<_, Error>(json!("v"))
+            };
+            agent.subagents([if asynchronous {
+                AsyncSubagent::new("helper", "Help", move |_args, _cancel| {
+                    let run = run.clone();
+                    async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                        run()
+                    }
+                })
+            } else {
+                Subagent::new("helper", "Help", move |_args, _cancel| run())
+            }])
+        }
+        "lifecycle" if asynchronous => {
+            let ran = ran.clone();
+            agent.on_lifecycle_async(move |_request| {
+                let ran = ran.clone();
+                async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                    ran.fetch_add(1, Ordering::SeqCst);
+                    Ok::<_, Error>(Value::Null)
+                }
+            })
+        }
+        "lifecycle" => {
+            let ran = ran.clone();
+            agent.on_lifecycle(move |_request| {
+                ran.fetch_add(1, Ordering::SeqCst);
+                Ok::<_, Error>(Value::Null)
+            })
+        }
+        "policy" => {
+            let ran = ran.clone();
+            let agent = agent
+                .tools([Tool::new(
+                    "echo",
+                    "Echo",
+                    "value: string",
+                    |_args, _cancel| Ok::<_, Error>(json!("v")),
+                )])
+                .sanitize_literal_arguments(true);
+            if asynchronous {
+                agent.policy_handler_async(move |_request| {
+                    let ran = ran.clone();
+                    async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                        ran.fetch_add(1, Ordering::SeqCst);
+                        Ok::<_, Error>(json!(true))
+                    }
+                })
+            } else {
+                agent.policy_handler(move |_request| {
+                    ran.fetch_add(1, Ordering::SeqCst);
+                    Ok::<_, Error>(json!(true))
+                })
+            }
+        }
+        "persistence" => {
+            let hook = form_tool(&ran, "start_trace", asynchronous, Value::Null);
+            agent.persistence_hooks(hook.function().map(|run| ("start_trace", run.clone())))
+        }
+        _ => agent,
+    };
+    let outcome = if blocking {
+        agent.run("go")
+    } else {
+        tokio::runtime::Runtime::new()
+            .expect("a Tokio runtime")
+            .block_on(agent.run_async("go"))
+    };
+    match outcome {
+        Err(error) => error
+            .code()
+            .map_or_else(|| error.to_string(), str::to_string),
+        Ok(response) => {
+            let content = serde_json::to_value(&response).expect("a response")["content"].clone();
+            if content != "ok" {
+                format!("content {content}")
+            } else if ran.load(Ordering::SeqCst) == 0 {
+                "handler_not_run".to_string()
+            } else {
+                "done".to_string()
+            }
+        }
+    }
+}
+
+/// What the C-ABI host of [`refused_handler_notice`] saw: the refused request, the notices for it and the end of the call.
+#[derive(Default)]
+struct RefusedStep {
+    id: Mutex<u64>,
+    told: Mutex<usize>,
+    answer: Mutex<Option<Value>>,
+}
+
+unsafe extern "C" fn refuse_step(
+    id: u64,
+    name: *const std::ffi::c_char,
+    args: *const std::ffi::c_char,
+    seen: *mut std::ffi::c_void,
+) {
+    let seen = &*(seen as *const RefusedStep);
+    let args: Value =
+        serde_json::from_str(&std::ffi::CStr::from_ptr(args).to_string_lossy()).unwrap();
+    match std::ffi::CStr::from_ptr(name).to_bytes() {
+        b"__ish_done" => *seen.answer.lock() = Some(args),
+        b"__ish_cancel" => *seen.told.lock() += usize::from(args["id"] == *seen.id.lock()),
+        _ => {
+            *seen.id.lock() = id;
+            ish_core::ffi::ish_ffi_callback_reject_async(id);
+        }
+    }
+}
+
+/// `refused_handler_notice`: a function that still runs when a blocking call refuses its request is told so once. A Rust function
+/// of a blocking call cannot return a future, so the typed SDK never gets there: the call is made through the C ABI, as the other SDKs do.
+pub fn refused_handler_notice() -> Value {
+    let store = call("persistence.create", json!({"mode": "memory"}));
+    let step = json!({"handle": store["data"]["handle"], "workflow_id": "refused", "step_name": "hold", "step_key": "k", "input": {}});
+    let step = std::ffi::CString::new(step.to_string()).unwrap();
+    let seen: &'static RefusedStep = Box::leak(Box::default());
+    let status = unsafe {
+        ish_core::ffi::ish_ffi_spawn_completion(
+            c"ish_ffi_workflow_callback_step_run_completion".as_ptr(),
+            step.as_ptr(),
+            None,
+            Some(refuse_step),
+            seen as *const RefusedStep as *mut std::ffi::c_void,
+            0,
+            0,
+            1 << 31,
+        )
+    };
+    assert_eq!(status, 0);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while seen.answer.lock().is_none() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let code = seen
+        .answer
+        .lock()
+        .as_ref()
+        .map(|answer| answer["code"].clone());
+    json!({"code": code, "told": *seen.told.lock()})
 }
 
 /// `callable_requirements`: what Rust answers when the host reports it was given no callable handler or generate
@@ -616,6 +837,21 @@ pub fn host_argument_checks() -> Value {
         let out = call(op, payload);
         json!({"code": out["code"], "message": out["error"]})
     };
+    // The typed ModelConfig cannot name a member it does not have; the agent's `model_config` takes a plain object too.
+    let config = json!({"provider": "openai_chat", "name": "m", "api_key": "test", "base_url": "http://127.0.0.1:1", "modle": 1});
+    let member = match Agent::new().model_config(config).run("x") {
+        Err(error) => json!({"code": error.code(), "message": error.message()}),
+        Ok(_) => json!({"code": null, "message": null}),
+    };
+    // what Python's and TypeScript's ModelConfig constructor asks Rust about a member it does not have
+    refused(
+        "host.value.require",
+        json!({"rule": "object", "kind": "object", "name": "ModelConfig"}),
+    );
+    refused(
+        "host.options.validate",
+        json!({"kind": "model_config", "options": ["modle"]}),
+    );
     json!({
         "sandbox_or_path": refused(
             "host.value.require",
@@ -629,6 +865,7 @@ pub fn host_argument_checks() -> Value {
             "host.options.validate",
             json!({"kind": "host_subagent", "options": ["bogus"]}),
         ),
+        "model_config_member": member,
         "valid_text": refused(
             "host.value.require",
             json!({"rule": "callable", "kind": "null", "name": "na\u{ef}ve \u{1F600} \"q\" \\ \t end"}),
@@ -637,22 +874,27 @@ pub fn host_argument_checks() -> Value {
     })
 }
 
-/// A Rust `String` cannot hold text that is not text (a lone surrogate, bytes that are not UTF-8), so the step is not representable
-/// through the typed SDK: the payload is written by hand with the lone-surrogate escape every other SDK sends, and the core answers it.
+/// A Rust `String` cannot hold a lone surrogate, so this one goes to the operation as JSON text with the unit escaped, which is
+/// how the hosts that can hold one send it, and Rust refuses it with its own invalid_argument.
 fn invalid_text() -> Value {
-    let operation = std::ffi::CString::new("host.value.require").unwrap();
-    let payload = std::ffi::CString::new(
+    let envelope = call_text(
+        "host.value.require",
         r#"{"rule":"callable","kind":"null","name":"lone \ud800 surrogate"}"#,
-    )
-    .unwrap();
+    );
+    json!({"code": envelope["code"], "message": envelope["error"].as_str().map(|text| text.chars().take(21).collect::<String>())})
+}
+
+/// One operation of the native bridge with its payload as JSON text: Rust's envelope.
+pub(crate) fn call_text(operation: &str, payload: &str) -> Value {
+    let operation = std::ffi::CString::new(operation).unwrap();
+    let payload = std::ffi::CString::new(payload).unwrap();
     let answer = unsafe {
         let raw = ish_core::ffi::ish_ffi_call(operation.as_ptr(), payload.as_ptr());
         let text = std::ffi::CStr::from_ptr(raw).to_string_lossy().into_owned();
         ish_core::ffi::ish_ffi_free(raw);
         text
     };
-    let envelope: Value = serde_json::from_str(&answer).unwrap();
-    json!({"code": envelope["code"], "message": envelope["error"].as_str().map(|text| text.chars().take(21).collect::<String>())})
+    serde_json::from_str(&answer).unwrap()
 }
 
 /// `required_member_missing`: a request whose descriptor lacks its required `name` is refused by Rust with Rust's own error.
