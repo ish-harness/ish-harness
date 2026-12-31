@@ -2507,16 +2507,21 @@ def test_the_cause_of_a_failure_envelope_is_the_errors_cause():
 
 
 def test_an_interrupt_ends_a_cancellation_wait():
-    script = "from ish import Cancellation\nprint('waiting', flush=True)\ntry:\n    Cancellation().wait()\nexcept KeyboardInterrupt:\n    print('interrupted')\n"
+    # Windows sends another process no SIGINT: there the child raises it itself, while it waits.
+    script = (
+        "import signal, sys, threading\nfrom ish import Cancellation\nprint('waiting', flush=True)\n"
+        "if sys.platform == 'win32':\n    threading.Timer(0.5, signal.raise_signal, [signal.SIGINT]).start()\n"
+        "try:\n    Cancellation().wait()\nexcept KeyboardInterrupt:\n    print('interrupted')\n"
+    )
     with subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, text=True) as child:
-        assert child.stdout.readline() == "waiting\n"
-        time.sleep(0.5)
-        child.send_signal(signal.SIGINT)
         try:
+            assert child.stdout.readline() == "waiting\n"
+            if sys.platform != "win32":
+                time.sleep(0.5)
+                child.send_signal(signal.SIGINT)
             out, _ = child.communicate(timeout=20)
-        except subprocess.TimeoutExpired:
-            child.kill()
-            raise
+        finally:
+            child.kill()  # one the interrupt did not end must not hold the run up
     assert out == "interrupted\n"
 
 
