@@ -906,15 +906,16 @@ func simpleStoreWarnings(_ *IshClient, testCase map[string]any) (map[string]any,
 	if results["persistence_read_again"], err = codes(linked.Warnings()); err != nil {
 		return nil, err
 	}
-	for key, name := range map[string]string{"persistence_private": "private.db", "persistence": "persistence.db"} {
-		store, err := ish.NewPersistence(ish.PersistenceOptions{Path: filepath.Join(folder, name)})
-		if err != nil {
-			return nil, err
-		}
-		defer store.Close()
-		if results[key], err = codes(store.Warnings()); err != nil {
-			return nil, err
-		}
+	if results["persistence"], err = codes(linked.Warnings()); err != nil {
+		return nil, err
+	}
+	private, err := ish.NewPersistence(ish.PersistenceOptions{Path: filepath.Join(folder, "private.db")})
+	if err != nil {
+		return nil, err
+	}
+	defer private.Close()
+	if results["persistence_private"], err = codes(private.Warnings()); err != nil {
+		return nil, err
 	}
 	mailbox, err := ish.NewMailbox(ish.MailboxOptions{Path: new(filepath.Join(folder, "mailbox.db"))})
 	if err != nil {

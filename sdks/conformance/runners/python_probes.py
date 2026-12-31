@@ -2047,11 +2047,11 @@ def _simple_store_warnings(test_case: dict) -> dict:
 
     store = Persistence(path=str(folder / "persistence.db"))
     (store.warnings() or []).clear()  # what is read is the caller's own: the next read is whole
-    read_again = codes(store)
+    read_again = [warning.code for warning in store.warnings() or []]
     return {
         "persistence_private": codes(Persistence(path=str(folder / "private.db"))),
         "persistence_read_again": read_again,
-        "persistence": codes(Persistence(path=str(folder / "persistence.db"))),
+        "persistence": codes(store),
         "mailbox": codes(Mailbox(path=str(folder / "mailbox.db"))),
         "control_plane": codes(ish.ControlPlaneServer(port=0, workspace=str(folder), database_path="control.sqlite3",
                                                       admin_api_key="conformance-admin-key-0123456789abcdef")),

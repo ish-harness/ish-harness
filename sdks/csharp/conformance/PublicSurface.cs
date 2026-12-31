@@ -211,10 +211,11 @@ internal static class PublicSurface
             }
             return null;
         }
-        using var server = new McpServer();
+        // Neither is closed, as in every runner: the request comparison counts each close.
+        var server = new McpServer();
         var mcp = Refusal(() => server.Handle(listing.DeepClone(), [run, run]));
         var listed = JsonSerializer.SerializeToNode(server.Handle(listing.DeepClone(), [run]))!;
-        using var router = new A2aRouter();
+        var router = new A2aRouter();
         var message = Host.Typed<A2aMessageInput>(Js.Obj(("sender", "client"), ("recipient", "run"), ("payload", Js.Obj())));
         return Js.Obj(
             ("reserved_subagent", Refusal(() => new Fleet([new Subagent("__ish_cancel", "Works.", (args, _) => "done")]).Dispose())),

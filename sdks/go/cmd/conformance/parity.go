@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -236,7 +237,13 @@ func invalidText() any {
 
 // requiredMemberMissing: a request whose descriptor lacks its required `name` is refused by Rust with Rust's own error.
 func requiredMemberMissing() any {
-	out := a_call("tool.from_descriptors", map[string]any{"descriptors": []any{map[string]any{"description": "d", "schema": map[string]any{}}}})
+	// The typed descriptor writes a `name` of its own, so this goes as an operation step that wants an error does: as written.
+	payload := map[string]any{"descriptors": []any{map[string]any{"description": "d", "schema": map[string]any{}}}}
+	data, err := (&IshClient{}).invoke("tool.from_descriptors", payload, true)
+	if errors.As(err, new(unholdable)) {
+		_, err = rawCall("tool.from_descriptors", payload)
+	}
+	out := a_envelope(data, err)
 	return map[string]any{"code": out["code"], "message": out["error"]}
 }
 

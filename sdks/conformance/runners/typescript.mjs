@@ -4517,11 +4517,11 @@ async function simple_api_results(kind, test_case) {
       };
       const store = new ish.Persistence({ path: join(storage, "persistence.db") });
       (store.warnings() ?? []).length = 0; // what is read is the caller's own: the next read is whole
-      const read_again = codes(store);
+      const read_again = (store.warnings() ?? []).map((warning) => warning.code);
       return {
         persistence_private: codes(new ish.Persistence({ path: join(storage, "private.db") })),
         persistence_read_again: read_again,
-        persistence: codes(new ish.Persistence({ path: join(storage, "persistence.db") })),
+        persistence: codes(store),
         mailbox: codes(new ish.Mailbox({ path: join(storage, "mailbox.db") })),
         control_plane: codes(new ish.ControlPlaneServer({
           port: 0, workspace: storage, database_path: "control.sqlite3", admin_api_key: "conformance-admin-key-0123456789abcdef",

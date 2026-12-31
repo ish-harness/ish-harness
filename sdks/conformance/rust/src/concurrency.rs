@@ -340,6 +340,7 @@ fn after_the_end() -> Result<Value, InvokeError> {
             TransactionalSideEffectRunRequest::new().cancellation(outer.clone()),
         )
         .map_err(failed)?;
+    persistence.close().map_err(failed)?;
     let kept = kept
         .lock()
         .expect("kept")

@@ -58,7 +58,7 @@ internal sealed class AgentHosts
     {
         if (given is null) return;
         var carried = new CarriedMember(member, callback) { Route = route };
-        carried.Facts["async_void"] = Core.AsyncVoid(given);
+        if (Core.AsyncVoid(given)) carried.Facts["async_void"] = true;
         if (model) carried.Facts["host_model"] = true;
         Members.Add(carried);
     }
