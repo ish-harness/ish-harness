@@ -17576,7 +17576,7 @@
       "kind": "basic",
       "level": "sdk",
       "temperature": null,
-      "description": "Rust names a closed or missing host object, a missing blob or artifact and a lost write with its catalogue code, the same in every SDK: host.state.require reports state_unexpected, runner_closed, stream_closed, handle_closed and stream_not_open; data.blob.get reports blob_not_found; context.file.read reports file_not_found; a context write whose expected_rev is stale reports revision_conflict (the message continues with a timestamp, so the case records only its stable prefix).",
+      "description": "Rust names a closed or missing host object, a missing blob or artifact and a lost write with its catalogue code, the same in every SDK: host.state.require reports state_unexpected, runner_closed, stream_closed, handle_closed, stream_not_open and host_callback_failed; data.blob.get reports blob_not_found; context.file.read reports file_not_found; a context write whose expected_rev is stale reports revision_conflict (the message continues with a timestamp, so the case records only its stable prefix).",
       "temporary_directory": true,
       "operation_sequence": [
         {
@@ -17623,6 +17623,15 @@
             "subject": "http_stream",
             "state": "missing",
             "name": "x"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "event_loop_stopped",
+          "operation": "host.state.require",
+          "payload": {
+            "subject": "event_loop",
+            "state": "stopped"
           },
           "expect_error": true
         },
@@ -17715,6 +17724,11 @@
             "error": "no open stream for request x",
             "code": "stream_not_open",
             "error_type": "StreamNotOpen"
+          },
+          "event_loop_stopped": {
+            "error": "the event loop stopped before the async handler it ran had ended",
+            "code": "host_callback_failed",
+            "error_type": "HostCallbackFailed"
           },
           "blob_not_found": {
             "error": "Blob reference not found",
@@ -32469,6 +32483,7 @@
       ],
       "temperature": null,
       "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
       "description": "In ask mode a call that changes files pauses the turn inside the call and emits permission_requested; an unknown option id is unknown_permission_option and leaves the request pending; a second prompt meanwhile is turn_running; a valid answer (allow_once) lets the same turn run the call and finish; the stored log holds the permission events. Same events and codes in every SDK.",
       "operation_sequence": [
         {
@@ -32501,7 +32516,7 @@
                   "read_only": false,
                   "mutates": true,
                   "base_payload": {
-                    "storage_dir": "$case:storage_path/notes"
+                    "storage_dir": "$case:storage_path"
                   },
                   "parameters": {
                     "type": "object",
@@ -32692,11 +32707,22 @@
           ]
         },
         {
-          "key": "e10_end_of_stream",
+          "key": "e9",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e8.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e10_end_of_stream",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e9.sequence"
           }
         },
         {
@@ -32817,10 +32843,13 @@
             "event.event_type": "usage"
           },
           "e8": {
+            "event.event_type": "files_changed"
+          },
+          "e9": {
             "event.event_type": "turn_end"
           },
           "e10_end_of_stream": {
-            "sequence": 11
+            "sequence": 12
           },
           "turn_result": {
             "content": "written",
@@ -37070,6 +37099,14 @@
       "description": "A run of two model calls (a tool call, then the answer) lists each call's usage in model_usages with all eleven ModelUsage members as Rust reported them: prompt, cached prompt, cache write, completion, reasoning and total tokens, latency, provider, model, the estimated cost from the configured rates and the rate provenance; the cached and reasoning counts are the provider's own, and the same list reaches every SDK unchanged.",
       "operation_sequence": [
         {
+          "key": "folder",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "$case:storage_path"
+          },
+          "record": false
+        },
+        {
           "key": "run",
           "operation": "agent.run",
           "payload": {
@@ -37086,7 +37123,7 @@
                 "description": "Write a note file.",
                 "operation": "context.file.write",
                 "base_payload": {
-                  "storage_dir": "$case:storage_path/notes"
+                  "storage_dir": "$case:storage_path"
                 },
                 "schema": {
                   "type": "object",
