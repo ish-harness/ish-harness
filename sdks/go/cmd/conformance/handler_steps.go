@@ -218,6 +218,8 @@ func handlerCancelPoll(client *IshClient, spec map[string]any) (map[string]any, 
 	handler := blockingStep(func(_ map[string]any, cancellation *ish.Cancellation) (any, error) {
 		defer close(finished)
 		outer.Cancel()
+		// The call ends at Rust's cancel, which may be before this function returns: poll late, so the read below has to wait for it.
+		time.Sleep(200 * time.Millisecond)
 		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
 			if cancellation.IsCancelled() {
 				observed.Store(true)

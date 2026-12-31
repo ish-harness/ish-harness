@@ -196,12 +196,16 @@ fn handler_cancel_poll(spec: &Value) -> Result<Value, InvokeError> {
     let outer = Cancellation::new();
     let observed = Arc::new(AtomicBool::new(false));
     let (call_cancel, seen) = (outer.clone(), observed.clone());
+    let (finish, finished) = std::sync::mpsc::channel();
     let step: Step = Arc::new(move |name, _args, cancel| {
         if name == "after" {
             return Ok(json!({"ok": 1}));
         }
         call_cancel.cancel();
+        // The call ends at Rust's cancel, which may be before this function returns: poll late, so the read below has to wait for it.
+        std::thread::sleep(Duration::from_millis(200));
         seen.store(poll_until_cancelled(Some(cancel)), Ordering::SeqCst);
+        let _ = finish.send(());
         Ok(json!({"ok": 1}))
     });
     let outcome = if asynchronous {
@@ -214,6 +218,7 @@ fn handler_cancel_poll(spec: &Value) -> Result<Value, InvokeError> {
     } else {
         wf::run_graph(&handle, &request, Handlers::Steps(step), Some(&outer))
     };
+    let _ = finished.recv_timeout(PATIENCE * 2);
     let _ = host::call("handle.close", json!({"handle": handle}));
     Ok(json!({"code": code_of(&outcome), "observed": observed.load(Ordering::SeqCst)}))
 }

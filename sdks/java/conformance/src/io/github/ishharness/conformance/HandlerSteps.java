@@ -294,13 +294,17 @@ final class HandlerSteps {
   private static JsonNode handlerCancelPoll(String call) {
     Cancellation outer = new Cancellation();
     AtomicBoolean observed = new AtomicBoolean();
+    CountDownLatch finished = new CountDownLatch(1);
     ToolHandler poll = ToolHandler.blocking((name, arguments, cancel) -> {
       outer.cancel();
+      // The call ends at Rust's cancel, which may be before this function returns: poll late, so the read below has to wait for it.
+      sleep(200);
       long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
       while (!cancel.isCancelled() && System.nanoTime() < deadline) {
         sleep(5);
       }
       observed.set(cancel.isCancelled());
+      finished.countDown();
       return arguments;
     });
     Graph graph = new Graph("cancel_poll", "poll", "after", true);
@@ -315,6 +319,11 @@ final class HandlerSteps {
       code = codeOf(error);
     } finally {
       graph.close();
+    }
+    try {
+      finished.await(10, TimeUnit.SECONDS);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
     }
     ObjectNode out = obj();
     out.put("code", code);

@@ -100,14 +100,17 @@ def _code_of(action: Any) -> str | None:
 
 def handler_cancel_poll(spec: dict) -> dict:
     """`handler_cancel_poll`: a synchronous handler cancels the call's Cancellation, then polls its own until Rust's state flips."""
-    outer, seen = Cancellation(), []
+    outer, seen, finished = Cancellation(), [], threading.Event()
 
     def poll(_name: str, _args: Any, cancel: Cancellation) -> Any:
         outer.cancel()
+        # The call ends at Rust's cancel, which may be before this function returns: poll late, so the read below has to wait for it.
+        time.sleep(0.2)
         deadline = time.monotonic() + POLL_LIMIT_SECONDS
         while time.monotonic() < deadline and not cancel.is_cancelled():
             pass
         seen.append(cancel.is_cancelled())
+        finished.set()
         raise IshError("operation cancelled", "stream_cancelled", {})
 
     handlers = {"poll": ToolHandler.blocking(poll), "after": python_host.tool_handler(lambda _name, _args: {"ok": 1})}
@@ -116,6 +119,7 @@ def handler_cancel_poll(spec: dict) -> dict:
         code = _code_of(lambda: workflow.run_graph(request, handlers, None, outer))
     else:
         code = _code_of(lambda: asyncio.run(workflow.run_graph_async(request, handlers, None, outer)))
+    finished.wait(POLL_LIMIT_SECONDS)
     _close(workflow)
     return {"code": code, "observed": bool(seen) and seen[0]}
 

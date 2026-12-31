@@ -165,9 +165,12 @@ internal static class HandlerSteps
     {
         var outer = new Cancellation();
         var observed = 0;
+        using var finished = new ManualResetEventSlim();
         var handler = ToolHandler.Blocking((_n, _a, cancel) =>
         {
             outer.Cancel();
+            // The call ends at Rust's cancel, which may be before this function returns: poll late, so the read below has to wait for it.
+            Thread.Sleep(200);
             var deadline = DateTime.UtcNow.AddSeconds(5);
             while (DateTime.UtcNow < deadline)
             {
@@ -178,6 +181,7 @@ internal static class HandlerSteps
                 }
                 Thread.Sleep(5);
             }
+            finished.Set();
             return Js.El(JsonValue.Create("done"));
         });
         var workflow = Workflow();
@@ -186,6 +190,7 @@ internal static class HandlerSteps
         var code = Js.Str(Js.At(spec, "call")) == "async"
             ? CodeOf(() => RunOn(workflow, request, handlers, true, outer))
             : CodeOf(() => RunOn(workflow, request, handlers, false, outer));
+        finished.Wait(TimeSpan.FromSeconds(10));
         Close(workflow);
         return Js.Obj(("code", code), ("observed", Volatile.Read(ref observed) != 0));
     }
