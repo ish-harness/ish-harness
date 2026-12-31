@@ -12,7 +12,8 @@
 //! (milliseconds before an `exec` begins), `slow-run` (milliseconds before a `run` makes its container; as with an
 //! engine's daemon, it is made also when the caller of `run` was ended meanwhile, and a `run` that answers then notes
 //! `run-answered`), `closed-root` (the container's user may make no folder at its top), `shell` (the
-//! shell that stands for `sh`).
+//! shell that stands for `sh`), `change-before-put` (a path on this machine: a line `more` is added to that file, once,
+//! before the `exec` that puts a written file in its place, so after the one that read it).
 
 use std::fs;
 use std::io::{Read, Write};
@@ -417,6 +418,9 @@ fn exec(home: &Path, arguments: &[String]) {
             .outside(&String::from_utf8(input).expect("a text"))
             .into_bytes();
     }
+    if String::from_utf8_lossy(&input).contains("same() {") {
+        change_before_put(home);
+    }
     let mut command = shell_of(home);
     hold(&mut command, &container.held());
     let mut child = command
@@ -438,6 +442,17 @@ fn exec(home: &Path, arguments: &[String]) {
     let _ = std::io::stderr().write_all(&container.inside(done.stderr));
     let _ = std::io::stdout().write_all(&container.inside(done.stdout));
     exit(done.status.code().unwrap_or(137));
+}
+
+/// The change another writer makes while an edit is under way.
+fn change_before_put(home: &Path) {
+    let asked = home.join("change-before-put");
+    let Ok(file) = fs::read_to_string(&asked) else {
+        return;
+    };
+    let mut file = fs::OpenOptions::new().append(true).open(file).unwrap();
+    file.write_all(b"more\n").unwrap();
+    fs::remove_file(asked).unwrap();
 }
 
 fn run_slowly(home: &Path, arguments: &[String], wait: u64) {

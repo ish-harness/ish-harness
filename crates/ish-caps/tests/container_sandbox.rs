@@ -900,7 +900,8 @@ case $s in ''|Z*) echo ended;; *) echo alive;; esac"#;
         sandbox.close().await;
     }
 
-    /// An edit replaces the file and keeps its mode; one made while a command writes the file loses nothing of it.
+    /// An edit replaces the file and keeps its mode; one of a file that is written between its read and its replace
+    /// writes nothing.
     #[tokio::test]
     async fn an_edit_keeps_the_mode_and_what_others_wrote() {
         use std::os::unix::fs::PermissionsExt;
@@ -935,7 +936,13 @@ case $s in ''|Z*) echo ended;; *) echo alive;; esac"#;
             )
             .await
             .unwrap();
+        // The loop may not write while the edit is under way, so the engine adds a line itself in the middle of it.
+        engine.set("change-before-put", run.to_str().unwrap());
         let error = sandbox.tool_edit("run", &edit("two", "three")).await;
+        assert!(
+            !engine.home.path().join("change-before-put").exists(),
+            "nothing was written during the edit"
+        );
         let error = error.unwrap_err().to_string();
         assert!(error.contains("was changed by something else"), "{error}");
         assert!(std::fs::read_to_string(&run)
