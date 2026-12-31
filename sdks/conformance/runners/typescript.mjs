@@ -24,7 +24,7 @@ import {
 import {
   CELL, DESCRIPTOR, HANDLER, HANDLE, HANDLE_ASYNC, routed, selectedRoute, Cancellation, HandleCell, extraOf, hiddenOf, unionAnswer, Session, callEntry, callEntryAsync, callOp, makeCall, core, handleOf, namesOf, retain, routeOf, tableRoute,
 } from "../../typescript/dist/runtime.js";
-import { runWire, runWireAsync, streamWire } from "../../typescript/dist/classes.js";
+import { streamWire } from "../../typescript/dist/classes.js";
 import { sandbox_backend, sandbox_backend_sessions, sandbox_container_options } from "./typescript_sandboxes.mjs";
 import { sessionFunctions } from "./typescript_sessions.mjs";
 
@@ -771,7 +771,7 @@ function public_run(request, handlers, signal) {
 function raw_composed(request, handlers) {
   const wire = agent_wire(request);
   const { user_prompt, tools, workflows, ...rest } = obj(wire);
-  const layered = operations.agentRequestLayer({ layers: [{}, rest, { user_prompt: typeof user_prompt === "string" ? user_prompt : "" }] }).request;
+  const layered = operations.agentRequestLayer({ layers: [{}, rest, { user_prompt: user_prompt === undefined ? "" : user_prompt }] }).request;
   const lists = [
     [...arr(tools).map((descriptor) => ({ descriptor, handler: undefined })), ...arr(handlers.tools)],
     [...arr(workflows).map((descriptor) => ({ descriptor, handler: undefined })), ...arr(handlers.workflows)],
@@ -814,11 +814,16 @@ function layered_wire(request) {
   return operations.agentRequestLayer({ layers: [{}, rest, { user_prompt: typeof user_prompt === "string" ? user_prompt : "" }] }).request;
 }
 
+/** Rust's reading of a run's payload that is no object as the request's members, which it refuses, as Python's runner reads it. */
+function refuse_as_request(request) {
+  unionAnswer(NATIVE.loadNative(), "WireDecode", { type: { k: "map", of: { k: "json" } }, value: request });
+}
+
 /** One agent run with the handlers given; the typed response. */
 function run_agent(request, handlers = {}, signal = undefined) {
   const call = public_run(request, handlers, signal);
   if (call === null) {
-    if (!as_object(agent_wire(request))) return runWire(agent_wire(request), raw_host(handlers), signal) ?? null;
+    if (!as_object(agent_wire(request))) refuse_as_request(request);
     const composed = raw_composed(request, handlers);
     return decodeShape(core().runBlocking(makeCall(core(), "ish_ffi_agent_run_completion_v2", composed.request, composed.routes, undefined, composed.mask, false), signal), ["s", "AgentRunResponse"]) ?? null;
   }
@@ -827,7 +832,7 @@ function run_agent(request, handlers = {}, signal = undefined) {
 async function run_agent_async(request, handlers = {}, signal = undefined) {
   const call = public_run(request, handlers, signal);
   if (call === null) {
-    if (!as_object(agent_wire(request))) return (await runWireAsync(agent_wire(request), raw_host(handlers), signal)) ?? null;
+    if (!as_object(agent_wire(request))) refuse_as_request(request);
     const composed = raw_composed(request, handlers);
     return (await decodeShape(await core().runAsync(makeCall(core(), "ish_ffi_agent_run_completion_v2", composed.request, composed.routes, undefined, composed.mask, false), signal), ["s", "AgentRunResponse"])) ?? null;
   }

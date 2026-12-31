@@ -491,7 +491,7 @@ func typedAgentRequest(members map[string]any) (types.AgentRunRequest, error) {
 	}
 	// a member the public request does not have is never dropped on the way to Rust: the case needs a public member for it
 	if names := unknownMembers(members); len(names) > 0 {
-		return types.AgentRunRequest{}, fmt.Errorf("the request holds members with no public API member: %s", strings.Join(names, ", "))
+		return types.AgentRunRequest{}, cannotHold(fmt.Errorf("the request holds members with no public API member: %s", strings.Join(names, ", ")))
 	}
 	request, err := viaJSON[types.AgentRunRequest](members)
 	if err != nil {
@@ -599,19 +599,71 @@ func opt[T comparable](value T) *T {
 }
 
 // rawCall runs the operation with the payload as given and answers Rust's answer as JSON values, every member kept.
-// asWritten sends a payload the typed request cannot hold the way Python and TypeScript send every one: a run is layered
-// first (`agent.request.layer`, where Rust refuses a member of the wrong kind) and only then run.
-func asWritten(op string, payload map[string]any) (any, error) {
-	if op == "agent.run" {
-		members := cloneMap(payload)
-		prompt, _ := members["user_prompt"].(string)
-		delete(members, "user_prompt")
-		if _, err := rawCall("agent.request.layer", map[string]any{"layers": []any{map[string]any{}, members, map[string]any{"user_prompt": prompt}}}); err != nil {
-			return nil, err
+// asWritten sends a payload the typed request cannot hold as Python's runner sends it: a run is layered by Rust
+// (`agent.request.layer`), composed with the descriptors it holds (`agent.request.compose`) and run through the completion
+// entry point.
+func asWritten(op string, payload any) (any, error) {
+	if op != "agent.run" {
+		return rawCall(op, payload)
+	}
+	given, isObject := payload.(map[string]any)
+	if !isObject {
+		return nil, refusedAsRequest(payload)
+	}
+	members := cloneMap(given)
+	prompt, stated := members["user_prompt"]
+	if !stated {
+		prompt = ""
+	}
+	delete(members, "user_prompt")
+	run := []any{}
+	for _, list := range [][2]string{{"tools", "tool"}, {"workflows", "workflow"}} {
+		primitives := []any{}
+		for _, descriptor := range asSlice(members[list[0]]) {
+			primitive := map[string]any{"kind": list[1], "has_executor": false, "descriptor": descriptor}
+			if name := asMap(descriptor)["name"]; name != nil {
+				primitive["name"] = name
+			}
+			primitives = append(primitives, primitive)
+		}
+		delete(members, list[0])
+		if len(primitives) > 0 {
+			run = append(run, map[string]any{"member": list[0], "primitives": primitives})
 		}
 	}
-	return rawCall(op, payload)
+	layered, err := core.Layer(map[string]any{}, members, map[string]any{"user_prompt": prompt})
+	if err != nil {
+		return nil, err
+	}
+	composed, err := core.Call[struct {
+		Request json.RawMessage `json:"request"`
+	}]("agent.request.compose", map[string]any{"request": layered, "host": map[string]any{"layers": []any{
+		map[string]any{"members": []any{}}, map[string]any{"members": run}}}})
+	if err != nil {
+		return nil, err
+	}
+	response, err := core.RunEntryAs[types.AgentRunResponse](nil, "ish_ffi_agent_run_completion_v2", composed.Request, nil, map[string]core.Route{}, false, 0)
+	return decodeRunResponse(&response, err)
 }
+
+// refusedAsRequest is Rust's reading of a run's payload that is no object as the request's members, as Python's runner reads it.
+func refusedAsRequest(payload any) error {
+	raw, err := json.Marshal(map[string]any{"type": map[string]any{"k": "map", "of": map[string]any{"k": "json"}}, "value": payload})
+	if err != nil {
+		return err
+	}
+	_, err = core.UnionAnswer("WireDecode", raw)
+	if coded, ok := a_asCoded(err); ok {
+		return uncatalogued{coded}
+	}
+	return err
+}
+
+// uncatalogued is an SDK error the runners report as the base IshError: the error code catalogue, which Python's runner
+// reads the type from, gives its code none.
+type uncatalogued struct{ a_coded }
+
+func (uncatalogued) Type() string { return "" }
 
 func rawCall(op string, payload any) (any, error) {
 	answer, err := core.Call[core.Raw](op, payload)

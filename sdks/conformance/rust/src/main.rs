@@ -18,7 +18,7 @@ mod wf;
 
 use crate::host::{AgentHandlers, ToolHandler};
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
-use host::{invoke, tool_handler, typed, InvokeError};
+use host::{invoke, to_json, tool_handler, typed, InvokeError};
 use ish_harness::errors::Error;
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
@@ -2327,21 +2327,47 @@ fn open_sequence_fleet(spec: &Value) -> Result<(ish_harness::Fleet, Value), Invo
     Ok((fleet, json!({"handle": handle})))
 }
 
-/// Sends a payload the typed request cannot hold the way Python and TypeScript send every one: a run is layered first
-/// (`agent.request.layer`, where Rust refuses a member of the wrong kind) and only then run.
+/// Sends a payload the typed request cannot hold as Python's runner sends it: a run is layered by Rust (`agent.request.layer`),
+/// composed with the descriptors it holds (`agent.request.compose`) and run through the completion entry point.
 fn as_written(operation: &str, payload: &Value) -> Result<Value, Error> {
-    if operation == "agent.run" {
-        let mut members = payload.clone();
-        let prompt = members
-            .as_object_mut()
-            .and_then(|members| members.remove("user_prompt"))
-            .unwrap_or_else(|| json!(""));
-        dispatch::raw(
-            "agent.request.layer",
-            &json!({"layers": [{}, members, {"user_prompt": prompt}]}),
-        )?;
+    if operation != "agent.run" {
+        return dispatch::raw(operation, payload);
     }
-    dispatch::raw(operation, payload)
+    let Some(given) = payload.as_object() else {
+        return host::refused_as_request(payload);
+    };
+    let mut members = given.clone();
+    let prompt = members.remove("user_prompt").unwrap_or_else(|| json!(""));
+    let mut run_members = Vec::new();
+    for (member, kind) in [("tools", "tool"), ("workflows", "workflow")] {
+        let held = members.remove(member).unwrap_or_default();
+        let primitives: Vec<Value> = held
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|descriptor| {
+                let mut primitive =
+                    json!({"kind": kind, "has_executor": false, "descriptor": descriptor});
+                if !descriptor["name"].is_null() {
+                    primitive["name"] = descriptor["name"].clone();
+                }
+                primitive
+            })
+            .collect();
+        if !primitives.is_empty() {
+            run_members.push(json!({"member": member, "primitives": primitives}));
+        }
+    }
+    let layered = dispatch::raw(
+        "agent.request.layer",
+        &json!({"layers": [{}, members, {"user_prompt": prompt}]}),
+    )?;
+    let composed = dispatch::raw(
+        "agent.request.compose",
+        &json!({"request": layered["request"], "host": {"layers": [{"members": []}, {"members": run_members}]}}),
+    )?;
+    let answer = host::run_composed(&composed["request"])?;
+    to_json(host::from_json::<ish_harness::AgentRunResponse>(answer)?)
 }
 
 /// Calls each operation_sequence step through the ABI and records its answer. `expect_error`
@@ -2457,10 +2483,20 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
         if polls {
             mark_poll("~poll", &json!({"step": key}));
         }
+        // A run whose payload is no object, or whose prompt is no text, has no typed request: it goes as written, as in Python's
+        // runner.
+        let untyped = operation == "agent.run"
+            && !payload.is_null()
+            && (!payload.is_object()
+                || payload
+                    .get("user_prompt")
+                    .is_some_and(|prompt| !prompt.is_string()));
         let called = loop {
             let attempt = if step.get("raw").and_then(Value::as_bool) == Some(true) {
                 // One operation as the wire has it: the payload goes to Rust as written, below the typed request.
                 dispatch::raw(operation, &payload).map_err(InvokeError::from)
+            } else if untyped {
+                as_written(operation, &payload).map_err(InvokeError::from)
             } else {
                 match host::invoke_step(operation, payload.clone(), expect.is_some()) {
                     // The typed request cannot hold a value a case is about: Rust is asked with the payload as written.

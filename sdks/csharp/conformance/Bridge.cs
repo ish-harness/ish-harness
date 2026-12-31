@@ -201,10 +201,32 @@ internal static class Bridge
     private static JsonNode? Layered(JsonNode? request)
     {
         var wire = WireModel(request);
-        var prompt = Js.Str(Js.At(wire, "user_prompt"));
         var rest = (Js.Clone(wire) as JsonObject) ?? new JsonObject();
+        return LayeredWithPrompt(rest);
+    }
+
+    /// <summary>The members layered by Rust, then the prompt as the request states it (the empty text when it states none).</summary>
+    private static JsonNode? LayeredWithPrompt(JsonObject rest)
+    {
+        var prompt = rest.TryGetPropertyValue("user_prompt", out var stated) ? stated?.DeepClone() : "";
         rest.Remove("user_prompt");
-        return Js.FromEl(Core.Layer(null, Js.El(rest), Js.El(Js.Obj(("user_prompt", prompt)))));
+        return Js.FromEl(Core.Layer(null, Js.El(rest), Js.El(new JsonObject { ["user_prompt"] = prompt })));
+    }
+
+    /// <summary>A run of a payload the typed request cannot hold, with no host function, as Python's runner runs it: its members
+    /// as given (none renamed), layered, composed with the descriptors it holds and run through the completion entry point. A
+    /// payload that is no object is refused by Rust's reading of it as the request's members.</summary>
+    public static JsonNode? RunAsWritten(JsonNode? payload)
+    {
+        if (payload is not JsonObject body)
+        {
+            var input = new JsonObject { ["type"] = new JsonObject { ["k"] = "map", ["of"] = new JsonObject { ["k"] = "json" } }, ["value"] = payload?.DeepClone() };
+            return Js.FromEl(Runtime.OpenEnvelope(global::Ish.Harness.Native.Library.UnionVariant("WireDecode", Codec.Encode(input))));
+        }
+        var (rest, handlers) = Described(body, new AgentHandlers());
+        var (composed, routes, mask) = Core.ComposeAgent(Js.El(LayeredWithPrompt((JsonObject)rest!)), new[] { AgentHosts(handlers), RunHosts(handlers) }, null);
+        var answer = Core.RunEntryCall(new Prepared("ish_ffi_agent_run_completion_v2", composed, routes, null, mask), null);
+        return Js.FromEl(answer);
     }
 
     public static JsonNode? Run(JsonNode? request, AgentHandlers handlers, Cancellation? cancel, bool allowAsync = false)

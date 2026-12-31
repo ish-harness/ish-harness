@@ -871,17 +871,14 @@ internal static partial class Runner
         if (Environment.GetEnvironmentVariable("ISH_ABI_TRACE_FILE") is { Length: > 0 } path) File.AppendAllText(path, $"{mark}\t{note.ToJsonString()}\n");
     }
 
-    /// <summary>Sends a payload the typed request cannot hold the way Python and TypeScript send every one: a run is layered
-    /// first (`agent.request.layer`, where Rust refuses a member of the wrong kind) and only then run.</summary>
+    /// <summary>Sends a payload the typed request cannot hold as Python's runner sends it: a run is layered by Rust
+    /// (`agent.request.layer`), composed with the descriptors it holds (`agent.request.compose`) and run through the completion
+    /// entry point.</summary>
     private static JsonNode? AsWritten(string operation, JsonNode? payload)
     {
-        if (operation == "agent.run" && payload?.DeepClone() is JsonObject members)
-        {
-            var prompt = members["user_prompt"]?.DeepClone() ?? "";
-            members.Remove("user_prompt");
-            Host.InvokeRaw("agent.request.layer", new JsonObject { ["layers"] = new JsonArray(new JsonObject(), members, new JsonObject { ["user_prompt"] = prompt }) });
-        }
-        return Host.InvokeRaw(operation, payload);
+        if (operation != "agent.run") return Host.InvokeRaw(operation, payload);
+        try { return Bridge.RunAsWritten(payload); }
+        catch (IshException error) { throw InvokeError.From(error); }
     }
 
     /// <summary>Calls each operation_sequence step through the ABI and records its answer. `expect_error`
@@ -978,6 +975,9 @@ internal static partial class Runner
             var payload = SequenceRef(payloadSource, results, testCase);
             var expectRaw = Js.At(step, "expect_error");
             var expect = expectRaw is not null && Js.Bool(expectRaw) != false ? expectRaw : null;
+            // A run whose payload is no object, or whose prompt is no text, has no typed request: it goes as written, as in Python's runner.
+            var untyped = operation == "agent.run" && Js.At(step, "raw") is null && payload is not null
+                && (payload is not JsonObject given || given.TryGetPropertyValue("user_prompt", out var prompt) && Js.Str(prompt) is null);
             JsonNode? value;
             JsonNode? invoked = null;
             InvokeError? invokeError = null;
@@ -991,7 +991,8 @@ internal static partial class Runner
                 invokeError = null;
                 try
                 {
-                    invoked = Js.At(step, "raw") is { } rawFlag && Js.Bool(rawFlag) == true
+                    invoked = untyped ? AsWritten(operation, payload)
+                        : Js.At(step, "raw") is { } rawFlag && Js.Bool(rawFlag) == true
                         ? Host.InvokeRaw(operation, payload)
                         : Host.Invoke(operation, payload, expect is not null);
                 }

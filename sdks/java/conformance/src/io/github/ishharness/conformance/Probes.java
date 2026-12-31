@@ -1995,17 +1995,20 @@ public final class Probes {
     }
   }
 
-  /** Sends a payload the typed request cannot hold the way Python and TypeScript send every one: a run is layered first
-   * ({@code agent.request.layer}, where Rust refuses a member of the wrong kind) and only then run. */
+  /** Sends a payload the typed request cannot hold as Python's runner sends it: a run is layered by Rust, composed with the
+   * descriptors it holds and run through the completion entry point. */
   private static JsonNode asWritten(String operation, JsonNode payload) {
-    if (operation.equals("agent.run") && payload instanceof ObjectNode given) {
-      ObjectNode members = given.deepCopy();
-      JsonNode prompt = members.remove("user_prompt");
-      ObjectNode request = obj();
-      request.putArray("layers").add(obj()).add(members).add(obj().put("user_prompt", prompt == null ? "" : prompt.asText()));
-      Host.invokeRaw("agent.request.layer", request);
+    if (!operation.equals("agent.run")) {
+      return Host.invokeRaw(operation, payload);
     }
-    return Host.invokeRaw(operation, payload);
+    try {
+      if (!(payload instanceof ObjectNode)) {
+        return Raw.refusedAsRequest(payload);
+      }
+      return Raw.runAgentRaw(payload, new AgentHandlers(), null);
+    } catch (io.github.ishharness.errors.IshError error) {
+      throw Host.InvokeError.from(error);
+    }
   }
 
   /** Calls each operation_sequence step through the ABI and records its answer. `expect_error` true records the error
@@ -2116,6 +2119,9 @@ public final class Probes {
       if (expect != null && (expect.isNull() || (expect.isBoolean() && !expect.asBoolean()))) {
         expect = null;
       }
+      // A run whose payload is no object, or whose prompt is no text, has no typed request: it goes as written, as in Python's runner.
+      boolean untyped = operation.equals("agent.run") && !step.path("raw").asBoolean(false) && !payload.isNull()
+          && (!payload.isObject() || payload.has("user_prompt") && !payload.get("user_prompt").isTextual());
       JsonNode value;
       InvokeError error = null;
       JsonNode answer = null;
@@ -2129,7 +2135,8 @@ public final class Probes {
         error = null;
         answer = null;
         try {
-          answer = step.path("raw").asBoolean(false) ? Host.invokeRaw(operation, payload) : Host.invoke(operation, payload, expect != null);
+          answer = untyped ? asWritten(operation, payload)
+              : step.path("raw").asBoolean(false) ? Host.invokeRaw(operation, payload) : Host.invoke(operation, payload, expect != null);
         } catch (InvokeError failed) {
           error = failed;
         }

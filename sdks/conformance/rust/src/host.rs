@@ -151,6 +151,56 @@ pub fn native(operation: &str, payload: &Value) -> Result<Value, Error> {
     decode_envelope(answer)
 }
 
+/// The refusal of a run's payload that is no object: Rust's reading of it as the request's members, as Python's runner reads it.
+pub fn refused_as_request(payload: &Value) -> Result<Value, Error> {
+    use std::ffi::CString;
+    let input = json!({"type": {"k": "map", "of": {"k": "json"}}, "value": payload});
+    let text = CString::new(encode_text(&input)).expect("JSON holds no nul byte");
+    let answer = unsafe {
+        let out =
+            ish_core::ffi::c_api::ish_ffi_union_variant(c"WireDecode".as_ptr(), text.as_ptr());
+        (!out.is_null()).then(|| {
+            let owned = std::ffi::CStr::from_ptr(out).to_string_lossy().into_owned();
+            ish_core::ffi::ish_ffi_free(out);
+            owned
+        })
+    };
+    decode_envelope(answer)
+}
+
+/// One run through the completion entry point of a request Rust composed, with no host function: Rust's response.
+pub fn run_composed(request: &Value) -> Result<Value, Error> {
+    use std::ffi::{c_char, c_void, CStr, CString};
+    use std::sync::mpsc;
+    unsafe extern "C" fn notify(
+        _id: u64,
+        name: *const c_char,
+        args: *const c_char,
+        done: *mut c_void,
+    ) {
+        if CStr::from_ptr(name).to_bytes() == b"__ish_done" {
+            let done = Box::from_raw(done as *mut mpsc::Sender<String>);
+            let _ = done.send(CStr::from_ptr(args).to_string_lossy().into_owned());
+        }
+    }
+    let payload = CString::new(encode_text(request)).expect("JSON holds no nul byte");
+    let (done, answered_) = mpsc::channel::<String>();
+    let status = unsafe {
+        ish_core::ffi::ish_ffi_spawn_completion(
+            c"ish_ffi_agent_run_completion_v2".as_ptr(),
+            payload.as_ptr(),
+            None,
+            Some(notify),
+            Box::into_raw(Box::new(done)) as *mut c_void,
+            0,
+            0,
+            1 << 31,
+        )
+    };
+    assert_eq!(status, 0, "the run did not start");
+    decode_envelope(Some(answered_.recv().expect("the end of the run")))
+}
+
 /// Whether the request may leave `value` out of the member the description calls `field`: JSON null is no value, the SDK fills
 /// the member itself (handle ids, registered handler names, objects given as such), or the member is plain (its zero or empty value
 /// is not set and reads as none).

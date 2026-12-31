@@ -433,7 +433,15 @@ final class Raw {
   static JsonNode layerOf(JsonNode request) {
     ObjectNode rest = request.deepCopy();
     JsonNode prompt = rest.remove("user_prompt");
-    return layered(rest, Wire.object().put("user_prompt", prompt == null || prompt.isNull() ? "" : prompt.asText()));
+    return layered(rest, Wire.object().set("user_prompt", prompt == null ? Wire.object().textNode("") : prompt));
+  }
+
+  /** Rust's reading of a run's payload that is no object as the request's members, which it refuses, as Python's runner reads it. */
+  static JsonNode refusedAsRequest(JsonNode payload) {
+    ObjectNode input = Wire.object();
+    input.putObject("type").put("k", "map").putObject("of").put("k", "json");
+    input.set("value", payload);
+    return Wire.readEnvelope(Kernel.load().unionVariant("WireDecode", Wire.text(input)));
   }
 
   /** A request the public classes cannot express (tools Rust runs itself, which no host function serves): Rust's layering of it without

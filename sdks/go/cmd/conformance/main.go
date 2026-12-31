@@ -882,7 +882,12 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 			continue
 		}
 		operation := asString(step["operation"])
-		payload := asMap(sequenceRef(step["payload"], results, testCase))
+		sent := sequenceRef(step["payload"], results, testCase)
+		payload := asMap(sent)
+		// A run whose payload is no object, or whose prompt is no text, has no typed request: it goes as written, as in Python's runner.
+		prompt, stated := payload["user_prompt"]
+		_, isText := prompt.(string)
+		untyped := operation == "agent.run" && (sent != nil && payload == nil || stated && !isText)
 		expect := step["expect_error"]
 		if flag, isBool := expect.(bool); isBool && !flag {
 			expect = nil
@@ -902,6 +907,8 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 			if raw, _ := step["raw"].(bool); raw {
 				// One operation as the wire has it: the payload goes to Rust as written, below the typed request.
 				value, err = rawCall(operation, payload)
+			} else if untyped {
+				value, err = asWritten(operation, sent)
 			} else {
 				value, err = invokeStep(client, operation, payload, expect != nil)
 			}
