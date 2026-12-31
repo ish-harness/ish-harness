@@ -418,6 +418,8 @@ The rule of the four, one and the same in each:
   its own), a null or an empty value. This is decided before anything is sent. A step that expects an error, or has
   `as_written_if_unholdable` (a success the request cannot express, such as a whole number written as a float), then sends
   the payload as written: the refusal, or the answer, is Rust's. No other failure does that.
+  An `agent.run` sent this way is layered first (`agent.request.layer`), as Python and TypeScript do, so every SDK asks
+  Rust the same questions.
 
 The C# and Java runners check these at their start; Go's are tests of `./cmd/conformance`, and Rust's are tests of the runner
 crate (`cargo test --manifest-path sdks/conformance/rust/Cargo.toml`), whose release build aborts on a panic. `sdks/go/cmd/conformance/request_members_test.go` and

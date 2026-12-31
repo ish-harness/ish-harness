@@ -907,7 +907,7 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 			}
 			// The typed request cannot hold a value a case wants refused: Rust is asked with the payload as written.
 			if (expect != nil || step["as_written_if_unholdable"] != nil) && errors.As(err, new(unholdable)) {
-				value, err = rawCall(operation, payload)
+				value, err = asWritten(operation, payload)
 			}
 			if (err == nil) == (expect == nil) || !time.Now().Before(deadline) {
 				break

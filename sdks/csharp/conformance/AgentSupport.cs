@@ -871,6 +871,19 @@ internal static partial class Runner
         if (Environment.GetEnvironmentVariable("ISH_ABI_TRACE_FILE") is { Length: > 0 } path) File.AppendAllText(path, $"{mark}\t{note.ToJsonString()}\n");
     }
 
+    /// <summary>Sends a payload the typed request cannot hold the way Python and TypeScript send every one: a run is layered
+    /// first (`agent.request.layer`, where Rust refuses a member of the wrong kind) and only then run.</summary>
+    private static JsonNode? AsWritten(string operation, JsonNode? payload)
+    {
+        if (operation == "agent.run" && payload?.DeepClone() is JsonObject members)
+        {
+            var prompt = members["user_prompt"]?.DeepClone() ?? "";
+            members.Remove("user_prompt");
+            Host.InvokeRaw("agent.request.layer", new JsonObject { ["layers"] = new JsonArray(new JsonObject(), members, new JsonObject { ["user_prompt"] = prompt }) });
+        }
+        return Host.InvokeRaw(operation, payload);
+    }
+
     /// <summary>Calls each operation_sequence step through the ABI and records its answer. `expect_error`
     /// true records the error message; a string records `error_contains` when the message contains
     /// it. `fields` records only those dotted paths; `record: false` keeps a step for later `$ref`s. An
@@ -990,7 +1003,7 @@ internal static partial class Runner
                 if ((expect is not null || Js.At(step, "as_written_if_unholdable") is not null) && invokeError is { Unholdable: true })
                 {
                     invokeError = null;
-                    try { invoked = Host.InvokeRaw(operation, payload); }
+                    try { invoked = AsWritten(operation, payload); }
                     catch (InvokeError error) { invokeError = error; }
                 }
                 if ((invokeError is null) == (expect is null) || deadline.Elapsed.TotalSeconds >= pollSeconds) break;

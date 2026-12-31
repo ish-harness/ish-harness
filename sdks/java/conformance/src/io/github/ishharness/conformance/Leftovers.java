@@ -749,6 +749,11 @@ public final class Leftovers {
     } catch (IshError error) {
       member.put("code", error.getCode()).put("message", error.getMessage());
     }
+    // what Python's and TypeScript's ModelConfig constructor asks Rust about a member it does not have
+    refused("host.value.require", obj().put("rule", "object").put("kind", "object").put("name", "ModelConfig"));
+    ObjectNode unknown = obj().put("kind", "model_config");
+    unknown.putArray("options").add("modle");
+    refused("host.options.validate", unknown);
     out.set("model_config_member", member);
     out.set("valid_text", refused("host.value.require", obj().put("rule", "callable").put("kind", "null").put("name", "na\u00efve \uD83D\uDE00 \"q\" \\ \t end")));
     out.set("invalid_text", invalidText());
@@ -760,7 +765,8 @@ public final class Leftovers {
   private static JsonNode invalidText() {
     ObjectNode shown = obj();
     try {
-      Host.call("host.value.require", Host.toJson(new HostValueRequireRequest().withRule("callable").withKind("null").withName("lone \ud800 surrogate")));
+      // as JSON, not the typed request: its conversion here would refuse the text before the operation is asked
+      Raw.nativeCall("host.value.require", obj().put("rule", "callable").put("kind", "null").put("name", "lone \ud800 surrogate"));
       shown.putNull("code");
       shown.putNull("message");
     } catch (IshError error) {

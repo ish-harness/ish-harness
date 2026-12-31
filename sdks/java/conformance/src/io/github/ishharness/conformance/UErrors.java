@@ -730,7 +730,8 @@ public final class UErrors {
     ObjectNode nanPublish = obj().put("topic", "n");
     nanPublish.set("handle", bus);
     nanPublish.putObject("payload").put("n", Double.NaN);
-    ObjectNode nan = call("events.publish", nanPublish);
+    // as JSON: the typed request's conversion here would refuse NaN before the operation is asked
+    ObjectNode nan = Host.envelope(() -> Raw.nativeCall("events.publish", nanPublish));
     ObjectNode close = obj();
     close.set("handle", bus);
     call("handle.close", close);

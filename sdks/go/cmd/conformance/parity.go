@@ -212,6 +212,9 @@ func hostArgumentChecks() any {
 		out := a_call(op, payload)
 		return map[string]any{"code": out["code"], "message": out["error"]}
 	}
+	// what Python's and TypeScript's ModelConfig constructor asks Rust about a member it does not have
+	refused("host.value.require", map[string]any{"rule": "object", "kind": "object", "name": "ModelConfig"})
+	refused("host.options.validate", map[string]any{"kind": "model_config", "options": []any{"modle"}})
 	return map[string]any{
 		"sandbox_or_path": refused("host.value.require",
 			map[string]any{"rule": "sandbox_or_path", "kind": "number", "matches": false}),
@@ -230,7 +233,8 @@ func hostArgumentChecks() any {
 // its own invalid_argument: no SDK replaces it with U+FFFD.
 func invalidText() any {
 	rule, kind, name := "callable", "null", "lone \xed\xa0\x80 surrogate"
-	_, err := core.Call[types.HostValueRequireResponse]("host.value.require", types.HostValueRequireRequest{Rule: rule, Kind: kind, Name: name})
+	// The typed request's encoder refuses the text before the operation is asked, so it goes as JSON text with the unit escaped.
+	_, err := core.NativeCall("host.value.require", `{"rule":"`+rule+`","kind":"`+kind+`","name":"`+strings.ReplaceAll(name, "\xed\xa0\x80", `\ud800`)+`"}`)
 	out := a_envelope(nil, err)
 	return map[string]any{"code": out["code"], "message": fmt.Sprint(out["error"])[:21]}
 }

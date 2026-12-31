@@ -1157,7 +1157,10 @@ def host_argument_checks() -> dict:
 
 
 def model_config_member() -> dict:
-    """A `ModelConfig` made with a member it does not have is refused by Rust at construction."""
+    """A `ModelConfig` made with a member it does not have is refused by Rust at construction. Every runner also runs an agent
+    with that member in a plain object, the only form the typed SDKs have."""
+    _call("agent.run", {"user_prompt": "x", "model_config": {"provider": "openai_chat", "name": "m", "api_key": "test",
+                                                           "base_url": "http://127.0.0.1:1", "modle": 1}})
     try:
         types.ModelConfig(modle=1)
     except IshError as error:

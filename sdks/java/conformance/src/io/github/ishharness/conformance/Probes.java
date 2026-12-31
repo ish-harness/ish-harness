@@ -1995,6 +1995,19 @@ public final class Probes {
     }
   }
 
+  /** Sends a payload the typed request cannot hold the way Python and TypeScript send every one: a run is layered first
+   * ({@code agent.request.layer}, where Rust refuses a member of the wrong kind) and only then run. */
+  private static JsonNode asWritten(String operation, JsonNode payload) {
+    if (operation.equals("agent.run") && payload instanceof ObjectNode given) {
+      ObjectNode members = given.deepCopy();
+      JsonNode prompt = members.remove("user_prompt");
+      ObjectNode request = obj();
+      request.putArray("layers").add(obj()).add(members).add(obj().put("user_prompt", prompt == null ? "" : prompt.asText()));
+      Host.invokeRaw("agent.request.layer", request);
+    }
+    return Host.invokeRaw(operation, payload);
+  }
+
   /** Calls each operation_sequence step through the ABI and records its answer. `expect_error` true records the error
    * message; a string records `error_contains` when the message contains it. `fields` records only those dotted
    * paths; `record: false` keeps a step for later `$ref`s. An `open_async_fleet` step opens a fleet over host
@@ -2124,7 +2137,7 @@ public final class Probes {
         if ((expect != null || step.has("as_written_if_unholdable")) && error != null && error.unholdable) {
           try {
             error = null;
-            answer = Host.invokeRaw(operation, payload);
+            answer = asWritten(operation, payload);
           } catch (InvokeError failed) {
             error = failed;
           }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,7 +40,7 @@ func publicSurface(_ *IshClient, testCase map[string]any) (map[string]any, error
 	case "handler_errors":
 		return handlerErrors()
 	case "lone_surrogate": // a Go string holds no surrogate
-		return map[string]any{"request": "no_such_form", "model_answer": "no_such_form", "tool_result": "no_such_form", "handler_message": "no_such_form"}, nil
+		return loneSurrogate()
 	case "failing_storage_close":
 		return failingStorageClose()
 	case "configuration_calls_nothing":
@@ -165,6 +166,9 @@ func handlerErrors() (map[string]any, error) {
 			kept = append(kept, name)
 		}
 	}
+	// the run of the error whose message cannot be read, which Go has no form for
+	unreadable := "job_not_found"
+	_ = raising(iserrors.NewError("", &unreadable, map[string]any{"job_id": "job-7"}, nil))
 	unnamed := raising(noMessage{})
 	return map[string]any{
 		"mistyped": map[string]any{"code": mistyped.Code(), "details": kept},
@@ -172,6 +176,31 @@ func handlerErrors() (map[string]any, error) {
 		"unreadable": "no_such_form",
 		"no_message": map[string]any{"named": strings.Contains(unnamed.Error(), "noMessage")},
 	}, nil
+}
+
+// loneSurrogate sends the requests of the probe's four runs; a Go string holds no surrogate, so no result has a form. The first
+// run's prompt goes to Rust as its escaped text, which is all the others hand it.
+func loneSurrogate() (map[string]any, error) {
+	if _, err := rawCall("agent.request.layer", core.Raw(`"\ud800"`)); err == nil {
+		return nil, errors.New("Rust took a lone surrogate")
+	}
+	answer := func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
+		return types.ModelResponse{Content: new("ok")}, nil
+	}
+	callTheTool := func(request types.HostModelRequest, _ *ish.ModelChunks) (types.ModelResponse, error) {
+		if request.Messages[len(request.Messages)-1].Role == "tool" {
+			return types.ModelResponse{Content: new("done")}, nil
+		}
+		return types.ModelResponse{ToolCalls: &[]types.ToolCall{{ID: "call_1", Name: "look", Arguments: map[string]any{"a": "1"}}}}, nil
+	}
+	fail := func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
+		return types.ModelResponse{}, errors.New("failed")
+	}
+	look := ish.Tool{Name: "look", Description: "Looks.", Parameters: "a: string", Function: func(map[string]any, *ish.Cancellation) (any, error) { return "ok", nil }}
+	_, _ = ish.Agent{ModelHandler: answer}.Run("x")
+	_, _ = ish.Agent{ModelHandler: callTheTool, Tools: []ish.Tool{look}}.Run("x")
+	_, _ = ish.Agent{ModelHandler: fail}.Run("x")
+	return map[string]any{"request": "no_such_form", "model_answer": "no_such_form", "tool_result": "no_such_form", "handler_message": "no_such_form"}, nil
 }
 
 func debugTextPairs() (map[string]any, error) {

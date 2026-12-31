@@ -27,11 +27,7 @@ pub fn run(case: &Value) -> Result<Value, InvokeError> {
         "model_settings" => model_settings()?,
         "debug_text_pairs" => debug_text_pairs(),
         "handler_errors" => handler_errors(),
-        // a Rust String cannot hold a lone surrogate
-        "lone_surrogate" => {
-            json!({"request": "no_such_form", "model_answer": "no_such_form", "tool_result": "no_such_form",
-            "handler_message": "no_such_form"})
-        }
+        "lone_surrogate" => lone_surrogate(),
         "failing_storage_close" => failing_storage_close()?,
         "duplicate_function_names" => duplicate_function_names()?,
         "storage_without_close" => storage_without_close()?,
@@ -152,6 +148,8 @@ fn handler_errors() -> Value {
     );
     // an error without a message is named by its class; a Rust error's message can always be read
     let unnamed = base("", "job_not_found", json!({"job_id": "job-7"}));
+    // the run of the error whose message cannot be read, which Rust has no form for
+    base("", "job_not_found", json!({"job_id": "job-7"}));
     let held = crate::host::raw_details(&mistyped.clone().into());
     let kept: Vec<&str> = ["extra", "stop_reason"]
         .into_iter()
@@ -162,6 +160,46 @@ fn handler_errors() -> Value {
         "unreadable": "no_such_form",
         "no_message": {"named": unnamed.message().contains("IshError") || unnamed.message().contains("JobNotFoundError")},
     })
+}
+
+/// Sends the requests of the probe's four runs; a Rust String holds no surrogate, so no result has a form. The first run's
+/// prompt goes to Rust as its escaped text, which is all the others hand it.
+fn lone_surrogate() -> Value {
+    let refused = crate::leftovers::call_text("agent.request.layer", r#""\ud800""#);
+    assert_eq!(refused["ok"], false, "Rust took a lone surrogate");
+    let _ = Agent::new()
+        .model_handler(|_request: HostModelRequest, _chunks: ModelChunks| {
+            Ok::<_, Error>(ModelResponse::new().content("ok"))
+        })
+        .run("x");
+    let call_the_tool = |request: HostModelRequest, _chunks: ModelChunks| {
+        let done = request
+            .messages
+            .last()
+            .is_some_and(|message| message.role == "tool");
+        let answer = if done {
+            ModelResponse::new().content("done")
+        } else {
+            ModelResponse::new().tool_calls([ToolCall::new()
+                .id("call_1")
+                .name("look")
+                .arguments(Map::from_iter([("a".to_string(), json!("1"))]))])
+        };
+        Ok::<_, Error>(answer)
+    };
+    let look = Tool::new(
+        "look",
+        "Looks.",
+        "a: string",
+        |_arguments, _cancellation| Ok::<_, Error>("ok"),
+    );
+    let _ = Agent::new()
+        .model_handler(call_the_tool)
+        .tools([look])
+        .run("x");
+    raising(|| IshError::new("failed", None, Default::default(), None).into());
+    json!({"request": "no_such_form", "model_answer": "no_such_form", "tool_result": "no_such_form",
+        "handler_message": "no_such_form"})
 }
 
 fn code_of(result: Result<(), Error>) -> Option<String> {

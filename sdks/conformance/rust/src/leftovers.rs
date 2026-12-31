@@ -843,6 +843,15 @@ pub fn host_argument_checks() -> Value {
         Err(error) => json!({"code": error.code(), "message": error.message()}),
         Ok(_) => json!({"code": null, "message": null}),
     };
+    // what Python's and TypeScript's ModelConfig constructor asks Rust about a member it does not have
+    refused(
+        "host.value.require",
+        json!({"rule": "object", "kind": "object", "name": "ModelConfig"}),
+    );
+    refused(
+        "host.options.validate",
+        json!({"kind": "model_config", "options": ["modle"]}),
+    );
     json!({
         "sandbox_or_path": refused(
             "host.value.require",
@@ -865,24 +874,27 @@ pub fn host_argument_checks() -> Value {
     })
 }
 
-/// A Rust `String` cannot hold text that is not text (a lone surrogate): a host that holds UTF-16 units hands them to the core,
-/// as the SDKs of the languages with such strings do, and the core refuses them.
+/// A Rust `String` cannot hold a lone surrogate, so this one goes to the operation as JSON text with the unit escaped, which is
+/// how the hosts that can hold one send it, and Rust refuses it with its own invalid_argument.
 fn invalid_text() -> Value {
-    let units: Vec<u16> = "lone "
-        .encode_utf16()
-        .chain([0xd800])
-        .chain(" surrogate".encode_utf16())
-        .collect();
-    let union = std::ffi::CString::new("WireUtf16").unwrap();
-    let input = std::ffi::CString::new(json!(units).to_string()).unwrap();
+    let envelope = call_text(
+        "host.value.require",
+        r#"{"rule":"callable","kind":"null","name":"lone \ud800 surrogate"}"#,
+    );
+    json!({"code": envelope["code"], "message": envelope["error"].as_str().map(|text| text.chars().take(21).collect::<String>())})
+}
+
+/// One operation of the native bridge with its payload as JSON text: Rust's envelope.
+pub(crate) fn call_text(operation: &str, payload: &str) -> Value {
+    let operation = std::ffi::CString::new(operation).unwrap();
+    let payload = std::ffi::CString::new(payload).unwrap();
     let answer = unsafe {
-        let raw = ish_core::ffi::ish_ffi_union_variant(union.as_ptr(), input.as_ptr());
+        let raw = ish_core::ffi::ish_ffi_call(operation.as_ptr(), payload.as_ptr());
         let text = std::ffi::CStr::from_ptr(raw).to_string_lossy().into_owned();
         ish_core::ffi::ish_ffi_free(raw);
         text
     };
-    let envelope: Value = serde_json::from_str(&answer).unwrap();
-    json!({"code": envelope["code"], "message": envelope["error"].as_str().map(|text| text.chars().take(21).collect::<String>())})
+    serde_json::from_str(&answer).unwrap()
 }
 
 /// `required_member_missing`: a request whose descriptor lacks its required `name` is refused by Rust with Rust's own error.

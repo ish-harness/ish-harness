@@ -716,6 +716,9 @@ internal static class Leftovers
         {
             member = Js.Obj(("code", error.Code), ("message", error.Message));
         }
+        // what Python's and TypeScript's ModelConfig constructor asks Rust about a member it does not have
+        refused("host.value.require", Js.Obj(("rule", "object"), ("kind", "object"), ("name", "ModelConfig")));
+        refused("host.options.validate", Js.Obj(("kind", "model_config"), ("options", new JsonArray("modle"))));
         return Js.Obj(
             ("sandbox_or_path", refused(
                 "host.value.require",

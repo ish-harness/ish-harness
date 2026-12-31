@@ -599,6 +599,20 @@ func opt[T comparable](value T) *T {
 }
 
 // rawCall runs the operation with the payload as given and answers Rust's answer as JSON values, every member kept.
+// asWritten sends a payload the typed request cannot hold the way Python and TypeScript send every one: a run is layered
+// first (`agent.request.layer`, where Rust refuses a member of the wrong kind) and only then run.
+func asWritten(op string, payload map[string]any) (any, error) {
+	if op == "agent.run" {
+		members := cloneMap(payload)
+		prompt, _ := members["user_prompt"].(string)
+		delete(members, "user_prompt")
+		if _, err := rawCall("agent.request.layer", map[string]any{"layers": []any{map[string]any{}, members, map[string]any{"user_prompt": prompt}}}); err != nil {
+			return nil, err
+		}
+	}
+	return rawCall(op, payload)
+}
+
 func rawCall(op string, payload any) (any, error) {
 	answer, err := core.Call[core.Raw](op, payload)
 	if err != nil {

@@ -2327,6 +2327,23 @@ fn open_sequence_fleet(spec: &Value) -> Result<(ish_harness::Fleet, Value), Invo
     Ok((fleet, json!({"handle": handle})))
 }
 
+/// Sends a payload the typed request cannot hold the way Python and TypeScript send every one: a run is layered first
+/// (`agent.request.layer`, where Rust refuses a member of the wrong kind) and only then run.
+fn as_written(operation: &str, payload: &Value) -> Result<Value, Error> {
+    if operation == "agent.run" {
+        let mut members = payload.clone();
+        let prompt = members
+            .as_object_mut()
+            .and_then(|members| members.remove("user_prompt"))
+            .unwrap_or_else(|| json!(""));
+        dispatch::raw(
+            "agent.request.layer",
+            &json!({"layers": [{}, members, {"user_prompt": prompt}]}),
+        )?;
+    }
+    dispatch::raw(operation, payload)
+}
+
 /// Calls each operation_sequence step through the ABI and records its answer. `expect_error`
 /// true records the error message; a string records `error_contains` when the message contains
 /// it. `fields` records only those dotted paths; `record: false` keeps a step for later `$ref`s.
@@ -2450,7 +2467,7 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
                     Err(host::Failed::Unholdable(_))
                         if expect.is_some() || step.get("as_written_if_unholdable").is_some() =>
                     {
-                        dispatch::raw(operation, &payload).map_err(InvokeError::from)
+                        as_written(operation, &payload).map_err(InvokeError::from)
                     }
                     answer => answer.map_err(|failed| InvokeError::from(Error::from(failed))),
                 }

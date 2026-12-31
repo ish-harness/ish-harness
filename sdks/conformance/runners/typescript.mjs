@@ -3530,14 +3530,17 @@ async function leftovers_host_argument_checks() {
     sandbox_or_path: refused("host.value.require", { rule: "sandbox_or_path", kind: "number", matches: false }),
     model_argument: refused("model.argument.check", { field: "model", host_provider: true, config: false }),
     options: refused("host.options.validate", { kind: "host_subagent", options: ["bogus"] }),
-    model_config_member: leftovers_model_config_member(),
+    model_config_member: await leftovers_model_config_member(),
     valid_text: refused("host.value.require", { rule: "callable", kind: "null", name: "na\u00efve \u{1F600} \"q\" \\ \t end" }),
     invalid_text: leftovers_invalid_text(),
   };
 }
 
 /** A `ModelConfig` made with a member it does not have is refused by Rust at construction. */
-function leftovers_model_config_member() {
+async function leftovers_model_config_member() {
+  // Every runner also runs an agent with the member in a plain object, the only form the typed SDKs have.
+  await envelope_async(() => call("agent.run", { user_prompt: "x", model_config: { provider: "openai_chat", name: "m", api_key: "test",
+    base_url: "http://127.0.0.1:1", modle: 1 } }));
   try {
     new ish.ModelConfig({ modle: 1 });
   } catch (error) {
