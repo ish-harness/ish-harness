@@ -6334,7 +6334,7 @@ pub fn trace_abi_operation(op: &str, payload_json: &str) {
 
 /// [`trace_abi_operation`] for a text that is written only for the trace: `payload_json` is asked for it only when the
 /// trace is on.
-fn trace_abi_request<T: AsRef<str>>(op: &str, payload_json: impl FnOnce() -> T) {
+fn trace_abi_request<T: AsRef<str>>(op: &str, payload_json: impl FnOnce() -> T + Send) {
     static TRACE_FILE: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
     let path = TRACE_FILE
         .get_or_init(|| std::env::var_os("ISH_ABI_TRACE_FILE").map(std::path::PathBuf::from));
@@ -6345,11 +6345,17 @@ fn trace_abi_request<T: AsRef<str>>(op: &str, payload_json: impl FnOnce() -> T) 
 fn trace_request_to<T: AsRef<str>>(
     path: Option<&std::path::Path>,
     op: &str,
-    payload_json: impl FnOnce() -> T,
+    payload_json: impl FnOnce() -> T + Send,
 ) {
     if let Some(path) = path {
-        let payload = payload_json();
-        append_trace_line(path, op, &trace_mask::request(op, payload.as_ref()));
+        // On a thread of its own: the line is no part of the call, so a run that is traced allocates on the caller's
+        // thread what one that is not does, and a test that counts what a call copies holds under the trace.
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let payload = payload_json();
+                append_trace_line(path, op, &trace_mask::request(op, payload.as_ref()));
+            });
+        });
     }
 }
 
@@ -12786,7 +12792,12 @@ mod trace_line_tests {
         });
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("trace");
-        super::trace_request_to(Some(&path), "op", || r#"{"a": 1}"#.to_string());
+        let caller = std::thread::current().id();
+        super::trace_request_to(Some(&path), "op", || {
+            // what the trace allocates is not counted as what the call allocates
+            assert_ne!(std::thread::current().id(), caller);
+            r#"{"a": 1}"#.to_string()
+        });
         assert_eq!(std::fs::read_to_string(path).unwrap(), "op\t{\"a\":1}\n");
     }
 
