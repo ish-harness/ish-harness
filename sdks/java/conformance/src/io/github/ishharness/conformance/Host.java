@@ -340,7 +340,7 @@ public final class Host {
   }
 
   /** sdks/generator/describe/api.json, beside the filled members data the run names. */
-  private static final class Api {
+  static final class Api {
     static final JsonNode DESCRIPTION = read();
 
     private static JsonNode read() {

@@ -602,7 +602,7 @@ func opt[T comparable](value T) *T {
 // asWritten sends a payload the typed request cannot hold as Python's runner sends it: a run is layered by Rust
 // (`agent.request.layer`), composed with the descriptors it holds (`agent.request.compose`) and run through the completion
 // entry point.
-func asWritten(op string, payload any) (any, error) {
+func asWritten(op string, payload any, written json.RawMessage) (any, error) {
 	if op != "agent.run" {
 		return rawCall(op, payload)
 	}
@@ -611,16 +611,27 @@ func asWritten(op string, payload any) (any, error) {
 		return nil, refusedAsRequest(payload)
 	}
 	members := cloneMap(given)
+	if expressible(given) {
+		members = runMembers(given)
+	}
 	prompt, stated := members["user_prompt"]
 	if !stated {
 		prompt = ""
 	}
 	delete(members, "user_prompt")
+	_, inText := writtenKeys(written)
 	run := []any{}
 	for _, list := range [][2]string{{"tools", "tool"}, {"workflows", "workflow"}} {
+		held, err := descriptors(members[list[0]], inText[list[0]])
+		if err != nil {
+			return nil, err
+		}
 		primitives := []any{}
-		for _, descriptor := range asSlice(members[list[0]]) {
-			primitive := map[string]any{"kind": list[1], "has_executor": false, "descriptor": descriptor}
+		for _, descriptor := range held {
+			primitive := map[string]any{"kind": list[1], "has_executor": false}
+			if descriptor != nil {
+				primitive["descriptor"] = descriptor
+			}
 			if name := asMap(descriptor)["name"]; name != nil {
 				primitive["name"] = name
 			}
@@ -631,7 +642,7 @@ func asWritten(op string, payload any) (any, error) {
 			run = append(run, map[string]any{"member": list[0], "primitives": primitives})
 		}
 	}
-	layered, err := core.Layer(map[string]any{}, members, map[string]any{"user_prompt": prompt})
+	layered, err := core.Layer(map[string]any{}, inOrder(members, written), map[string]any{"user_prompt": prompt})
 	if err != nil {
 		return nil, err
 	}
@@ -642,7 +653,10 @@ func asWritten(op string, payload any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	response, err := core.RunEntryAs[types.AgentRunResponse](nil, "ish_ffi_agent_run_completion_v2", composed.Request, nil, map[string]core.Route{}, false, 0)
+	response, err := core.RunEntryAs[types.AgentRunResponse](nil, "ish_ffi_agent_run_completion_v2", composed.Request, nil, map[string]core.Route{
+		"__ish_host_subagent":    core.SelectedHosted(map[string]core.Route{}, "subagent_name", "subagent"),
+		"__ish_host_persistence": core.SelectedHosted(map[string]core.Route{}, "hook", "host_persistence"),
+	}, false, 0)
 	return decodeRunResponse(&response, err)
 }
 

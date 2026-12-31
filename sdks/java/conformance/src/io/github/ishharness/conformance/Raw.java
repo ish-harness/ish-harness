@@ -325,13 +325,12 @@ final class Raw {
   /** A route for one reserved callback name whose requests pick the handler by the member `field` of their arguments. */
   static Route selectedRoute(Map<String, ? extends Handler> table, String field, String subject) {
     return (name, arguments, cancel, id) -> {
-      JsonNode key = arguments.get(field);
-      String chosen = key != null && key.isTextual() ? key.asText() : null;
-      Handler handler = chosen == null ? null : table.get(chosen);
-      if (handler == null) {
-        throw require(subject, "not_registered", chosen);
-      }
-      return handler.route().serve(chosen, arguments, cancel, id);
+      // Rust picks the name, or says that none is registered, as in Python's runner.
+      ObjectNode asked = Wire.object().put("field", field).put("subject", subject);
+      table.keySet().forEach(asked.putArray("names")::add);
+      asked.set("arguments", arguments);
+      String chosen = Wire.readEnvelope(Kernel.load().unionVariant("HostSelected", Wire.text(asked))).get("name").asText();
+      return table.get(chosen).route().serve(chosen, arguments, cancel, id);
     };
   }
 
@@ -344,7 +343,7 @@ final class Raw {
       out.set("name", item.descriptor.get("name"));
     }
     out.put("has_executor", item.handler != null);
-    if (item.descriptor != null) {
+    if (item.descriptor != null && !item.descriptor.isNull()) {
       out.set("descriptor", item.descriptor);
     }
     return out;
@@ -454,14 +453,10 @@ final class Raw {
         .withStream(handlers.stream).withLifecycle(handlers.lifecycle).withModel(handlers.model).withDraftModel(handlers.draftModel)
         .withPolicyDecision(handlers.policyDecision).withToolStages(handlers.toolStages);
     List<HostPrimitive> ownTools = new ArrayList<>();
-    if (tools != null && tools.isArray()) {
-      tools.forEach(descriptor -> ownTools.add(descriptorOnly(descriptor)));
-    }
+    AsRun.descriptors(tools).forEach(descriptor -> ownTools.add(descriptorOnly(descriptor)));
     ownTools.addAll(handlers.tools);
     List<HostPrimitive> ownWorkflows = new ArrayList<>();
-    if (workflows != null && workflows.isArray()) {
-      workflows.forEach(descriptor -> ownWorkflows.add(descriptorOnly(descriptor)));
-    }
+    AsRun.descriptors(workflows).forEach(descriptor -> ownWorkflows.add(descriptorOnly(descriptor)));
     ownWorkflows.addAll(handlers.workflows);
     return compose(layerOf(rest), all.withTools(ownTools).withWorkflows(ownWorkflows));
   }

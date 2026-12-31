@@ -975,9 +975,10 @@ internal static partial class Runner
             var payload = SequenceRef(payloadSource, results, testCase);
             var expectRaw = Js.At(step, "expect_error");
             var expect = expectRaw is not null && Js.Bool(expectRaw) != false ? expectRaw : null;
-            // A run whose payload is no object, or whose prompt is no text, has no typed request: it goes as written, as in Python's runner.
-            var untyped = operation == "agent.run" && Js.At(step, "raw") is null && payload is not null
-                && (payload is not JsonObject given || given.TryGetPropertyValue("user_prompt", out var prompt) && Js.Str(prompt) is null);
+            // A run the typed request does not surely hold goes as written, as in Python's runner.
+            var isRun = operation == "agent.run" && Js.Bool(Js.At(step, "raw")) != true;
+            var untyped = isRun && !AsRun.Held(payload);
+            var typed = isRun && payload is JsonObject given ? AsRun.Members(given) : payload;
             JsonNode? value;
             JsonNode? invoked = null;
             InvokeError? invokeError = null;
@@ -994,14 +995,14 @@ internal static partial class Runner
                     invoked = untyped ? AsWritten(operation, payload)
                         : Js.At(step, "raw") is { } rawFlag && Js.Bool(rawFlag) == true
                         ? Host.InvokeRaw(operation, payload)
-                        : Host.Invoke(operation, payload, expect is not null);
+                        : Host.Invoke(operation, typed, expect is not null);
                 }
                 catch (InvokeError error)
                 {
                     invokeError = error;
                 }
                 // The typed request cannot hold a value a case is about: Rust is asked with the payload as written.
-                if ((expect is not null || Js.At(step, "as_written_if_unholdable") is not null) && invokeError is { Unholdable: true })
+                if ((isRun || expect is not null || Js.At(step, "as_written_if_unholdable") is not null) && invokeError is { Unholdable: true })
                 {
                     invokeError = null;
                     try { invoked = AsWritten(operation, payload); }

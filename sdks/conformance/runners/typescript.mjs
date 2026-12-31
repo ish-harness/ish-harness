@@ -516,6 +516,8 @@ function invoke(operation, payload = {}) {
 /** One operation as the wire has it: the payload goes to Rust as written, below the typed request (a step with `raw: true`). */
 async function invoke_raw(operation, payload = {}) {
   try {
+    // A payload that is no object is refused at once: the plain call hands it to Rust as it is, as Python's runner does.
+    if (!as_object(payload)) return wire(core().call(operation_alias(operation), payload));
     return wire(await core().callAsync(operation_alias(operation), payload, undefined, undefined));
   } catch (error) {
     throw InvokeError.from(error);
@@ -769,12 +771,15 @@ function public_run(request, handlers, signal) {
 /** The composed call of a request the public classes cannot express (tools Rust runs itself, which no host function serves): Rust's
  * layering of the request without those tools, then the composition, whose primitives name them as Rust's own typed tools do (no executor). */
 function raw_composed(request, handlers) {
-  const wire = agent_wire(request);
-  const { user_prompt, tools, workflows, ...rest } = obj(wire);
+  return composed_as_given(agent_wire(request), handlers);
+}
+/** `raw_composed` of the members exactly as given. */
+function composed_as_given(members, handlers) {
+  const { user_prompt, tools, workflows, ...rest } = obj(members);
   const layered = operations.agentRequestLayer({ layers: [{}, rest, { user_prompt: user_prompt === undefined ? "" : user_prompt }] }).request;
   const lists = [
-    [...arr(tools).map((descriptor) => ({ descriptor, handler: undefined })), ...arr(handlers.tools)],
-    [...arr(workflows).map((descriptor) => ({ descriptor, handler: undefined })), ...arr(handlers.workflows)],
+    [...descriptors(tools).map((descriptor) => ({ descriptor, handler: undefined })), ...arr(handlers.tools)],
+    [...descriptors(workflows).map((descriptor) => ({ descriptor, handler: undefined })), ...arr(handlers.workflows)],
     arr(handlers.host_subagents),
   ];
   // The callbacks are the agent's own layer, in the order of the description; the tools, workflows and subagents are the run's own layer.
@@ -788,7 +793,7 @@ function raw_composed(request, handlers) {
   const kinds = ["tool", "workflow", "host_subagent"];
   const run_members = names.flatMap((member, index) => (lists[index].length === 0 ? [] : [{
     member,
-    primitives: lists[index].map((item) => ({ kind: kinds[index], name: item.descriptor?.name ?? undefined, has_executor: item.handler !== undefined, descriptor: item.descriptor })),
+    primitives: lists[index].map((item) => ({ kind: kinds[index], name: item.descriptor?.name ?? undefined, has_executor: item.handler !== undefined, descriptor: item.descriptor ?? undefined })),
   }]));
   const composed = callOp("agent.request.compose", { request: layered, host: { layers: [{ members: agent_members }, { members: run_members }] } });
   const routes = {};
@@ -817,6 +822,103 @@ function layered_wire(request) {
 /** Rust's reading of a run's payload that is no object as the request's members, which it refuses, as Python's runner reads it. */
 function refuse_as_request(request) {
   unionAnswer(NATIVE.loadNative(), "WireDecode", { type: { k: "map", of: { k: "json" } }, value: request });
+}
+
+// An `agent.run` step goes the way Python's runner sends it. Python's Agent takes the options it has, whatever their values, and
+// every other payload is written to Rust itself; a typed SDK takes an option only when its value has the member's type. On the
+// wire the two are one, so a payload that is not surely held by the typed request is written as it is.
+
+/** The type of the member Python's Agent takes as the run option of this wire key. */
+function run_option(key) {
+  if (["tools", "workflows", "host_subagents", "host_persistence", "user_prompt"].includes(key)) return undefined;
+  return described_types().AgentRunRequest.fields.find((field) => field.key === key)?.type;
+}
+/** Python's truth of a JSON value. */
+function truthy(value) {
+  if (Array.isArray(value)) return value.length > 0;
+  if (as_object(value)) return Object.keys(value).length > 0;
+  return typeof value === "bigint" ? value !== 0n : Boolean(value);
+}
+/** Whether Python's Agent takes the run: the prompt is text, every other member is an option, and there is no descriptor. */
+function expressible(payload) {
+  return Object.entries(payload).every(([key, value]) => {
+    if (key === "user_prompt") return typeof value === "string";
+    if (key === "tools" || key === "workflows") return !truthy(value);
+    return run_option(key) !== undefined;
+  });
+}
+/** The members of an expressible run that are set: Python's Agent leaves a null option unset. */
+function run_members(payload) {
+  return Object.fromEntries(Object.entries(payload).filter(([key, value]) => value !== null && key !== "tools" && key !== "workflows"));
+}
+/** Whether the typed request surely holds the payload. */
+function held_run(payload) {
+  return as_object(payload) !== null && expressible(payload)
+    && Object.entries(run_members(payload)).every(([key, value]) => key === "user_prompt" || (key !== "registered_tools" && surely_fits(run_option(key), value)));
+}
+function surely_fits(hint, value) {
+  // A typed SDK may leave an empty text or list out.
+  if (value === "" || (Array.isArray(value) && value.length === 0)) return false;
+  switch (hint.k) {
+    case "json": return true;
+    case "string": case "class": return typeof value === "string";
+    case "boolean": return typeof value === "boolean";
+    case "integer": return (typeof value === "bigint" || Number.isInteger(value)) && value >= 0;
+    case "number": return typeof value === "number" || typeof value === "bigint";
+    case "json_object": return as_object(value) !== null;
+    case "list": return Array.isArray(value) && value.every((item) => surely_fits(hint.of, item));
+    case "map": return as_object(value) !== null && Object.values(value).every((item) => surely_fits(hint.of, item));
+    case "type": return surely_fits_type(hint.name, value);
+    default: return false;
+  }
+}
+function surely_fits_type(name, value) {
+  const type = described_types()[name];
+  if (typeof value === "string") return Boolean(type.string_shorthand) || (type.values ?? []).some((one) => one.value === value);
+  if (as_object(value) === null) return false;
+  if (type.kind === "union") {
+    const variant = type.variants.find((candidate) => {
+      const guard = Object.entries(type.guards?.[candidate] ?? {});
+      return guard.length > 0 && guard.every(([tag, wanted]) => wanted.includes(value[tag]));
+    });
+    return variant !== undefined && surely_fits_type(variant, value);
+  }
+  if (type.kind !== "struct") return false;
+  let known = 0;
+  for (const field of type.fields) {
+    if (!Object.hasOwn(value, field.key)) {
+      if (field.required) return false;
+    } else if (value[field.key] === null || !surely_fits(field.type, value[field.key])) return false;
+    else known += 1;
+  }
+  return known === Object.keys(value).length;
+}
+/** What Python's runner makes primitives of: the members of `payload.get(name) or []`, which of a text are its characters and
+ * of an object its names; Python cannot walk a number or `true`, and its runner stops there. */
+function descriptors(held) {
+  if (!truthy(held)) return [];
+  if (Array.isArray(held)) return held;
+  if (typeof held === "string") return [...held];
+  if (as_object(held)) return Object.keys(held);
+  // Python's runner stops here, whatever the step expects.
+  console.error("TypeScript conformance runner failed: the descriptors of a run are no list");
+  process.exit(1);
+}
+/** A run the typed request does not surely hold, as Python's runner writes it: its members as given (none renamed), layered,
+ * composed with the descriptors it holds and run through the completion entry point. */
+async function run_as_written(request) {
+  if (!as_object(request)) refuse_as_request(request);
+  const composed = composed_as_given(expressible(request) ? run_members(request) : request, {});
+  return (await decodeShape(await core().runAsync(makeCall(core(), "ish_ffi_agent_run_completion_v2", composed.request, composed.routes, undefined, composed.mask, false), undefined), ["s", "AgentRunResponse"])) ?? null;
+}
+/** An `agent.run` step of an operation_sequence. */
+async function invoke_run_step(payload) {
+  try {
+    if (!held_run(payload)) return await run_as_written(payload);
+    return await call_async("agent.run", run_members(payload));
+  } catch (error) {
+    throw InvokeError.from(error);
+  }
 }
 
 /** One agent run with the handlers given; the typed response. */
@@ -1818,7 +1920,8 @@ async function run_operation_sequence(test_case) {
       continue;
     }
     const operation = str(at(step, "operation"));
-    const payload = sequence_ref(at(step, "payload") ?? {}, results, test_case);
+    // An absent payload is `{}`; a stated null stays null, as in Python's runner.
+    const payload = sequence_ref(Object.hasOwn(step, "payload") ? step.payload : {}, results, test_case);
     const raw_expect = at(step, "expect_error");
     const expect = raw_expect === null || raw_expect === false ? null : raw_expect;
     let value;
@@ -1828,7 +1931,7 @@ async function run_operation_sequence(test_case) {
     if (polls) mark_poll("~poll", { step: key });
     let outcome;
     for (;;) {
-      outcome = await attempt_async(() => (at(step, "raw") === true ? invoke_raw(operation, payload) : invoke_async(operation, payload)));
+      outcome = await attempt_async(() => (at(step, "raw") === true ? invoke_raw(operation, payload) : operation === "agent.run" ? invoke_run_step(payload) : invoke_async(operation, payload)));
       if (outcome.ok === (expect === null) || Date.now() >= poll_deadline) break;
       await sleep_ms(20);
     }

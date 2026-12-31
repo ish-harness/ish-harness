@@ -188,7 +188,7 @@ internal static class Bridge
         var rest = (JsonObject)body.DeepClone();
         List<HostTool> Take(string member, IReadOnlyList<HostTool> own)
         {
-            var items = (rest[member] as JsonArray ?? new JsonArray()).Select(descriptor => new HostTool { Descriptor = Js.Clone(descriptor) }).Concat(own).ToList();
+            var items = AsRun.Descriptors(rest[member]).Select(descriptor => new HostTool { Descriptor = Js.Clone(descriptor) }).Concat(own).ToList();
             rest.Remove(member);
             return items;
         }
@@ -223,8 +223,10 @@ internal static class Bridge
             var input = new JsonObject { ["type"] = new JsonObject { ["k"] = "map", ["of"] = new JsonObject { ["k"] = "json" } }, ["value"] = payload?.DeepClone() };
             return Js.FromEl(Runtime.OpenEnvelope(global::Ish.Harness.Native.Library.UnionVariant("WireDecode", Codec.Encode(input))));
         }
-        var (rest, handlers) = Described(body, new AgentHandlers());
+        var (rest, handlers) = Described(AsRun.Expressible(body) ? AsRun.Members(body) : body, new AgentHandlers());
         var (composed, routes, mask) = Core.ComposeAgent(Js.El(LayeredWithPrompt((JsonObject)rest!)), new[] { AgentHosts(handlers), RunHosts(handlers) }, null);
+        routes["__ish_host_subagent"] = global::Ish.Harness.ToolHandler.Selected(new Dictionary<string, global::Ish.Harness.ToolHandler>(), "subagent_name", "subagent");
+        routes["__ish_host_persistence"] = global::Ish.Harness.ToolHandler.Selected(new Dictionary<string, global::Ish.Harness.ToolHandler>(), "hook", "host_persistence");
         var answer = Core.RunEntryCall(new Prepared("ish_ffi_agent_run_completion_v2", composed, routes, null, mask), null);
         return Js.FromEl(answer);
     }

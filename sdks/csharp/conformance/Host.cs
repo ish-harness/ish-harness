@@ -205,7 +205,7 @@ internal static class Host
     {
         try
         {
-            return Bridge.Call(operation, Js.Clone(payload), null);
+            return Js.FromEl(Runtime.NativeCall(operation, payload is null ? "null" : Codec.Encode(payload), null));
         }
         catch (IshException error)
         {

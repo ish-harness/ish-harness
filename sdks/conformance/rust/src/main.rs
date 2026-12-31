@@ -2327,6 +2327,18 @@ fn open_sequence_fleet(spec: &Value) -> Result<(ish_harness::Fleet, Value), Invo
     Ok((fleet, json!({"handle": handle})))
 }
 
+/// What Python's runner makes primitives of: the members of `payload.get(name) or []`, which of a text are its characters and
+/// of an object its names; Python cannot walk a number or `true`, and its runner stops there.
+fn descriptors(held: &Value) -> Result<Vec<Value>, Error> {
+    Ok(match held {
+        held if !host::truthy(held) => Vec::new(),
+        Value::Array(items) => items.clone(),
+        Value::String(text) => text.chars().map(|one| json!(one.to_string())).collect(),
+        Value::Object(members) => members.keys().map(|name| json!(name)).collect(),
+        _ => panic!("the descriptors of a run are no list"),
+    })
+}
+
 /// Sends a payload the typed request cannot hold as Python's runner sends it: a run is layered by Rust (`agent.request.layer`),
 /// composed with the descriptors it holds (`agent.request.compose`) and run through the completion entry point.
 fn as_written(operation: &str, payload: &Value) -> Result<Value, Error> {
@@ -2336,20 +2348,26 @@ fn as_written(operation: &str, payload: &Value) -> Result<Value, Error> {
     let Some(given) = payload.as_object() else {
         return host::refused_as_request(payload);
     };
-    let mut members = given.clone();
-    let prompt = members.remove("user_prompt").unwrap_or_else(|| json!(""));
+    let mut members = if host::expressible(given) {
+        host::run_members(given)
+    } else {
+        given.clone()
+    };
+    let prompt = members
+        .shift_remove("user_prompt")
+        .unwrap_or_else(|| json!(""));
     let mut run_members = Vec::new();
     for (member, kind) in [("tools", "tool"), ("workflows", "workflow")] {
-        let held = members.remove(member).unwrap_or_default();
-        let primitives: Vec<Value> = held
-            .as_array()
+        let held = members.shift_remove(member).unwrap_or_default();
+        let primitives: Vec<Value> = descriptors(&held)?
             .into_iter()
-            .flatten()
             .map(|descriptor| {
-                let mut primitive =
-                    json!({"kind": kind, "has_executor": false, "descriptor": descriptor});
+                let mut primitive = json!({"kind": kind, "has_executor": false});
                 if !descriptor["name"].is_null() {
                     primitive["name"] = descriptor["name"].clone();
+                }
+                if !descriptor.is_null() {
+                    primitive["descriptor"] = descriptor;
                 }
                 primitive
             })
@@ -2483,14 +2501,14 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
         if polls {
             mark_poll("~poll", &json!({"step": key}));
         }
-        // A run whose payload is no object, or whose prompt is no text, has no typed request: it goes as written, as in Python's
-        // runner.
-        let untyped = operation == "agent.run"
-            && !payload.is_null()
-            && (!payload.is_object()
-                || payload
-                    .get("user_prompt")
-                    .is_some_and(|prompt| !prompt.is_string()));
+        // A run the typed request does not surely hold goes as written, as in Python's runner.
+        let is_run =
+            operation == "agent.run" && step.get("raw").and_then(Value::as_bool) != Some(true);
+        let untyped = is_run && !host::held_run(&payload);
+        let typed = match payload.as_object() {
+            Some(given) if is_run => Value::Object(host::run_members(given)),
+            _ => payload.clone(),
+        };
         let called = loop {
             let attempt = if step.get("raw").and_then(Value::as_bool) == Some(true) {
                 // One operation as the wire has it: the payload goes to Rust as written, below the typed request.
@@ -2498,10 +2516,12 @@ fn run_operation_sequence(test_case: &Value) -> Result<Value, InvokeError> {
             } else if untyped {
                 as_written(operation, &payload).map_err(InvokeError::from)
             } else {
-                match host::invoke_step(operation, payload.clone(), expect.is_some()) {
+                match host::invoke_step(operation, typed.clone(), expect.is_some()) {
                     // The typed request cannot hold a value a case is about: Rust is asked with the payload as written.
                     Err(host::Failed::Unholdable(_))
-                        if expect.is_some() || step.get("as_written_if_unholdable").is_some() =>
+                        if is_run
+                            || expect.is_some()
+                            || step.get("as_written_if_unholdable").is_some() =>
                     {
                         as_written(operation, &payload).map_err(InvokeError::from)
                     }

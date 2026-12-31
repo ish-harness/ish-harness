@@ -168,19 +168,46 @@ pub fn refused_as_request(payload: &Value) -> Result<Value, Error> {
     decode_envelope(answer)
 }
 
+/// Answers a reserved callback for which the run has no host function: Rust's not-registered failure, as Python's runner gives.
+unsafe fn unregistered(id: u64, args: *const std::ffi::c_char, field: &str, subject: &str) {
+    use std::ffi::{CStr, CString};
+    let arguments: Value =
+        serde_json::from_slice(CStr::from_ptr(args).to_bytes()).unwrap_or(Value::Null);
+    let asked = json!({"field": field, "subject": subject, "names": [], "arguments": arguments});
+    let union = CString::new("HostSelected").expect("name");
+    let asked = CString::new(asked.to_string()).expect("value");
+    let out = ish_core::ffi::c_api::ish_ffi_union_variant(union.as_ptr(), asked.as_ptr());
+    let answer = (!out.is_null()).then(|| {
+        let owned = CStr::from_ptr(out).to_string_lossy().into_owned();
+        ish_core::ffi::ish_ffi_free(out);
+        owned
+    });
+    let Err(error) = decode_envelope(answer) else {
+        return;
+    };
+    let report = json!({"type": "IshError", "message": error.message(), "code": error.code(), "details": raw_details(&error)});
+    let report = CString::new(report.to_string()).expect("JSON holds no nul byte");
+    ish_core::ffi::c_api::ish_ffi_callback_fail(id, report.as_ptr());
+}
+
 /// One run through the completion entry point of a request Rust composed, with no host function: Rust's response.
 pub fn run_composed(request: &Value) -> Result<Value, Error> {
     use std::ffi::{c_char, c_void, CStr, CString};
     use std::sync::mpsc;
     unsafe extern "C" fn notify(
-        _id: u64,
+        id: u64,
         name: *const c_char,
         args: *const c_char,
         done: *mut c_void,
     ) {
-        if CStr::from_ptr(name).to_bytes() == b"__ish_done" {
-            let done = Box::from_raw(done as *mut mpsc::Sender<String>);
-            let _ = done.send(CStr::from_ptr(args).to_string_lossy().into_owned());
+        match CStr::from_ptr(name).to_bytes() {
+            b"__ish_done" => {
+                let done = Box::from_raw(done as *mut mpsc::Sender<String>);
+                let _ = done.send(CStr::from_ptr(args).to_string_lossy().into_owned());
+            }
+            b"__ish_host_persistence" => unregistered(id, args, "hook", "host_persistence"),
+            b"__ish_host_subagent" => unregistered(id, args, "subagent_name", "subagent"),
+            _ => {}
         }
     }
     let payload = CString::new(encode_text(request)).expect("JSON holds no nul byte");
@@ -392,6 +419,135 @@ fn api() -> &'static Value {
         serde_json::from_str(include_str!("../../../generator/describe/api.json"))
             .expect("api.json")
     })
+}
+
+// An `agent.run` step goes the way Python's runner sends it. Python's Agent takes the options it has, whatever their values, and
+// every other payload is written to Rust itself; a typed SDK takes an option only when its value has the member's type. On the
+// wire the two are one, so a payload that is not surely held by the typed request is written as it is.
+
+/// The type of the member Python's Agent takes as the run option of this wire key.
+fn run_option(key: &str) -> Option<&'static Value> {
+    if [
+        "tools",
+        "workflows",
+        "host_subagents",
+        "host_persistence",
+        "user_prompt",
+    ]
+    .contains(&key)
+    {
+        return None;
+    }
+    let fields = api()["types"]["AgentRunRequest"]["fields"].as_array()?;
+    let field = fields.iter().find(|field| field["key"] == key)?;
+    Some(&field["type"])
+}
+
+/// Python's truth of a JSON value.
+pub fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(value) => *value,
+        Value::Number(number) => number.as_f64() != Some(0.0),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(items) => !items.is_empty(),
+        Value::Object(members) => !members.is_empty(),
+    }
+}
+
+/// Whether Python's Agent takes the run: the prompt is text, every other member is an option, and there is no descriptor.
+pub fn expressible(payload: &serde_json::Map<String, Value>) -> bool {
+    payload.iter().all(|(key, value)| match key.as_str() {
+        "user_prompt" => value.is_string(),
+        "tools" | "workflows" => !truthy(value),
+        key => run_option(key).is_some(),
+    })
+}
+
+/// The members of an expressible run that are set: Python's Agent leaves a null option unset.
+pub fn run_members(payload: &serde_json::Map<String, Value>) -> serde_json::Map<String, Value> {
+    let mut members = payload.clone();
+    members.retain(|key, value| !value.is_null() && key != "tools" && key != "workflows");
+    members
+}
+
+/// Whether the typed request surely holds the payload.
+pub fn held_run(payload: &Value) -> bool {
+    payload.as_object().is_some_and(|payload| {
+        expressible(payload)
+            && run_members(payload).iter().all(|(key, value)| {
+                key == "user_prompt" || run_option(key).is_some_and(|kind| fits(kind, value))
+            })
+    })
+}
+
+fn fits(kind: &Value, value: &Value) -> bool {
+    // A typed SDK may leave an empty text or list out.
+    if value == "" || value.as_array().is_some_and(Vec::is_empty) {
+        return false;
+    }
+    match kind["k"].as_str().unwrap_or_default() {
+        "json" => true,
+        "string" | "class" => value.is_string(),
+        "boolean" => value.is_boolean(),
+        "integer" => value.as_u64().is_some(),
+        "number" => value.is_number(),
+        "json_object" => value.is_object(),
+        "list" => value
+            .as_array()
+            .is_some_and(|items| items.iter().all(|item| fits(&kind["of"], item))),
+        "map" => value
+            .as_object()
+            .is_some_and(|members| members.values().all(|member| fits(&kind["of"], member))),
+        "type" => fits_type(kind["name"].as_str().unwrap_or_default(), value),
+        _ => false,
+    }
+}
+
+fn fits_type(name: &str, value: &Value) -> bool {
+    let described = &api()["types"][name];
+    if value.is_string() {
+        return !described["string_shorthand"].is_null()
+            || described["values"]
+                .as_array()
+                .is_some_and(|values| values.iter().any(|one| &one["value"] == value));
+    }
+    let Some(object) = value.as_object() else {
+        return false;
+    };
+    match described["kind"].as_str() {
+        Some("union") => described["variants"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .find(|variant| {
+                described["guards"][*variant]
+                    .as_object()
+                    .is_some_and(|guard| {
+                        !guard.is_empty()
+                            && guard.iter().all(|(tag, wanted)| {
+                                wanted.as_array().is_some_and(|wanted| {
+                                    object.get(tag).is_some_and(|tag| wanted.contains(tag))
+                                })
+                            })
+                    })
+            })
+            .is_some_and(|variant| fits_type(variant, value)),
+        Some("struct") => {
+            let mut known = 0;
+            for field in described["fields"].as_array().into_iter().flatten() {
+                match object.get(field["key"].as_str().unwrap_or_default()) {
+                    Some(member) if !member.is_null() && fits(&field["type"], member) => known += 1,
+                    Some(_) => return false,
+                    None if field["required"] == true => return false,
+                    None => {}
+                }
+            }
+            known == object.len()
+        }
+        _ => false,
+    }
 }
 
 /// A value of the SDK's type from JSON Rust sent.

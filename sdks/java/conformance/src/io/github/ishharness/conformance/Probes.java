@@ -2005,7 +2005,7 @@ public final class Probes {
       if (!(payload instanceof ObjectNode)) {
         return Raw.refusedAsRequest(payload);
       }
-      return Raw.runAgentRaw(payload, new AgentHandlers(), null);
+      return Raw.runAgentRaw(AsRun.expressible(payload) ? AsRun.members(payload) : payload, new AgentHandlers(), null);
     } catch (io.github.ishharness.errors.IshError error) {
       throw Host.InvokeError.from(error);
     }
@@ -2119,9 +2119,10 @@ public final class Probes {
       if (expect != null && (expect.isNull() || (expect.isBoolean() && !expect.asBoolean()))) {
         expect = null;
       }
-      // A run whose payload is no object, or whose prompt is no text, has no typed request: it goes as written, as in Python's runner.
-      boolean untyped = operation.equals("agent.run") && !step.path("raw").asBoolean(false) && !payload.isNull()
-          && (!payload.isObject() || payload.has("user_prompt") && !payload.get("user_prompt").isTextual());
+      // A run the typed request does not surely hold goes as written, as in Python's runner.
+      boolean isRun = operation.equals("agent.run") && !step.path("raw").asBoolean(false);
+      boolean untyped = isRun && !AsRun.held(payload);
+      JsonNode typed = isRun && payload.isObject() ? AsRun.members(payload) : payload;
       JsonNode value;
       InvokeError error = null;
       JsonNode answer = null;
@@ -2136,12 +2137,12 @@ public final class Probes {
         answer = null;
         try {
           answer = untyped ? asWritten(operation, payload)
-              : step.path("raw").asBoolean(false) ? Host.invokeRaw(operation, payload) : Host.invoke(operation, payload, expect != null);
+              : step.path("raw").asBoolean(false) ? Host.invokeRaw(operation, payload) : Host.invoke(operation, typed, expect != null);
         } catch (InvokeError failed) {
           error = failed;
         }
         // The typed request cannot hold a value a case is about: Rust is asked with the payload as written.
-        if ((expect != null || step.has("as_written_if_unholdable")) && error != null && error.unholdable) {
+        if ((isRun || expect != null || step.has("as_written_if_unholdable")) && error != null && error.unholdable) {
           try {
             error = null;
             answer = asWritten(operation, payload);

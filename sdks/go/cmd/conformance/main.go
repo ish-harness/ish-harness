@@ -882,12 +882,16 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 			continue
 		}
 		operation := asString(step["operation"])
-		sent := sequenceRef(step["payload"], results, testCase)
+		written, stated := step["payload"]
+		sent := sequenceRef(written, results, testCase)
+		if !stated {
+			sent = map[string]any{}
+		}
 		payload := asMap(sent)
-		// A run whose payload is no object, or whose prompt is no text, has no typed request: it goes as written, as in Python's runner.
-		prompt, stated := payload["user_prompt"]
-		_, isText := prompt.(string)
-		untyped := operation == "agent.run" && (sent != nil && payload == nil || stated && !isText)
+		raw, _ := step["raw"].(bool)
+		isRun := operation == "agent.run" && !raw
+		// A run the typed request does not surely hold goes as written, as in Python's runner.
+		untyped := isRun && !heldRun(sent)
 		expect := step["expect_error"]
 		if flag, isBool := expect.(bool); isBool && !flag {
 			expect = nil
@@ -904,17 +908,20 @@ func runOperationSequence(client *IshClient, testCase map[string]any) (any, erro
 			}
 		}
 		for {
-			if raw, _ := step["raw"].(bool); raw {
+			switch {
+			case raw:
 				// One operation as the wire has it: the payload goes to Rust as written, below the typed request.
-				value, err = rawCall(operation, payload)
-			} else if untyped {
-				value, err = asWritten(operation, sent)
-			} else {
+				value, err = rawCall(operation, inOrder(sent, writtenPayload(key)))
+			case untyped:
+				value, err = asWritten(operation, sent, writtenPayload(key))
+			case isRun:
+				value, err = invokeStep(client, operation, runMembers(payload), expect != nil)
+			default:
 				value, err = invokeStep(client, operation, payload, expect != nil)
 			}
 			// The typed request cannot hold a value a case wants refused: Rust is asked with the payload as written.
-			if (expect != nil || step["as_written_if_unholdable"] != nil) && errors.As(err, new(unholdable)) {
-				value, err = asWritten(operation, payload)
+			if (isRun || expect != nil || step["as_written_if_unholdable"] != nil) && errors.As(err, new(unholdable)) {
+				value, err = asWritten(operation, sent, writtenPayload(key))
 			}
 			if (err == nil) == (expect == nil) || !time.Now().Before(deadline) {
 				break
@@ -1016,6 +1023,7 @@ func runCase() (_ map[string]any, closeErr error) {
 		}
 		caseJSON = string(payload)
 	}
+	caseText = caseJSON
 	if err := decodeJSON(caseJSON, &testCase); err != nil {
 		return nil, fmt.Errorf("invalid case json: %w", err)
 	}
