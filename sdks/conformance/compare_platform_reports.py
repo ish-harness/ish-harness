@@ -11,18 +11,24 @@ from typing import Any
 
 
 _CONFORMANCE_TEMP_ROOT = re.compile(
+    r"(?:"
     r"(?:/private)?/var/folders/[^/]+/[^/]+/T/ish-conformance-(artifact|context)-\d+-[0-9a-f]+"
     r"|/tmp/ish-conformance-(artifact|context)-\d+-[0-9a-f]+"
-    # Windows: a native path (C:\Users\...\Temp\...) or a file URL's path (/C:/Users/.../Temp/...).
-    r"|/?[A-Za-z]:[\\/](?:[^\\/'\"\s]+[\\/])*?ish-conformance-(artifact|context)-\d+-[0-9a-f]+"
+    # Windows: a native path (C:\Users\...\Temp\...), the same inside JSON text (each separator doubled) or a file URL's
+    # path (/C:/Users/.../Temp/...).
+    r"|/?[A-Za-z]:(?:\\{1,2}|/)(?:[^\\/'\"\s]+(?:\\{1,2}|/))*?ish-conformance-(artifact|context)-\d+-[0-9a-f]+"
+    r")((?:(?:\\{1,2}|/)[A-Za-z0-9_.-]+)*)"
 )
+_SEPARATOR = re.compile(r"\\{1,2}|/")
 
 
 def normalize_temporary_paths(value: Any) -> Any:
     """Ignore per-run temp roots while retaining artifact names and behavior."""
     if isinstance(value, str):
         return _CONFORMANCE_TEMP_ROOT.sub(
-            lambda match: f"<TMP>/ish-conformance-{match.group(1) or match.group(2) or match.group(3)}",
+            lambda match: f"<TMP>/ish-conformance-{match.group(1) or match.group(2) or match.group(3)}"
+            # the rest of a path under the root is the same path in the separators of its system
+            + _SEPARATOR.sub("/", match.group(4)),
             value,
         )
     if isinstance(value, list):
