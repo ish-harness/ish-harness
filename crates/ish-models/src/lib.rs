@@ -342,6 +342,11 @@ pub trait ModelBackend: Send + Sync {
     fn refused_configuration(&self) -> Option<String> {
         None
     }
+    /// Why no request of this backend can be sent, by the checks its first request makes of its configuration; a
+    /// missing key is not judged. A cascade answers only when this holds for every member.
+    fn unsendable_configuration(&self) -> Option<String> {
+        None
+    }
     /// Describe every rate source that may be used for a turn. `AgentFallback`
     /// means the runner's configured rates apply; a provider-specific estimate
     /// must carry its own provenance and cannot silently borrow the fallback.

@@ -227,6 +227,15 @@ impl ModelBackend for ModelCascade {
             .find_map(|provider| provider.refused_configuration())
     }
 
+    fn unsendable_configuration(&self) -> Option<String> {
+        let refusals: Option<Vec<String>> = self
+            .providers
+            .iter()
+            .map(|provider| provider.unsendable_configuration())
+            .collect();
+        refusals?.into_iter().next()
+    }
+
     fn cost_rate_requirements(&self) -> Vec<CostRateRequirement> {
         if self.providers.is_empty() {
             return vec![CostRateRequirement::AgentFallback];

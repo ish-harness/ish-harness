@@ -868,13 +868,7 @@ pub fn normalize_agent_request(args: &Value) -> Result<Value, String> {
             }
         }
     }
-    validate_cost_configuration(&normalized).map_err(|refusal| {
-        // under the catalogue code the run configuration's own check of these members has
-        let refusal = refusal.trim_start_matches("CostConfigurationError: ");
-        typed_runner_error_text(&crate::runner::CoreRunnerError::CostConfiguration(
-            refusal.into(),
-        ))
-    })?;
+    refuse_cost_configuration(&normalized)?;
     Ok(normalized)
 }
 
@@ -902,6 +896,17 @@ pub(crate) fn resolved_max_depth(options: &Value) -> i64 {
         .get("max_depth")
         .and_then(Value::as_i64)
         .unwrap_or(DEFAULT_MAX_DELEGATION_DEPTH)
+}
+
+/// A run's refusal of its cost rates and cost limit.
+fn refuse_cost_configuration(request: &Value) -> Result<(), String> {
+    validate_cost_configuration(request).map_err(|refusal| {
+        // under the catalogue code the run configuration's own check of these members has
+        let refusal = refusal.trim_start_matches("CostConfigurationError: ");
+        typed_runner_error_text(&crate::runner::CoreRunnerError::CostConfiguration(
+            refusal.into(),
+        ))
+    })
 }
 
 pub fn validate_shared_agent_options(args: &Value) -> Result<(), String> {
@@ -5559,6 +5564,7 @@ fn configuration_failure(error: String) -> String {
 fn refuse_built_model(model: &dyn crate::models::ModelBackend) -> Result<(), String> {
     model
         .refused_configuration()
+        .or_else(|| model.unsendable_configuration())
         .map_or(Ok(()), |error| Err(configuration_failure(error)))
 }
 
@@ -7928,6 +7934,7 @@ fn ish_invoke_json_unmutated(
                         "ModelCascade requires at least one provider",
                     ));
                 }
+                refuse_cost_configuration(&json!({"model": {"providers": providers}}))?;
                 let mut normalized = Vec::with_capacity(providers.len());
                 for (index, provider) in providers.iter().enumerate() {
                     host_argument_checks::model_config_members(
@@ -8127,6 +8134,15 @@ fn ish_invoke_json_unmutated(
                     {
                         return Err(invalid_type(format!("{field} must be a boolean")));
                     }
+                }
+                // A URL no request can be sent to and a key no header can carry, as a run of this
+                // configuration refuses them.
+                if !defer_runtime_validation {
+                    refuse_model_config(&json!({
+                        "provider": provider,
+                        "base_url": result["base_url"],
+                        "api_key": result["api_key"],
+                    }))?;
                 }
                 Ok(Value::Object(result))
             }

@@ -358,6 +358,10 @@ pub(super) fn checked_agent(agent: &Value, host_model: bool) -> Result<Value, St
         .refused_members()
         .and_then(|()| config.refused_output_schema())
         .map_err(|error| super::typed_runner_error_text(&error))?;
+    // A run refuses the cost rates of its model whoever serves it.
+    if let Some(model) = prepared.get("model") {
+        super::refuse_cost_configuration(&serde_json::json!({"model": model}))?;
+    }
     // What a run refuses of its own model's configuration. A host model provider's options are its own.
     if !host_model {
         if let Some(model) = prepared.get("model").filter(|model| model.is_object()) {

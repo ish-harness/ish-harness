@@ -478,6 +478,11 @@ impl ProviderModel {
     }
 
     fn validate(&self) -> Result<(), ModelError> {
+        self.validate_with(true)
+    }
+
+    /// [`Self::validate`]. `key_due` is false before a request is made, where a key that is missing is not judged.
+    fn validate_with(&self, key_due: bool) -> Result<(), ModelError> {
         if let Some(error) = self
             .gateway_config_error
             .as_ref()
@@ -487,6 +492,7 @@ impl ProviderModel {
         }
         if let Some(message) =
             config::missing_api_key_error(&self.provider, &self.base_url, &self.api_key)
+                .filter(|_| key_due)
         {
             return Err(ModelError::MissingCredential {
                 message,
@@ -1929,6 +1935,12 @@ impl ProviderModel {
 impl ModelBackend for ProviderModel {
     fn refused_configuration(&self) -> Option<String> {
         self.gateway_config_error.clone()
+    }
+
+    fn unsendable_configuration(&self) -> Option<String> {
+        self.validate_with(false)
+            .err()
+            .map(|error| error.to_string())
     }
 
     fn cost_rate_requirements(&self) -> Vec<crate::CostRateRequirement> {

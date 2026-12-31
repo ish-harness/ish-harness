@@ -767,3 +767,118 @@ fn every_way_a_model_configuration_is_checked_refuses_what_a_run_refuses() {
         }
     }
 }
+
+/// The members of a model configuration that no request can be sent with.
+fn unsendable() -> [(&'static str, Value); 3] {
+    [
+        ("base_url", json!("not-a-url")),
+        ("api_key", json!("k\n")),
+        ("prompt_cost_per_million_tokens", json!(-1.0)),
+    ]
+}
+
+/// `config` as `model.provider.normalize` takes it, which names its model `model` alone.
+fn provider_form(config: &Value) -> Value {
+    let mut form = config.clone();
+    let members = form.as_object_mut().unwrap();
+    if let Some(name) = members.remove("name") {
+        members.insert("model".into(), name);
+    }
+    form
+}
+
+/// The calls that describe an agent without running it.
+fn roots(config: &Value, persistence: &str) -> Vec<(&'static str, Value)> {
+    let agent = json!({"model_config": config, "persistence_handle": persistence});
+    vec![
+        (
+            "agent.configuration",
+            json!({"agent": {"model_config": config}}),
+        ),
+        ("session.start", json!({"agent": agent})),
+    ]
+}
+
+/// The answer's code and text, by which a refusal is compared with the run's.
+fn refusal(op: &str, payload: Value) -> (Value, Value) {
+    let out = call(op, payload);
+    assert_eq!(out["ok"], false, "{op}: {out}");
+    (out["code"].clone(), out["error"].clone())
+}
+
+#[test]
+fn what_no_request_can_be_sent_with_is_refused_as_a_run_refuses_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    for (member, value) in unsendable() {
+        let mut config = good();
+        config[member] = value;
+        let run = refusal(
+            "agent.run",
+            json!({"user_prompt": "hi", "model_config": config}),
+        );
+        for (op, request) in roots(&config, &persistence) {
+            assert_eq!(refusal(op, request), run, "{op} {member}");
+        }
+        let cascade = json!({"providers": [good(), config]});
+        let cost = member.ends_with("tokens");
+        if !cost {
+            let normalize = json!({"providers": [good(), config]});
+            assert_eq!(
+                refusal("model.cascade.normalize", normalize),
+                run,
+                "{member}"
+            );
+            assert_eq!(
+                refusal("model.provider.normalize", provider_form(&config)),
+                run,
+                "{member}"
+            );
+            // The other member answers the run.
+            let out = call(
+                "agent.configuration",
+                json!({"agent": {"model_config": cascade}}),
+            );
+            assert_eq!(out["ok"], true, "{member}: {out}");
+        } else {
+            let run = refusal(
+                "agent.run",
+                json!({"user_prompt": "hi", "model_config": cascade}),
+            );
+            assert_eq!(
+                refusal("model.cascade.normalize", cascade.clone()),
+                run,
+                "{member}"
+            );
+            let options = json!({"options": {"model_config": config}});
+            let single = refusal(
+                "agent.run",
+                json!({"user_prompt": "hi", "model_config": config}),
+            );
+            assert_eq!(refusal("agent.options.validate", options), single);
+        }
+    }
+}
+
+#[test]
+fn an_absent_base_url_and_a_missing_key_are_not_judged() {
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    for config in [
+        json!({"provider": "openai_chat", "name": "m"}),
+        json!({"provider": "openai_chat", "name": "m", "base_url": null, "api_key": ""}),
+    ] {
+        for (op, request) in roots(&config, &persistence) {
+            let out = call(op, request);
+            assert_eq!(out["ok"], true, "{op}: {out}");
+        }
+        let out = call("model.provider.normalize", provider_form(&config));
+        assert_eq!(out["ok"], true, "{out}");
+    }
+    // A host model provider's options are its own, which `agent.options.validate` cannot tell apart.
+    let out = call(
+        "agent.options.validate",
+        json!({"options": {"model_config": {"base_url": "not-a-url", "api_key": "k\n"}}}),
+    );
+    assert_eq!(out["ok"], true, "{out}");
+}

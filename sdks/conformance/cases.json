@@ -17934,6 +17934,171 @@
       }
     },
     {
+      "id": "root_model_unsendable_refused_as_run",
+      "kind": "basic",
+      "level": "sdk",
+      "temperature": null,
+      "description": "A base_url that is no HTTP URL, an api_key no header can carry and a negative cost rate on the root model configuration are refused where it is checked, with the code and text of agent.run.",
+      "operation_sequence": [
+        {
+          "key": "run_url",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "hi",
+            "model_config": {
+              "provider": "openai_chat",
+              "model": "m",
+              "base_url": "not-a-url",
+              "api_key": "k"
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "configuration_url",
+          "operation": "agent.configuration",
+          "payload": {
+            "agent": {
+              "model_config": {
+                "provider": "openai_chat",
+                "model": "m",
+                "base_url": "not-a-url",
+                "api_key": "k"
+              }
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "session_key",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "model_config": {
+                "provider": "openai_chat",
+                "model": "m",
+                "base_url": "http://127.0.0.1:9/v1",
+                "api_key": "k\n"
+              }
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "cascade_url",
+          "operation": "model.cascade.normalize",
+          "payload": {
+            "providers": [
+              {
+                "provider": "openai_chat",
+                "model": "m",
+                "base_url": "http://127.0.0.1:9/v1",
+                "api_key": "k"
+              },
+              {
+                "provider": "openai_chat",
+                "model": "m",
+                "base_url": "not-a-url",
+                "api_key": "k"
+              }
+            ]
+          },
+          "expect_error": true
+        },
+        {
+          "key": "cascade_cost",
+          "operation": "model.cascade.normalize",
+          "payload": {
+            "providers": [
+              {
+                "provider": "openai_chat",
+                "model": "m",
+                "base_url": "http://127.0.0.1:9/v1",
+                "api_key": "k"
+              },
+              {
+                "provider": "openai_chat",
+                "model": "m",
+                "base_url": "http://127.0.0.1:9/v1",
+                "api_key": "k",
+                "prompt_cost_per_million_tokens": -1
+              }
+            ]
+          },
+          "expect_error": true
+        },
+        {
+          "key": "provider_key",
+          "operation": "model.provider.normalize",
+          "payload": {
+            "provider": "openai_chat",
+            "model": "m",
+            "base_url": "http://127.0.0.1:9/v1",
+            "api_key": "k\n"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "options_cost",
+          "operation": "agent.options.validate",
+          "payload": {
+            "options": {
+              "model_config": {
+                "provider": "openai_chat",
+                "model": "m",
+                "base_url": "http://127.0.0.1:9/v1",
+                "api_key": "k",
+                "prompt_cost_per_million_tokens": -1
+              }
+            }
+          },
+          "expect_error": true
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "run_url": {
+            "error": "ModelConfigurationError: base_url must be an http:// or https:// URL with a host",
+            "code": "model_failure",
+            "error_type": "ModelFailure"
+          },
+          "configuration_url": {
+            "error": "ModelConfigurationError: base_url must be an http:// or https:// URL with a host",
+            "code": "model_failure",
+            "error_type": "ModelFailure"
+          },
+          "session_key": {
+            "error": "ModelConfigurationError: api_key holds a character an HTTP header cannot carry, such as a line break at its end",
+            "code": "model_failure",
+            "error_type": "ModelFailure"
+          },
+          "cascade_url": {
+            "error": "ModelConfigurationError: base_url must be an http:// or https:// URL with a host",
+            "code": "model_failure",
+            "error_type": "ModelFailure"
+          },
+          "cascade_cost": {
+            "error": "CostConfigurationError: model.providers[1].prompt_cost_per_million_tokens must be a finite non-negative number",
+            "code": "cost_configuration",
+            "error_type": "CostConfiguration"
+          },
+          "provider_key": {
+            "error": "ModelConfigurationError: api_key holds a character an HTTP header cannot carry, such as a line break at its end",
+            "code": "model_failure",
+            "error_type": "ModelFailure"
+          },
+          "options_cost": {
+            "error": "CostConfigurationError: model.prompt_cost_per_million_tokens must be a finite non-negative number",
+            "code": "cost_configuration",
+            "error_type": "CostConfiguration"
+          }
+        }
+      }
+    },
+    {
       "id": "model_configuration_checks_refuse_as_a_run",
       "kind": "basic",
       "level": "sdk",
