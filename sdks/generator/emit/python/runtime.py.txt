@@ -80,8 +80,8 @@ def encode(value: Any) -> str:
     value nested deeper than `_ops.MAX_DEPTH` containers is encode_failed, whether the encoder wrote it or ended in its RecursionError."""
     try:
         text = json.dumps(value, separators=(",", ":"), default=_default)
-        library = native_library() or load_native()
-        open_envelope(_take(library, library.ish_ffi_wire_depth(_c_text(text))))
+        if refused := native_library().ish_ffi_wire_depth(_c_text(text)):
+            open_envelope(_take(native_library(), refused))
     except (TypeError, ValueError, RecursionError) as error:
         raise _host_error("encode_failed", cause=error) from error
     return text

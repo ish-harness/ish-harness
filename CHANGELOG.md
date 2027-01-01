@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3
+
+- The Python and TypeScript SDKs make fewer native calls per run: a text within the wire depth limit costs no answer to read.
+
 ## 0.2.2
 
 - Documented a limit of `edit` in a container or application sandbox: the check that the file is unchanged and the write are two steps, so what another program writes between them is overwritten. A POSIX shell has no way to close this gap.

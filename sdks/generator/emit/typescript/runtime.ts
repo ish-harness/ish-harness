@@ -46,8 +46,9 @@ function encodeReplacer(this: JsonObject, key: string, value: unknown): unknown 
   return encodeNumber(encodeRaw(this[key], value));
 }
 
-/** Replace the bits of non-finite floats with their bare tokens using the core's wire codec. */
+/** Refuse a text past the wire depth, then replace the bits of non-finite floats with their bare tokens using the core's wire codec. */
 function bareTokens(text: string, marks: number): string {
+  if (loadNative().ish_ffi_wire_depth(text) !== null) throw hostError("encode_failed");
   return floatMarks === marks ? text : (openEnvelope(loadNative().ish_ffi_union_variant("BareTokens", text) as string | null) as { text: string }).text;
 }
 
@@ -69,8 +70,7 @@ function folded(text: string, records: number): string {
 export function encode(value: unknown): string {
   try {
     const marks = floatMarks, records = recordMarks;
-    const text = folded(JSON.stringify(value === undefined ? null : value, encodeReplacer) as string, records);
-    openEnvelope(loadNative().ish_ffi_wire_depth(text) as string | null);
+    const text = folded(JSON.stringify(value ?? null, encodeReplacer) as string, records);
     return bareTokens(text, marks);
   } catch (error) {
     throw error instanceof IshError ? error : hostError("encode_failed", {}, error);

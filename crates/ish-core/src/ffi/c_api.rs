@@ -1290,18 +1290,21 @@ fn answer_text(answer: Value) -> *mut c_char {
         .into_raw()
 }
 
-/// Check encoded JSON nesting against the wire limit. Release the answer with ish_ffi_free.
+/// Check encoded JSON nesting against the wire limit: NULL when the text fits, else the `encode_failed` envelope
+/// (release it with ish_ffi_free). Every encode asks, so a text that fits costs no answer.
 ///
 /// # Safety
 /// `raw` must be null or a valid NUL-terminated string.
 #[no_mangle]
 pub unsafe extern "C" fn ish_ffi_wire_depth(raw: *const c_char) -> *mut c_char {
     let valid = !raw.is_null() && wire_depth(&CStr::from_ptr(raw).to_string_lossy());
-    answer_text(if valid {
-        json!({"ok": true, "data": {"variant": "WireDepth"}})
-    } else {
-        super::host_failure::host_code_envelope("encode_failed", json!({}))
-    })
+    if valid {
+        return std::ptr::null_mut();
+    }
+    answer_text(super::host_failure::host_code_envelope(
+        "encode_failed",
+        json!({}),
+    ))
 }
 
 /// Normalises native answer text `raw` that crossed the boundary (see `ffi/envelope.rs`): a success envelope as it
