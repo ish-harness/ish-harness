@@ -40,4 +40,4 @@ postgres = ["dep:tokio-postgres", "dep:sha2"]
 # The TLS stack of its connections, as in the crates that make HTTPS calls; with neither, only unencrypted ones.
 native-tls = ["dep:native-tls", "dep:postgres-native-tls"]
 rustls-tls = ["dep:tokio-postgres-rustls", "dep:rustls", "dep:webpki-roots"]
-rustls-tls-native-roots = ["rustls-tls", "dep:rustls-native-certs"]
+rustls-tls-native-roots = ["dep:tokio-postgres-rustls", "dep:rustls", "dep:rustls-native-certs"]

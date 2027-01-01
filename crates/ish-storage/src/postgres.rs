@@ -257,9 +257,10 @@ async fn connect_tls(config: &Config) -> Result<Result<Link, tokio_postgres::Err
     Ok(connected.map(|(client, connection)| linked(client, connection)))
 }
 
-#[cfg(all(feature = "rustls-tls", not(feature = "native-tls")))]
+#[cfg(all(any(feature = "rustls-tls", feature = "rustls-tls-native-roots"), not(feature = "native-tls")))]
 async fn connect_tls(config: &Config) -> Result<Result<Link, tokio_postgres::Error>, String> {
     let mut roots = rustls::RootCertStore::empty();
+    #[cfg(feature = "rustls-tls")]
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     #[cfg(feature = "rustls-tls-native-roots")]
     roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
@@ -276,7 +277,7 @@ async fn connect_tls(config: &Config) -> Result<Result<Link, tokio_postgres::Err
     Ok(connected.map(|(client, connection)| linked(client, connection)))
 }
 
-#[cfg(not(any(feature = "native-tls", feature = "rustls-tls")))]
+#[cfg(not(any(feature = "native-tls", feature = "rustls-tls", feature = "rustls-tls-native-roots")))]
 async fn connect_tls(config: &Config) -> Result<Result<Link, tokio_postgres::Error>, String> {
     let connected = config.connect(tokio_postgres::NoTls).await;
     Ok(connected.map(|(client, connection)| linked(client, connection)))
