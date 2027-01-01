@@ -1181,3 +1181,22 @@ fn a_postgres_path_keeps_session_messages() {
         .collect();
     assert_eq!(texts, ["first", "second"], "{read}");
 }
+
+/// With `ISH_TEST_POSTGRES_URL` only: a session is not silently kept in the default SQLite file.
+#[test]
+fn a_session_of_a_postgres_persistence_is_refused() {
+    let Ok(url) = std::env::var("ISH_TEST_POSTGRES_URL") else {
+        return;
+    };
+    let made = ffi_call("persistence.create", serde_json::json!({"path": url}));
+    let handle = made["data"]["handle"].clone();
+    let started = ffi_call(
+        "session.start",
+        serde_json::json!({"agent": {"model": "gpt-4o-mini", "persistence_handle": handle}}),
+    );
+    assert_eq!(started["ok"], false, "{started}");
+    assert!(
+        started.to_string().contains("not in PostgreSQL"),
+        "{started}"
+    );
+}

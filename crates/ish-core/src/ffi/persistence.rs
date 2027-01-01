@@ -34,8 +34,9 @@ pub(super) fn time_or_now(args: &Value, field: &str) -> Result<f64, String> {
         .unwrap_or_else(|| chrono::Utc::now().timestamp_millis() as f64 / 1000.0))
 }
 
-fn db_paths() -> &'static dashmap::DashMap<String, std::path::PathBuf> {
-    static PATHS: std::sync::OnceLock<dashmap::DashMap<String, std::path::PathBuf>> =
+/// The SQLite file of a file-backed persistence handle; `None` for a PostgreSQL one.
+fn db_paths() -> &'static dashmap::DashMap<String, Option<std::path::PathBuf>> {
+    static PATHS: std::sync::OnceLock<dashmap::DashMap<String, Option<std::path::PathBuf>>> =
         std::sync::OnceLock::new();
     PATHS.get_or_init(dashmap::DashMap::new)
 }
@@ -43,7 +44,12 @@ fn db_paths() -> &'static dashmap::DashMap<String, std::path::PathBuf> {
 /// The SQLite file of a persistence handle (none for an in-memory store or an unknown handle): the
 /// location the session store of an agent that uses the persistence lives in.
 pub(super) fn db_path_of(handle: &str) -> Option<std::path::PathBuf> {
-    db_paths().get(handle).map(|path| path.clone())
+    db_paths().get(handle).and_then(|path| path.clone())
+}
+
+/// Whether a persistence handle keeps its records in PostgreSQL.
+pub(super) fn is_postgres_handle(handle: &str) -> bool {
+    db_paths().get(handle).is_some_and(|path| path.is_none())
 }
 
 /// The text parts of a stored message joined, as `persistence.session.get_messages` returns `content`;
@@ -103,7 +109,7 @@ fn create_store(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, St
         .unwrap_or_default();
     let sqlite = db_path.as_ref().and(logger.sqlite_settings());
     if let Some(path) = &db_path {
-        db_paths().insert(id.clone(), path.clone());
+        db_paths().insert(id.clone(), Some(path.clone()));
     }
     let warnings = json!(logger.warnings());
     reg.persistence.insert(id.clone(), logger);
@@ -144,6 +150,7 @@ fn create_postgres_store(
     let id = next_handle("wal");
     let wal_mode = logger.wal_mode();
     reg.persistence.insert(id.clone(), logger);
+    db_paths().insert(id.clone(), None);
     Ok(json!({
         "handle": id,
         "wal_mode": wal_mode,

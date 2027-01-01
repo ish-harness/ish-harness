@@ -78,7 +78,7 @@ between SDKs are the rows of the host-ergonomics table in
 
 ## ABI checks
 
-The synchronized C ABI is version 6.0 with 531 registered operations and 531
+The synchronized C ABI is version 7.0 with 531 registered operations and 531
 published request schemas. The conformance suite runs every `sdk` case in all
 six SDKs; the strict gate also checks the SDK and Rust API inventories, with no
 unmapped items. The StorageConnector case covers connector-backed agent

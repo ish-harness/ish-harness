@@ -365,13 +365,20 @@ fn check_host_members(prepared: &Value, functions: Option<&AgentHost>) -> Result
     Ok(())
 }
 
-/// The file of the agent's session store. A persistence handle that is not open is refused: the sessions
-/// would otherwise be written to the default store, not the one the agent names.
+/// The file of the agent's session store. A persistence handle that is not open, or that keeps its records
+/// in PostgreSQL, is refused: the sessions would otherwise be written to the default store, not the one the
+/// agent names.
 fn store_path_of(prepared: &Value) -> Result<PathBuf, String> {
     let handle = prepared.get("persistence_handle").and_then(Value::as_str);
     let registry = super::global_registry();
     if handle.is_some_and(|handle| !registry.persistence.contains_key(handle)) {
         return Err(crate::ffi::invalid_argument("Invalid persistence handle"));
+    }
+    if handle.is_some_and(super::persistence::is_postgres_handle) {
+        return Err(crate::ffi::invalid_argument(
+            "persistence: sessions of the Session API are kept in SQLite, not in PostgreSQL; name a \
+             SQLite persistence or leave persistence out",
+        ));
     }
     Ok(handle
         .and_then(super::persistence::db_path_of)

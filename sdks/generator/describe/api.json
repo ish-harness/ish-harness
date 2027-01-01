@@ -2,9 +2,9 @@
  "description_version": 2,
  "package_version": "0.2.3",
  "abi": {
-  "major": 6,
+  "major": 7,
   "minor": 0,
-  "encoded": 393216
+  "encoded": 458752
  },
  "operation_count": 531,
  "types": {
@@ -47900,6 +47900,7 @@
      "required": false,
      "nullable": true,
      "doc": "SQLite database path, or a postgres:// connection string to store in PostgreSQL; omitted/null for in-memory",
+     "secret": true,
      "plain": true,
      "render": "plain",
      "empty_unset": true
@@ -49270,7 +49271,8 @@
      },
      "required": false,
      "nullable": true,
-     "doc": "A SQLite path or sqlite: DSN (':memory:' for an in-memory store); omitted/null opens the default in-memory SQLite store. Other backends are refused.",
+     "doc": "A SQLite path, sqlite: DSN (':memory:' for an in-memory store) or postgres:// connection string; omitted/null opens the default in-memory SQLite store. Other backends are refused.",
+     "secret": true,
      "plain": true,
      "render": "plain",
      "empty_unset": true
@@ -128724,6 +128726,7 @@
      "nullable": true,
      "doc": "SQLite database path, or a postgres:// connection string to store in PostgreSQL; omitted/null for in-memory",
      "plain": true,
+     "secret": true,
      "positional": false,
      "render": "plain",
      "empty_unset": true
@@ -138757,6 +138760,7 @@
      "nullable": true,
      "doc": "SQLite database path, or a postgres:// connection string to store in PostgreSQL; omitted/null for in-memory",
      "plain": true,
+     "secret": true,
      "positional": false,
      "render": "plain",
      "empty_unset": true
@@ -145582,6 +145586,7 @@
      "nullable": true,
      "doc": "SQLite database path, or a postgres:// connection string to store in PostgreSQL; omitted/null for in-memory",
      "plain": true,
+     "secret": true,
      "positional": false,
      "render": "plain",
      "empty_unset": true
@@ -153503,6 +153508,9 @@
     "OtelResolveExporterRequest.headers",
     "OtelResolveExporterRequest.secret_key",
     "OtelResolveExporterResponse.headers",
+    "Persistence.path",
+    "PersistenceCreateRequest.path",
+    "PersistenceResolveRequest.path",
     "PersistenceSnapshotClaimResumeRequest.claim_token",
     "PersistenceSnapshotFinishResumeRequest.claim_token",
     "PersistenceSnapshotSaveClaimedRequest.claim_token",
@@ -153533,6 +153541,7 @@
     "SubagentDefinitionNormalizeRequest.definition",
     "SubagentDefinitionNormalizeResponse.definition",
     "TraceContextParseHeadersRequest.headers",
+    "Workflow.path",
     "WorkflowRunStepRequest.base_payload",
     "WorkflowRunStepRequest.input"
    ]
