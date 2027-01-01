@@ -47,7 +47,7 @@ Every default lives in Rust, and every SDK exposes the same setting to override 
 - Python wheels, the TypeScript package, the `Ish.Harness` NuGet package, and the Maven artifact include native artifacts for those targets.
 - The Go module embeds the library for those targets, one Go module per platform (`sdks/go/native/<goos>-<goarch>`), and extracts it before loading. Rust builds the crate for its selected target. `ISH_NATIVE_LIBRARY` overrides the bundled copy.
 
-The Cross-SDK Behavioral Parity workflow (`.github/workflows/parity.yml`) runs on every push to `main` as part of CI, weekly, and on demand; a release needs it to pass. It runs the six-SDK conformance suite on all four native targets and compares the normalized reports. See the [conformance guide](https://github.com/ish-harness/ish-harness/blob/main/sdks/conformance/README.md) for the scope and limits of that check.
+The Cross-SDK Behavioral Parity workflow (`.github/workflows/parity.yml`) runs on every push to `main` beside CI, weekly, and on demand; a release does not wait for it. It runs the six-SDK conformance suite on all four native targets and compares the normalized reports. See the [conformance guide](https://github.com/ish-harness/ish-harness/blob/main/sdks/conformance/README.md) for the scope and limits of that check.
 
 ## Shared document retrieval (Rust core)
 
