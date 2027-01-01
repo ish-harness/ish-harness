@@ -6,7 +6,7 @@
 Only the head of main is released. An automatic run ends quietly when there is nothing to release: the version of its commit is
 already tagged, or a higher version is. Otherwise a commit that is no longer the head of main fails the run, saying what to do.
 
-Environment: GH_TOKEN, REPOSITORY, EVENT_NAME, SOURCE_SHA (the commit CI and conformance tested), MAIN_SHA (the head of main).
+Environment: GH_TOKEN, REPOSITORY, EVENT_NAME, SOURCE_SHA (the commit CI tested), MAIN_SHA (the head of main).
 """
 
 from __future__ import annotations
@@ -67,9 +67,9 @@ def state(env: dict, api: Api) -> bool:
         return True
     if sha != head:
         raise SystemExit(
-            f"::error::v{version} was not released: CI and conformance passed for {sha}, but the head of main is now {head}, "
-            "and only the head of main is released. When CI and conformance of the head succeed, their release run releases it. "
-            "If they already have, or no new run starts, run: gh workflow run release-all.yml --ref main "
+            f"::error::v{version} was not released: CI passed for {sha}, but the head of main is now {head}, "
+            "and only the head of main is released. When CI of the head succeeds, its release run releases it. "
+            "If it already has, or no new run starts, run: gh workflow run release-all.yml --ref main "
             f"-f ci_run_id=<ID of the successful CI run of {head}> -f publish=true")
     return False
 

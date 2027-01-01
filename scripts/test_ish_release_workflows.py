@@ -115,22 +115,18 @@ class IshReleaseWorkflowsTest(unittest.TestCase):
                 needs = re.search(r"(?m)^    needs: \[(.*)\]$", job(RELEASE, name)).group(1).split(", ")
                 self.assertIn("binaries", needs)
 
-    def test_conformance_is_a_workflow_of_its_own_that_the_release_requires(self):
+    def test_the_release_needs_ci_and_not_conformance(self):
         self.assertNotIn("uses: ./.github/workflows/parity.yml", CI)
         self.assertIn("  push:\n    branches: [main]\n", PARITY)
-        self.assertIn('workflows: ["CI", "Cross-SDK Behavioral Parity"]', RELEASE)
-        prepare = job(RELEASE, "prepare")
-        self.assertIn("parity.path !== '.github/workflows/parity.yml'", prepare)
-        for platform in re.findall(r"(?m)^          - platform: (\S+)$", PARITY):
-            self.assertIn(f"'Cross-SDK mock-LLM contracts ({platform})'", prepare)
-        self.assertIn("'Compare conformance across supported platforms'", prepare)
+        self.assertIn('workflows: ["CI"]\n', RELEASE)
+        for words in ("parity.yml')", "conformance_run_id", "CONFORMANCE_RUN_ID", "Cross-SDK"):
+            with self.subTest(words):
+                self.assertNotIn(words, RELEASE)
 
-    def test_releasing_says_that_conformance_is_a_run_of_its_own(self):
+    def test_releasing_says_that_the_release_does_not_wait_for_conformance(self):
         text = " ".join((HERE.parent / "RELEASING.md").read_text(encoding="utf-8").split())
-        self.assertNotIn("inside that CI run", text)
-        self.assertNotIn("CI's `conformance` job", text)
-        self.assertIn("`.github/workflows/parity.yml` runs on the same push to `main`, beside CI", text)
-        self.assertIn("let both CI and the conformance workflow (**Cross-SDK Behavioral Parity**) finish", text)
+        self.assertIn("The release does not wait for conformance.", text)
+        self.assertIn("Merge to `main` and let CI finish.", text)
 
     def test_the_signing_step_is_told_whether_a_signature_is_required(self):
         signing = job(RELEASE, "sign-binaries").split('sign_ish_release.py sign')[0].rsplit("\n      - ", 1)[1]

@@ -34,10 +34,9 @@ is run twice or left out. `shards.py` gives each part its cases.
 ## Native platform coverage
 
 The CI workflow (`ci.yml`) runs each SDK's own test suite on four native targets: Linux x86-64, Linux ARM64
-(AArch64), macOS ARM64, and Windows x86-64. Its `conformance` job also runs this suite, by calling `parity.yml`
-(`run.py --sdk all --require-surface-complete` on the same four targets), on every push to `main` and on manual runs,
-not on pull requests. `parity.yml` can also be started by hand and runs weekly. `release-all.yml` does not run the suite
-again: it publishes only from a CI run in which the four platform jobs and the comparison of their reports succeeded.
+(AArch64), macOS ARM64, and Windows x86-64. This suite (`run.py --sdk all --require-surface-complete`) runs on the same
+four targets in a workflow of its own, `parity.yml`, on every push to `main`, weekly and when started by hand, not on pull
+requests. `release-all.yml` does not run it or wait for it: it publishes from a successful CI run.
 Each platform uploads a conformance report, and the last job of `parity.yml` requires complete coverage and identical
 normalized observations across all four reports. That platform comparison must pass before claiming the tested SDK
 behavior matches across these targets; a single run on one system by itself is not evidence that every platform has
@@ -550,7 +549,7 @@ Each layer closes a gap the previous one leaves open. All of them must stay gree
 
 `operation-differential.json` (written by `run.py`) lists operations whose requests differ between SDKs for the same case. It must be empty: `run.py` fails on any difference and `check_conformance_coverage.py` fails on a non-empty file. A difference means a runner or a wrapper adds, drops, rewrites, retries or batches input.
 
-`parity.yml` runs the whole suite on linux-x86_64, linux-aarch64, macOS and Windows and compares the reports: from `ci.yml` on every push to `main` and on manual runs (not on pull requests), weekly, and when started by hand. `release-all.yml` requires all five jobs to have passed in the CI run it releases from.
+`parity.yml` runs the whole suite on linux-x86_64, linux-aarch64, macOS and Windows and compares the reports: on every push to `main`, weekly, and when started by hand (not on pull requests). A release does not wait for it.
 
 Rust is the sixth SDK: the crate `ish-harness` is generated from the same surface as the other five, so signature parity, the generated-banner check and the feature checks cover it like the rest; its hand-written lines (any `crates/ish-harness/src` line without the generated banner) count against the same cap.
 
