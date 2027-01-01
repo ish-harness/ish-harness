@@ -1,10 +1,11 @@
 use super::handles::UniversalHandleRegistry;
 use super::next_handle;
 use crate::persistence::{
-    parse_persistence_usize, SideEffectIntent, SideEffectPreparation, SideEffectStatus,
-    SqliteWalLogger,
+    parse_persistence_usize, OverflowPolicy, PostgresConnector, SideEffectIntent,
+    SideEffectPreparation, SideEffectStatus, SqliteWalLogger, WalMode,
 };
 use serde_json::{json, Value};
+use std::sync::Arc;
 use uuid::Uuid;
 
 fn optional_usize(args: &Value, field: &str, default: usize) -> Result<usize, String> {
@@ -62,15 +63,21 @@ pub(super) fn forget_db_path(handle: &str) {
 /// `persistence.create`: open a SQLite WAL store (in memory without a path) and register it.
 fn create_store(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, String> {
     let path = text(args, "path")?;
-    // persistence.create and persistence.resolve accept the same paths: SQLite files, DSNs and
-    // ':memory:'; other backends are refused (not_implemented) by both.
-    super::persistence_path_is_memory(path)?;
+    // persistence.create and persistence.resolve accept the same paths: SQLite files, DSNs,
+    // ':memory:' and postgres:// strings; other backends are refused (not_implemented) by both.
+    if !path.is_some_and(crate::persistence::is_postgres_dsn) {
+        super::persistence_path_is_memory(path)?;
+    }
     let mode_name = text(args, "mode")?;
     let policy_name = text(args, "overflow_policy")?;
     let capacity = optional_usize(args, "capacity", 1024)?;
     let (wal_mode, capacity, overflow) =
         SqliteWalLogger::normalize_options(mode_name, Some(capacity), policy_name)
             .map_err(super::invalid_argument)?;
+    if let Some(dsn) = path.filter(|path| crate::persistence::is_postgres_dsn(path)) {
+        let mode = mode_name.map(|_| wal_mode);
+        return create_postgres_store(args, reg, dsn, mode, capacity, overflow);
+    }
     let mode = mode_name.map(|_| wal_mode);
     let parsed_path = path
         .map(super::parse_persistence_dsn)
@@ -107,6 +114,43 @@ fn create_store(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, St
         "sqlite_synchronous": sqlite.map(|(synchronous, _)| synchronous),
         "sqlite_busy_timeout_ms": sqlite.map(|(_, busy_timeout)| busy_timeout),
         "warnings": warnings,
+    }))
+}
+
+/// `persistence.create` of a `postgres://` string. The string holds a password: nothing of it is answered.
+fn create_postgres_store(
+    args: &Value,
+    reg: &UniversalHandleRegistry,
+    dsn: &str,
+    mode: Option<WalMode>,
+    capacity: usize,
+    overflow: OverflowPolicy,
+) -> Result<Value, String> {
+    for member in ["sqlite_synchronous", "sqlite_busy_timeout_ms"] {
+        if args.get(member).is_some_and(|value| !value.is_null()) {
+            return Err(super::invalid_argument(format!(
+                "{member} is a setting of a SQLite file, not of PostgreSQL"
+            )));
+        }
+    }
+    let mode = mode.unwrap_or(WalMode::DiskSync);
+    if mode == WalMode::Memory {
+        return Err(super::invalid_argument(
+            "mode 'memory' keeps nothing in a database: leave mode out with a PostgreSQL path",
+        ));
+    }
+    let connector = PostgresConnector::open(dsn)?;
+    let logger = SqliteWalLogger::from_connector(Arc::new(connector), mode, capacity, overflow);
+    let id = next_handle("wal");
+    let wal_mode = logger.wal_mode();
+    reg.persistence.insert(id.clone(), logger);
+    Ok(json!({
+        "handle": id,
+        "wal_mode": wal_mode,
+        "db_path": Value::Null,
+        "sqlite_synchronous": Value::Null,
+        "sqlite_busy_timeout_ms": Value::Null,
+        "warnings": [],
     }))
 }
 
@@ -198,8 +242,8 @@ pub(super) fn dispatch(
                 }));
             }
             // None opens the default (in-memory) SQLite store; a path or DSN opens that file,
-            // ':memory:' (sqlite.path_is_memory) an in-memory one. Other backends are refused.
-            super::persistence_path_is_memory(path)?;
+            // ':memory:' (sqlite.path_is_memory) an in-memory one, a postgres:// string its database.
+            // Other backends are refused.
             let mut created = create_store(args, reg)?;
             created["created"] = json!(true);
             created["memory"] = json!(created["wal_mode"] == "memory");
@@ -1122,11 +1166,11 @@ mod resolve_tests {
             invoke(json!({"handle": handle, "path": ":memory:"}))["ok"],
             false
         );
-        let postgres = invoke(json!({"path": "postgres://db/x"}));
-        assert_eq!(postgres["code"], "not_implemented", "{postgres}");
+        let mysql = invoke(json!({"path": "mysql://db/x"}));
+        assert_eq!(mysql["code"], "not_implemented", "{mysql}");
         assert_eq!(
-            postgres["error"],
-            "Persistence backend 'postgres' is not implemented; use SQLite or a custom persistence object"
+            mysql["error"],
+            "Persistence backend 'mysql' is not implemented; use SQLite or a custom persistence object"
         );
         for op in [
             "sqlite.dsn.parse",
@@ -1140,7 +1184,7 @@ mod resolve_tests {
             };
             let refused: Value = serde_json::from_str(&crate::ffi::ish_invoke_json(
                 op,
-                &json!({key: "postgres://db/x"}).to_string(),
+                &json!({key: "mysql://db/x"}).to_string(),
             ))
             .unwrap();
             assert_eq!(refused["code"], "not_implemented", "{op}: {refused}");

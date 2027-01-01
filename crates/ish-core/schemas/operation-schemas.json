@@ -28094,7 +28094,7 @@
               "string",
               "null"
             ],
-            "description": "WAL database path; omitted/null for in-memory"
+            "description": "SQLite database path, or a postgres:// connection string to store in PostgreSQL; omitted/null for in-memory"
           },
           "mode": {
             "type": "string",

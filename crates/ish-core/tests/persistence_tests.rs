@@ -1127,3 +1127,57 @@ fn events_operations_reject_null_and_missing_handles() {
         }
     }
 }
+
+#[test]
+fn a_postgres_string_that_fails_never_answers_its_password() {
+    let dsn = "postgres://user:hunter2secret@127.0.0.1:1/db";
+    for (op, payload) in [
+        ("persistence.create", serde_json::json!({"path": dsn})),
+        ("persistence.resolve", serde_json::json!({"path": dsn})),
+        (
+            "persistence.create",
+            serde_json::json!({"path": dsn, "mode": "memory"}),
+        ),
+        (
+            "persistence.create",
+            serde_json::json!({"path": dsn, "sqlite_busy_timeout_ms": 1}),
+        ),
+    ] {
+        let answer = ffi_call(op, payload);
+        assert_eq!(answer["ok"], false, "{answer}");
+        assert!(!answer.to_string().contains("hunter"), "{answer}");
+    }
+}
+
+/// With `ISH_TEST_POSTGRES_URL` only: messages saved through one handle are read through another.
+#[test]
+fn a_postgres_path_keeps_session_messages() {
+    let Ok(url) = std::env::var("ISH_TEST_POSTGRES_URL") else {
+        return;
+    };
+    let session = format!("s-{}", uuid::Uuid::new_v4().simple());
+    let open = || {
+        let made = ffi_call("persistence.create", serde_json::json!({"path": url}));
+        assert_eq!(made["ok"], true, "{made}");
+        assert_eq!(made["data"]["db_path"], serde_json::Value::Null);
+        made["data"]["handle"].clone()
+    };
+    for content in ["first", "second"] {
+        let saved = ffi_call(
+            "persistence.session.save_message",
+            serde_json::json!({"handle": open(), "session_id": session, "role": "user", "content": content}),
+        );
+        assert_eq!(saved["ok"], true, "{saved}");
+    }
+    let read = ffi_call(
+        "persistence.session.get_messages",
+        serde_json::json!({"handle": open(), "session_id": session}),
+    );
+    let texts: Vec<_> = read["data"]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| message["content"].clone())
+        .collect();
+    assert_eq!(texts, ["first", "second"], "{read}");
+}

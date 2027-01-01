@@ -3,6 +3,8 @@
 ## 0.2.3
 
 - The Python and TypeScript SDKs make fewer native calls per run: a text within the wire depth limit costs no answer to read.
+- `Persistence(path="postgres://user:password@host/database")` keeps everything a `Persistence` holds in PostgreSQL: session messages, snapshots, steps, traces, spans, context and memory. With a `session_id`, an agent saves and loads its messages there, with no storage connector or save loop in the application. The tables `ish_meta` and `ish_records` are created on first use and nothing is ever dropped. The password is never logged or repeated in an error. `sslmode` is `disable`, `prefer` or `require`, and a TLS connection verifies the server's certificate. Sessions of the Session API are still kept in SQLite.
+
 
 ## 0.2.2
 

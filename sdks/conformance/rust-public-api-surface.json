@@ -1304650,7 +1304650,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "7f231eedc9eb8d52301db8d8484b164fb3a403c98a9264dc57875426f64e9db0",
+      "id": "8477362e7bf585881e344e89d41e7d50e742bf2b998ffe3e6082c95c4b9f97d5",
       "kind": "module",
       "line": 1,
       "name": "connector",
@@ -1304661,8 +1304661,8 @@
         "items": [
           23,
           32,
-          79,
-          80
+          87,
+          88
         ]
       },
       "source": "crates/ish-storage/src/connector.rs"
@@ -1304670,7 +1304670,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "12337d44d84b3c54f4863a0294c9099ac087f688355e48ed269ae82a79be4277",
+      "id": "ee90558b39b08abc8f2cc8b56bb15e93b2f5bf9a333cd92ffc524ba9eed84a30",
       "kind": "struct",
       "line": 34,
       "name": "InMemoryStorageConnector",
@@ -1304681,23 +1304681,23 @@
           "where_predicates": []
         },
         "impls": [
-          35,
-          36,
-          37,
-          38,
-          40,
           42,
+          43,
           44,
-          46,
+          45,
+          47,
           49,
+          51,
           53,
-          57,
+          56,
           60,
           64,
-          68,
+          67,
           71,
-          74,
-          77,
+          76,
+          79,
+          82,
+          85,
           31
         ],
         "kind": {
@@ -1304723,7 +1304723,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "afe03c4e90c3ceadb8cf7364ae1be6a7657836d42b1daa1c8796c5304a053513",
+      "id": "88fb684911a7ea1d6ec550c375e871b356ee4bf82f1edc5b68608fd0bfeee859",
       "kind": "trait",
       "line": 11,
       "name": "StorageConnector",
@@ -1304756,7 +1304756,8 @@
           "where_predicates": []
         },
         "implementations": [
-          31
+          31,
+          38
         ],
         "is_auto": false,
         "is_dyn_compatible": true,
@@ -1304818,7 +1304819,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "2c800b1f0994841f834196dd27351b82b8ffde1bcace8086353652e94ebf3066",
+      "id": "bcbd3f883a4369ab7e08149e21309bd4415cd1d9c4580ae4febccf6bc1cb7136",
       "kind": "module",
       "line": 1,
       "name": "ish_storage",
@@ -1304829,17 +1304830,20 @@
         "items": [
           4,
           11,
-          82,
-          676,
-          685,
-          1483,
-          1484,
-          1485,
-          1486,
-          1487,
-          1489,
-          1490,
-          1491
+          90,
+          684,
+          704,
+          713,
+          1511,
+          1512,
+          1513,
+          1514,
+          1515,
+          1517,
+          1518,
+          1519,
+          1520,
+          1521
         ]
       },
       "source": "crates/ish-storage/src/lib.rs"
@@ -1304847,69 +1304851,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "2365599d20ed62ebff50e8c07c472130a4b8f7773bf78de7dd434886459da2a1",
-      "kind": "use",
-      "line": 19,
-      "name": null,
-      "parent": null,
-      "signature": {
-        "is_glob": true,
-        "name": "wal",
-        "source": "wal"
-      },
-      "source": "crates/ish-storage/src/lib.rs"
-    },
-    {
-      "crate": "ish_storage",
-      "documentation_present": false,
-      "id": "2bab66ceaa9fa0666ee2e650e7178bb21e9cedbf70caf5551f8ea7e1bee46005",
-      "kind": "use",
-      "line": 18,
-      "name": null,
-      "parent": null,
-      "signature": {
-        "is_glob": true,
-        "name": "mailbox",
-        "source": "mailbox"
-      },
-      "source": "crates/ish-storage/src/lib.rs"
-    },
-    {
-      "crate": "ish_storage",
-      "documentation_present": false,
-      "id": "a12b9f77ca939bc1d9c9911ce25e104c5f0d43e5dd108427c68a1e2586817e7e",
-      "kind": "use",
-      "line": 16,
-      "name": null,
-      "parent": null,
-      "signature": {
-        "is_glob": false,
-        "name": "InMemoryStorageConnector",
-        "source": "connector::InMemoryStorageConnector"
-      },
-      "source": "crates/ish-storage/src/lib.rs"
-    },
-    {
-      "crate": "ish_storage",
-      "documentation_present": false,
-      "id": "a7dffe798882f5744bad0c90a4a72d019a5581e9c2bbc7bcb861e76e834af63c",
+      "id": "46b19f7441fc39eb69bf3338e84c2eb8347dff89ad856223a9b219c5a17249dd",
       "kind": "use",
       "line": 17,
-      "name": null,
-      "parent": null,
-      "signature": {
-        "is_glob": false,
-        "name": "private_fs",
-        "source": "ish_data_plane::private_fs"
-      },
-      "source": "crates/ish-storage/src/lib.rs"
-    },
-    {
-      "crate": "ish_storage",
-      "documentation_present": false,
-      "id": "dbf6bdb2d059a73ce868aaf08da3b2876b5027ae5a950795b4ec9d4167b6fc69",
-      "kind": "use",
-      "line": 15,
       "name": null,
       "parent": null,
       "signature": {
@@ -1304922,9 +1304866,84 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "de5c36875c4fe2015eb664069afbc81b7814af4712b672f45347ac9930abebca",
+      "id": "6ba2d6f16690d280bc18aafe79edb199e4c304d235de40de09f58ac67954cabe",
       "kind": "use",
-      "line": 16,
+      "line": 22,
+      "name": null,
+      "parent": null,
+      "signature": {
+        "is_glob": false,
+        "name": "PostgresConnector",
+        "source": "postgres::PostgresConnector"
+      },
+      "source": "crates/ish-storage/src/lib.rs"
+    },
+    {
+      "crate": "ish_storage",
+      "documentation_present": false,
+      "id": "7886093a86f275b2c9375c19517dc54d9bec5a09035922114d9f4f0dde73c55a",
+      "kind": "use",
+      "line": 19,
+      "name": null,
+      "parent": null,
+      "signature": {
+        "is_glob": false,
+        "name": "private_fs",
+        "source": "ish_data_plane::private_fs"
+      },
+      "source": "crates/ish-storage/src/lib.rs"
+    },
+    {
+      "crate": "ish_storage",
+      "documentation_present": false,
+      "id": "92aec3f3b36dffd913ab21153bc7bc0e7b46c1dcc66c9161962bfaf77be16228",
+      "kind": "use",
+      "line": 22,
+      "name": null,
+      "parent": null,
+      "signature": {
+        "is_glob": false,
+        "name": "is_postgres_dsn",
+        "source": "postgres::is_postgres_dsn"
+      },
+      "source": "crates/ish-storage/src/lib.rs"
+    },
+    {
+      "crate": "ish_storage",
+      "documentation_present": false,
+      "id": "c50344f836cdf6b714139835abbe2d744386763ae3d1a2f847be7ad58e4600c2",
+      "kind": "use",
+      "line": 18,
+      "name": null,
+      "parent": null,
+      "signature": {
+        "is_glob": false,
+        "name": "StorageConnector",
+        "source": "connector::StorageConnector"
+      },
+      "source": "crates/ish-storage/src/lib.rs"
+    },
+    {
+      "crate": "ish_storage",
+      "documentation_present": false,
+      "id": "cd0b38d154b0609abf62897329efdc95dc0fe1f406727b4d88548ff8c44ffc7f",
+      "kind": "use",
+      "line": 18,
+      "name": null,
+      "parent": null,
+      "signature": {
+        "is_glob": false,
+        "name": "InMemoryStorageConnector",
+        "source": "connector::InMemoryStorageConnector"
+      },
+      "source": "crates/ish-storage/src/lib.rs"
+    },
+    {
+      "crate": "ish_storage",
+      "documentation_present": false,
+      "id": "ecfa931429999483056c7ee66a2fac48e1aa3bfd7910102f8ed73d0f422bc0d7",
+      "kind": "use",
+      "line": 18,
       "name": null,
       "parent": null,
       "signature": {
@@ -1304937,15 +1304956,30 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "f885f23d4680dea512a8339d30f1db5f58d91aa53a56241e100b412077bbd940",
+      "id": "f2bf690b9d680b49b980ae0e0f5ac26f39931702b9b867b84e7fab7559548d2d",
       "kind": "use",
-      "line": 16,
+      "line": 23,
       "name": null,
       "parent": null,
       "signature": {
-        "is_glob": false,
-        "name": "StorageConnector",
-        "source": "connector::StorageConnector"
+        "is_glob": true,
+        "name": "wal",
+        "source": "wal"
+      },
+      "source": "crates/ish-storage/src/lib.rs"
+    },
+    {
+      "crate": "ish_storage",
+      "documentation_present": false,
+      "id": "fdb94fe09c4a6d66b98ae23892e4d206bc2547191e9a034b310edb76fd323c9c",
+      "kind": "use",
+      "line": 20,
+      "name": null,
+      "parent": null,
+      "signature": {
+        "is_glob": true,
+        "name": "mailbox",
+        "source": "mailbox"
       },
       "source": "crates/ish-storage/src/lib.rs"
     },
@@ -1305110,7 +1305144,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "5cce889196608947c39192c3b695013da8ac18fdc12a6b33f535c3a752722abf",
+      "id": "990b91bb46dddb3d74dd5530fbf9725b8ff9d01dabc24cbc5b68c39a390c0ab1",
       "kind": "enum",
       "line": 570,
       "name": "BackpressureError",
@@ -1305122,32 +1305156,32 @@
         },
         "has_stripped_variants": false,
         "impls": [
-          349,
-          350,
-          351,
-          352,
-          353,
-          354,
-          355,
-          356,
           357,
           358,
           359,
           360,
           361,
           362,
+          363,
           364,
+          365,
+          366,
           367,
+          368,
           369,
           370,
-          373
+          372,
+          375,
+          377,
+          378,
+          381
         ],
         "variants": [
-          335,
-          340,
           343,
-          345,
-          347
+          348,
+          351,
+          353,
+          355
         ]
       },
       "source": "crates/ish-storage/src/mailbox.rs",
@@ -1305167,7 +1305201,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "b8f59a7be9f725bf2746c8766557bf955663ad6c9329cbf8e7159998966ae7db",
+      "id": "0432cf72cc0809abf7e4a741e6b2a0ace5079c44697e09ea2a0d5b1251a51d27",
       "kind": "enum",
       "line": 67,
       "name": "EventOverflowPolicy",
@@ -1305179,14 +1305213,6 @@
         },
         "has_stripped_variants": false,
         "impls": [
-          233,
-          234,
-          235,
-          236,
-          237,
-          238,
-          239,
-          240,
           241,
           242,
           243,
@@ -1305200,20 +1305226,28 @@
           251,
           252,
           253,
+          254,
           255,
           256,
+          257,
           258,
           259,
+          260,
           261,
-          262,
+          263,
           264,
-          266
+          266,
+          267,
+          269,
+          270,
+          272,
+          274
         ],
         "variants": [
-          228,
-          229,
-          230,
-          231
+          236,
+          237,
+          238,
+          239
         ]
       },
       "source": "crates/ish-storage/src/mailbox.rs",
@@ -1305238,7 +1305272,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "1d8928980704d79c7acf90427acf424a6d87f243277cc20b9c9bd11f9d472fbb",
+      "id": "2e3402f5f035bedd7aff01276e508dca1980f4dfa414c5356cf0784cfc74ed8d",
       "kind": "enum",
       "line": 57,
       "name": "MessageClass",
@@ -1305250,14 +1305284,6 @@
         },
         "has_stripped_variants": false,
         "impls": [
-          194,
-          195,
-          196,
-          197,
-          198,
-          199,
-          200,
-          201,
           202,
           203,
           204,
@@ -1305271,20 +1305297,28 @@
           212,
           213,
           214,
+          215,
           216,
           217,
+          218,
           219,
           220,
+          221,
           222,
-          223,
+          224,
           225,
-          227
+          227,
+          228,
+          230,
+          231,
+          233,
+          235
         ],
         "variants": [
-          189,
-          190,
-          191,
-          192
+          197,
+          198,
+          199,
+          200
         ]
       },
       "source": "crates/ish-storage/src/mailbox.rs",
@@ -1305309,7 +1305343,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "a950b4e6f937c47dc232d21c8e4b2b3dc48715dfef5a371a2b64f11607e56bdb",
+      "id": "ab38020100405119ad1622e07897bda060979d0d98f650f324af5252f4252ad3",
       "kind": "enum",
       "line": 28,
       "name": "TopicGrammar",
@@ -1305321,41 +1305355,41 @@
         },
         "has_stripped_variants": false,
         "impls": [
-          91,
-          92,
-          93,
-          94,
-          95,
-          96,
-          97,
-          98,
           99,
+          100,
           101,
+          102,
+          103,
           104,
           105,
           106,
           107,
-          108,
+          109,
           112,
+          113,
           114,
-          118,
+          115,
+          116,
+          120,
           122,
-          125,
-          127,
-          131,
-          134,
+          126,
+          130,
+          133,
           135,
-          138,
           139,
           142,
-          144,
+          143,
+          146,
           147,
-          151,
-          155
+          150,
+          152,
+          155,
+          159,
+          163
         ],
         "variants": [
-          88,
-          89
+          96,
+          97
         ]
       },
       "source": "crates/ish-storage/src/mailbox.rs",
@@ -1309246,7 +1309280,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "af03fdf36e7c8dc6f49bf76eb0fcfc339ad38c999fe78478c7f630577d42496f",
+      "id": "c9ad15608e4fb91711643b4deee67ba5444cc39cf8a8c1885054c41d1e357e1d",
       "kind": "module",
       "line": 1,
       "name": "mailbox",
@@ -1309255,33 +1309289,33 @@
         "is_crate": false,
         "is_stripped": false,
         "items": [
-          83,
-          84,
-          85,
-          86,
-          87,
-          90,
-          161,
-          188,
-          193,
-          232,
-          271,
-          300,
-          306,
-          348,
-          380,
-          410,
-          441,
-          476,
-          483,
-          521,
-          546,
-          575,
-          604,
-          611,
-          609,
-          635,
-          605
+          91,
+          92,
+          93,
+          94,
+          95,
+          98,
+          169,
+          196,
+          201,
+          240,
+          279,
+          308,
+          314,
+          356,
+          388,
+          418,
+          449,
+          484,
+          491,
+          529,
+          554,
+          583,
+          612,
+          619,
+          617,
+          643,
+          613
         ]
       },
       "source": "crates/ish-storage/src/mailbox.rs"
@@ -1309289,7 +1309323,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "485cb6080ae40b40c6470186247f31a653862ad4d0537d1feb5650df98d85c48",
+      "id": "3130471a3e3c4c8aebecd2b81f31e1683d722ef276fec5d9ac288027a9814d13",
       "kind": "struct",
       "line": 606,
       "name": "BoundedMailbox",
@@ -1309300,14 +1309334,6 @@
           "where_predicates": []
         },
         "impls": [
-          452,
-          453,
-          454,
-          455,
-          456,
-          457,
-          458,
-          459,
           460,
           461,
           462,
@@ -1309318,13 +1309344,21 @@
           467,
           468,
           469,
-          471
+          470,
+          471,
+          472,
+          473,
+          474,
+          475,
+          476,
+          477,
+          479
         ],
         "kind": {
           "plain": {
             "fields": [
-              437,
-              438
+              445,
+              446
             ],
             "has_stripped_fields": true
           }
@@ -1309345,7 +1309379,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "3746b05acbeef263cc0a870ed2b0bac5b263e53bfcb1863e94c4ac86c809a2e8",
+      "id": "0ba05efc95b84faecde042e93153a15044ef8080536d6cc2cb84666d1b833310",
       "kind": "struct",
       "line": 45,
       "name": "ChannelEvent",
@@ -1309356,14 +1309390,6 @@
           "where_predicates": []
         },
         "impls": [
-          162,
-          163,
-          164,
-          165,
-          166,
-          167,
-          168,
-          169,
           170,
           171,
           172,
@@ -1309374,19 +1309400,27 @@
           177,
           178,
           179,
+          180,
           181,
+          182,
           183,
+          184,
           185,
-          187
+          186,
+          187,
+          189,
+          191,
+          193,
+          195
         ],
         "kind": {
           "plain": {
             "fields": [
-              156,
-              157,
-              158,
-              159,
-              160
+              164,
+              165,
+              166,
+              167,
+              168
             ],
             "has_stripped_fields": false
           }
@@ -1309410,7 +1309444,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "bb5bd917be732b84822a6e5bda509b1787124501d22f24161a6573a23f5478e5",
+      "id": "196d1b80ca7d784498eb111600c79d40bbc742155bb271828b56691f5e539a04",
       "kind": "struct",
       "line": 599,
       "name": "ClaimedMailboxMessage",
@@ -1309421,14 +1309455,6 @@
           "where_predicates": []
         },
         "impls": [
-          411,
-          412,
-          413,
-          414,
-          415,
-          416,
-          417,
-          418,
           419,
           420,
           421,
@@ -1309439,17 +1309465,25 @@
           426,
           427,
           428,
+          429,
           430,
+          431,
           432,
+          433,
           434,
-          436
+          435,
+          436,
+          438,
+          440,
+          442,
+          444
         ],
         "kind": {
           "plain": {
             "fields": [
-              407,
-              408,
-              409
+              415,
+              416,
+              417
             ],
             "has_stripped_fields": false
           }
@@ -1309473,7 +1309507,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "a99bbfc3952ad51f257dbc87ec33dc1de4df16dde9c8a76ee94341a92650c4f4",
+      "id": "05ac36a04d45ab7d9995bb4e5da81fae6ef11ae25501ae0ee2632dd3d3fab303",
       "kind": "struct",
       "line": 561,
       "name": "DeliveryGapEvent",
@@ -1309484,14 +1309518,6 @@
           "where_predicates": []
         },
         "impls": [
-          307,
-          308,
-          309,
-          310,
-          311,
-          312,
-          313,
-          314,
           315,
           316,
           317,
@@ -1309502,19 +1309528,27 @@
           322,
           323,
           324,
+          325,
           326,
+          327,
           328,
+          329,
           330,
-          332
+          331,
+          332,
+          334,
+          336,
+          338,
+          340
         ],
         "kind": {
           "plain": {
             "fields": [
-              301,
-              302,
-              303,
-              304,
-              305
+              309,
+              310,
+              311,
+              312,
+              313
             ],
             "has_stripped_fields": false
           }
@@ -1309538,7 +1309572,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "876274ecca1c2b1e3c32bccd071104701e21a15475dea1ca49882e619d4593d4",
+      "id": "31022dd76f9febcec5513664ad608b0005e07692a501537c99849e4fc14c20d3",
       "kind": "struct",
       "line": 2968,
       "name": "EventBus",
@@ -1309549,14 +1309583,6 @@
           "where_predicates": []
         },
         "impls": [
-          658,
-          659,
-          660,
-          661,
-          662,
-          663,
-          664,
-          665,
           666,
           667,
           668,
@@ -1309565,7 +1309591,15 @@
           671,
           672,
           673,
-          675
+          674,
+          675,
+          676,
+          677,
+          678,
+          679,
+          680,
+          681,
+          683
         ],
         "kind": {
           "plain": {
@@ -1309589,7 +1309623,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "542eb194db59c8ec6347109bf365ecf8579815073b94ab24083493f6c1ab06fe",
+      "id": "eb36cb9001ea257f1db0edebc714392081b340c549b299ae173bcd5f709e5ba4",
       "kind": "struct",
       "line": 2485,
       "name": "EventCallbackRegistration",
@@ -1309600,14 +1309634,6 @@
           "where_predicates": []
         },
         "impls": [
-          576,
-          577,
-          578,
-          579,
-          580,
-          581,
-          582,
-          583,
           584,
           585,
           586,
@@ -1309620,19 +1309646,27 @@
           593,
           594,
           595,
+          596,
           597,
+          598,
           599,
           600,
+          601,
           602,
-          603
+          603,
+          605,
+          607,
+          608,
+          610,
+          611
         ],
         "kind": {
           "plain": {
             "fields": [
-              571,
-              572,
-              573,
-              574
+              579,
+              580,
+              581,
+              582
             ],
             "has_stripped_fields": false
           }
@@ -1309657,7 +1309691,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "6cdd31ff0dc0cf363652c7bce28c700cc1be5812df996c53d8e88fe7354cc8fb",
+      "id": "f7cd0cb1f30c1d5a39b76dd0766b442ce97ea5cf7e4360bc7eb4612e2c610288",
       "kind": "struct",
       "line": 78,
       "name": "FlowControlQuota",
@@ -1309668,14 +1309702,6 @@
           "where_predicates": []
         },
         "impls": [
-          272,
-          273,
-          274,
-          275,
-          276,
-          277,
-          278,
-          279,
           280,
           281,
           282,
@@ -1309686,19 +1309712,27 @@
           287,
           288,
           289,
+          290,
           291,
+          292,
           293,
+          294,
           295,
+          296,
           297,
-          299
+          299,
+          301,
+          303,
+          305,
+          307
         ],
         "kind": {
           "plain": {
             "fields": [
-              267,
-              268,
-              269,
-              270
+              275,
+              276,
+              277,
+              278
             ],
             "has_stripped_fields": false
           }
@@ -1309723,7 +1309757,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "80450cd921e60659db8cfc230c01885025cec0385efb14b736eb715451e08369",
+      "id": "60aea6f148919edbb0c10fda4d4ca9e1ba579c24c00f03fee58779c87f83ccd3",
       "kind": "struct",
       "line": 589,
       "name": "QueuedMessage",
@@ -1309734,14 +1309768,6 @@
           "where_predicates": []
         },
         "impls": [
-          381,
-          382,
-          383,
-          384,
-          385,
-          386,
-          387,
-          388,
           389,
           390,
           391,
@@ -1309752,20 +1309778,28 @@
           396,
           397,
           398,
+          399,
           400,
+          401,
           402,
+          403,
           404,
-          406
+          405,
+          406,
+          408,
+          410,
+          412,
+          414
         ],
         "kind": {
           "plain": {
             "fields": [
-              374,
-              375,
-              376,
-              377,
-              378,
-              379
+              382,
+              383,
+              384,
+              385,
+              386,
+              387
             ],
             "has_stripped_fields": false
           }
@@ -1309789,7 +1309823,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "4fb58df47f9dfd0ec607f640e02ebfc886a1bae1235a616f92e4d804bde80946",
+      "id": "000a171423422b22462c23f3b28563a72ffd0cc006e81829e3df73693427b7ad",
       "kind": "struct",
       "line": 2472,
       "name": "RoutingSnapshot",
@@ -1309800,14 +1309834,6 @@
           "where_predicates": []
         },
         "impls": [
-          549,
-          550,
-          551,
-          552,
-          553,
-          554,
-          555,
-          556,
           557,
           558,
           559,
@@ -1309818,16 +1309844,24 @@
           564,
           565,
           566,
+          567,
           568,
-          570
+          569,
+          570,
+          571,
+          572,
+          573,
+          574,
+          576,
+          578
         ],
         "kind": {
           "plain": {
             "fields": [
-              541,
-              542,
-              544,
-              545
+              549,
+              550,
+              552,
+              553
             ],
             "has_stripped_fields": false
           }
@@ -1309849,7 +1309883,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "0c1d68dda9f0a00ebb642f57684e5c5b415a1dcf8e7e0307797bb7d1ab020e8f",
+      "id": "46117f809d5760bcb77ff25809320243eb9026cfc7ba1ec0a63954def116d583",
       "kind": "struct",
       "line": 875,
       "name": "SqliteMailbox",
@@ -1309860,14 +1309894,6 @@
           "where_predicates": []
         },
         "impls": [
-          497,
-          498,
-          499,
-          500,
-          501,
-          502,
-          503,
-          504,
           505,
           506,
           507,
@@ -1309878,7 +1309904,15 @@
           512,
           513,
           514,
-          516
+          515,
+          516,
+          517,
+          518,
+          519,
+          520,
+          521,
+          522,
+          524
         ],
         "kind": {
           "plain": {
@@ -1309902,7 +1309936,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "d51ff2a35732d223b6cacb5a0d6ca412e0e76dfc7b316ddb05326c999e81583a",
+      "id": "c3f360ff8e443904224b94d529676685f5020cffa7b289819f9325414abcfc5d",
       "kind": "struct",
       "line": 2465,
       "name": "SubscriberEntry",
@@ -1309913,14 +1309947,6 @@
           "where_predicates": []
         },
         "impls": [
-          522,
-          523,
-          524,
-          525,
-          526,
-          527,
-          528,
-          529,
           530,
           531,
           532,
@@ -1309930,14 +1309956,22 @@
           536,
           537,
           538,
-          540
+          539,
+          540,
+          541,
+          542,
+          543,
+          544,
+          545,
+          546,
+          548
         ],
         "kind": {
           "plain": {
             "fields": [
-              517,
-              518,
-              519
+              525,
+              526,
+              527
             ],
             "has_stripped_fields": false
           }
@@ -1309958,7 +1309992,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "3abd87fd6767b8279e3f832ce570a4dba7c401a72e0a41b9625d113fb250263f",
+      "id": "e09ed27015c1f8f1c39ac4747c2db53c063a02444ca38a5102fca58c2d45fbb0",
       "kind": "struct",
       "line": 2939,
       "name": "Subscription",
@@ -1309969,14 +1310003,6 @@
           "where_predicates": []
         },
         "impls": [
-          619,
-          620,
-          621,
-          622,
-          623,
-          624,
-          625,
-          626,
           627,
           628,
           629,
@@ -1309984,7 +1310010,15 @@
           631,
           632,
           633,
-          634
+          634,
+          635,
+          636,
+          637,
+          638,
+          639,
+          640,
+          641,
+          642
         ],
         "kind": {
           "plain": {
@@ -1310736,7 +1310770,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "79d03e76962d7fc9307faf40d3a2726b0f1d41419e6f4ecd4130034eff74fa56",
+      "id": "e5e8fb571cf08e0830f8c7800b0d13d6a682691a8be5f49f2e443364cef611ff",
       "kind": "variant",
       "line": 585,
       "name": "DurablePersistenceRequired",
@@ -1310745,7 +1310779,7 @@
         "discriminant": null,
         "kind": {
           "tuple": [
-            346
+            354
           ]
         }
       },
@@ -1310768,7 +1310802,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "ee476c130dcf6aeaf151452ff3dbeaddbb741ca638c5b2cd4c885d7ce96956ec",
+      "id": "969cdff3361e369a959959ab42c935f42ce59074cc032a7198c3ce1939ceddcf",
       "kind": "variant",
       "line": 572,
       "name": "MessageBytesExceeded",
@@ -1310778,8 +1310812,8 @@
         "kind": {
           "struct": {
             "fields": [
-              333,
-              334
+              341,
+              342
             ],
             "has_stripped_fields": false
           }
@@ -1310818,7 +1310852,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "5c15e73635452933089f9903ff67e54a5c46316845d5f1c1e6d6fdbf10e1fb31",
+      "id": "1a85996f14e16226659916d6a89a19eeb72512c34934714ed9043550a6964230",
       "kind": "variant",
       "line": 574,
       "name": "QueueFull",
@@ -1310828,10 +1310862,10 @@
         "kind": {
           "struct": {
             "fields": [
-              336,
-              337,
-              338,
-              339
+              344,
+              345,
+              346,
+              347
             ],
             "has_stripped_fields": false
           }
@@ -1310856,7 +1310890,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "fd14e705059436bba1d8ecb6b8b533d0fb68098513adc5274900d20e65186f6d",
+      "id": "b54fdd44b33110099f4c1e0b383e3f4ab374aee43ffa994700c1807c622d2a26",
       "kind": "variant",
       "line": 581,
       "name": "TenantBacklogExceeded",
@@ -1310866,8 +1310900,8 @@
         "kind": {
           "struct": {
             "fields": [
-              341,
-              342
+              349,
+              350
             ],
             "has_stripped_fields": false
           }
@@ -1310892,7 +1310926,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "76448618293751fdd48c35473aedc51708b7c90974f37f66f2b2ba8e6485e01c",
+      "id": "3b20c5405672547da77caf8b7c145862ff9ef732c88a40d27409ac31b798dc53",
       "kind": "variant",
       "line": 583,
       "name": "WorkflowTransitionRejected",
@@ -1310902,13 +1310936,192 @@
         "kind": {
           "struct": {
             "fields": [
-              344
+              352
             ],
             "has_stripped_fields": false
           }
         }
       },
       "source": "crates/ish-storage/src/mailbox.rs"
+    },
+    {
+      "crate": "ish_storage",
+      "documentation_present": true,
+      "id": "676191b430f21d2762967924cd6978ea9156d4aeb37d5b9abf8dc3eb20dd1440",
+      "kind": "function",
+      "line": 36,
+      "name": "is_postgres_dsn",
+      "parent": null,
+      "signature": {
+        "default_unstable": null,
+        "generics": {
+          "params": [],
+          "where_predicates": []
+        },
+        "has_body": true,
+        "header": {
+          "abi": "Rust",
+          "is_async": false,
+          "is_const": false,
+          "is_unsafe": false
+        },
+        "sig": {
+          "inputs": [
+            [
+              "dsn",
+              {
+                "borrowed_ref": {
+                  "is_mutable": false,
+                  "lifetime": null,
+                  "type": {
+                    "primitive": "str"
+                  }
+                }
+              }
+            ]
+          ],
+          "is_c_variadic": false,
+          "output": {
+            "primitive": "bool"
+          }
+        }
+      },
+      "source": "crates/ish-storage/src/postgres.rs"
+    },
+    {
+      "crate": "ish_storage",
+      "documentation_present": true,
+      "id": "ab2da1bd9b2a93b2adc1e884c616038431b9d93b2f394f9cc8fd61c3cc45c133",
+      "kind": "function",
+      "line": 203,
+      "name": "open",
+      "parent": "PostgresConnector",
+      "signature": {
+        "default_unstable": null,
+        "generics": {
+          "params": [],
+          "where_predicates": []
+        },
+        "has_body": true,
+        "header": {
+          "abi": "Rust",
+          "is_async": false,
+          "is_const": false,
+          "is_unsafe": false
+        },
+        "sig": {
+          "inputs": [
+            [
+              "dsn",
+              {
+                "borrowed_ref": {
+                  "is_mutable": false,
+                  "lifetime": null,
+                  "type": {
+                    "primitive": "str"
+                  }
+                }
+              }
+            ]
+          ],
+          "is_c_variadic": false,
+          "output": {
+            "resolved_path": {
+              "args": {
+                "angle_bracketed": {
+                  "args": [
+                    {
+                      "type": {
+                        "generic": "Self"
+                      }
+                    },
+                    {
+                      "type": {
+                        "resolved_path": {
+                          "args": null,
+                          "path": "String"
+                        }
+                      }
+                    }
+                  ],
+                  "constraints": []
+                }
+              },
+              "path": "Result"
+            }
+          }
+        }
+      },
+      "source": "crates/ish-storage/src/postgres.rs"
+    },
+    {
+      "crate": "ish_storage",
+      "documentation_present": true,
+      "id": "58fea327777091c737ed4ced7977e4f8869635a3c3fc71b10ff38f1c050fb36e",
+      "kind": "module",
+      "line": 1,
+      "name": "postgres",
+      "parent": null,
+      "signature": {
+        "is_crate": false,
+        "is_stripped": false,
+        "items": [
+          685,
+          39
+        ]
+      },
+      "source": "crates/ish-storage/src/postgres.rs"
+    },
+    {
+      "crate": "ish_storage",
+      "documentation_present": true,
+      "id": "c2a744519153eb67145bb34ed87c4994a8ca17aed222862922409a578ad2145c",
+      "kind": "struct",
+      "line": 46,
+      "name": "PostgresConnector",
+      "parent": null,
+      "signature": {
+        "generics": {
+          "params": [],
+          "where_predicates": []
+        },
+        "impls": [
+          688,
+          689,
+          690,
+          691,
+          692,
+          693,
+          694,
+          695,
+          696,
+          697,
+          698,
+          699,
+          700,
+          701,
+          702,
+          703,
+          38
+        ],
+        "kind": {
+          "plain": {
+            "fields": [],
+            "has_stripped_fields": true
+          }
+        }
+      },
+      "source": "crates/ish-storage/src/postgres.rs",
+      "trait_impls": [
+        "Freeze",
+        "RefUnwindSafe",
+        "Send",
+        "StorageConnector",
+        "Sync",
+        "Unpin",
+        "UnsafeUnpin",
+        "UnwindSafe"
+      ]
     },
     {
       "crate": "ish_storage",
@@ -1311229,7 +1311442,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "80b2c182adcf42000d4db431e98431fbb8d6293da0b12084de00a034ff6f836b",
+      "id": "f9b6c75480cd2a6c65554101ca3e770d29aa03eb8e3e4526e6266242aafae5b3",
       "kind": "module",
       "line": 1,
       "name": "upgrade",
@@ -1311238,10 +1311451,10 @@
         "is_crate": false,
         "is_stripped": false,
         "items": [
-          677,
-          679,
-          678,
-          684
+          705,
+          707,
+          706,
+          712
         ]
       },
       "source": "crates/ish-storage/src/upgrade.rs"
@@ -1311315,7 +1311528,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "a62e1ff1d63c0a5dfe1096437fda5dd57bd5a8f710e4d2642686df2afcbcd90f",
+      "id": "48dddd007f046753398273a79251023766557e756274a94724416e4531c3190a",
       "kind": "enum",
       "line": 310,
       "name": "CapabilityTier",
@@ -1311327,40 +1311540,40 @@
         },
         "has_stripped_variants": false,
         "impls": [
-          949,
-          950,
-          951,
-          952,
-          953,
-          954,
-          955,
-          956,
-          957,
-          958,
-          959,
-          960,
-          961,
-          962,
-          963,
-          964,
-          965,
-          966,
-          967,
-          968,
-          969,
-          971,
-          972,
-          974,
-          975,
           977,
           978,
+          979,
           980,
-          982
+          981,
+          982,
+          983,
+          984,
+          985,
+          986,
+          987,
+          988,
+          989,
+          990,
+          991,
+          992,
+          993,
+          994,
+          995,
+          996,
+          997,
+          999,
+          1000,
+          1002,
+          1003,
+          1005,
+          1006,
+          1008,
+          1010
         ],
         "variants": [
-          945,
-          946,
-          947
+          973,
+          974,
+          975
         ]
       },
       "source": "crates/ish-storage/src/wal.rs",
@@ -1311385,7 +1311598,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "91abd26300ed8097415729887721a147229af47879763ff8a4054f507387eb8b",
+      "id": "fda3d025eb9565ba8f86a879abfa01e18458559a6b572eeb8d0f78c2bc53e513",
       "kind": "enum",
       "line": 391,
       "name": "DurabilityError",
@@ -1311397,36 +1311610,36 @@
         },
         "has_stripped_variants": false,
         "impls": [
-          1124,
-          1125,
-          1126,
-          1127,
-          1128,
-          1129,
-          1130,
-          1131,
-          1132,
-          1133,
-          1134,
-          1135,
-          1136,
-          1137,
-          1138,
-          1139,
-          1141,
-          1143,
-          1145,
-          1147
+          1152,
+          1153,
+          1154,
+          1155,
+          1156,
+          1157,
+          1158,
+          1159,
+          1160,
+          1161,
+          1162,
+          1163,
+          1164,
+          1165,
+          1166,
+          1167,
+          1169,
+          1171,
+          1173,
+          1175
         ],
         "variants": [
-          1108,
-          1110,
-          1112,
-          1114,
-          1117,
-          1118,
-          1120,
-          1122
+          1136,
+          1138,
+          1140,
+          1142,
+          1145,
+          1146,
+          1148,
+          1150
         ]
       },
       "source": "crates/ish-storage/src/wal.rs",
@@ -1311447,7 +1311660,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "2a077a1fd635c61537ef15f8c4b707af59720cb67e52b0f04b2e5030ff210689",
+      "id": "ee4e495596d3e526a3f44cbd8d0104994f4a9386406227a1fda624744aa80a85",
       "kind": "enum",
       "line": 417,
       "name": "LogOperation",
@@ -1311459,34 +1311672,34 @@
         },
         "has_stripped_variants": false,
         "impls": [
-          1186,
-          1187,
-          1188,
-          1189,
-          1190,
-          1191,
-          1192,
-          1193,
-          1194,
-          1195,
-          1196,
-          1197,
-          1198,
-          1199,
-          1200,
-          1201,
-          1202,
-          1204,
-          1206
+          1214,
+          1215,
+          1216,
+          1217,
+          1218,
+          1219,
+          1220,
+          1221,
+          1222,
+          1223,
+          1224,
+          1225,
+          1226,
+          1227,
+          1228,
+          1229,
+          1230,
+          1232,
+          1234
         ],
         "variants": [
-          1152,
-          1156,
-          1160,
-          1168,
-          1176,
-          1178,
-          1184
+          1180,
+          1184,
+          1188,
+          1196,
+          1204,
+          1206,
+          1212
         ]
       },
       "source": "crates/ish-storage/src/wal.rs",
@@ -1311505,7 +1311718,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "76f5a9a41d4989fa44a2ac5684fcfcfe892971321a933ec5d317a857ae51b112",
+      "id": "c3389e570e56912d55fb47921c9357af7e2e6f79cc19fed5103451060168c89e",
       "kind": "enum",
       "line": 302,
       "name": "OverflowPolicy",
@@ -1311517,40 +1311730,40 @@
         },
         "has_stripped_variants": false,
         "impls": [
-          911,
-          912,
-          913,
-          914,
-          915,
-          916,
-          917,
-          918,
-          919,
-          920,
-          921,
-          922,
-          923,
-          924,
-          925,
-          926,
-          927,
-          928,
-          929,
-          930,
-          931,
-          933,
-          934,
-          936,
-          937,
           939,
           940,
+          941,
           942,
-          944
+          943,
+          944,
+          945,
+          946,
+          947,
+          948,
+          949,
+          950,
+          951,
+          952,
+          953,
+          954,
+          955,
+          956,
+          957,
+          958,
+          959,
+          961,
+          962,
+          964,
+          965,
+          967,
+          968,
+          970,
+          972
         ],
         "variants": [
-          907,
-          908,
-          909
+          935,
+          936,
+          937
         ]
       },
       "source": "crates/ish-storage/src/wal.rs",
@@ -1311575,7 +1311788,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "6c068bf9c24ade367236039c626c14336054626cb62bd6516b611415394de166",
+      "id": "e0242afc9c3f821b25b247ddf00870f1097667a159b2529d12e6899e90d87796",
       "kind": "enum",
       "line": 373,
       "name": "SideEffectPreparation",
@@ -1311587,39 +1311800,39 @@
         },
         "has_stripped_variants": false,
         "impls": [
-          1073,
-          1074,
-          1075,
-          1076,
-          1077,
-          1078,
-          1079,
-          1080,
-          1081,
-          1082,
-          1083,
-          1084,
-          1085,
-          1086,
-          1087,
-          1088,
-          1089,
-          1090,
-          1091,
-          1092,
-          1093,
-          1095,
-          1097,
-          1098,
-          1100,
           1101,
+          1102,
           1103,
-          1105
+          1104,
+          1105,
+          1106,
+          1107,
+          1108,
+          1109,
+          1110,
+          1111,
+          1112,
+          1113,
+          1114,
+          1115,
+          1116,
+          1117,
+          1118,
+          1119,
+          1120,
+          1121,
+          1123,
+          1125,
+          1126,
+          1128,
+          1129,
+          1131,
+          1133
         ],
         "variants": [
-          1066,
-          1068,
-          1071
+          1094,
+          1096,
+          1099
         ]
       },
       "source": "crates/ish-storage/src/wal.rs",
@@ -1311643,7 +1311856,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "8c4e48552992b3ee0fa8d6e029d23d924a5b6e51877640d28416c6cb7c5d662d",
+      "id": "b95b6d54e904e11064dc12936bfe0cdefae5410e3ae7f2bd2b1c2cbfb19af50c",
       "kind": "enum",
       "line": 318,
       "name": "SideEffectStatus",
@@ -1311655,43 +1311868,43 @@
         },
         "has_stripped_variants": false,
         "impls": [
-          990,
-          991,
-          992,
-          993,
-          994,
-          995,
-          996,
-          997,
-          998,
-          999,
-          1000,
-          1001,
-          1002,
-          1003,
-          1004,
-          1005,
-          1006,
-          1007,
-          1008,
-          1009,
-          1010,
-          1012,
-          1013,
-          1015,
-          1016,
           1018,
           1019,
+          1020,
           1021,
-          1023
+          1022,
+          1023,
+          1024,
+          1025,
+          1026,
+          1027,
+          1028,
+          1029,
+          1030,
+          1031,
+          1032,
+          1033,
+          1034,
+          1035,
+          1036,
+          1037,
+          1038,
+          1040,
+          1041,
+          1043,
+          1044,
+          1046,
+          1047,
+          1049,
+          1051
         ],
         "variants": [
-          983,
-          984,
-          985,
-          986,
-          987,
-          988
+          1011,
+          1012,
+          1013,
+          1014,
+          1015,
+          1016
         ]
       },
       "source": "crates/ish-storage/src/wal.rs",
@@ -1311716,7 +1311929,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "57e2597c4d60bf3d2e938263799b134b7061b2bde843ea04ba4b09edf16de999",
+      "id": "955cf689f4f2fde56f326c2cc6af75aaf5f02993bd77587b4ad5ff50489d303e",
       "kind": "enum",
       "line": 294,
       "name": "WalMode",
@@ -1311728,40 +1311941,40 @@
         },
         "has_stripped_variants": false,
         "impls": [
-          873,
-          874,
-          875,
-          876,
-          877,
-          878,
-          879,
-          880,
-          881,
-          882,
-          883,
-          884,
-          885,
-          886,
-          887,
-          888,
-          889,
-          890,
-          891,
-          892,
-          893,
-          895,
-          896,
-          898,
-          899,
           901,
           902,
+          903,
           904,
-          906
+          905,
+          906,
+          907,
+          908,
+          909,
+          910,
+          911,
+          912,
+          913,
+          914,
+          915,
+          916,
+          917,
+          918,
+          919,
+          920,
+          921,
+          923,
+          924,
+          926,
+          927,
+          929,
+          930,
+          932,
+          934
         ],
         "variants": [
-          869,
-          870,
-          871
+          897,
+          898,
+          899
         ]
       },
       "source": "crates/ish-storage/src/wal.rs",
@@ -1316775,7 +1316988,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "c5d1c6b3019cdb51f6b484965ae088d3a568c63aef6a7bf26919465c836435b4",
+      "id": "5f7ad07a0808234c22ce7d97d199e2a446f664db571fef6380c8e3db4b42f2ba",
       "kind": "module",
       "line": 1,
       "name": "wal",
@@ -1316784,42 +1316997,42 @@
         "is_crate": false,
         "is_stripped": false,
         "items": [
-          850,
-          851,
-          852,
-          853,
-          854,
-          855,
-          856,
-          857,
-          858,
-          859,
-          860,
-          861,
-          862,
-          863,
-          864,
-          865,
-          866,
-          868,
-          872,
-          910,
-          948,
-          989,
-          1035,
-          1072,
-          1123,
-          1185,
-          1210,
+          878,
+          879,
+          880,
+          881,
+          882,
+          883,
+          884,
+          885,
+          886,
+          887,
+          888,
+          889,
+          890,
+          891,
+          892,
+          893,
+          894,
+          896,
+          900,
+          938,
+          976,
+          1017,
+          1063,
+          1100,
+          1151,
+          1213,
           1238,
-          1158,
-          1294,
-          1321,
-          1330,
-          1444,
-          1445,
-          1386,
-          1482
+          1266,
+          1186,
+          1322,
+          1349,
+          1358,
+          1472,
+          1473,
+          1414,
+          1510
         ]
       },
       "source": "crates/ish-storage/src/wal.rs"
@@ -1316827,7 +1317040,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "20845bf33f8756b8dbf95e9d313d0ae66c174f893e81938fc5f67e88d51c1d80",
+      "id": "83eddb76f92504eb753e939760863ea3c74477671f019cd8f5073bc6de0aeb1e",
       "kind": "struct",
       "line": 470,
       "name": "NonOverwritingRingBuffer",
@@ -1316838,31 +1317051,31 @@
           "where_predicates": []
         },
         "impls": [
-          1240,
-          1241,
-          1242,
-          1243,
-          1244,
-          1245,
-          1246,
-          1247,
-          1248,
-          1249,
-          1250,
-          1251,
-          1252,
-          1253,
-          1254,
-          1255
+          1268,
+          1269,
+          1270,
+          1271,
+          1272,
+          1273,
+          1274,
+          1275,
+          1276,
+          1277,
+          1278,
+          1279,
+          1280,
+          1281,
+          1282,
+          1283
         ],
         "kind": {
           "plain": {
             "fields": [
-              1232,
-              1233,
-              1234,
-              1235,
-              1236
+              1260,
+              1261,
+              1262,
+              1263,
+              1264
             ],
             "has_stripped_fields": false
           }
@@ -1316882,7 +1317095,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "d6e6b12acadd1917fc25c282e1c06570f4838380ae81b0c5f8157f496db17ebd",
+      "id": "f307d9465433d58d74d56221738bf5562181cb06ce1200e542714322bb6ca2c7",
       "kind": "struct",
       "line": 464,
       "name": "RingBufferEntry",
@@ -1316893,32 +1317106,32 @@
           "where_predicates": []
         },
         "impls": [
-          1211,
-          1212,
-          1213,
-          1214,
-          1215,
-          1216,
-          1217,
-          1218,
-          1219,
-          1220,
-          1221,
-          1222,
-          1223,
-          1224,
-          1225,
-          1226,
-          1227,
-          1229,
-          1231
+          1239,
+          1240,
+          1241,
+          1242,
+          1243,
+          1244,
+          1245,
+          1246,
+          1247,
+          1248,
+          1249,
+          1250,
+          1251,
+          1252,
+          1253,
+          1254,
+          1255,
+          1257,
+          1259
         ],
         "kind": {
           "plain": {
             "fields": [
-              1207,
-              1208,
-              1209
+              1235,
+              1236,
+              1237
             ],
             "has_stripped_fields": false
           }
@@ -1316940,7 +1317153,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "44a7e2e596dbc07cb9ad746673e72c0644bc8889c6c335dac913d28d1da33875",
+      "id": "232e4bf9c93f28ec33a3ffeec84081a5c9d58caa985f5de3a6e935fb0a3f86a9",
       "kind": "struct",
       "line": 328,
       "name": "SideEffectIntent",
@@ -1316951,44 +1317164,44 @@
           "where_predicates": []
         },
         "impls": [
-          1037,
-          1038,
-          1039,
-          1040,
-          1041,
-          1042,
-          1043,
-          1044,
-          1045,
-          1046,
-          1047,
-          1048,
-          1049,
-          1050,
-          1051,
-          1052,
-          1053,
-          1054,
-          1055,
-          1057,
-          1059,
-          1061,
-          1063
+          1065,
+          1066,
+          1067,
+          1068,
+          1069,
+          1070,
+          1071,
+          1072,
+          1073,
+          1074,
+          1075,
+          1076,
+          1077,
+          1078,
+          1079,
+          1080,
+          1081,
+          1082,
+          1083,
+          1085,
+          1087,
+          1089,
+          1091
         ],
         "kind": {
           "plain": {
             "fields": [
-              1024,
-              1025,
-              1026,
-              1027,
-              1028,
-              1029,
-              1030,
-              1031,
-              1032,
-              1033,
-              1034
+              1052,
+              1053,
+              1054,
+              1055,
+              1056,
+              1057,
+              1058,
+              1059,
+              1060,
+              1061,
+              1062
             ],
             "has_stripped_fields": false
           }
@@ -1317012,7 +1317225,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "90f64dde427fec2986d0e3a79136439c59c20fdf3939e8dbbd1f4465f758996b",
+      "id": "8d60194745b913bb35a9cde278bf01d33cc568e9855ac8e00a3cf7531fe41cd9",
       "kind": "struct",
       "line": 531,
       "name": "SqliteWalLogger",
@@ -1317023,30 +1317236,30 @@
           "where_predicates": []
         },
         "impls": [
-          1337,
-          1346,
-          1359,
-          1370,
-          1380,
-          1424,
-          1425,
-          1426,
-          1427,
-          1428,
-          1429,
-          1430,
-          1431,
-          1432,
-          1433,
-          1434,
-          1435,
-          1436,
-          1437,
-          1438,
-          1439,
-          1440,
-          1441,
-          1443
+          1365,
+          1374,
+          1387,
+          1398,
+          1408,
+          1452,
+          1453,
+          1454,
+          1455,
+          1456,
+          1457,
+          1458,
+          1459,
+          1460,
+          1461,
+          1462,
+          1463,
+          1464,
+          1465,
+          1466,
+          1467,
+          1468,
+          1469,
+          1471
         ],
         "kind": {
           "plain": {
@@ -1317070,7 +1317283,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "fef79f37167cdba72a2eff8c94c9e9fa06f299487ba1e582032a3b617b25b394",
+      "id": "0873322e1930bf7b1aec1d704f98e1d8d8a8f7517362c502329c83eda67db0f6",
       "kind": "struct",
       "line": 491,
       "name": "StepSnapshotRecord",
@@ -1317081,38 +1317294,38 @@
           "where_predicates": []
         },
         "impls": [
-          1265,
-          1266,
-          1267,
-          1268,
-          1269,
-          1270,
-          1271,
-          1272,
-          1273,
-          1274,
-          1275,
-          1276,
-          1277,
-          1278,
-          1279,
-          1280,
-          1281,
-          1283,
-          1285
+          1293,
+          1294,
+          1295,
+          1296,
+          1297,
+          1298,
+          1299,
+          1300,
+          1301,
+          1302,
+          1303,
+          1304,
+          1305,
+          1306,
+          1307,
+          1308,
+          1309,
+          1311,
+          1313
         ],
         "kind": {
           "plain": {
             "fields": [
-              1256,
-              1257,
-              1258,
-              1259,
-              1260,
-              1261,
-              1262,
-              1263,
-              1264
+              1284,
+              1285,
+              1286,
+              1287,
+              1288,
+              1289,
+              1290,
+              1291,
+              1292
             ],
             "has_stripped_fields": false
           }
@@ -1317134,7 +1317347,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "bfd31a4631dc010f3e2d226231064a38d0073349850278533e515d6111162ecf",
+      "id": "790a6c6c3516feb5fa4b0c2ee6b59a8947fd4ad42a79365f6eff78c37cb4b22e",
       "kind": "struct",
       "line": 569,
       "name": "WalSqliteSettings",
@@ -1317145,40 +1317358,40 @@
           "where_predicates": []
         },
         "impls": [
-          1450,
-          1451,
-          1452,
-          1453,
-          1454,
-          1455,
-          1456,
-          1457,
-          1458,
-          1459,
-          1460,
-          1461,
-          1462,
-          1463,
-          1464,
-          1465,
-          1466,
-          1467,
-          1468,
-          1469,
-          1470,
-          1472,
-          1473,
-          1475,
-          1477,
           1478,
+          1479,
           1480,
-          1481
+          1481,
+          1482,
+          1483,
+          1484,
+          1485,
+          1486,
+          1487,
+          1488,
+          1489,
+          1490,
+          1491,
+          1492,
+          1493,
+          1494,
+          1495,
+          1496,
+          1497,
+          1498,
+          1500,
+          1501,
+          1503,
+          1505,
+          1506,
+          1508,
+          1509
         ],
         "kind": {
           "plain": {
             "fields": [
-              1446,
-              1447
+              1474,
+              1475
             ],
             "has_stripped_fields": false
           }
@@ -1317205,7 +1317418,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "758dfd12015ae3f31b1336e45b982cc6271def148a977149903444d403626e05",
+      "id": "6fa4ebb96ed75e12188b4a5527e772e7a570dd5bb25818f2ed6ee7dbe2d0f7cc",
       "kind": "struct",
       "line": 504,
       "name": "WorkflowStepClaimRecord",
@@ -1317216,40 +1317429,40 @@
           "where_predicates": []
         },
         "impls": [
-          1295,
-          1296,
-          1297,
-          1298,
-          1299,
-          1300,
-          1301,
-          1302,
-          1303,
-          1304,
-          1305,
-          1306,
-          1307,
-          1308,
-          1309,
-          1310,
-          1311,
-          1312,
-          1314,
-          1316,
-          1318,
-          1320
+          1323,
+          1324,
+          1325,
+          1326,
+          1327,
+          1328,
+          1329,
+          1330,
+          1331,
+          1332,
+          1333,
+          1334,
+          1335,
+          1336,
+          1337,
+          1338,
+          1339,
+          1340,
+          1342,
+          1344,
+          1346,
+          1348
         ],
         "kind": {
           "plain": {
             "fields": [
-              1286,
-              1287,
-              1288,
-              1289,
-              1290,
-              1291,
-              1292,
-              1293
+              1314,
+              1315,
+              1316,
+              1317,
+              1318,
+              1319,
+              1320,
+              1321
             ],
             "has_stripped_fields": false
           }
@@ -1318523,7 +1318736,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "68882003f1840b01aa94493da608da817981f26768bffbbaac29abe22df9a05e",
+      "id": "43dd26a00bfb90c1460acca51b91fcdcb2c46aba75cf62a16a8b9aae2ae3aed0",
       "kind": "variant",
       "line": 393,
       "name": "BufferFull",
@@ -1318533,8 +1318746,8 @@
         "kind": {
           "struct": {
             "fields": [
-              1106,
-              1107
+              1134,
+              1135
             ],
             "has_stripped_fields": false
           }
@@ -1318573,7 +1318786,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "fc12f7c87d0c174425d5782716dfbfaddd99b5e586f7c6ee6480d7f079e998b5",
+      "id": "68cfbc2600961d60c91a90fb41e291047d96bfe973650fc544c3a68f43007056",
       "kind": "variant",
       "line": 384,
       "name": "Completed",
@@ -1318583,8 +1318796,8 @@
         "kind": {
           "struct": {
             "fields": [
-              1069,
-              1070
+              1097,
+              1098
             ],
             "has_stripped_fields": false
           }
@@ -1318595,7 +1318808,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "d6e6b021e4fa9ed729c9a51b23320202cd34735eeb7611e530a8ec0198fc8e1e",
+      "id": "812775cca3fba86ff70db7291c23c0ce9214385a0c0ae35198b6004838c41ff7",
       "kind": "variant",
       "line": 400,
       "name": "Connector",
@@ -1318604,7 +1318817,7 @@
         "discriminant": null,
         "kind": {
           "tuple": [
-            1111
+            1139
           ]
         }
       },
@@ -1318627,7 +1318840,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "86b6d92246b0a47ead08d8c00ea8dd480dd007fb92eb2a6e3b32ac0a83f49e50",
+      "id": "9df64bdee78800148611b3b4d51706f6fbf10304b9adf48e0cfdef23d1478219",
       "kind": "variant",
       "line": 374,
       "name": "Execute",
@@ -1318637,8 +1318850,8 @@
         "kind": {
           "struct": {
             "fields": [
-              1064,
-              1065
+              1092,
+              1093
             ],
             "has_stripped_fields": false
           }
@@ -1318663,7 +1318876,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "49d493f374124e0d647ab543151e151c69ee01fd5e9e49193532758bdafd8411",
+      "id": "a8a71d1ec04e0142750cec86b065773f6de45e7ef4efd6ebba9a177738f9eee2",
       "kind": "variant",
       "line": 411,
       "name": "ExecutionFailed",
@@ -1318672,7 +1318885,7 @@
         "discriminant": null,
         "kind": {
           "tuple": [
-            1119
+            1147
           ]
         }
       },
@@ -1318695,7 +1318908,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "2d866e0c352be6980b450d7b4015105047134e00720540914a01bbda465b0c5d",
+      "id": "1a44e7444d2ed7d3133a2765fd07b47ac139c1f632a0e6f033523aceecf2a917",
       "kind": "variant",
       "line": 424,
       "name": "FinishTrace",
@@ -1318705,9 +1318918,9 @@
         "kind": {
           "struct": {
             "fields": [
-              1153,
-              1154,
-              1155
+              1181,
+              1182,
+              1183
             ],
             "has_stripped_fields": false
           }
@@ -1318746,7 +1318959,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "2d60c70454caf0797b53019e0abc028c61ff90461cee1fcd50d603f1e78bd73a",
+      "id": "101ed3e6de23699f9edf8596158e01396165f3cb97fc363f5f596ea80d6400a4",
       "kind": "variant",
       "line": 442,
       "name": "LogSpan",
@@ -1318756,13 +1318969,13 @@
         "kind": {
           "struct": {
             "fields": [
-              1169,
-              1170,
-              1171,
-              1172,
-              1173,
-              1174,
-              1175
+              1197,
+              1198,
+              1199,
+              1200,
+              1201,
+              1202,
+              1203
             ],
             "has_stripped_fields": false
           }
@@ -1318773,7 +1318986,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "15bb66635f9d0640797869488b3eefcac7493de4e4a70527f307a62326d09b9a",
+      "id": "411e0f53695afc194f1c8b8363e7468eec808a95eb2acfa12d27ae3153fdf13c",
       "kind": "variant",
       "line": 381,
       "name": "Lookup",
@@ -1318783,7 +1318996,7 @@
         "kind": {
           "struct": {
             "fields": [
-              1067
+              1095
             ],
             "has_stripped_fields": false
           }
@@ -1318794,7 +1319007,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "2bc28d986576942090c31385485e97d5acd3a88aae37d75a7e5635367f88be7d",
+      "id": "3454df89a69992316fdd66ef3c370010727560ce87a27dfd4aec9a2c226cb57e",
       "kind": "variant",
       "line": 404,
       "name": "ManualReconciliationRequired",
@@ -1318804,8 +1319017,8 @@
         "kind": {
           "struct": {
             "fields": [
-              1115,
-              1116
+              1143,
+              1144
             ],
             "has_stripped_fields": false
           }
@@ -1318872,7 +1319085,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "8665f162575c38268e2f24e9e47c572d13fe3ede9c0d1061fbf08596b70fddbd",
+      "id": "abc80848d2729e4addc2062a2303e73b2206a93aa51627868042a2c0d1e9a706",
       "kind": "variant",
       "line": 451,
       "name": "PersistIntent",
@@ -1318882,7 +1319095,7 @@
         "kind": {
           "struct": {
             "fields": [
-              1177
+              1205
             ],
             "has_stripped_fields": false
           }
@@ -1318907,7 +1319120,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "17e69e9e60c927a9a3aa6049385f9c66560d20a8f1cc65289f547b4d4438a3b7",
+      "id": "d04eafb13436d0b3ec5487c26ac20b4d68ff1f1fb0b87fa48e722e2d131c9a7a",
       "kind": "variant",
       "line": 433,
       "name": "SaveSessionMessage",
@@ -1318917,13 +1319130,13 @@
         "kind": {
           "struct": {
             "fields": [
-              1161,
-              1162,
-              1163,
-              1164,
-              1165,
-              1166,
-              1167
+              1189,
+              1190,
+              1191,
+              1192,
+              1193,
+              1194,
+              1195
             ],
             "has_stripped_fields": false
           }
@@ -1318934,7 +1319147,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "532d40455c0f4de2cacffe4074a1115a3f950e6678e5c577a75df776373eb732",
+      "id": "22cb89fb78f375bbe2634bbe0d39f2671a4eb91e424410479898eb31498adc1f",
       "kind": "variant",
       "line": 429,
       "name": "SaveStepSnapshot",
@@ -1318944,8 +1319157,8 @@
         "kind": {
           "struct": {
             "fields": [
-              1157,
-              1159
+              1185,
+              1187
             ],
             "has_stripped_fields": false
           }
@@ -1318956,7 +1319169,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "2ced1a61a7a5c14dc63a13424fe632fd2b373c64284f750034d64c0e6f4f12d1",
+      "id": "54563c854738af30a7f4727692ec35ac6c26159d8a7a0973278065697d0ccb1c",
       "kind": "variant",
       "line": 398,
       "name": "Sqlite",
@@ -1318965,7 +1319178,7 @@
         "discriminant": null,
         "kind": {
           "tuple": [
-            1109
+            1137
           ]
         }
       },
@@ -1318988,7 +1319201,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "19ccea40ccbda777ca54b2383474c7ffa54598729cc73e674830e0f2b0c5dbc5",
+      "id": "17a89ec4e29449536ca1aaf6d9b3459913599f4b4a390b9593c31c4ff9810eea",
       "kind": "variant",
       "line": 418,
       "name": "StartTrace",
@@ -1318998,10 +1319211,10 @@
         "kind": {
           "struct": {
             "fields": [
-              1148,
-              1149,
-              1150,
-              1151
+              1176,
+              1177,
+              1178,
+              1179
             ],
             "has_stripped_fields": false
           }
@@ -1319040,7 +1319253,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "112047e89e32b2541853ed07a7942b67d03c209731ee4994a709ca8f14ac967b",
+      "id": "a3ddbb0d6130faac19dbb2fa242caa622592376ef89c8fba57104757741545ca",
       "kind": "variant",
       "line": 402,
       "name": "Timeout",
@@ -1319049,7 +1319262,7 @@
         "discriminant": null,
         "kind": {
           "tuple": [
-            1113
+            1141
           ]
         }
       },
@@ -1319058,7 +1319271,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "88377421f001e296a2a3c78a97f535bb25e219d8463abb351cfb4a4e3d5d87fc",
+      "id": "24b8b78a41b9d17fdc51ef117e996658a4b5ec49ad65cf65ed808bd71363d1a5",
       "kind": "variant",
       "line": 454,
       "name": "UpdateIntentStatus",
@@ -1319068,11 +1319281,11 @@
         "kind": {
           "struct": {
             "fields": [
-              1179,
-              1180,
-              1181,
-              1182,
-              1183
+              1207,
+              1208,
+              1209,
+              1210,
+              1211
             ],
             "has_stripped_fields": false
           }
@@ -1319083,7 +1319296,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "b85b59b89ca20deaed2a5db178a97c0bc2a1e30c015213a853b6dd67cc686d65",
+      "id": "bbd6e14438b114f019669a4356973e620ffc11b66547f7f9280b60aee7ce4cda",
       "kind": "variant",
       "line": 413,
       "name": "WorkflowClaimResolution",
@@ -1319092,7 +1319305,7 @@
         "discriminant": null,
         "kind": {
           "tuple": [
-            1121
+            1149
           ]
         }
       },
@@ -1319756,7 +1319969,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "9da6837dec7c0f9e4db8b8abcc1e68b4b8b935e1c38ef5259563ba83b70283be",
+      "id": "498dd14ccfd51d477f9e778bef0bd489033d3f304415d6dc9bb88d67c77f946c",
       "kind": "enum",
       "line": 10,
       "name": "RunnerCheckpointStatus",
@@ -1319768,44 +1319981,44 @@
         },
         "has_stripped_variants": false,
         "impls": [
-          694,
-          695,
-          696,
-          697,
-          698,
-          699,
-          700,
-          701,
-          702,
-          703,
-          704,
-          705,
-          706,
-          707,
-          708,
-          709,
-          710,
-          711,
-          712,
-          713,
-          714,
+          722,
+          723,
+          724,
+          725,
+          726,
+          727,
+          728,
+          729,
+          730,
+          731,
+          732,
+          733,
+          734,
+          735,
+          736,
+          737,
+          738,
+          739,
+          740,
+          741,
+          742,
+          744,
+          746,
+          747,
+          748,
+          750,
+          751,
+          753,
+          755
+        ],
+        "variants": [
+          715,
           716,
+          717,
           718,
           719,
           720,
-          722,
-          723,
-          725,
-          727
-        ],
-        "variants": [
-          687,
-          688,
-          689,
-          690,
-          691,
-          692,
-          693
+          721
         ]
       },
       "source": "crates/ish-storage/src/wal/checkpoints.rs",
@@ -1319830,7 +1320043,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "9a27c98fd0f3f8e38d16f765e7f3b73b5c5f566cb02b3b50348be6f8c651e6f4",
+      "id": "dd9b56d762668f2dc3b7099812c13e1818c1ecf60dd5cb34a60aa5a83e957995",
       "kind": "struct",
       "line": 49,
       "name": "RunnerCheckpointRecord",
@@ -1319841,41 +1320054,41 @@
           "where_predicates": []
         },
         "impls": [
-          735,
-          736,
-          737,
-          738,
-          739,
-          740,
-          741,
-          742,
-          743,
-          744,
-          745,
-          746,
-          747,
-          748,
-          749,
-          750,
-          751,
-          752,
-          754,
-          756,
-          757,
-          759,
-          761,
-          763
+          763,
+          764,
+          765,
+          766,
+          767,
+          768,
+          769,
+          770,
+          771,
+          772,
+          773,
+          774,
+          775,
+          776,
+          777,
+          778,
+          779,
+          780,
+          782,
+          784,
+          785,
+          787,
+          789,
+          791
         ],
         "kind": {
           "plain": {
             "fields": [
-              728,
-              729,
-              730,
-              731,
-              732,
-              733,
-              734
+              756,
+              757,
+              758,
+              759,
+              760,
+              761,
+              762
             ],
             "has_stripped_fields": false
           }
@@ -1319901,7 +1320114,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "2be70cc54128246531390142e19112dae5651786becec0adc451a1370c54d19b",
+      "id": "1566f6a8ee6b0afba9c60f1714c56bbd41dbb35c6dab415d5c21ca67879521a5",
       "kind": "struct",
       "line": 63,
       "name": "RunnerSessionMessage",
@@ -1319912,39 +1320125,39 @@
           "where_predicates": []
         },
         "impls": [
-          770,
-          771,
-          772,
-          773,
-          774,
-          775,
-          776,
-          777,
-          778,
-          779,
-          780,
-          781,
-          782,
-          783,
-          784,
-          785,
-          786,
-          787,
-          789,
-          791,
-          792,
-          794,
-          796,
-          798
+          798,
+          799,
+          800,
+          801,
+          802,
+          803,
+          804,
+          805,
+          806,
+          807,
+          808,
+          809,
+          810,
+          811,
+          812,
+          813,
+          814,
+          815,
+          817,
+          819,
+          820,
+          822,
+          824,
+          826
         ],
         "kind": {
           "plain": {
             "fields": [
-              764,
-              765,
-              767,
-              768,
-              769
+              792,
+              793,
+              795,
+              796,
+              797
             ],
             "has_stripped_fields": false
           }
@@ -1321361,7 +1321574,7 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "3702da9e0db268e4d2ed27e17af5e07d3e6f5824c95f2bc13a1d9e6d7f46a5c7",
+      "id": "e1774ddfd7559453dd9da549ad27346007cf225a74d9cc15c01837ed89d84d67",
       "kind": "struct",
       "line": 6,
       "name": "EvaluationRunSummary",
@@ -1321372,41 +1321585,41 @@
           "where_predicates": []
         },
         "impls": [
-          809,
-          810,
-          811,
-          812,
-          813,
-          814,
-          815,
-          816,
-          817,
-          818,
-          819,
-          820,
-          821,
-          822,
-          823,
-          824,
-          825,
-          826,
-          828,
-          830,
-          831,
-          833,
-          835,
-          837
+          837,
+          838,
+          839,
+          840,
+          841,
+          842,
+          843,
+          844,
+          845,
+          846,
+          847,
+          848,
+          849,
+          850,
+          851,
+          852,
+          853,
+          854,
+          856,
+          858,
+          859,
+          861,
+          863,
+          865
         ],
         "kind": {
           "plain": {
             "fields": [
-              801,
-              802,
-              803,
-              804,
-              805,
-              806,
-              807
+              829,
+              830,
+              831,
+              832,
+              833,
+              834,
+              835
             ],
             "has_stripped_fields": false
           }
@@ -1339434,17 +1339647,17 @@
     "assoc_const": 771,
     "constant": 371,
     "enum": 201,
-    "function": 9805,
-    "module": 206,
+    "function": 9807,
+    "module": 207,
     "static": 2,
-    "struct": 2205,
+    "struct": 2206,
     "struct_field": 6980,
     "trait": 32,
     "type_alias": 32,
-    "use": 537,
+    "use": 539,
     "variant": 912
   },
-  "mapped_item_count": 22054,
+  "mapped_item_count": 22060,
   "mapping_note": "Every Rust declaration is portable (linked to a described API entry that conformance exercises) or rust-specific with an approved reason (rust-public-api-rules.json).",
   "packages": [
     "ish_caps",
@@ -1339461,8 +1339674,8 @@
     "ish_testkit",
     "ish_workflows"
   ],
-  "public_item_count": 22054,
+  "public_item_count": 22060,
   "schema_version": 2,
-  "surface_fingerprint": "bd108109ba31a50d8eee3d1426e1c73a5e367d292db707e3c9f1682d1de49eb4",
+  "surface_fingerprint": "da4da68aa65ae93581a3ceab2f88e14f88bc81622876aaf5564048407a8f1ca9",
   "unmapped_item_count": 0
 }
