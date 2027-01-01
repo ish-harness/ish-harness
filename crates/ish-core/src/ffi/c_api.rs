@@ -5308,9 +5308,13 @@ pub unsafe extern "C" fn ish_ffi_cancellation_token_is_cancelled(
 /// Completion-mode `ish_ffi_workflow_graph_run`: each step handler is requested through `notify`
 /// as `(handler_name, input_json)` and completed with the step's JSON result, so steps that run
 /// concurrently in a graph can be asynchronous host functions. The request is that of
-/// `ish_ffi_workflow_graph_run`; `token` may be NULL (otherwise it stops the run before its next
-/// step, as in `ish_ffi_workflow_graph_run_cancelable`) and `callback_timeout_ms` (0 = none) is the
-/// per-step deadline.
+/// `ish_ffi_workflow_graph_run`; `callback_timeout_ms` (0 = none) is the per-step deadline.
+///
+/// `token` may be NULL. Once it is cancelled Rust starts no further step and does not wait for a
+/// running one (unlike `ish_ffi_workflow_graph_run_cancelable`): the host gets that step's
+/// `__ish_cancel` notice and the call fails with "workflow graph cancelled", code `stream_cancelled`,
+/// while the step's function may still be running. A completion sent after that is ignored. A
+/// cancelled run is not compensated.
 ///
 /// A non-null `token` that is freed or unknown is refused (`invalid_argument`).
 ///
