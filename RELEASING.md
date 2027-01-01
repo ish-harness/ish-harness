@@ -16,29 +16,24 @@ Nothing is published unless all of this holds for the exact commit:
    request runs, manual CI runs and forks are refused. When `main` has moved past a commit that passed and its version is not
    released, the release run fails and says what to run; it ends quietly only when there was nothing to release (the version,
    or a higher one, is already tagged).
-2. Conformance passed for that commit, in a workflow of its own: `.github/workflows/parity.yml` runs on the same push to `main`,
-   beside CI (CI does not call it). It runs every case in all six SDKs on Linux x86-64, Linux ARM64, macOS ARM64 and Windows
-   x86-64, a sample of the fault-injection and mutation pairs, and the comparison of the four platform reports. The release needs a
-   successful push run of both workflows and goes on from whichever finishes second. It looks up each conformance job by name; a
-   skipped, cancelled, failed or missing one stops the release. A later push to `main` cancels a conformance run still in
-   progress, so when CI is green and nothing is released, look at the conformance run.
-3. The CI run still holds every package artifact, and the prepared set passes its checks (names, versions, checksums, and the
+2. The CI run still holds every package artifact, and the prepared set passes its checks (names, versions, checksums, and the
    native libraries inside the NuGet package and the jar). The six `ish` archives come from CI's `ish-release-tarball` job (Linux)
    and from `.github/workflows/ish-binaries.yml`, which CI calls (macOS and Windows). Each binary was started on a runner of its
    own system and architecture. macOS and Windows: `--version`, `code --help`, an ACP `initialize` over stdio and one tool call
    against a local stub model. Linux: `--version` and one `code run` against a stub model, in clean Debian and Alpine containers.
    The release starts all six again with the macOS and Windows steps before it publishes anything.
-4. A reviewer approves the `release-approval` environment.
-5. Each publishing job finds its registry either without this version or holding exactly the prepared files.
+3. A reviewer approves the `release-approval` environment.
+4. Each publishing job finds its registry either without this version or holding exactly the prepared files.
 
-Conformance does not run on pull requests. Before merging a release candidate, run it on the candidate's branch, with every
+The release does not wait for conformance. `.github/workflows/parity.yml` runs on the same push to `main`, beside CI, as a
+workflow of its own; it does not run on pull requests. Before merging a release candidate, run it on the candidate's branch, with every
 fault-injection and mutation pair instead of a sample (this takes hours):
 
 ```bash
 gh workflow run parity.yml --ref <candidate branch> -f full_sweep=true
 ```
 
-The full sweep also runs on `main` every Sunday. The release does not check for it.
+The full sweep also runs on `main` every Sunday.
 
 ## Approval and registry configuration
 
@@ -76,8 +71,7 @@ for the PyPI, npm, and NuGet publishing jobs.
 
 1. Set the new version (the workspace version in `Cargo.toml` is the source; `scripts/check_package_versions.py` names every place
    that must match), add the `CHANGELOG.md` entry, and run the full conformance sweep on the branch as shown above.
-2. Merge to `main` and let both CI and the conformance workflow (**Cross-SDK Behavioral Parity**) finish. The release workflow
-   starts by itself once both have succeeded. When `v<version>` is already tagged it ends there: a
+2. Merge to `main` and let CI finish. The release workflow starts by itself once it has succeeded. When `v<version>` is already tagged it ends there: a
    later push that does not change the version is not a release.
 3. The workflow validates the CI run, downloads its packages and uploads one prepared release artifact with a manifest.
 4. Approve the single deployment to `release-approval`. The macOS and Windows `ish` binaries are then signed and started (see
