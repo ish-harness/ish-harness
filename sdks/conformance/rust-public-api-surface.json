@@ -56185,14 +56185,14 @@
     {
       "crate": "ish_code",
       "documentation_present": false,
-      "id": "068193f70a903b9f2789e2475b53083edbbc426ac60df6318a6d8d316cf172c0",
+      "id": "8c1ba58374c17c6ec8c9318a119e0137dd1091239d5d4aaaf478138cb759dfe3",
       "kind": "constant",
       "line": 17,
       "name": "VERSION",
       "parent": null,
       "signature": {
         "const": {
-          "expr": "\"0.2.2\"",
+          "expr": "\"0.2.3\"",
           "is_literal": true,
           "value": null
         },
@@ -1339676,6 +1339676,6 @@
   ],
   "public_item_count": 22060,
   "schema_version": 2,
-  "surface_fingerprint": "da4da68aa65ae93581a3ceab2f88e14f88bc81622876aaf5564048407a8f1ca9",
+  "surface_fingerprint": "3a03af65c3b4d5b40b1c2b2f2b2eb91d676a360826e1a12b321a1ad3120879df",
   "unmapped_item_count": 0
 }

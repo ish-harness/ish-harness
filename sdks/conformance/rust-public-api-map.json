@@ -3472,7 +3472,7 @@
         "id": "sandbox.|session."
       }
     },
-    "068193f70a903b9f2789e2475b53083edbbc426ac60df6318a6d8d316cf172c0": {
+    "8c1ba58374c17c6ec8c9318a119e0137dd1091239d5d4aaaf478138cb759dfe3": {
       "classification": "rust-specific",
       "reason": "native-constant"
     },
@@ -150056,5 +150056,6 @@
         "id": "Bm25SearchRequest.query"
       }
     }
-  }
+  },
+  "surface_fingerprint": "bd108109ba31a50d8eee3d1426e1c73a5e367d292db707e3c9f1682d1de49eb4"
 }

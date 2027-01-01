@@ -11,8 +11,8 @@ readme = "README.md"
 
 [dependencies]
 chrono.workspace = true
-ish-data-plane = { version = "0.2.2", path = "../ish-data-plane" }
-ish-eval = { version = "0.2.2", path = "../ish-eval" }
+ish-data-plane = { version = "0.2.3", path = "../ish-data-plane" }
+ish-eval = { version = "0.2.3", path = "../ish-eval" }
 native-tls = { version = "0.2.18", optional = true }
 parking_lot.workspace = true
 postgres = { version = "0.19.15", optional = true }
