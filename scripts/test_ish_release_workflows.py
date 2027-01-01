@@ -270,7 +270,7 @@ class IshReleaseWorkflowsTest(unittest.TestCase):
         """One part names files and the other runs the folder without them: the two lists are the same."""
         gates = job(CI, "sdk-gates")
         ignored = re.findall(r"(?m)^ +--ignore=(\S+)$", gates)
-        named = re.findall(r"(?m)^ +(\S+/test_\w+\.py)$", gates)
+        named = re.findall(r"(?m)^ +(\.\./\S+/test_\w+\.py)$", gates)
         self.assertEqual(named, ignored)
         self.assertTrue(named)
         for name in named:
