@@ -17,6 +17,6 @@ native-tls = ["ish-models/native-tls"]
 rustls-tls = ["ish-models/rustls-tls"]
 
 [dependencies]
-ish-models = { version = "0.2.1", path = "../ish-models", default-features = false }
+ish-models = { version = "0.2.2", path = "../ish-models", default-features = false }
 serde_json.workspace = true
 tokio.workspace = true

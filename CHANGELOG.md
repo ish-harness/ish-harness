@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2
+
+- Documented a limit of `edit` in a container or application sandbox: the check that the file is unchanged and the write are two steps, so what another program writes between them is overwritten. A POSIX shell has no way to close this gap.
+- C header: `ish_ffi_workflow_graph_run_completion` now says what it does on cancel. It does not wait for a running step, unlike the cancelable form.
+
 ## 0.2.1
 
 Handles are built when they are constructed, with one construction rule per language. Agents gain sessions: `Agent.start_session()`, `Agent.serve_acp()` and `Agent.serve_http()` replace `AcpServer`. The coding agent `ish code` gains a headless `run` command for scripts and CI. Run results, usage and warnings are typed, and run totals include compaction, failed attempts, subagents and background jobs.

@@ -25,16 +25,16 @@ rustls-tls = ["ish-caps/rustls-tls", "ish-code/rustls-tls", "ish-engine/rustls-t
 rustls-tls-native-roots = ["ish-caps/rustls-tls-native-roots", "ish-code/rustls-tls-native-roots", "ish-engine/rustls-tls-native-roots", "ish-models/rustls-tls-native-roots"]
 
 [dependencies]
-ish-caps = { version = "0.2.1", path = "../ish-caps", default-features = false }
-ish-code = { version = "0.2.1", path = "../ish-code", default-features = false }
-ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
-ish-engine = { version = "0.2.1", path = "../ish-engine", default-features = false }
-ish-models = { version = "0.2.1", path = "../ish-models", default-features = false }
+ish-caps = { version = "0.2.2", path = "../ish-caps", default-features = false }
+ish-code = { version = "0.2.2", path = "../ish-code", default-features = false }
+ish-data-plane = { version = "0.2.2", path = "../ish-data-plane" }
+ish-engine = { version = "0.2.2", path = "../ish-engine", default-features = false }
+ish-models = { version = "0.2.2", path = "../ish-models", default-features = false }
 tokio.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
-ish-data-plane = { version = "0.2.1", path = "../ish-data-plane", features = ["acp-validate"] }
+ish-data-plane = { version = "0.2.2", path = "../ish-data-plane", features = ["acp-validate"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 libc.workspace = true

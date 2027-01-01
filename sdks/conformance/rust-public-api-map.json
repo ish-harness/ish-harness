@@ -3451,6 +3451,10 @@
         "id": "sandbox.|session."
       }
     },
+    "068193f70a903b9f2789e2475b53083edbbc426ac60df6318a6d8d316cf172c0": {
+      "classification": "rust-specific",
+      "reason": "native-constant"
+    },
     "068229f24377666082f1ab66addb409911132e81931aa5cb74747a2ad4dce092": {
       "classification": "rust-specific",
       "reason": "rust-module-path"
@@ -104124,10 +104128,6 @@
         "id": "OtelExporterDescribeResponse.endpoint"
       }
     },
-    "b129c5b9ecc510e718c8c1fc4beb3b38c8ced1188cdac1b23ffc27ff8bd408cf": {
-      "classification": "rust-specific",
-      "reason": "native-constant"
-    },
     "b12bd85f4b44463608d7b9183bd77a03ff47fc3a2dd8a287bc545e033a5774c5": {
       "classification": "rust-specific",
       "reason": "native-constant"
@@ -150023,5 +150023,6 @@
         "id": "Bm25SearchRequest.query"
       }
     }
-  }
+  },
+  "surface_fingerprint": "bd108109ba31a50d8eee3d1426e1c73a5e367d292db707e3c9f1682d1de49eb4"
 }

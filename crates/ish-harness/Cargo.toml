@@ -28,7 +28,7 @@ rustls-tls = ["ish-core/rustls-tls"]
 conformance-internals = []
 
 [dependencies]
-ish-core = { version = "0.2.1", path = "../ish-core", default-features = false }
+ish-core = { version = "0.2.2", path = "../ish-core", default-features = false }
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
