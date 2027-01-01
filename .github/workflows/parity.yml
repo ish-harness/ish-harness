@@ -52,8 +52,6 @@ jobs:
           - {platform: windows-x86_64, os: windows-latest, library: target/bundled/ish_core.dll, parts: 4}
     runs-on: ${{ matrix.os }}
     env:
-      SCCACHE_GHA_ENABLED: "true"
-      RUSTC_WRAPPER: sccache
       CARGO_INCREMENTAL: "0"
       ISH_PORTABLE_SUPERVISOR: ${{ contains(matrix.os, 'ubuntu') && '1' || '0' }}
       ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
@@ -107,8 +105,6 @@ jobs:
             sdks/conformance/capabilities.json
           if-no-files-found: error
           retention-days: 30
-      - name: Report Rust compiler cache statistics
-        run: sccache --show-stats
       - name: Hand the results to the job that judges them
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
@@ -149,8 +145,6 @@ jobs:
             parts: 4
     runs-on: ${{ matrix.os }}
     env:
-      SCCACHE_GHA_ENABLED: "true"
-      RUSTC_WRAPPER: sccache
       CARGO_INCREMENTAL: "0"
       ISH_PORTABLE_SUPERVISOR: ${{ contains(matrix.os, 'ubuntu') && '1' || '0' }}
       ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
@@ -220,8 +214,6 @@ jobs:
           for part in $(seq 1 ${{ matrix.parts }}); do files+=("abi-responses-$part.txt"); done
           cat "${files[@]}" > "$RUNNER_TEMP/abi-responses.txt"
           python "$GITHUB_WORKSPACE/sdks/conformance/check_response_schemas.py" "$RUNNER_TEMP/abi-responses.txt" --require-all
-      - name: Report Rust compiler cache statistics
-        run: sccache --show-stats
       - name: Retain cross-SDK conformance report
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0

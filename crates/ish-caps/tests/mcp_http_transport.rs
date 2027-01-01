@@ -22,7 +22,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const SERVER: &str = r#"
-import base64, json, select, socket, sys, threading, time
+import base64, json, select, socket, socketserver, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 mode, log_path = sys.argv[1], sys.argv[2]
@@ -440,6 +440,11 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     request_queue_size = 128  # an older Python queues 5: a connection over that is reset on macOS
+
+    def server_bind(self):
+        # HTTPServer looks up the name of the address it binds, which takes half a minute on a macOS runner
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def handle_error(self, request, client_address):
         pass  # a client that gave up on a reply (the size-cap and timeout cases)
