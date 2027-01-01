@@ -420,6 +420,10 @@ pub(super) fn checksum(bytes: &[u8]) -> String {
 /// Puts the uploaded file `sent` at `path`, in `folder`: through `beside`, a name next to it, or in place. `known`: the
 /// [`checksum`] the file must still have. Says `ok`, `inplace`, `changed`, `dir`, `special`, `failed WHY`, or
 /// `lost WHY` when the file was cut and what it held could not be put back: that stays in `<sent>.old`.
+///
+/// The check of `known` and the write are two steps: what another program writes to the file between them is
+/// overwritten. A POSIX shell cannot replace a file only if it is unchanged, and a lock binds only programs that take
+/// it. The last check runs right before the write to keep that time short.
 pub(super) fn put(
     path: &str,
     sent: &str,

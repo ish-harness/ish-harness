@@ -448,6 +448,11 @@ fn main() {
     if own.file_stem() == Some("docker".as_ref()) {
         return engine::main();
     }
+    // `cargo nextest` lists a test program's tests (none of these is ignored) and then runs each by its name
+    let listing = std::env::args().any(|arg| arg == "--list");
+    if listing && std::env::args().any(|arg| arg == "--ignored") {
+        return;
+    }
     let home = tempfile::tempdir().unwrap();
     let root = ish_data_plane::paths::canonicalize(home.path()).unwrap();
     let bin = root.join("bin");
@@ -489,6 +494,10 @@ fn main() {
         the_users_settings_file_asks_for_a_container,
         a_container_asked_for_later_ends_new_sessions
     ) {
+        if listing {
+            println!("{name}: test");
+            continue;
+        }
         if wanted.as_ref().is_some_and(|wanted| !name.contains(wanted)) {
             continue;
         }

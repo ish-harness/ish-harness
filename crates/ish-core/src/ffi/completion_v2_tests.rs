@@ -416,6 +416,45 @@ fn a_callback_step_and_a_graph_run_through_notify() {
 }
 
 #[test]
+fn a_cancelled_graph_run_does_not_wait_for_the_running_step() {
+    static NAMES: parking_lot::Mutex<Vec<String>> = parking_lot::Mutex::new(Vec::new());
+    /// Cancels the run from its step, which is never completed.
+    unsafe extern "C" fn cancel_and_never_complete(
+        _: u64,
+        name: *const c_char,
+        _: *const c_char,
+        token: *mut c_void,
+    ) {
+        let name = CStr::from_ptr(name).to_string_lossy().into_owned();
+        if name == "step_a" {
+            ish_ffi_cancellation_token_cancel(token.cast());
+        }
+        NAMES.lock().push(name);
+    }
+    let created = invoke("persistence.create", json!({"mode": "memory"}));
+    let handle = created["data"]["handle"].as_str().unwrap().to_string();
+    let graph = json!({
+        "handle": handle, "workflow_id": "wf_graph_cancel", "initial_state": {},
+        "graph_handle": crate::ffi::workflow_graph::test_graph_handle(&json!({"entry": "a", "max_steps": 5, "nodes": [{"id": "a", "handler": "step_a"}], "edges": {"a": ["END"]}})),
+    });
+    let request = CString::new(graph.to_string()).unwrap();
+    let token = ish_ffi_cancellation_token_new();
+    let out = envelope(unsafe {
+        ish_ffi_workflow_graph_run_completion(
+            request.as_ptr(),
+            Some(cancel_and_never_complete),
+            token.cast(),
+            token,
+            0,
+        )
+    });
+    unsafe { ish_ffi_cancellation_token_free(token) };
+    assert_eq!(out["error"], "workflow graph cancelled", "{out}");
+    assert_eq!(out["code"], "stream_cancelled", "{out}");
+    assert_eq!(*NAMES.lock(), ["step_a", "__ish_cancel"]);
+}
+
+#[test]
 fn a_connector_serves_storage_requests_through_notify_and_reports_its_close() {
     let options = CString::new(json!({"mode": "disk_sync"}).to_string()).unwrap();
     let out = envelope(unsafe {

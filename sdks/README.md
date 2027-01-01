@@ -343,6 +343,7 @@ What to know before you rely on it:
 - The agent loop, the model calls and the keys stay in the application's process. The application's own tools, MCP servers and hooks act on the machine, not in the sandbox.
 - Nothing falls back to the machine. Without an engine, or when a function raises `SandboxUnavailableError`, the run ends with `sandbox_unavailable`; `sandbox_gone` says that a sandbox was lost with its files. A function that raises a cancellation (`stream_cancelled`) ends the run with it.
 - Put no secret into a sandbox: a command in it can read it, and send it when there is a network. A sandbox does not stop prompt injection; it limits what an injected command reaches.
+- `edit` refuses a file that changed since it was read. The last check and the write are two steps, so what another program (a command still running, or one outside on a mounted folder) writes between them is overwritten.
 - With a writable mount, commands can change and delete what is in that folder. `session.info().sandbox.write_roots` lists those folders.
 - The boundary is the container engine's or the application's provider's. ish does not test attempts to break out of it.
 - `Sandbox.upload_files` and `Sandbox.download_files` take absolute paths of the sandbox. `kernel_isolation`, `max_memory_bytes` and the other limits of a folder are refused with `invalid_argument`.

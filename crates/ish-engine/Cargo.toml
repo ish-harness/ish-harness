@@ -22,11 +22,11 @@ rustls-tls-native-roots = ["ish-caps/rustls-tls-native-roots", "ish-models/rustl
 async-trait.workspace = true
 chrono.workspace = true
 futures.workspace = true
-ish-caps = { version = "0.2.1", path = "../ish-caps", default-features = false }
-ish-context = { version = "0.2.1", path = "../ish-context" }
-ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
-ish-models = { version = "0.2.1", path = "../ish-models", default-features = false }
-ish-storage = { version = "0.2.1", path = "../ish-storage" }
+ish-caps = { version = "0.2.2", path = "../ish-caps", default-features = false }
+ish-context = { version = "0.2.2", path = "../ish-context" }
+ish-data-plane = { version = "0.2.2", path = "../ish-data-plane" }
+ish-models = { version = "0.2.2", path = "../ish-models", default-features = false }
+ish-storage = { version = "0.2.2", path = "../ish-storage" }
 libc.workspace = true
 parking_lot.workspace = true
 rusqlite.workspace = true
@@ -45,6 +45,6 @@ tempfile = "3.10"
 jsonschema = { version = "0.55", default-features = false }
 # With the job supervisor's test switches.
 ish-caps = { path = "../ish-caps", default-features = false, features = ["test-hooks"] }
-ish-data-plane = { version = "0.2.1", path = "../ish-data-plane", features = ["acp-validate"] }
+ish-data-plane = { version = "0.2.2", path = "../ish-data-plane", features = ["acp-validate"] }
 # paused time: a test waits out the cancelled-call grace without taking it
 tokio = { workspace = true, features = ["test-util"] }

@@ -262,6 +262,17 @@ class IshReleaseWorkflowsTest(unittest.TestCase):
                 self.assertRegex(steps[0], r"(?m)^        if: matrix\.platform == 'linux-x86_64'")
                 self.assertNotIn("continue-on-error", steps[0])
 
+    def test_ci_runs_every_sdk_gate_test_in_one_of_its_two_parts(self):
+        """One part names files and the other runs the folder without them: the two lists are the same."""
+        gates = job(CI, "sdk-gates")
+        ignored = re.findall(r"(?m)^ +--ignore=(\S+)$", gates)
+        named = re.findall(r"(?m)^ +(\.\./\S+/test_\w+\.py)$", gates)
+        self.assertEqual(named, ignored)
+        self.assertTrue(named)
+        for name in named:
+            self.assertTrue((HERE.parent / name.removeprefix("../../")).is_file(), name)
+        self.assertRegex(gates, r"(?m)^ +\.\./\.\./sdks/conformance/tests$")
+
 
 if __name__ == "__main__":
     unittest.main()

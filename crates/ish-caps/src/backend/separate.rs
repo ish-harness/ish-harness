@@ -628,7 +628,7 @@ else say missing; fi"#,
     /// file at once, with the mode and owner that had, so a full disk or a call that is cut short leaves the file as it
     /// was. Where that cannot be done (a link, a file mounted by itself or with a second name, a folder the user cannot
     /// write in) it is written in place. `read`: what the content was made from; a file that is another one by now is
-    /// left alone.
+    /// left alone. A write of another program that lands after the last check is still overwritten ([`script::put`]).
     async fn put(&self, path: &str, content: &[u8], read: Option<&[u8]>) -> Result<Written> {
         let resolved = self.resolve(path)?;
         let place = self.place();

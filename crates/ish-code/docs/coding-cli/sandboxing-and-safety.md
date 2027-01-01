@@ -95,6 +95,8 @@ download once. An image that already has your project's tools saves installing t
   asks or rejects, every other call that changes something is asked about, because rules cannot judge a path inside a
   container.
 - With `--mode ask` you are asked as always. For a file outside the workspace the question does not show what it holds.
+- `edit` refuses a file that changed since it was read. The last check and the write are two steps, so what another
+  program writes between them, a background job or your editor in the workspace, is overwritten.
 - ish keeps the output and the process numbers of commands in `/tmp/.ish` of the container. A command that deletes it
   loses its own output and is not ended with its call; the container's end still ends it. A command could also make up its
   own exit code; it cannot answer for another call.
