@@ -1,10 +1,11 @@
 use super::handles::UniversalHandleRegistry;
 use super::next_handle;
 use crate::persistence::{
-    parse_persistence_usize, SideEffectIntent, SideEffectPreparation, SideEffectStatus,
-    SqliteWalLogger,
+    parse_persistence_usize, OverflowPolicy, PostgresConnector, SideEffectIntent,
+    SideEffectPreparation, SideEffectStatus, SqliteWalLogger, WalMode,
 };
 use serde_json::{json, Value};
+use std::sync::Arc;
 use uuid::Uuid;
 
 fn optional_usize(args: &Value, field: &str, default: usize) -> Result<usize, String> {
@@ -71,6 +72,10 @@ fn create_store(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, St
     let (wal_mode, capacity, overflow) =
         SqliteWalLogger::normalize_options(mode_name, Some(capacity), policy_name)
             .map_err(super::invalid_argument)?;
+    if let Some(dsn) = path.filter(|path| crate::persistence::is_postgres_dsn(path)) {
+        let mode = mode_name.map(|_| wal_mode);
+        return create_postgres_store(args, reg, dsn, mode, capacity, overflow);
+    }
     let mode = mode_name.map(|_| wal_mode);
     let parsed_path = path
         .map(super::parse_persistence_dsn)
@@ -107,6 +112,43 @@ fn create_store(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, St
         "sqlite_synchronous": sqlite.map(|(synchronous, _)| synchronous),
         "sqlite_busy_timeout_ms": sqlite.map(|(_, busy_timeout)| busy_timeout),
         "warnings": warnings,
+    }))
+}
+
+/// `persistence.create` of a `postgres://` string. The string holds a password: nothing of it is answered.
+fn create_postgres_store(
+    args: &Value,
+    reg: &UniversalHandleRegistry,
+    dsn: &str,
+    mode: Option<WalMode>,
+    capacity: usize,
+    overflow: OverflowPolicy,
+) -> Result<Value, String> {
+    for member in ["sqlite_synchronous", "sqlite_busy_timeout_ms"] {
+        if args.get(member).is_some_and(|value| !value.is_null()) {
+            return Err(super::invalid_argument(format!(
+                "{member} is a setting of a SQLite file, not of PostgreSQL"
+            )));
+        }
+    }
+    let mode = mode.unwrap_or(WalMode::DiskSync);
+    if mode == WalMode::Memory {
+        return Err(super::invalid_argument(
+            "mode 'memory' keeps nothing in a database: leave mode out with a PostgreSQL path",
+        ));
+    }
+    let connector = PostgresConnector::open(dsn)?;
+    let logger = SqliteWalLogger::from_connector(Arc::new(connector), mode, capacity, overflow);
+    let id = next_handle("wal");
+    let wal_mode = logger.wal_mode();
+    reg.persistence.insert(id.clone(), logger);
+    Ok(json!({
+        "handle": id,
+        "wal_mode": wal_mode,
+        "db_path": Value::Null,
+        "sqlite_synchronous": Value::Null,
+        "sqlite_busy_timeout_ms": Value::Null,
+        "warnings": [],
     }))
 }
 

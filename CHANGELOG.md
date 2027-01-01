@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.3
+
+- `Persistence(path="postgres://user:password@host/database")` keeps everything a `Persistence` holds in PostgreSQL: session messages, snapshots, steps, traces, spans, context and memory. With a `session_id`, an agent saves and loads its messages there, with no storage connector or save loop in the application. The tables `ish_meta` and `ish_records` are created on first use and nothing is ever dropped. The password is never logged or repeated in an error. `sslmode` is `disable`, `prefer` or `require`, and a TLS connection verifies the server's certificate. Sessions of the Session API are still kept in SQLite.
+
 ## 0.2.2
 
 - Documented a limit of `edit` in a container or application sandbox: the check that the file is unchanged and the write are two steps, so what another program writes between them is overwritten. A POSIX shell has no way to close this gap.

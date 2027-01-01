@@ -4,6 +4,8 @@ pub mod async_jobs;
 pub mod claims;
 pub mod connector;
 pub mod mailbox;
+#[cfg(feature = "postgres")]
+pub mod postgres;
 pub mod upgrade;
 pub mod wal;
 
@@ -16,4 +18,6 @@ pub use async_jobs::*;
 pub use connector::{InMemoryStorageConnector, SharedStorageConnector, StorageConnector};
 pub use ish_data_plane::private_fs;
 pub use mailbox::*;
+#[cfg(feature = "postgres")]
+pub use postgres::{is_postgres_dsn, PostgresConnector};
 pub use wal::*;

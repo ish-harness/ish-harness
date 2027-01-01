@@ -3860,6 +3860,9 @@ pub(crate) fn parse_persistence_dsn(dsn: &str) -> Result<(String, Option<String>
 /// Whether a persistence path or DSN selects in-memory storage; a non-SQLite backend is refused
 /// with [`NOT_IMPLEMENTED`].
 pub(crate) fn persistence_path_is_memory(path: Option<&str>) -> Result<bool, String> {
+    if path.is_some_and(crate::persistence::is_postgres_dsn) {
+        return Ok(false);
+    }
     crate::persistence::sqlite_path_is_memory(path)
         .map_err(|error| coded_error(NOT_IMPLEMENTED, error))
 }
