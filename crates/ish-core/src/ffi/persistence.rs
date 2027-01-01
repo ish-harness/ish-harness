@@ -63,9 +63,11 @@ pub(super) fn forget_db_path(handle: &str) {
 /// `persistence.create`: open a SQLite WAL store (in memory without a path) and register it.
 fn create_store(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, String> {
     let path = text(args, "path")?;
-    // persistence.create and persistence.resolve accept the same paths: SQLite files, DSNs and
-    // ':memory:'; other backends are refused (not_implemented) by both.
-    super::persistence_path_is_memory(path)?;
+    // persistence.create and persistence.resolve accept the same paths: SQLite files, DSNs,
+    // ':memory:' and postgres:// strings; other backends are refused (not_implemented) by both.
+    if !path.is_some_and(crate::persistence::is_postgres_dsn) {
+        super::persistence_path_is_memory(path)?;
+    }
     let mode_name = text(args, "mode")?;
     let policy_name = text(args, "overflow_policy")?;
     let capacity = optional_usize(args, "capacity", 1024)?;
@@ -240,8 +242,8 @@ pub(super) fn dispatch(
                 }));
             }
             // None opens the default (in-memory) SQLite store; a path or DSN opens that file,
-            // ':memory:' (sqlite.path_is_memory) an in-memory one. Other backends are refused.
-            super::persistence_path_is_memory(path)?;
+            // ':memory:' (sqlite.path_is_memory) an in-memory one, a postgres:// string its database.
+            // Other backends are refused.
             let mut created = create_store(args, reg)?;
             created["created"] = json!(true);
             created["memory"] = json!(created["wal_mode"] == "memory");
@@ -1164,11 +1166,11 @@ mod resolve_tests {
             invoke(json!({"handle": handle, "path": ":memory:"}))["ok"],
             false
         );
-        let postgres = invoke(json!({"path": "postgres://db/x"}));
-        assert_eq!(postgres["code"], "not_implemented", "{postgres}");
+        let mysql = invoke(json!({"path": "mysql://db/x"}));
+        assert_eq!(mysql["code"], "not_implemented", "{mysql}");
         assert_eq!(
-            postgres["error"],
-            "Persistence backend 'postgres' is not implemented; use SQLite or a custom persistence object"
+            mysql["error"],
+            "Persistence backend 'mysql' is not implemented; use SQLite or a custom persistence object"
         );
         for op in [
             "sqlite.dsn.parse",
@@ -1182,7 +1184,7 @@ mod resolve_tests {
             };
             let refused: Value = serde_json::from_str(&crate::ffi::ish_invoke_json(
                 op,
-                &json!({key: "postgres://db/x"}).to_string(),
+                &json!({key: "mysql://db/x"}).to_string(),
             ))
             .unwrap();
             assert_eq!(refused["code"], "not_implemented", "{op}: {refused}");

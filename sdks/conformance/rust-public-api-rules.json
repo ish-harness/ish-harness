@@ -644,6 +644,14 @@
     },
     {
       "crate": "ish_storage",
+      "source": "postgres.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "persistence."
+      }
+    },
+    {
+      "crate": "ish_storage",
       "source": "wal.rs",
       "link": {
         "kind": "operation_group",

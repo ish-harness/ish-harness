@@ -11407,7 +11407,7 @@
           "key": "other_backend",
           "operation": "persistence.resolve",
           "payload": {
-            "path": "postgres://db/x"
+            "path": "mysql://db/x"
           },
           "expect_error": "not implemented"
         },
@@ -13463,7 +13463,7 @@
           "key": "persistence_create_backend",
           "operation": "persistence.create",
           "payload": {
-            "path": "postgres://db/ish"
+            "path": "mysql://db/ish"
           },
           "expect_error": true
         },
@@ -13471,7 +13471,7 @@
           "key": "persistence_resolve_backend",
           "operation": "persistence.resolve",
           "payload": {
-            "path": "postgres://db/ish"
+            "path": "mysql://db/ish"
           },
           "expect_error": true
         }
