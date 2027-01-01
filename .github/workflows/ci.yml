@@ -25,7 +25,6 @@ jobs:
     env:
       CARGO_INCREMENTAL: "0"
       ISH_PORTABLE_SUPERVISOR: "1"
-      ISH_REQUIRE_CONFINEMENT: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
@@ -46,14 +45,10 @@ jobs:
           # The job supervisor is built for this musl target (static, no glibc).
           targets: x86_64-unknown-linux-musl
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      # Build and test only: the lints run in the rust job on the pinned stable toolchain, whose clippy knows lints this version does not.
-      - name: Build the workspace with the minimum version
-        run: cargo build --workspace --locked
-      - name: Test the workspace with the minimum version
-        timeout-minutes: 60
-        run: python scripts/own_home.py --refuse -- cargo test --workspace --locked --no-fail-fast
-      - name: No test used the user's data folder of ish
-        run: python scripts/own_home.py
+      # Compile only: every test runs in rust-tests on the pinned stable toolchain, and the lints in rust-packages, whose
+      # clippy knows lints this version does not.
+      - name: Check every target of the workspace with the minimum version
+        run: cargo check --workspace --all-targets --locked
       - name: Check the bundled library's feature set with the minimum version
         run: cargo check -p ish-core --no-default-features --features "$(python scripts/build_native_library.py features linux)" --locked
 
@@ -308,9 +303,8 @@ jobs:
 
   rust:
     name: Rust format, check, and test (${{ matrix.platform }})
+    # The workspace's own tests are in rust-tests, and the linux-x86_64 lints and package checks in rust-packages, beside this job.
     env:
-      SCCACHE_GHA_ENABLED: "true"
-      RUSTC_WRAPPER: sccache
       CARGO_INCREMENTAL: "0"
       # Line numbers in backtraces only: full debug data for every test binary of both builds fills the runner's disk.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
@@ -352,7 +346,10 @@ jobs:
           # The job supervisor is built for the musl target of this runner's architecture (static, no glibc).
           targets: ${{ runner.os == 'Linux' && (runner.arch == 'ARM64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl') || '' }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          # The cache rust-tests saves for this platform; this job only reads it.
+          shared-key: rust-${{ matrix.platform }}
+          save-if: false
       - name: Validate ABI manifest
         if: matrix.platform == 'linux-x86_64'
         run: python3 sdks/c/scripts/check_abi_manifest.py
@@ -373,8 +370,6 @@ jobs:
       - name: Allow unprivileged user namespaces, which Ubuntu's AppArmor restricts
         if: matrix.platform == 'linux-x86_64'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - run: python scripts/own_home.py --refuse -- cargo test --workspace --locked --no-fail-fast
-        timeout-minutes: 60
       - name: No test used the user's data folder of ish
         run: python scripts/own_home.py
       - name: Store, list and remove a key in the system's own credential store
@@ -451,8 +446,111 @@ jobs:
           python scripts/own_home.py --refuse -- cargo test -p ish-core --no-default-features --features native-tls --locked --lib control_plane 2>&1 | tee "$RUNNER_TEMP/control-plane-tests.log"
           # A filter that matches no test must not pass.
           grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/control-plane-tests.log"
-      - name: Keep TLS and C crypto stacks out of ish-core's default build
+      - name: Check Rust lints on Windows
+        if: matrix.platform == 'windows-x86_64'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  rust-tests:
+    name: Rust tests (${{ matrix.platform }}${{ matrix.partition && format(', part {0}', matrix.partition) || '' }})
+    env:
+      CARGO_INCREMENTAL: "0"
+      # Line numbers in backtraces only: full debug data for every test binary of both builds fills the runner's disk.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      ISH_PORTABLE_SUPERVISOR: ${{ contains(matrix.os, 'ubuntu') && '1' || '0' }}
+      # Linux and macOS runners confine commands: a test that finds one that does not fails instead of passing empty.
+      ISH_REQUIRE_CONFINEMENT: ${{ contains(matrix.os, 'windows') && '0' || '1' }}
+      # Linux on x86_64 is given mount namespaces (a step below), and a test fails if there is none; on ARM the runner
+      # stays as it is, without them, so that both ways are tested.
+      ISH_REQUIRE_MOUNT_NAMESPACE: ${{ matrix.platform == 'linux-x86_64' && '1' || '0' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-latest
+          - platform: linux-aarch64
+            os: ubuntu-24.04-arm
+          - platform: macos-arm64
+            os: macos-15
+          # Windows takes the longest: its tests are split over two runners, and each test runs on exactly one of them.
+          - platform: windows-x86_64
+            os: windows-latest
+            partition: 1/2
+          - platform: windows-x86_64
+            os: windows-latest
+            partition: 2/2
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: "1.26"
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Generate the SDK sources (not committed)
+        run: python sdks/generator/generate.py
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          # The generator formats the Rust SDK with rustfmt.
+          components: rustfmt
+          # The job supervisor is built for the musl target of this runner's architecture (static, no glibc).
+          targets: ${{ runner.os == 'Linux' && (runner.arch == 'ARM64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl') || '' }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: rust-${{ matrix.platform }}
+          save-if: ${{ matrix.partition != '2/2' }}
+      - uses: taiki-e/install-action@3e258e9f8bebcb4a8b78db183a4c155b8469827b # v2.91.15
+        with:
+          tool: cargo-nextest@0.9.155
+      - name: Allow unprivileged user namespaces, which Ubuntu's AppArmor restricts
         if: matrix.platform == 'linux-x86_64'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # nextest runs the test programs side by side, each test in a process of its own; it retries nothing.
+      - name: Test the workspace
+        timeout-minutes: 60
+        run: python scripts/own_home.py --refuse -- cargo nextest run --workspace --locked --no-fail-fast ${{ matrix.partition && format('--partition hash:{0}', matrix.partition) || '' }}
+      # nextest does not run doc tests.
+      - name: Test the documentation examples
+        if: matrix.partition != '2/2'
+        timeout-minutes: 30
+        run: python scripts/own_home.py --refuse -- cargo test --workspace --locked --doc --no-fail-fast
+      - name: No test used the user's data folder of ish
+        run: python scripts/own_home.py
+
+  rust-packages:
+    name: Rust lints, dependency and crate package checks (linux-x86_64)
+    runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      ISH_PORTABLE_SUPERVISOR: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: "1.26"
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Generate the SDK sources (not committed)
+        run: python sdks/generator/generate.py
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          # A toolchain installed by version has neither by default; this job runs both.
+          components: rustfmt, clippy
+          # The job supervisor is built for this musl target (static, no glibc).
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # The cache rust-tests saves for this platform; this job only reads it.
+          shared-key: rust-linux-x86_64
+          save-if: false
+      - name: Keep TLS and C crypto stacks out of ish-core's default build
         shell: bash
         run: |
           # The tree first: a failed cargo tree must fail the step, not read as "no match".
@@ -462,7 +560,6 @@ jobs:
             exit 1
           fi
       - name: Keep OpenSSL and native-tls out of the static ish binary
-        if: matrix.platform == 'linux-x86_64'
         shell: bash
         run: |
           tree="$(cargo tree -p ish-cli --target x86_64-unknown-linux-musl --locked --prefix none)"
@@ -471,7 +568,6 @@ jobs:
             exit 1
           fi
       - name: Keep OpenSSL and native-tls out of the bundled Linux libish_core, and keep the system root certificates in it
-        if: matrix.platform == 'linux-x86_64'
         shell: bash
         run: |
           features="$(python3 scripts/build_native_library.py features linux)"
@@ -484,29 +580,20 @@ jobs:
             grep -Eq '^rustls-native-certs ' <<<"$tree"
           done
       - name: Check Rust lints
-        if: matrix.platform == 'linux-x86_64'
         run: |
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo clippy -p ish-core --all-targets --locked --features abi-mutation-hook -- -D warnings
           cargo clippy -p ish-caps --lib --locked -- -D warnings
-      - name: Check Rust lints on Windows
-        if: matrix.platform == 'windows-x86_64'
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Verify publishable crate packages without publishing
-        if: matrix.platform == 'linux-x86_64'
         run: python3 sdks/conformance/check_rust_packages.py
       - name: Install ish and use the Rust SDK from the packed crate archives
-        if: matrix.platform == 'linux-x86_64'
         run: |
           python3 sdks/conformance/check_crate_install.py --target-dir "$RUNNER_TEMP/crate-install"
           rm -rf "$RUNNER_TEMP/crate-install"
       - name: Check that ish contacts only its model address
-        if: matrix.platform == 'linux-x86_64'
         run: |
           cargo build -p ish-cli --locked
           python3 sdks/conformance/check_network_isolation.py --ish target/debug/ish
-      - name: Report Rust compiler cache statistics
-        run: sccache --show-stats
 
   python-source:
     name: Python source and lockfile validation
@@ -735,12 +822,54 @@ jobs:
         timeout-minutes: 5
         run: uv run --no-sync --python 3.12 python ../../scripts/smoke_tls_model_call.py
         working-directory: sdks/python
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ish-wheel-${{ matrix.platform }}
+          path: dist/*.whl
+          if-no-files-found: error
+          retention-days: 7
+
+  sdk-gates:
+    name: SDK source and API gates
+    # A job of its own that waits for no other: it builds the library itself.
+    runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: "1.26"
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Generate the SDK sources (not committed)
+        run: python sdks/generator/generate.py
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: rust-linux-x86_64
+          save-if: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: sdks/python/uv.lock
+      - run: uv sync --locked --no-install-project --extra dev
+        working-directory: sdks/python
+      - name: Build libish_core with the features the Linux packages bundle, and install the wheel that holds it
+        run: |
+          set -euo pipefail
+          cargo build -p ish-core --locked --no-default-features --features "$(python3 scripts/build_native_library.py features linux)"
+          python build_wheel.py --library target/debug/libish_core.so --out-dir dist
+          uv pip install --python sdks/python/.venv --no-deps --reinstall dist/*.whl
       - name: Install TypeScript dependencies for conformance source checks
-        if: matrix.platform == 'linux-x86_64'
         run: npm ci --ignore-scripts
         working-directory: sdks/typescript
       - name: Enforce SDK source ownership and wrapper-only rules
-        if: matrix.platform == 'linux-x86_64'
         run: |
           python3 sdks/conformance/check_source_ownership.py
           python3 sdks/conformance/check_wrapper_only.py
@@ -763,17 +892,10 @@ jobs:
           python3 sdks/conformance/generated_sdks.py
           python3 sdks/conformance/check_no_deprecated_names.py
       - name: Test cross-SDK API inventory and mapping gates
-        if: matrix.platform == 'linux-x86_64'
         run: uv run --no-sync --python 3.12 pytest ../../sdks/conformance/tests -q
         working-directory: sdks/python
         env:
           ISH_PYTHON_INVENTORY_USE_INSTALLED: "1"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        with:
-          name: ish-wheel-${{ matrix.platform }}
-          path: dist/*.whl
-          if-no-files-found: error
-          retention-days: 7
 
   native-c-abi:
     name: Build and exercise C ABI (${{ matrix.platform }})
@@ -799,8 +921,6 @@ jobs:
             ldflags: ""
     runs-on: ${{ matrix.os }}
     env:
-      SCCACHE_GHA_ENABLED: "true"
-      RUSTC_WRAPPER: sccache
       CARGO_INCREMENTAL: "0"
       ISH_PORTABLE_SUPERVISOR: ${{ contains(matrix.os, 'ubuntu') && '1' || '0' }}
       ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
@@ -821,7 +941,6 @@ jobs:
           # The job supervisor is built for the musl target of this runner's architecture (static, no glibc).
           targets: ${{ runner.os == 'Linux' && (runner.arch == 'ARM64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl') || '' }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         if: runner.os == 'Windows'
         with:
@@ -900,8 +1019,6 @@ jobs:
           fi
           echo "$refusal"
           grep -q "it holds .*ISH_ABI_FAULT_INJECT" <<<"$refusal"
-      - name: Report Rust compiler cache statistics
-        run: sccache --show-stats
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: ish-c-abi-${{ matrix.platform }}
