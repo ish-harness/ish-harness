@@ -11,16 +11,33 @@ readme = "README.md"
 
 [dependencies]
 chrono.workspace = true
-ish-data-plane = { version = "0.2.2", path = "../ish-data-plane" }
-ish-eval = { version = "0.2.2", path = "../ish-eval" }
+ish-data-plane = { version = "0.2.3", path = "../ish-data-plane" }
+ish-eval = { version = "0.2.3", path = "../ish-eval" }
+native-tls = { version = "0.2.18", optional = true }
 parking_lot.workspace = true
+postgres-native-tls = { version = "0.5.3", optional = true }
 rusqlite.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+rustls-native-certs = { version = "0.8", optional = true }
 serde.workspace = true
 serde_json.workspace = true
+sha2 = { workspace = true, optional = true }
 thiserror.workspace = true
 tokio.workspace = true
+tokio-postgres = { version = "0.7.19", optional = true }
+tokio-postgres-rustls = { version = "0.14.0", default-features = false, optional = true }
 uuid.workspace = true
+webpki-roots = { version = "1", optional = true }
 
 [dev-dependencies]
 libc.workspace = true
+postgres = "0.19.15"
 tempfile = "3.10"
+
+[features]
+# The built-in PostgreSQL store (`ish-core` turns it on).
+postgres = ["dep:tokio-postgres", "dep:sha2"]
+# The TLS stack of its connections, as in the crates that make HTTPS calls; with neither, only unencrypted ones.
+native-tls = ["dep:native-tls", "dep:postgres-native-tls"]
+rustls-tls = ["dep:tokio-postgres-rustls", "dep:rustls", "dep:webpki-roots"]
+rustls-tls-native-roots = ["dep:tokio-postgres-rustls", "dep:rustls", "dep:rustls-native-certs"]

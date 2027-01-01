@@ -8,9 +8,9 @@
   ],
   "abi": {
     "version": {
-      "major": 6,
+      "major": 7,
       "minor": 0,
-      "encoded": 393216
+      "encoded": 458752
     },
     "operation_count": 531
   },

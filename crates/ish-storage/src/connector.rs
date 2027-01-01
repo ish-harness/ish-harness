@@ -27,6 +27,30 @@ pub trait StorageConnector: Send + Sync {
         limit: Option<usize>,
     ) -> Result<Vec<Value>, String>;
     fn delete(&self, collection: &str, key: &str) -> Result<bool, String>;
+
+    /// Delete a record only while its `revision` (1 when it names none) is `expected_revision`;
+    /// false when it has another one or is gone. The provided form reads and then deletes, so a write
+    /// between the two is lost: a store that can delete conditionally overrides it.
+    fn delete_if(
+        &self,
+        collection: &str,
+        key: &str,
+        expected_revision: u64,
+    ) -> Result<bool, String> {
+        let revision = self
+            .get(collection, key)?
+            .map(|record| record.get("revision").and_then(Value::as_u64).unwrap_or(1));
+        if revision != Some(expected_revision) {
+            return Ok(false);
+        }
+        self.delete(collection, key)
+    }
+
+    /// Whether `query` without `order_by` answers `session_messages` in the order the rows were first
+    /// written. They are then loaded in that order; otherwise by their `created_at`.
+    fn keeps_save_order(&self) -> bool {
+        false
+    }
 }
 
 /// Thread-safe in-memory reference connector, useful for tests and examples.

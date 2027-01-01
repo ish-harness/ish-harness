@@ -41,6 +41,7 @@ pub(crate) mod events {
 }
 pub(crate) mod persistence {
     pub use crate::storage::wal::*;
+    pub use crate::storage::{is_postgres_dsn, PostgresConnector};
     pub use crate::storage::{InMemoryStorageConnector, SharedStorageConnector, StorageConnector};
 }
 pub(crate) mod eval_aggregate {

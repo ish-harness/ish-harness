@@ -1,5 +1,5 @@
 {
-  "abi_version": "6.0",
+  "abi_version": "7.0",
   "schema_dialect": "https://json-schema.org/draft/2020-12/schema",
   "coverage": "complete",
   "covered_operation_count": 531,
@@ -28094,7 +28094,8 @@
               "string",
               "null"
             ],
-            "description": "WAL database path; omitted/null for in-memory"
+            "description": "SQLite database path, or a postgres:// connection string to store in PostgreSQL; omitted/null for in-memory",
+            "x-ish-secret": true
           },
           "mode": {
             "type": "string",
@@ -29106,7 +29107,8 @@
               "string",
               "null"
             ],
-            "description": "A SQLite path or sqlite: DSN (':memory:' for an in-memory store); omitted/null opens the default in-memory SQLite store. Other backends are refused.",
+            "description": "A SQLite path, sqlite: DSN (':memory:' for an in-memory store) or postgres:// connection string; omitted/null opens the default in-memory SQLite store. Other backends are refused.",
+            "x-ish-secret": true,
             "x-ish-empty-is-refused": "refused beside a handle; absent uses the handle"
           },
           "handle": {

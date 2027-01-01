@@ -183,7 +183,7 @@ def check_secret_reach(types: dict, classes: dict, debug_text: dict) -> None:
 def secret_members(types: dict, classes: dict) -> list[str]:
     """`Owner.member` for every member the core's schemas mark `x-ish-secret`, by its wire key."""
     owners = [*((n, t.get("fields", [])) for n, t in types.items() if t.get("public", True)),
-              *((n, c["members"]) for n, c in classes.items() if c.get("public", True))]
+              *((n, c["members"]) for n, c in classes.items() if c.get("public", True) and not c["internal"])]
     return sorted({f"{name}.{m['key']}" for name, members in owners for m in members if m.get("secret")})
 
 

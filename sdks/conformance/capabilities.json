@@ -11,7 +11,7 @@
   "behavioral_authority": "Rust runtime and C ABI; SDKs are adapters",
   "scope_rule": "Portable contract rows must pass the same differential fixture in all six SDKs (Rust, Python, TypeScript, C#, Java, and Go). Host extensions and transport boundaries are documented separately and are not silently treated as portable parity.",
   "abi_inventory": {
-    "abi_version": "6.0",
+    "abi_version": "7.0",
     "operation_count": 531,
     "operation_manifest": [
       "a2a.clear",
@@ -3173,7 +3173,7 @@
     ],
     "required_for_surface_complete": true,
     "note": "Every SDK (python, typescript, go, csharp, java and the Rust crate ish-harness) is generated from sdks/generator/describe/api.json and inventoried from its API lock (sdks/generator/api/<sdk>.txt). Parity of the six is proved by check_sdk_signature_parity.py and check_sdk_feature_parity.py and conformance by run.py; the Rust workspace crates are inventoried separately under rust_public_api_inventory.",
-    "api_item_count": 74671,
+    "api_item_count": 74681,
     "public_type_count": 10225,
     "public_member_count": 37440
   },
@@ -3183,15 +3183,15 @@
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
     "package_count": 13,
-    "public_item_count": 22054,
-    "mapped_item_count": 22054,
+    "public_item_count": 22062,
+    "mapped_item_count": 22062,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "bd108109ba31a50d8eee3d1426e1c73a5e367d292db707e3c9f1682d1de49eb4",
+    "surface_fingerprint": "6b4168fd2077361f3dc40fd9bf9c0086020e5f3b275c6c9bec2ffd25fe82c62b",
     "unexercised_portable_count": 0,
     "rules_file": "rust-public-api-rules.json",
-    "portable_item_count": 20602,
-    "rust_specific_item_count": 1452,
+    "portable_item_count": 20607,
+    "rust_specific_item_count": 1455,
     "classification_by_crate": {
       "ish_caps": {
         "portable": 951,
@@ -3233,8 +3233,8 @@
         "rust-specific": 6
       },
       "ish_storage": {
-        "rust-specific": 40,
-        "portable": 352
+        "rust-specific": 43,
+        "portable": 357
       },
       "ish_testkit": {
         "rust-specific": 47
@@ -3250,7 +3250,7 @@
       "member": 8625,
       "namespace": 637,
       "operation": 1010,
-      "operation_group": 6351,
+      "operation_group": 6356,
       "runtime": 8,
       "type": 3040
     },
@@ -3261,7 +3261,7 @@
       "model-http-transport": 45,
       "native-constant": 371,
       "platform-path-normalization": 13,
-      "rust-module-path": 647,
+      "rust-module-path": 650,
       "test-support-crate": 47
     }
   },

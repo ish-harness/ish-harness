@@ -25,7 +25,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /** A library that fails its own ABI check is the one that says what failed: it is not the process's library yet, so nothing else can. */
 class AbiMismatchTest {
-  private static final String MESSAGE = "unsupported ISH ABI version 0x00050000; this SDK needs major 6, minor >= 0";
+  private static final String MESSAGE = "unsupported ISH ABI version 0x00050000; this SDK needs major 7, minor >= 0";
 
   private static final Set<String> ASKED = new TreeSet<>();
 
@@ -79,7 +79,7 @@ class AbiMismatchTest {
     Process process = builder.start();
     String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
     assertEquals(0, process.waitFor(), output);
-    String line = "LOAD " + type + " library_abi_mismatch " + MESSAGE + " {found=\"0x00050000\", major=6, minor=0}";
+    String line = "LOAD " + type + " library_abi_mismatch " + MESSAGE + " {found=\"0x00050000\", major=7, minor=0}";
     assertEquals(List.of(line, line), output.lines().filter(printed -> printed.startsWith("LOAD ")).toList(), output);
     // nothing else is asked of a refused library: these entry points, and of its union questions only the class of its error
     assertEquals(List.of("ASKED [ish_ffi_abi_check, ish_ffi_envelope_normalize, ish_ffi_free, ish_ffi_union_variant]"),

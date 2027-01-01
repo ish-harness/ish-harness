@@ -7675,6 +7675,7 @@ index: PermissionsOptions.root_dir?: string
 index: PermissionsOptions.rules?: PermissionRule[]
 index: Persistence.[HANDLE](): string
 index: Persistence.[HANDLE_ASYNC](): Promise<string>
+index: Persistence.[INSPECT](): object
 index: Persistence.[Symbol.asyncDispose](): Promise<void>
 index: Persistence.[Symbol.dispose](): void
 index: Persistence.awaitDurableAck(seq: number | bigint, options?: PersistenceAwaitDurableAckOptions): PersistenceAwaitDurableAckResponse
@@ -8006,6 +8007,7 @@ index: Web.static fetchPage(url: string, options?: WebFetchPageOptions): string
 index: Web.static fetchPageAsync(url: string, options?: WebFetchPageOptions): Promise<string>
 index: Workflow.[HANDLE](): string
 index: Workflow.[HANDLE_ASYNC](): Promise<string>
+index: Workflow.[INSPECT](): object
 index: Workflow.[Symbol.asyncDispose](): Promise<void>
 index: Workflow.[Symbol.dispose](): void
 index: Workflow.approve(snapshotId: string): void

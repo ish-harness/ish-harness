@@ -103,17 +103,8 @@ impl SqliteWalLogger {
         expected_revision: u64,
     ) -> Result<bool, rusqlite::Error> {
         if let Some(connector) = self.storage_connector() {
-            let current = connector
-                .get(collection, key)
-                .map_err(connector_backend::sql_error)?;
-            let revision = current
-                .as_ref()
-                .map(|record| record.get("revision").and_then(Value::as_u64).unwrap_or(1));
-            if revision != Some(expected_revision) {
-                return Ok(false);
-            }
             return connector
-                .delete(collection, key)
+                .delete_if(collection, key, expected_revision)
                 .map_err(connector_backend::sql_error);
         }
         let conn = self.sqlite_connection().expect("SQLite backend").lock();

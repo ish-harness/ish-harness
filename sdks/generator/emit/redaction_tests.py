@@ -247,8 +247,7 @@ for (const [type, member, sent] of [
 '''
 
 
-# A Go value of the class that holds each secret member, with the token in that member: `config` is a provider configuration, `url` a URL,
-# `key` the token. (The types are decoded.) A class that opens a handle is made of options, which hold the member.
+# A Go value of the class holding each secret member: `config` a provider configuration, `url` a URL, `key` the token. A class that opens a handle is made of options.
 GO_CLASS_VALUES = {
     "Agent.known_secrets": "ish.Agent{KnownSecrets: []string{key}}",
     "Agent.mcp_servers": "ish.Agent{McpServers: []string{url}}",
@@ -263,11 +262,11 @@ GO_CLASS_VALUES = {
     "McpClient.headers": "ish.McpClient{Headers: named}",
     "McpClient.url": "ish.McpClient{URL: &url}",
     "Model.model_config": "ish.Model{ModelConfig: config}",
-    "OtelExporter.api_key": "ish.OtelExporterOptions{ApiKey: new(key)}",
+    **{f"OtelExporter.{key}": f"ish.OtelExporterOptions{{{name}: new(key)}}" for key, name in (("api_key", "ApiKey"), ("secret_key", "SecretKey"))},
     "OtelExporter.headers": "ish.OtelExporterOptions{Headers: named}",
-    "OtelExporter.secret_key": "ish.OtelExporterOptions{SecretKey: new(key)}",
     "RemoteAgent.api_key": "ish.RemoteAgent{ApiKey: key}",
     "SecretMasker.known_secrets": "ish.SecretMaskerOptions{KnownSecrets: []string{key}}",
+    **{f"{name}.path": f"ish.{name}Options{{Path: key}}" for name in ("Persistence", "Workflow")},
 }
 
 

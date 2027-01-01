@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3
+
+- C ABI 7.0: `ish_ffi_wire_depth` answers NULL for a text within the wire depth limit (it answered a success envelope). A library and an SDK of different ABI majors refuse each other.
+- The Python and TypeScript SDKs make fewer native calls per run: a text within the wire depth limit costs no answer to read.
+- `Persistence(path="postgres://user:password@host/database")` keeps everything a `Persistence` holds in PostgreSQL: session messages, snapshots, steps, traces, spans, context and memory. With a `session_id`, an agent saves and loads its messages there, with no storage connector or save loop in the application. The tables `ish_meta` and `ish_records` are created on first use and nothing is ever dropped. The password is never logged or repeated in an error. `sslmode` is `disable`, `prefer` or `require`, and a TLS connection verifies the server's certificate. Sessions of the Session API are kept in SQLite only: starting or loading one with a PostgreSQL `Persistence` is refused. Session messages load in the order they were saved. A call to a server that stops answering fails after 60 seconds (connecting: 10 seconds, or `connect_timeout`) and the next call connects again. The debug text of every SDK shows `path` as `<redacted>`.
+
 ## 0.2.2
 
 - Documented a limit of `edit` in a container or application sandbox: the check that the file is unchanged and the write are two steps, so what another program writes between them is overwritten. A POSIX shell has no way to close this gap.
@@ -441,7 +447,7 @@ These correct 0.2.0. Upgrade, then do what each line says.
 - The Python suite runs on Linux, macOS and Windows, and CI builds the workspace with the minimum Rust version (1.97).
 - Every CI action is pinned to a commit and every container image to a digest.
 
-See [the migration guide](MIGRATING-0.2.1.md) for API mappings.
+See [the migration guide](https://github.com/ish-harness/ish-harness/blob/v0.2.2/MIGRATING-0.2.1.md) for API mappings.
 
 ## 0.2.0
 
@@ -459,4 +465,4 @@ The six SDKs expose a shared, Rust-backed API built from values. There is no cli
 
 Typed errors take a message and, for errors with details, a details record. The root error takes message, code, details and cause.
 
-See [the migration guide](MIGRATING-0.2.md) for API mappings.
+See [the migration guide](https://github.com/ish-harness/ish-harness/blob/v0.2.2/MIGRATING-0.2.md) for API mappings.

@@ -148,7 +148,7 @@ The operating system is `windows`, `macos` or else `linux`. The architecture is 
 
 The releases bundle `linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `windows-x86_64`; the other rows are recognised, but no release carries them.
 
-The first call fails when the library's ABI major is not 6 or its minor is below 6.0.
+The first call fails when the library's ABI major is not 7 or its minor is below 7.0.
 
 ## Building from source
 

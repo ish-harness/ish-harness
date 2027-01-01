@@ -357,6 +357,10 @@ fn insert_session_message(
     let mut number = match cached {
         Some(number) => number,
         None => {
+            // A completed checkpoint whose messages were not written yet comes before this one.
+            if connector.keeps_save_order() {
+                materialize_session_checkpoint_messages(connector, session_id)?;
+            }
             let (last, written) = stored_messages(connector, session_id, write)?;
             if written {
                 return Ok(());
@@ -684,17 +688,19 @@ pub(super) fn session_messages(
             }
         }
     }
-    records.sort_by(|a, b| {
-        a.get("created_at")
-            .and_then(Value::as_f64)
-            .partial_cmp(&b.get("created_at").and_then(Value::as_f64))
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| {
-                a.get("_sequence")
-                    .and_then(Value::as_u64)
-                    .cmp(&b.get("_sequence").and_then(Value::as_u64))
-            })
-    });
+    if !connector.keeps_save_order() {
+        records.sort_by(|a, b| {
+            a.get("created_at")
+                .and_then(Value::as_f64)
+                .partial_cmp(&b.get("created_at").and_then(Value::as_f64))
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| {
+                    a.get("_sequence")
+                        .and_then(Value::as_u64)
+                        .cmp(&b.get("_sequence").and_then(Value::as_u64))
+                })
+        });
+    }
     records.iter().map(stored_message).collect()
 }
 

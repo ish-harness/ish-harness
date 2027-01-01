@@ -4,7 +4,7 @@ This directory contains the user-facing language SDKs for the Isolated State Har
 
 ## At a glance
 
-- **C ABI:** version 6.0, with 531 operation names and 531 published request schemas.
+- **C ABI:** version 7.0, with 531 operation names and 531 published request schemas.
 - **Division of work:** the Rust workspace provides shared execution and state operations. SDKs expose typed APIs plus callback, runtime, and native transport adapters.
 - **Conformance:** every `sdk` case of the six-SDK catalog runs in all six SDKs. The [conformance guide](https://github.com/ish-harness/ish-harness/blob/main/sdks/conformance/README.md) has the current case and declaration counts, its coverage and its platform-specific limits.
 - **API inventories:** the public declarations of all six SDKs and of the Rust workspace are mapped, with zero unmapped items. Go, C#, Java, Python and TypeScript are generated and checked by [`generator/check_generated.py`](https://github.com/ish-harness/ish-harness/blob/main/sdks/generator/check_generated.py).

@@ -23,13 +23,13 @@ wasm = ["ish-caps/wasm"]
 server = ["dep:ish-server", "dep:dunce"]
 # The TLS stack of the HTTPS calls (model providers, MCP over HTTP, webhooks): the platform library through reqwest. A build with neither
 # TLS feature is for tests that make no HTTPS calls.
-native-tls = ["reqwest/native-tls", "ish-caps/native-tls", "ish-engine/native-tls", "ish-models/native-tls", "ish-testkit/native-tls", "ish-server?/native-tls"]
-rustls-tls = ["reqwest/rustls-tls", "ish-caps/rustls-tls", "ish-engine/rustls-tls", "ish-models/rustls-tls", "ish-testkit/rustls-tls", "ish-server?/rustls-tls"]
+native-tls = ["reqwest/native-tls", "ish-caps/native-tls", "ish-engine/native-tls", "ish-models/native-tls", "ish-testkit/native-tls", "ish-server?/native-tls", "ish-storage/native-tls"]
+rustls-tls = ["reqwest/rustls-tls", "ish-caps/rustls-tls", "ish-engine/rustls-tls", "ish-models/rustls-tls", "ish-testkit/rustls-tls", "ish-server?/rustls-tls", "ish-storage/rustls-tls"]
 # The TLS stack of the Linux libraries the SDK packages bundle (scripts/build_native_library.py): rustls (ring, compiled in) with the
 # system's root certificates, read by rustls-native-certs from the usual locations or from SSL_CERT_FILE / SSL_CERT_DIR. The library
 # then needs no system TLS library (no libssl or libcrypto), so it loads on any glibc Linux from the manylinux baseline on. Every HTTPS
-# call of the build goes through the one reqwest, so the crates below need no TLS feature of their own.
-rustls-tls-native-roots = ["reqwest/rustls-tls-native-roots"]
+# call of the build goes through the one reqwest, so the crates below need no TLS feature of their own (the PostgreSQL store does: it is not HTTPS).
+rustls-tls-native-roots = ["reqwest/rustls-tls-native-roots", "ish-storage/rustls-tls-native-roots"]
 # Only for the conformance sweeps, never for a released library: `ISH_ABI_FAULT_INJECT` makes Rust fail an operation and `ISH_ABI_MUTATE`
 # alters its answer, to prove that an SDK's results are Rust's (sdks/conformance/hooked_library.py builds it, in a folder of its own).
 abi-mutation-hook = []
@@ -39,15 +39,15 @@ node-api = []
 
 [dependencies]
 dunce = { version = "1.0.5", optional = true }
-ish-caps = { version = "0.2.2", path = "../ish-caps", default-features = false }
-ish-context = { version = "0.2.2", path = "../ish-context" }
-ish-data-plane = { version = "0.2.2", path = "../ish-data-plane" }
-ish-engine = { version = "0.2.2", path = "../ish-engine", default-features = false }
-ish-eval = { version = "0.2.2", path = "../ish-eval" }
-ish-models = { version = "0.2.2", path = "../ish-models", default-features = false }
-ish-server = { version = "0.2.2", path = "../ish-server", optional = true, default-features = false }
-ish-storage = { version = "0.2.2", path = "../ish-storage" }
-ish-workflows = { version = "0.2.2", path = "../ish-workflows" }
+ish-caps = { version = "0.2.3", path = "../ish-caps", default-features = false }
+ish-context = { version = "0.2.3", path = "../ish-context" }
+ish-data-plane = { version = "0.2.3", path = "../ish-data-plane" }
+ish-engine = { version = "0.2.3", path = "../ish-engine", default-features = false }
+ish-eval = { version = "0.2.3", path = "../ish-eval" }
+ish-models = { version = "0.2.3", path = "../ish-models", default-features = false }
+ish-server = { version = "0.2.3", path = "../ish-server", optional = true, default-features = false }
+ish-storage = { version = "0.2.3", path = "../ish-storage", features = ["postgres"] }
+ish-workflows = { version = "0.2.3", path = "../ish-workflows" }
 base64.workspace = true
 serde.workspace = true
 # `unbounded_depth` only for `read_wrapped`, which checks the nesting itself before it lifts the reader's limit.
@@ -72,7 +72,7 @@ tracing.workspace = true
 [dev-dependencies]
 # With the job supervisor's test switches.
 ish-caps = { path = "../ish-caps", default-features = false, features = ["test-hooks"] }
-ish-testkit = { version = "0.2.2", path = "../ish-testkit", default-features = false }
+ish-testkit = { version = "0.2.3", path = "../ish-testkit", default-features = false }
 sha2.workspace = true
 tempfile = "3.10"
 # Tests close a client socket with a reset (linger 0), which std cannot do.

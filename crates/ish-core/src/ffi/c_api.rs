@@ -250,7 +250,7 @@ pub extern "C" fn ish_ffi_abi_version() -> u32 {
     // Every host calls this first. From here on Rust threads may run at any time, so the library
     // stays mapped even if the host unloads it (see `pin`).
     super::pin::pin_library();
-    0x0006_0000
+    0x0007_0000
 }
 
 /// Decides whether this library can serve a host built for ABI `major`.`minor`: the major must be equal and the
@@ -1290,18 +1290,21 @@ fn answer_text(answer: Value) -> *mut c_char {
         .into_raw()
 }
 
-/// Check encoded JSON nesting against the wire limit. Release the answer with ish_ffi_free.
+/// Check encoded JSON nesting against the wire limit: NULL when the text fits, else the `encode_failed` envelope
+/// (release it with ish_ffi_free). Every encode asks, so a text that fits costs no answer.
 ///
 /// # Safety
 /// `raw` must be null or a valid NUL-terminated string.
 #[no_mangle]
 pub unsafe extern "C" fn ish_ffi_wire_depth(raw: *const c_char) -> *mut c_char {
     let valid = !raw.is_null() && wire_depth(&CStr::from_ptr(raw).to_string_lossy());
-    answer_text(if valid {
-        json!({"ok": true, "data": {"variant": "WireDepth"}})
-    } else {
-        super::host_failure::host_code_envelope("encode_failed", json!({}))
-    })
+    if valid {
+        return std::ptr::null_mut();
+    }
+    answer_text(super::host_failure::host_code_envelope(
+        "encode_failed",
+        json!({}),
+    ))
 }
 
 /// Normalises native answer text `raw` that crossed the boundary (see `ffi/envelope.rs`): a success envelope as it
@@ -8122,8 +8125,8 @@ mod c_host_handler_tests {
     }
 
     #[test]
-    fn abi_version_is_6_0() {
-        assert_eq!(ish_ffi_abi_version(), 0x0006_0000);
+    fn abi_version_is_7_0() {
+        assert_eq!(ish_ffi_abi_version(), 0x0007_0000);
         // The standalone ish-server binary reports the same version without linking ish-core.
         assert_eq!(ish_ffi_abi_version(), ish_data_plane::abi::C_ABI_VERSION);
     }
@@ -8138,23 +8141,23 @@ mod c_host_handler_tests {
             value
         };
         assert_eq!(
-            answer(6, 0),
-            json!({"ok": true, "data": {"major": 6, "minor": 0}})
+            answer(7, 0),
+            json!({"ok": true, "data": {"major": 7, "minor": 0}})
         );
         let wrong_major = answer(99, 0);
         assert_eq!(wrong_major["ok"], false);
         assert_eq!(wrong_major["code"], "library_abi_mismatch");
         assert_eq!(
             wrong_major["error"],
-            "unsupported ISH ABI version 0x00060000; this SDK needs major 99, minor >= 0"
+            "unsupported ISH ABI version 0x00070000; this SDK needs major 99, minor >= 0"
         );
         assert_eq!(
             wrong_major["details"],
-            json!({"found": "0x00060000", "major": 99, "minor": 0})
+            json!({"found": "0x00070000", "major": 99, "minor": 0})
         );
-        assert_eq!(answer(6, 1)["code"], "library_abi_mismatch");
+        assert_eq!(answer(7, 1)["code"], "library_abi_mismatch");
         // This ABI is not the one before it.
-        assert_eq!(answer(5, 0)["code"], "library_abi_mismatch");
+        assert_eq!(answer(6, 0)["code"], "library_abi_mismatch");
     }
 
     #[test]

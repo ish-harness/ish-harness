@@ -812,8 +812,9 @@ impl SessionFactory for Refusing {
     }
 }
 
-/// A process that is left and of no job.
-const NO_JOBS_PROCESS: u32 = 4_242;
+/// A process that is left and of no job. No system gives out an id this high; a low one can be a running
+/// process, and on Windows also under its neighbouring numbers.
+const NO_JOBS_PROCESS: u32 = 2_000_000_000;
 
 /// Jobs none of which can be ended.
 struct Stubborn;

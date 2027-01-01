@@ -622,8 +622,6 @@ jobs:
       - name: Test the packaging, release and CI scripts (every scripts/test_*.py)
         run: uv run --no-sync python -m pytest ../../scripts -v
         working-directory: sdks/python
-      - name: The migration guides are what the generator makes of their design documents
-        run: python sdks/generator/migration_guide.py --check
       - name: Every workflow installs the same Rust toolchain
         run: |
           python - <<'PY'

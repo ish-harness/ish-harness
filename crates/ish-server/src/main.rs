@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|arg| arg == "--help") {
-        println!("ish-server [serve] [--host HOST] [--port PORT] [--db PATH] [--ui-dir PATH]\nish-server logs|workflows [--db PATH] [--limit N]\nish-server inspect <trace_id> [--db PATH]\nish-server inspect-workflow <workflow_id> [--db PATH]\nish-server memories [--db PATH]\n\nEnvironment of serve:\n  ISH_MAX_SESSIONS          sessions that may be live at once (default 64); one more is answered 503\n  ISH_SESSION_IDLE_SECONDS  seconds before an idle session is closed (default 1800; 0: never); it stays stored");
+        println!("ish-server [serve] [--host HOST] [--port PORT] [--db PATH] [--workspace PATH] [--ui-dir PATH]\nish-server logs|workflows [--db PATH] [--limit N]\nish-server inspect <trace_id> [--db PATH]\nish-server inspect-workflow <workflow_id> [--db PATH]\nish-server memories [--db PATH]\n\nEnvironment of serve:\n  ISH_MAX_SESSIONS          sessions that may be live at once (default 64); one more is answered 503\n  ISH_SESSION_IDLE_SECONDS  seconds before an idle session is closed (default 1800; 0: never); it stays stored");
         return Ok(());
     }
     let command = args.first().cloned().unwrap_or_else(|| "serve".into());

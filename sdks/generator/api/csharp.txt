@@ -5254,6 +5254,7 @@ Types.g/PersistenceCreateRequest: public Ish.Harness.Types.WalMode? Mode { get; 
 Types.g/PersistenceCreateRequest: public Ish.Harness.Types.WalOverflowPolicy? OverflowPolicy { get; set; }
 Types.g/PersistenceCreateRequest: public long? Capacity { get; set; }
 Types.g/PersistenceCreateRequest: public long? SqliteBusyTimeoutMs { get; set; }
+Types.g/PersistenceCreateRequest: public override string ToString()
 Types.g/PersistenceCreateRequest: public string? Path { get; set; }
 Types.g/PersistenceCreateRequest: public string? SqliteSynchronous { get; set; }
 Types.g/PersistenceCreateResponse: public IReadOnlyList<Ish.Harness.Types.Warning> Warnings { get; set; } = default!
@@ -5306,6 +5307,7 @@ Types.g/PersistenceResolveRequest: public Ish.Harness.Types.WalMode? Mode { get;
 Types.g/PersistenceResolveRequest: public Ish.Harness.Types.WalOverflowPolicy? OverflowPolicy { get; set; }
 Types.g/PersistenceResolveRequest: public long? Capacity { get; set; }
 Types.g/PersistenceResolveRequest: public long? SqliteBusyTimeoutMs { get; set; }
+Types.g/PersistenceResolveRequest: public override string ToString()
 Types.g/PersistenceResolveRequest: public string? Path { get; set; }
 Types.g/PersistenceResolveRequest: public string? SqliteSynchronous { get; set; }
 Types.g/PersistenceResolveResponse: public IReadOnlyList<Ish.Harness.Types.Warning> Warnings { get; set; } = default!
