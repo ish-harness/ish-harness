@@ -769,7 +769,7 @@
     },
     "not_implemented": {
       "type": "Unimplemented",
-      "description": "The requested backend is not implemented in Rust: persistence.resolve, persistence.create, sqlite.dsn.parse and sqlite.path_is_memory refuse a DSN whose scheme is not SQLite ('Persistence backend '<scheme>' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead.",
+      "description": "The requested backend is not implemented in Rust: persistence.resolve and persistence.create refuse a DSN whose scheme is neither SQLite nor PostgreSQL, and sqlite.dsn.parse and sqlite.path_is_memory one whose scheme is not SQLite ('Persistence backend '<scheme>' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead.",
       "details": {}
     },
     "feature_disabled": {

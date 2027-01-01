@@ -13523,12 +13523,12 @@
             "error_type": "CircularDelegation"
           },
           "persistence_create_backend": {
-            "error": "Persistence backend 'postgres' is not implemented; use SQLite or a custom persistence object",
+            "error": "Persistence backend 'mysql' is not implemented; use SQLite or a custom persistence object",
             "code": "not_implemented",
             "error_type": "Unimplemented"
           },
           "persistence_resolve_backend": {
-            "error": "Persistence backend 'postgres' is not implemented; use SQLite or a custom persistence object",
+            "error": "Persistence backend 'mysql' is not implemented; use SQLite or a custom persistence object",
             "code": "not_implemented",
             "error_type": "Unimplemented"
           }
