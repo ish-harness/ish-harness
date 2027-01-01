@@ -447,7 +447,7 @@ These correct 0.2.0. Upgrade, then do what each line says.
 - The Python suite runs on Linux, macOS and Windows, and CI builds the workspace with the minimum Rust version (1.97).
 - Every CI action is pinned to a commit and every container image to a digest.
 
-See [the migration guide](MIGRATING-0.2.1.md) for API mappings.
+See [the migration guide](https://github.com/ish-harness/ish-harness/blob/v0.2.2/MIGRATING-0.2.1.md) for API mappings.
 
 ## 0.2.0
 
@@ -465,4 +465,4 @@ The six SDKs expose a shared, Rust-backed API built from values. There is no cli
 
 Typed errors take a message and, for errors with details, a details record. The root error takes message, code, details and cause.
 
-See [the migration guide](MIGRATING-0.2.md) for API mappings.
+See [the migration guide](https://github.com/ish-harness/ish-harness/blob/v0.2.2/MIGRATING-0.2.md) for API mappings.
