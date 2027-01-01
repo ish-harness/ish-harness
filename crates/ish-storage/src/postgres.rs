@@ -257,7 +257,10 @@ async fn connect_tls(config: &Config) -> Result<Result<Link, tokio_postgres::Err
     Ok(connected.map(|(client, connection)| linked(client, connection)))
 }
 
-#[cfg(all(any(feature = "rustls-tls", feature = "rustls-tls-native-roots"), not(feature = "native-tls")))]
+#[cfg(all(
+    any(feature = "rustls-tls", feature = "rustls-tls-native-roots"),
+    not(feature = "native-tls")
+))]
 async fn connect_tls(config: &Config) -> Result<Result<Link, tokio_postgres::Error>, String> {
     let mut roots = rustls::RootCertStore::empty();
     #[cfg(feature = "rustls-tls")]
@@ -277,7 +280,11 @@ async fn connect_tls(config: &Config) -> Result<Result<Link, tokio_postgres::Err
     Ok(connected.map(|(client, connection)| linked(client, connection)))
 }
 
-#[cfg(not(any(feature = "native-tls", feature = "rustls-tls", feature = "rustls-tls-native-roots")))]
+#[cfg(not(any(
+    feature = "native-tls",
+    feature = "rustls-tls",
+    feature = "rustls-tls-native-roots"
+)))]
 async fn connect_tls(config: &Config) -> Result<Result<Link, tokio_postgres::Error>, String> {
     let connected = config.connect(tokio_postgres::NoTls).await;
     Ok(connected.map(|(client, connection)| linked(client, connection)))
