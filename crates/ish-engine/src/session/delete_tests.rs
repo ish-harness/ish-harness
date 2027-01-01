@@ -20,6 +20,9 @@ impl SessionFactory for Isolated {
     }
 }
 
+/// No system gives out an id this high; a low one can be a running process.
+const NO_SUCH_PROCESS: u32 = 2_000_000_000;
+
 /// Jobs whose end leaves one process running.
 #[derive(Default)]
 struct Stubborn {
@@ -40,7 +43,7 @@ impl JobHost for Stubborn {
         self.calls.lock().push("end");
         JobsEnded {
             ended: Vec::new(),
-            left: vec![4_242],
+            left: vec![NO_SUCH_PROCESS],
             ..Default::default()
         }
     }
@@ -141,7 +144,10 @@ async fn deleting_an_isolated_session_ends_its_jobs_and_names_what_is_left() {
     let left = host.delete_session(&id).await.unwrap();
     let pids: Vec<i64> = left.jobs_not_ended.iter().map(|job| job.pid).collect();
     assert_eq!(pids, [i64::from(pid)]);
-    assert_eq!(left.warnings, ["processes could not be ended: [4242]"]);
+    assert_eq!(
+        left.warnings,
+        ["processes could not be ended: [2000000000]"]
+    );
     assert_eq!(*jobs.calls.lock(), ["cancel", "end"]);
     assert!(!folder.exists());
     // that process may go on writing: it is remembered, without anything else
