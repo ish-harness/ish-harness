@@ -2208,7 +2208,7 @@ for line in sys.stdin:
     /// tool whose `x-mcp-header` annotation is valid and one whose annotation is not. It prints
     /// its port.
     const HTTP_SERVER: &str = r#"
-import json, sys
+import json, socketserver, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 class Handler(BaseHTTPRequestHandler):
@@ -2239,7 +2239,13 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+class Server(ThreadingHTTPServer):
+    def server_bind(self):
+        # HTTPServer looks up the name of the address it binds, which takes half a minute on a macOS runner
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+server = Server(("127.0.0.1", 0), Handler)
 print(server.server_address[1], flush=True)
 server.serve_forever()
 "#;

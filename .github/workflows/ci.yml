@@ -830,8 +830,24 @@ jobs:
           retention-days: 7
 
   sdk-gates:
-    name: SDK source and API gates
-    # A job of its own that waits for no other: it builds the library itself.
+    name: SDK source and API gates (${{ matrix.part }})
+    # Jobs of their own that wait for no other: they build the library themselves. The slowest test files run in one, the source
+    # gates and every other test file in the other.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: generator tests
+            tests: >-
+              ../../sdks/conformance/tests/test_generated_sdks.py
+              ../../sdks/conformance/tests/test_generator_locks.py
+              ../../sdks/conformance/tests/test_sdk_signature_parity.py
+          - part: everything else
+            tests: >-
+              ../../sdks/conformance/tests
+              --ignore=../../sdks/conformance/tests/test_generated_sdks.py
+              --ignore=../../sdks/conformance/tests/test_generator_locks.py
+              --ignore=../../sdks/conformance/tests/test_sdk_signature_parity.py
     runs-on: ubuntu-latest
     env:
       CARGO_INCREMENTAL: "0"
@@ -870,6 +886,7 @@ jobs:
         run: npm ci --ignore-scripts
         working-directory: sdks/typescript
       - name: Enforce SDK source ownership and wrapper-only rules
+        if: matrix.part == 'everything else'
         run: |
           python3 sdks/conformance/check_source_ownership.py
           python3 sdks/conformance/check_wrapper_only.py
@@ -892,7 +909,7 @@ jobs:
           python3 sdks/conformance/generated_sdks.py
           python3 sdks/conformance/check_no_deprecated_names.py
       - name: Test cross-SDK API inventory and mapping gates
-        run: uv run --no-sync --python 3.12 pytest ../../sdks/conformance/tests -q
+        run: uv run --no-sync --python 3.12 pytest ${{ matrix.tests }} -q
         working-directory: sdks/python
         env:
           ISH_PYTHON_INVENTORY_USE_INSTALLED: "1"
